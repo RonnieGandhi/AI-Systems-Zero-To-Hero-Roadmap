@@ -102,21 +102,6 @@
 ```
 
 ### Component Deep Dive
-│Redis│  │ Kafka │
-│    │  │       │
-└─┬──┘  └───┬───┘
-  │         │
-  │    ┌────▼────┐
-  │    │Cassandra│ ← Persistent comment store
-  │    └─────────┘
-  │
-┌─▼──────────┐
-│  Fan-Out   │ ← Broadcast to all viewers of a stream
-│  Service   │
-└────────────┘
-```
-
-### Component Deep Dive
 
 #### Comment Flow
 

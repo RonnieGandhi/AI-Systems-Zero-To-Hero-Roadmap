@@ -45,48 +45,48 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    ASSIGNMENT PATH (< 5 ms)                            │
 │                                                                        │
-│  Client / Server --> Experiment SDK (embedded library)                  │
+│  Client / Server ──> Experiment SDK (embedded library)                  │
 │                          |                                             │
-│                   +------v------+                                      │
+│                   ┌──────v──────┐                                      │
 │                   | Assignment  |                                      │
 │                   | Engine      |                                      │
 │                   | (in-process |                                      │
 │                   |  hash-based |                                      │
 │                   |  assignment)|                                      │
-│                   +------+------+                                      │
+│                   └──────┬──────┘                                      │
 │                          |                                             │
-│               +----------+----------+                                  │
+│               ┌──────────┴──────────┐                                  │
 │               |                     |                                  │
-│        +------v------+       +------v------+                           │
+│        ┌──────v──────┐       ┌──────v──────┐                           │
 │        | Local Cache |       | Redis       |                           │
 │        | (experiment |       | (experiment |                           │
 │        |  configs,   |       |  configs,   |                           │
 │        |  refreshed  |       |  layer      |                           │
 │        |  every 60s) |       |  assignments)|                          │
-│        +-------------+       +------+------+                           │
+│        └─────────────┘       └──────┬──────┘                           │
 │                                     |                                  │
-│                              +------v------+                           │
+│                              ┌──────v──────┐                           │
 │                              | PostgreSQL  |                           │
 │                              | (experiment |                           │
 │                              |  definitions|                           │
 │                              |  variants,  |                           │
 │                              |  layers,    |                           │
 │                              |  lifecycle) |                           │
-│                              +-------------+                           │
+│                              └─────────────┘                           │
 └────────────────────────────────────────────────────────────────────────┘
 
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    EVENT PIPELINE                                      │
 │                                                                        │
-│  SDK (client/server) --> event { experiment_id, variant, user_id,      │
+│  SDK (client/server) ──> event { experiment_id, variant, user_id,      │
 │                                  event_type, value, timestamp }        │
 │          |                                                             │
-│   +------v-------+                                                     │
+│   ┌──────v───────┐                                                     │
 │   |    Kafka     |  (experiment-events topic,                          │
 │   |              |   partitioned by experiment_id)                      │
-│   +------+-------+                                                     │
+│   └──────┬───────┘                                                     │
 │          |                                                             │
-│   +------v----------------------------------------------------+       │
+│   ┌──────v────────────────────────────────────────────────────┘       │
 │   |                 Flink Pipeline                             |       │
 │   |                                                            |       │
 │   |  1. Real-time metric aggregation per (experiment, variant) |       │
@@ -97,11 +97,11 @@
 │   |  3. Sample Ratio Mismatch (SRM) detection                  |       │
 │   |     - Expected: 50/50 split. Actual: 48/52 -> alert        |       │
 │   |     - Chi-squared test on assignment counts                |       │
-│   +------+----------------------------------------------------+       │
+│   └──────┬────────────────────────────────────────────────────┘       │
 │          |                                                             │
-│   +------v-------+     +-------------------+     +-----------------+  │
+│   ┌──────v───────┐     ┌───────────────────┐     ┌─────────────────┐  │
 │   | ClickHouse   |     | Statistics Engine |     | Experiment      |  │
-│   | (raw events, |---->| (batch, hourly)   |---->| Dashboard       |  │
+│   | (raw events, |────>| (batch, hourly)   |────>| Dashboard       |  │
 │   |  aggregated  |     |                   |     | (React UI)      |  │
 │   |  metrics per |     | - p-value         |     |                 |  │
 │   |  experiment/ |     | - confidence      |     | - lift per      |  │
@@ -109,9 +109,9 @@
 │   |  day)        |     | - power analysis  |     | - significance  |  │
 │   |              |     | - Bayesian        |     | - guardrails    |  │
 │   |              |     |   posterior       |     | - SRM warnings  |  │
-│   +--------------+     | - sequential      |     | - recommended   |  │
+│   └──────────────┘     | - sequential      |     | - recommended   |  │
 │                        |   testing bounds  |     |   action        |  │
-│                        +-------------------+     +-----------------+  │
+│                        └───────────────────┘     └─────────────────┘  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -137,14 +137,14 @@ Algorithm: hash-based assignment
       # variants = [("control", 50), ("treatment_a", 25), ("treatment_b", 25)]
       cumulative = 0
       for variant_name, weight in variants:
-          cumulative += weight * 100  # scale to 0-10000
+          cumulative ┼= weight * 100  # scale to 0-10000
           if hash_value < cumulative:
               return variant_name
       
       return variants[-1][0]  # fallback
 
 Properties:
-  - Deterministic: same user_id + experiment_id -> same variant, always
+  - Deterministic: same user_id ┼ experiment_id -> same variant, always
   - Uniform: murmurhash3 is uniformly distributed -> fair variant split
   - Independent: adding/removing one experiment doesn't change other assignments
     (because experiment_id is part of hash input)
@@ -201,7 +201,7 @@ For each experiment, compute:
 
 3. Statistical significance (two-proportion z-test):
    p_pooled = total_conversions / total_impressions
-   se = sqrt(p_pooled * (1 - p_pooled) * (1/n_control + 1/n_treatment))
+   se = sqrt(p_pooled * (1 - p_pooled) * (1/n_control ┼ 1/n_treatment))
    z = (treatment_rate - control_rate) / se
    p_value = 2 * (1 - norm_cdf(abs(z)))
 
@@ -210,11 +210,11 @@ For each experiment, compute:
 
 5. Sample size / power:
    Minimum sample per variant for 80% power:
-   n = (z_alpha + z_beta)^2 * (p1*(1-p1) + p2*(1-p2)) / (p1 - p2)^2
+   n = (z_alpha ┼ z_beta)^2 * (p1*(1-p1) ┼ p2*(1-p2)) / (p1 - p2)^2
    Experiment should not conclude until minimum sample reached.
 
 6. Multiple comparison correction:
-   With 3+ variants: Bonferroni correction (divide alpha by number of comparisons)
+   With 3┼ variants: Bonferroni correction (divide alpha by number of comparisons)
    Or: Benjamini-Hochberg procedure (controls false discovery rate)
 
 7. Sequential testing (optional, for early stopping):
@@ -366,7 +366,7 @@ Experiment configured for 50/50 split. After 1 week:
 
 Chi-squared test:
   Expected: 500,000 each. Observed: 502,000 / 498,000.
-  chi2 = (502000-500000)^2/500000 + (498000-500000)^2/500000 = 16.0
+  chi2 = (502000-500000)^2/500000 ┼ (498000-500000)^2/500000 = 16.0
   p-value < 0.001 -> SIGNIFICANT MISMATCH
 
 Causes of SRM:

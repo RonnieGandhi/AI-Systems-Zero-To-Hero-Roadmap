@@ -49,17 +49,17 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    ORDER PLACEMENT (SAGA ORCHESTRATION)                 │
 │                                                                        │
-│  Client --> API Gateway --> Order Service (Saga Orchestrator)           │
+│  Client ──> API Gateway ──> Order Service (Saga Orchestrator)           │
 │                                  |                                     │
 │         Step 1                Step 2              Step 3               │
-│    +-----v------+       +------v-------+    +------v-------+          │
+│    ┌─────v──────┐       ┌──────v───────┐    ┌──────v───────┐          │
 │    | Create     |       | Inventory    |    | Payment      |          │
 │    | Order      |       | Service      |    | Service      |          │
 │    | (status =  |       | (reserve     |    | (authorize   |          │
-│    |  PLACED)   |       |  stock at    |    |  + capture   |          │
+│    |  PLACED)   |       |  stock at    |    |  ┼ capture   |          │
 │    |            |       |  selected    |    |  payment)    |          │
 │    | PostgreSQL |       |  warehouse)  |    |              |          │
-│    +-----+------+       +------+-------+    +------+-------+          │
+│    └─────┬──────┘       └──────┬───────┘    └──────┼───────┘          │
 │          |                     |                    |                  │
 │          |              On failure:           On failure:              │
 │          |              → cancel order        → release inventory     │
@@ -67,29 +67,29 @@
 │          |                                    (compensate)             │
 │          |                                                            │
 │    Step 4 (on success)                                                │
-│    +-----v------+                                                     │
+│    ┌─────v──────┐                                                     │
 │    | Order      |                                                     │
 │    | Confirmed  |                                                     │
 │    | (status =  |                                                     │
 │    | CONFIRMED) |                                                     │
-│    +-----+------+                                                     │
+│    └─────┬──────┘                                                     │
 │          |                                                            │
-│    +-----v------+                                                     │
+│    ┌─────v──────┐                                                     │
 │    |   Kafka    |  (order-events topic)                               │
-│    +-----+------+                                                     │
+│    └─────┬──────┘                                                     │
 │          |                                                            │
-│    +-----+----------+----------+-----------+-----------+              │
+│    ┌─────┼──────────┬──────────┬───────────┬───────────┐              │
 │    |     |          |          |           |           |              │
-│ +--v--+ +v------+ +v-------+ +v--------+ +v--------+ +v---------+   │
+│ ┌──v──┐ ┌v──────┐ ┌v───────┐ ┌v────────┐ ┌v────────┐ ┌v─────────┘   │
 │ |Notif| |Invoice| |Shipping| |Analytics| |Search   | |Recommend|   │
 │ |Svc  | |Svc    | |Svc     | |(Click-  | |Index    | |ation    |   │
 │ |(email| |(PDF   | |(create | | House)  | |(ES:     | |Engine   |   │
-│ | SMS, | | gen + | | label, | |         | | order   | |(bought  |   │
+│ | SMS, | | gen ┼ | | label, | |         | | order   | |(bought  |   │
 │ | push)| | S3)   | | assign | |         | | search) | | together|   │
-│ +------+ +-------+ | carrier| +---------+ +---------+ +---------+   │
-│                     +---+----+                                        │
+│ └──────┘ └───────┘ | carrier| └─────────┘ └─────────┘ └─────────┘   │
+│                     ┌───┬────┘                                        │
 │                         |                                             │
-│                   +-----v------+                                      │
+│                   ┌─────v──────┐                                      │
 │                   | Carrier    |                                      │
 │                   | Integration|                                      │
 │                   | (FedEx,UPS,|                                      │
@@ -97,27 +97,27 @@
 │                   |  webhooks  |                                      │
 │                   |  for       |                                      │
 │                   |  tracking) |                                      │
-│                   +-----+------+                                      │
+│                   └─────┬──────┘                                      │
 │                         |                                             │
-│                   +-----v------+                                      │
+│                   ┌─────v──────┐                                      │
 │                   | Tracking   |                                      │
 │                   | Service    |                                      │
 │                   | (poll      |                                      │
 │                   |  carrier   |                                      │
 │                   |  API every |                                      │
-│                   |  30 min +  |                                      │
+│                   |  30 min ┼  |                                      │
 │                   |  webhook)  |                                      │
-│                   +------------+                                      │
+│                   └────────────┘                                      │
 │                                                                       │
 │  DATA STORES:                                                         │
-│  +-------------+  +--------+  +-------+  +-----------+  +----------+ │
+│  ┌─────────────┐  ┌────────┐  ┌───────┐  ┌───────────┐  ┌──────────┐ │
 │  | PostgreSQL  |  | Redis  |  | Kafka |  | Elastic-  |  | S3       | │
 │  | (orders,    |  | (order |  | (order|  | search    |  | (invoices| │
 │  |  items,     |  |  status|  |  events| | (order    |  |  return  | │
 │  |  shipments, |  |  cache,|  |  ship- | |  search   |  |  labels) | │
 │  |  state_log, |  |  idemp-|  |  ment  | |  for CS   |  |          | │
 │  |  returns)   |  |  otency|  |  events| |  dashboard|  |          | │
-│  +-------------+  +--------+  +-------+  +-----------+  +----------+ │
+│  └─────────────┘  └────────┘  └───────┘  └───────────┘  └──────────┘ │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -126,59 +126,59 @@
 #### Order State Machine — The Core
 
 ```
-                    +----------+
-                    |  PLACED  | <-- User submits order
-                    +----+-----+
-                         |
-                   +-----v------+
-              +----|  PAYMENT   |----+
-              |    |  PENDING   |    |
-              |    +-----+------+    |
-              |          |           |
-        +-----v----+ +--v-------+ +-v----------+
-        | PAYMENT  | | PAYMENT  | | PAYMENT    |
-        | FAILED   | | CONFIRMED| | CANCELLED  |
-        +----------+ +----+-----+ +------------+
-                          |
-                    +-----v------+
-                    | PROCESSING | <-- Warehouse picks & packs
-                    +-----+------+
-                          |
-                    +-----v------+
-                    |  SHIPPED   | <-- Carrier has package
-                    +-----+------+
-                          |
-                    +-----v------+
-                    |OUT_FOR_    |
-                    |DELIVERY    |
-                    +-----+------+
-                          |
-                    +-----v------+     +------------+
-                    | DELIVERED  |---->| RETURN     |
-                    +------------+     | INITIATED  |
-                                       +-----+------+
-                                             |
-                                       +-----v------+
-                                       | RETURN     |
-                                       | RECEIVED   |
-                                       +-----+------+
-                                             |
-                                       +-----v------+
-                                       |  REFUNDED  |
-                                       +------------+
+                    ┌──────────┐
+                    │  PLACED  │ <── User submits order
+                    └────┬─────┘
+                         │
+                   ┌─────v──────┐
+              ┌────│  PAYMENT   │────┐
+              │    │  PENDING   │    |
+              │    └─────┬──────┘    │
+              │          │           |
+        ┌─────v────┐ ┌──v───────┐ ┌─v──────────┐
+        │ PAYMENT  │ │ PAYMENT  │ │ PAYMENT    │
+        │ FAILED   │ │ CONFIRMED│ │ CANCELLED  │
+        └──────────┘ └────┬─────┘ └────────────┘
+                          │
+                    ┌─────v──────┐
+                    │ PROCESSING │ <── Warehouse picks & packs
+                    └─────┬──────┘
+                          │
+                    ┌─────v──────┐
+                    │  SHIPPED   │ <── Carrier has package
+                    └─────┬──────┘
+                          │
+                    ┌─────v──────┐
+                    │OUT_FOR_    │
+                    │DELIVERY    │
+                    └─────┬──────┘
+                          │
+                    ┌─────v──────┐     ┌────────────┐
+                    │ DELIVERED  │────>│ RETURN     │
+                    └────────────┘     │ INITIATED  │
+                                       └─────┬──────┘
+                                             │
+                                       ┌─────v──────┐
+                                       │ RETURN     │
+                                       │ RECEIVED   │
+                                       └─────┬──────┘
+                                             │
+                                       ┌─────v──────┐
+                                       │  REFUNDED  │
+                                       └────────────┘
 
-State transition rules (enforced in code + DB):
-  PLACED --> PAYMENT_PENDING (always, automatic)
-  PAYMENT_PENDING --> PAYMENT_CONFIRMED | PAYMENT_FAILED | PAYMENT_CANCELLED
-  PAYMENT_CONFIRMED --> PROCESSING (automatic, after inventory reserved)
-  PROCESSING --> SHIPPED (warehouse confirms dispatch)
-  SHIPPED --> OUT_FOR_DELIVERY (carrier scan)
-  OUT_FOR_DELIVERY --> DELIVERED (carrier confirmation or customer confirmation)
-  DELIVERED --> RETURN_INITIATED (within return window, e.g., 30 days)
+State transition rules (enforced in code ┼ DB):
+  PLACED ──> PAYMENT_PENDING (always, automatic)
+  PAYMENT_PENDING ──> PAYMENT_CONFIRMED │ PAYMENT_FAILED │ PAYMENT_CANCELLED
+  PAYMENT_CONFIRMED ──> PROCESSING (automatic, after inventory reserved)
+  PROCESSING ──> SHIPPED (warehouse confirms dispatch)
+  SHIPPED ──> OUT_FOR_DELIVERY (carrier scan)
+  OUT_FOR_DELIVERY ──> DELIVERED (carrier confirmation or customer confirmation)
+  DELIVERED ──> RETURN_INITIATED (within return window, e.g., 30 days)
   
 Invalid transitions REJECTED:
-  SHIPPED --> PLACED (can't go backward)
-  DELIVERED --> PROCESSING (can't reprocess)
+  SHIPPED ──> PLACED (can't go backward)
+  DELIVERED ──> PROCESSING (can't reprocess)
   
 Implementation:
   def transition(order_id, new_state):
@@ -242,8 +242,8 @@ Order has 3 items:
   Item C: at both (allocated to WH-NYC for proximity)
 
 Result: 2 shipments
-  Shipment 1 (WH-NYC): Item A + Item C --> FedEx tracking #12345
-  Shipment 2 (WH-LAX): Item B --> UPS tracking #67890
+  Shipment 1 (WH-NYC): Item A ┼ Item C ──> FedEx tracking #12345
+  Shipment 2 (WH-LAX): Item B ──> UPS tracking #67890
 
 Each shipment has its own:
   - Tracking number
@@ -252,11 +252,11 @@ Each shipment has its own:
   - Delivery date
 
 Order state = aggregate of shipment states:
-  If any shipment is SHIPPED --> order is PARTIALLY_SHIPPED
-  When ALL shipments DELIVERED --> order is DELIVERED
+  If any shipment is SHIPPED ──> order is PARTIALLY_SHIPPED
+  When ALL shipments DELIVERED ──> order is DELIVERED
   
 Partial cancellation:
-  User cancels Item B before shipment --> cancel Shipment 2 only
+  User cancels Item B before shipment ──> cancel Shipment 2 only
   Refund for Item B; Shipment 1 proceeds normally
 ```
 
@@ -513,10 +513,10 @@ PostgreSQL can do this, but:
 
 Elasticsearch:
   - Index order data (denormalized): order_id, user, items, status, dates
-  - Support full-text search + filters + aggregations
+  - Support full-text search ┼ filters ┼ aggregations
   - Sub-200ms response for complex queries
   
-  CDC pipeline: PostgreSQL --> Debezium --> Kafka --> ES consumer --> Elasticsearch
+  CDC pipeline: PostgreSQL ──> Debezium ──> Kafka ──> ES consumer ──> Elasticsearch
   Lag: < 5 seconds from order placed to searchable in ES
   
   Use PostgreSQL for: order placement, state transitions (ACID)

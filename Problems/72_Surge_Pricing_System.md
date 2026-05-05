@@ -46,28 +46,28 @@
 │  Driver App                    Rider App                               │
 │  (GPS every 4s)                (ride request)                          │
 │       |                              |                                 │
-│  +----v---------+             +------v---------+                       │
+│  ┌────v─────────┐             ┌──────v─────────┐                       │
 │  | Location     |             | Ride Request   |                       │
 │  | Service      |             | Service        |                       │
 │  | (validate,   |             | (validate,     |                       │
 │  |  H3 zone     |             |  geocode,      |                       │
 │  |  assignment)  |            |  H3 zone)      |                       │
-│  +----+---------+             +------+---------+                       │
+│  └────┬─────────┘             └──────┬─────────┘                       │
 │       |                              |                                 │
-│  +----v-----------+           +------v-----------+                     │
+│  ┌────v───────────┐           ┌──────v───────────┐                     │
 │  | Kafka          |           | Kafka            |                     │
 │  | driver-        |           | ride-requests    |                     │
 │  | locations      |           | (partitioned by  |                     │
 │  | (partitioned   |           |  H3 zone prefix) |                     │
-│  |  by zone)      |           +------+-----------+                     │
-│  +----+-----------+                  |                                 │
+│  |  by zone)      |           └──────┬───────────┘                     │
+│  └────┬───────────┘                  |                                 │
 │       |                              |                                 │
 └───────|──────────────────────────────|─────────────────────────────────┘
         |                              |
 ┌───────|──────────────────────────────|─────────────────────────────────┐
 │       |    SURGE COMPUTATION LAYER   |                                 │
 │       |                              |                                 │
-│  +----v------------------------------v----+                            │
+│  ┌────v──────────────────────────────v────┐                            │
 │  |         Apache Flink Pipeline          |                            │
 │  |                                        |                            │
 │  |  1. Sliding Window (5 min, slide 1 min)|                            │
@@ -83,47 +83,47 @@
 │  |     - Apply cap from surge_cap:{city}  |                            │
 │  |                                        |                            │
 │  |  4. Exponential smoothing              |                            │
-│  |     - 0.7 * previous + 0.3 * new      |                            │
+│  |     - 0.7 * previous ┼ 0.3 * new      |                            │
 │  |     - Read previous from Redis         |                            │
 │  |                                        |                            │
 │  |  5. Neighbor blending                  |                            │
-│  |     - 0.6 * zone + 0.4 * avg(6 nbrs)  |                            │
+│  |     - 0.6 * zone ┼ 0.4 * avg(6 nbrs)  |                            │
 │  |     - Lookup neighbor zone IDs via H3  |                            │
 │  |                                        |                            │
-│  |  6. Write to Redis + ClickHouse        |                            │
-│  +----+-----------------------------------+                            │
+│  |  6. Write to Redis ┼ ClickHouse        |                            │
+│  └────┬───────────────────────────────────┘                            │
 │       |                                                                │
 └───────|────────────────────────────────────────────────────────────────┘
         |
 ┌───────|────────────────────────────────────────────────────────────────┐
 │       |              SERVING LAYER                                     │
 │       |                                                                │
-│  +----v---------+     +----------------+     +-------------------+     │
+│  ┌────v─────────┐     ┌────────────────┐     ┌───────────────────┐     │
 │  |    Redis     |     | Surge API      |     | Driver Incentive  |     │
-│  | surge:{zone} |<----| Service        |     | Service           |     │
+│  | surge:{zone} |<────| Service        |     | Service           |     │
 │  | = multiplier |     | (lat,lng -> H3 |     | (push high-surge  |     │
 │  | TTL: 120s    |     |  -> Redis GET  |     |  zones to nearby  |     │
 │  |              |     |  -> return     |     |  drivers via push)|     │
 │  | surge_cap:   |     |  multiplier)   |     |                   |     │
-│  | {city} = cap |     +-------+--------+     +--------+----------+     │
-│  +--------------+             |                       |                │
+│  | {city} = cap |     └───────┬────────┘     └────────┬──────────┘     │
+│  └──────────────┘             |                       |                │
 │                               v                       v                │
 │                        Rider App              Driver App               │
 │                        (shows surge           (heatmap of              │
 │                         before booking)        high-demand zones)      │
 │                                                                        │
-│  +----------------+     +--------------------+                         │
+│  ┌────────────────┐     ┌────────────────────┐                         │
 │  | ClickHouse     |     | Predictive Surge   |                         │
 │  | (surge history |     | Service (XGBoost)  |                         │
 │  |  for analytics |     | - historical demand|                         │
 │  |  and ML        |     | - weather API      |                         │
 │  |  training)     |     | - events calendar  |                         │
-│  +----------------+     | - real-time trend  |                         │
+│  └────────────────┘     | - real-time trend  |                         │
 │                         | -> 15-min forecast |                         │
-│                         +--------------------+                         │
+│                         └────────────────────┘                         │
 │                                                                        │
-│  +--------------------+                                                │
-│  | Monitoring +       |                                                │
+│  ┌────────────────────┐                                                │
+│  | Monitoring ┼       |                                                │
 │  | Alerting Service   |                                                │
 │  | - surge > 5x for   |                                                │
 │  |   > 30 min: alert  |                                                │
@@ -131,8 +131,8 @@
 │  |   zone: alert      |                                                │
 │  | - emergency detect |                                                │
 │  |   (demand > 10x    |                                                │
-│  |   + news API)      |                                                │
-│  +--------------------+                                                │
+│  |   ┼ news API)      |                                                │
+│  └────────────────────┘                                                │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -150,12 +150,12 @@ For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
   
   surge = piecewise_function(ratio):
     ratio <= 1.0:  1.0 (no surge)
-    ratio 1.0-1.5: 1.0 + (ratio - 1.0) * 0.5
-    ratio 1.5-3.0: 1.25 + (ratio - 1.5) * 1.0
+    ratio 1.0-1.5: 1.0 ┼ (ratio - 1.0) * 0.5
+    ratio 1.5-3.0: 1.25 ┼ (ratio - 1.5) * 1.0
     ratio > 3.0:   min(ratio, 8.0)
 
   Smoothing (prevent oscillation):
-    smoothed = 0.7 * previous_surge + 0.3 * calculated_surge
+    smoothed = 0.7 * previous_surge ┼ 0.3 * calculated_surge
     
     Without smoothing:
       T=0: high demand -> surge 3x -> riders cancel -> demand drops -> surge 1x

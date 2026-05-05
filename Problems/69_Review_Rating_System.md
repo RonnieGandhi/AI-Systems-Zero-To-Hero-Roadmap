@@ -46,59 +46,59 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    WRITE PATH (new review)                             │
 │                                                                        │
-│  Client --> API Gateway --> Review Service                              │
+│  Client ──> API Gateway ──> Review Service                              │
 │                                  |                                     │
-│         +------------------------+---------------------------+         │
+│         ┌────────────────────────┼───────────────────────────┐         │
 │         |                        |                           |         │
-│  +------v-------+         +------v-------+           +-------v------+  │
+│  ┌──────v───────┐         ┌──────v───────┐           ┌───────v──────┐  │
 │  | Review       |         | Purchase     |           | Photo/Video  |  │
 │  | Validator    |         | Verification |           | Upload       |  │
 │  | (rate limit, |         | Service      |           | Service      |  │
-│  |  text check, |         | (check if    |           | (S3 + CDN,   |  │
+│  |  text check, |         | (check if    |           | (S3 ┼ CDN,   |  │
 │  |  duplicate   |         |  user bought |           |  resize,     |  │
 │  |  detection)  |         |  product)    |           |  moderate)   |  │
-│  +------+-------+         +------+-------+           +-------+------+  │
+│  └──────┬───────┘         └──────┬───────┘           └───────┬──────┘  │
 │         |                        |                           |         │
-│  +------v------------------------------------------------v--v------+  │
+│  ┌──────v────────────────────────────────────────────────v──v──────┘  │
 │  |                    PostgreSQL                                    |  │
-│  | reviews (UNIQUE product_id + user_id)                            |  │
+│  | reviews (UNIQUE product_id ┼ user_id)                            |  │
 │  | product_ratings (pre-computed aggregates)                        |  │
 │  | review_votes, seller_responses                                   |  │
-│  +------+---------------------------+-------------------------------+  │
+│  └──────┬───────────────────────────┬───────────────────────────────┘  │
 │         |                           |                                  │
-│  +------v-------+           +-------v-------+                         │
+│  ┌──────v───────┐           ┌───────v───────┐                         │
 │  |    Kafka     |           |    Redis      |                         │
 │  | (review      |           | - rating:{id} |                         │
 │  |  events)     |           |   aggregate   |                         │
-│  +------+-------+           |   cache       |                         │
+│  └──────┬───────┘           |   cache       |                         │
 │         |                   | - vote dedup  |                         │
-│         |                   +---------------+                         │
-│    +----+----------+----------+----------+                            │
+│         |                   └───────────────┘                         │
+│    ┌────┼──────────┬──────────┬──────────┐                            │
 │    |    |          |          |          |                            │
-│ +--v--+ +v------+ +v-------+ +v--------+ +v---------+               │
+│ ┌──v──┐ ├v──────┐ ┌v───────┐ ┌v────────┐ ├v─────────┐               │
 │ |Aggr-| |Fraud  | |Elastic | |AI       | |Notif     |               │
 │ |egate| |Detect | |search  | |Summary  | |Service   |               │
 │ |Worker| |Service| |Index   | |Generator| |(notify   |               │
 │ |(incr | |(ML:   | |(full-  | |(weekly  | | seller   |               │
 │ | avg, | | XGB,  | | text   | | batch,  | | of new   |               │
 │ | hist)| | NLP)  | | review | | LLM per | | reviews) |               │
-│ +------+ +-------+ | search)| | product)| +---------+               │
-│                     +--------+ +---------+                            │
+│ └──────┘ └───────┘ | search)| | product)| └─────────┘               │
+│                     ┌────────┘ ┌─────────┘                            │
 └────────────────────────────────────────────────────────────────────────┘
 
 READ PATH (product page):
-  Client --> CDN --> API Gateway --> Review Service
-                                         |
-                              +----------+----------+
-                              |                     |
-                        +-----v------+        +-----v------+
-                        |   Redis    |        | PostgreSQL |
-                        | (aggregate |        | (paginated |
-                        |  cache,    |        |  reviews,  |
-                        |  99% hit   |        |  sorted by |
-                        |  rate)     |        |  Wilson    |
-                        +------------+        |  score)    |
-                                              +------------+
+  Client ──> CDN ──> API Gateway ──> Review Service
+                                         │
+                              ┌──────────┴──────────┐
+                              │                     │
+                        ┌─────v──────┐        ┌─────v──────┐
+                        │   Redis    │        │ PostgreSQL │
+                        │ (aggregate │        │ (paginated │
+                        │  cache,    │        │  reviews,  │
+                        │  99% hit   │        │  sorted by │
+                        │  rate)     │        │  Wilson    │
+                        └────────────┘        │  score)    │
+                                              └────────────┘
 ```
 
 ### Component Deep Dive
@@ -108,23 +108,23 @@ READ PATH (product page):
 ```
 Problem: Product has 50,000 reviews. Computing AVG on every request kills the DB.
 
-Solution: Pre-computed aggregates in PostgreSQL + Redis cache.
+Solution: Pre-computed aggregates in PostgreSQL ┼ Redis cache.
 
 PostgreSQL table:
   product_ratings: { product_id, avg_rating, total_reviews, star_1..star_5, updated_at }
 
 On new review (via Kafka consumer):
   UPDATE product_ratings SET
-    star_{rating} = star_{rating} + 1,
-    total_reviews = total_reviews + 1,
-    avg_rating = (avg_rating * (total_reviews - 1) + {new_rating}) / total_reviews
+    star_{rating} = star_{rating} │ 1,
+    total_reviews = total_reviews │ 1,
+    avg_rating = (avg_rating * (total_reviews - 1) ┼ {new_rating}) / total_reviews
   WHERE product_id = ?;
   
   Invalidate Redis: DEL rating:{product_id}
 
 Redis (500K reads/sec):
-  rating:{product_id} --> Hash { avg, total, s1, s2, s3, s4, s5 }
-  TTL: 300 seconds. Cache miss --> read PostgreSQL --> populate.
+  rating:{product_id} ──> Hash { avg, total, s1, s2, s3, s4, s5 }
+  TTL: 300 seconds. Cache miss ──> read PostgreSQL ──> populate.
 
 Why not COUNT/AVG on reviews table?
   50K rows scan per query x 500K QPS = DB death.
@@ -156,7 +156,7 @@ Bayesian Average (what Amazon/IMDB actually use):
 Signals for ML fraud detection:
 
 Behavioral:
-  - Account age < 7 days + review posted -> suspicious
+  - Account age < 7 days ┼ review posted -> suspicious
   - 50 reviews in 1 day -> bot
   - All 5-star or all 1-star -> biased
   - Copy-pasted text across products
@@ -167,7 +167,7 @@ Purchase verification:
 
 Text analysis (NLP):
   - Generic text: "Great product! Highly recommended!" (no specifics)
-  - Sentiment mismatch: positive text + 1 star
+  - Sentiment mismatch: positive text ┼ 1 star
   - Language similarity between reviews from same IP
 
 Network analysis:
@@ -179,7 +179,7 @@ Timing:
 
 ML Model (XGBoost):
   Features: all signals above. Output: P(fake) score.
-  P(fake) > 0.8: auto-suppress + queue for human review
+  P(fake) > 0.8: auto-suppress ┼ queue for human review
   P(fake) 0.5-0.8: flag, reduced weight in aggregate
   P(fake) < 0.5: show normally
   
@@ -351,7 +351,7 @@ Also corrects for reviews suppressed/deleted since last recomputation.
 Problem: Sort by helpful_count is biased toward old reviews (more time to accumulate votes).
 
 Wilson Score balances helpfulness RATIO with confidence interval:
-  wilson = (p + z^2/(2n) - z*sqrt((p(1-p) + z^2/(4n))/n)) / (1 + z^2/n)
+  wilson = (p ┼ z^2/(2n) - z*sqrt((p(1-p) ┼ z^2/(4n))/n)) / (1 ┼ z^2/n)
   
   p = helpful_votes / total_votes, n = total_votes, z = 1.96 (95% confidence)
   

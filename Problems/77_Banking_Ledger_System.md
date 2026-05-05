@@ -46,11 +46,11 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         REAL-TIME POSTING                              │
 │                                                                        │
-│  Client --> API Gateway --> Ledger Service (stateless)                  │
+│  Client ──> API Gateway ──> Ledger Service (stateless)                  │
 │                                  |                                     │
-│         +------------------------+------------------------+            │
+│         ┌────────────────────────┼────────────────────────┐            │
 │         |                        |                        |            │
-│  +------v-------+        +-------v-------+        +-------v------+    │
+│  ┌──────v───────┐        ┌───────v───────┐        ┌───────v──────┐    │
 │  | Transaction  |        | Balance       |        | Statement    |    │
 │  | Posting      |        | Service       |        | Service      |    │
 │  | Engine       |        |               |        |              |    │
@@ -61,35 +61,35 @@
 │  |   idempotency|        |               |        | - async via  |    │
 │  | - execute in |        |               |        |   S3         |    │
 │  |   ACID txn   |        |               |        |              |    │
-│  +------+-------+        +-------+-------+        +-------+------+    │
+│  └──────┬───────┘        └───────┬───────┘        └───────┬──────┘    │
 │         |                        |                        |            │
-│  +------v------------------------------------------------v------+    │
+│  ┌──────v────────────────────────────────────────────────v──────┘    │
 │  |                    PostgreSQL (Primary)                        |    │
 │  | ledger_entries (partitioned monthly)                           |    │
 │  | account_balances (running balance)                             |    │
 │  | transactions (idempotency key UNIQUE)                          |    │
 │  | accounts (checking, savings, loan, revenue, expense)           |    │
-│  +------+---------------------------+----------------------------+    │
+│  └──────┬───────────────────────────┬────────────────────────────┘    │
 │         |                           |                                  │
-│  +------v-------+           +-------v-------+                         │
+│  ┌──────v───────┐           ┌───────v───────┐                         │
 │  | PostgreSQL   |           |    Redis      |                         │
 │  | (Sync        |           | - balance     |                         │
 │  |  Replica     |           |   cache       |                         │
 │  |  for reads   |           | - idempotency |                         │
-│  |  + standby)  |           |   keys        |                         │
-│  +--------------+           | - rate limits |                         │
-│                             +---------------+                         │
+│  |  ┼ standby)  |           |   keys        |                         │
+│  └──────────────┘           | - rate limits |                         │
+│                             └───────────────┘                         │
 │                                                                        │
-│  +------v-------+     +----------------+     +-------------------+    │
+│  ┌──────v───────┐     ┌────────────────┐     ┌───────────────────┐    │
 │  |    Kafka     |     | Notification   |     | ClickHouse        |    │
-│  | (ledger-     |---->| Service        |     | (analytics:       |    │
+│  | (ledger-     |────>| Service        |     | (analytics:       |    │
 │  |  events)     |     | (txn receipts, |     |  daily volumes,   |    │
-│  |              |---->|  low balance   |     |  account trends,  |    │
+│  |              |────>|  low balance   |     |  account trends,  |    │
 │  |              |     |  alerts)       |     |  anomaly detect)  |    │
-│  +--------------+     +----------------+     +-------------------+    │
+│  └──────────────┘     └────────────────┘     └───────────────────┘    │
 │                                                                        │
 │  BATCH PROCESSING (nightly):                                           │
-│  +------------------+     +--------------------+     +--------------+ │
+│  ┌──────────────────┐     ┌────────────────────┐     ┌──────────────┐ │
 │  | Reconciliation   |     | Interest           |     | Archival     | │
 │  | Service          |     | Accrual Engine     |     | Service      | │
 │  | (recompute all   |     | (compute daily     |     | (move old    | │
@@ -98,7 +98,7 @@
 │  |  compare with    |     |  post interest     |     |  Glacier)    | │
 │  |  running balance;|     |  entries to ledger)|     |              | │
 │  |  alert on diff)  |     |                    |     |              | │
-│  +------------------+     +--------------------+     +--------------+ │
+│  └──────────────────┘     └────────────────────┘     └──────────────┘ │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,7 +114,7 @@ Transfer $500 from Account A to Account B:
   Entry 1: { account: A, type: DEBIT,  amount: 500.00, tx_id: "txn-123" }
   Entry 2: { account: B, type: CREDIT, amount: 500.00, tx_id: "txn-123" }
   
-  SUM = -500 + 500 = 0 ✓
+  SUM = -500 ┼ 500 = 0 ✓
 
 Interest accrual on savings account:
   Entry 1: { account: interest_expense, type: DEBIT,  amount: 12.50 }
@@ -126,20 +126,20 @@ Fee charge:
 
 Atomic posting (PostgreSQL transaction):
   BEGIN;
-    -- Validate: sum of entries for this transaction = 0
-    -- Insert all entries
+    ── Validate: sum of entries for this transaction = 0
+    ── Insert all entries
     INSERT INTO ledger_entries (entry_id, transaction_id, account_id,
       entry_type, amount, currency, posted_at) VALUES
       (uuid1, 'txn-123', 'acct-A', 'debit', 500.00, 'USD', NOW()),
       (uuid2, 'txn-123', 'acct-B', 'credit', 500.00, 'USD', NOW());
     
-    -- Update running balances
+    ── Update running balances
     UPDATE account_balances SET balance = balance - 500.00 WHERE account_id = 'acct-A';
-    UPDATE account_balances SET balance = balance + 500.00 WHERE account_id = 'acct-B';
+    UPDATE account_balances SET balance = balance ┼ 500.00 WHERE account_id = 'acct-B';
     
-    -- Validate: no account goes below minimum (e.g., 0 for checking)
+    ── Validate: no account goes below minimum (e.g., 0 for checking)
     SELECT balance FROM account_balances WHERE account_id = 'acct-A';
-    -- If balance < 0 AND account type requires non-negative: ROLLBACK
+    ── If balance < 0 AND account type requires non-negative: ROLLBACK
   COMMIT;
 
 Key invariants:
@@ -167,16 +167,16 @@ Approach 2: Running balance (maintained in separate table):
   Cached in Redis: balance:{account_id} -> DECIMAL, TTL 30s
   Invalidated on every posting.
 
-Approach 3: Periodic checkpoint + delta:
+Approach 3: Periodic checkpoint ┼ delta:
   checkpoint_balances: { account_id, balance, checkpoint_date }
   Updated nightly via batch computation.
   
-  Current balance = checkpoint_balance + SUM(entries since checkpoint)
+  Current balance = checkpoint_balance ┼ SUM(entries since checkpoint)
   Limits scan to recent entries only.
   
   Used for: reconciliation, disaster recovery.
 
-We use Approach 2 (running balance) for real-time + Approach 3 for reconciliation.
+We use Approach 2 (running balance) for real-time ┼ Approach 3 for reconciliation.
 ```
 
 #### Immutability — How to "Fix" Errors
@@ -289,7 +289,7 @@ Blockchain: decentralized trust, but orders of magnitude slower (7-30 TPS for Bi
   Banking ledger doesn't need decentralized trust — the bank IS the trusted authority.
   PostgreSQL: 12K TPS easily. Blockchain: overkill and too slow.
 
-DynamoDB: no multi-row transactions. Can't atomically post debit + credit entries.
+DynamoDB: no multi-row transactions. Can't atomically post debit ┼ credit entries.
   DynamoDB transactions: 25-item limit, eventually consistent reads by default.
   Financial ledger REQUIRES strong consistency and multi-row atomic writes.
 
@@ -369,7 +369,7 @@ Loan payment with interest:
   Entry 2: { account: interest_income,     CREDIT, $200 }
   Entry 3: { account: loan_receivable,     CREDIT, $800 }
   
-  SUM: -1000 + 200 + 800 = 0 ✓ (balanced)
+  SUM: -1000 ┼ 200 ┼ 800 = 0 ✓ (balanced)
 
 Validation before posting:
   def validate_journal_entry(entries):
@@ -416,14 +416,14 @@ Solution 1: Saga Pattern with Double-Entry Per Shard ⭐
   The "suspense" accounts act as intermediate holding.
   
   Execution:
-    T1: Write entries 1+2 to Shard 3 (single-shard ACID transaction)
+    T1: Write entries 1┼2 to Shard 3 (single-shard ACID transaction)
     T2: Publish event: transfer-debited { transfer_id, from, to, amount }
-    T3: Consumer picks up event → writes entries 3+4 to Shard 11
+    T3: Consumer picks up event → writes entries 3┼4 to Shard 11
     T4: Publish event: transfer-credited { transfer_id }
     T5: Mark transfer as complete
   
   What if T3 fails (Shard 11 is down)?
-    - Entries 1+2 are committed (A already debited)
+    - Entries 1┼2 are committed (A already debited)
     - Suspense:outgoing has $100 (money is "in flight")
     - Retry T3 with exponential backoff
     - After 24 hours of retries → alert ops for manual resolution
@@ -435,7 +435,7 @@ Solution 1: Saga Pattern with Double-Entry Per Shard ⭐
 
 Solution 2: Two-Phase Commit (2PC)
 
-  Coordinator → Prepare on Shard 3 + Shard 11 → both OK → Commit both
+  Coordinator → Prepare on Shard 3 ┼ Shard 11 → both OK → Commit both
   ✓ True atomicity across shards
   ✗ Holding locks on BOTH shards during prepare phase → latency
   ✗ If coordinator crashes between prepare and commit → stuck locks
@@ -534,15 +534,15 @@ Regulators (OCC, FDIC, PRA) require:
   1. Every state change to an account is recorded
   2. Records cannot be modified or deleted
   3. Trail must show WHO changed WHAT, WHEN, and WHY
-  4. Must be retained for 7+ years
+  4. Must be retained for 7┼ years
 
 Implementation:
   ledger_entries table: NO UPDATE, NO DELETE permissions for any role
     GRANT INSERT ON ledger_entries TO ledger_service;
-    -- No UPDATE or DELETE granted to anyone
+    ── No UPDATE or DELETE granted to anyone
   
-  PostgreSQL row-level security + audit trigger:
-    Any attempt to UPDATE/DELETE → trigger logs the attempt + blocks it
+  PostgreSQL row-level security ┼ audit trigger:
+    Any attempt to UPDATE/DELETE → trigger logs the attempt ┼ blocks it
   
   "Corrections" are done via reversal entries:
     Wrong: UPDATE entry SET amount = 95 WHERE id = 42 (FORBIDDEN)

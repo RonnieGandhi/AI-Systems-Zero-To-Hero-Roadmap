@@ -44,20 +44,20 @@
 │                    TOKEN VALIDATION (HOT PATH)                         │
 │                                                                        │
 │  Every API Call:                                                       │
-│  Client --> API Gateway --> JWT Validation (stateless, < 1ms)          │
+│  Client ──> API Gateway ──> JWT Validation (stateless, < 1ms)          │
 │                |               |                                       │
-│                |    +----------v-----------+                           │
+│                |    ┌──────────v───────────┐                           │
 │                |    | JWKS Cache           |                           │
 │                |    | (public keys for     |                           │
 │                |    |  signature verify)   |                           │
 │                |    | Refreshed every 1h   |                           │
-│                |    +----------+-----------+                           │
+│                |    └──────────┬───────────┘                           │
 │                |               |                                       │
-│                |    +----------v-----------+                           │
+│                |    ┌──────────v───────────┐                           │
 │                |    | Redis (optional      |                           │
 │                |    |  revocation check:   |                           │
 │                |    |  revoked_token:{jti})|                           │
-│                |    +----------------------+                           │
+│                |    └──────────────────────┘                           │
 │                |                                                       │
 │                v (if valid)                                             │
 │         Downstream Service (with user_id, roles from JWT)              │
@@ -66,11 +66,11 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                   AUTH SERVICE (LOGIN/SIGNUP PATH)                      │
 │                                                                        │
-│  Client --> API Gateway --> Auth Service                                │
+│  Client ──> API Gateway ──> Auth Service                                │
 │                                  |                                     │
-│        +-------------------------+---------------------------+         │
+│        ┌─────────────────────────┼───────────────────────────┐         │
 │        |            |            |            |              |         │
-│  +-----v-----+ +---v------+ +---v------+ +---v------+ +----v------+  │
+│  ┌─────v─────┐ ┌───v──────┐ ┌───v──────┐ ┌───v──────┐ ┌────v──────┐  │
 │  | User      | | Token    | | MFA      | | Social   | | Session   |  │
 │  | Service   | | Service  | | Service  | | Login    | | Manager   |  │
 │  |           | |          | |          | | Service  | |           |  │
@@ -80,32 +80,29 @@
 │  |   reset   | |   tokens | | - WebAuthn| | - Apple | | - device  |  │
 │  | - profile | | - revoke | |   /passkey| | - SAML  | |   tracking|  │
 │  |   mgmt    | |          | |          | |   IdPs   | | - revoke  |  │
-│  +-----+-----+ +---+------+ +---+------+ +---+------+ +----+------+  │
+│  └─────┬─────┘ └───┼──────┘ └───┼──────┘ └───┼──────┘ └────┼──────┘  │
 │        |            |            |            |              |         │
-│  +-----v---------------------------------------------------------+    │
+│  ┌─────v─────────────────────────────────────────────────────────┘    │
 │  |                    PostgreSQL                                  |    │
 │  | users, refresh_tokens, user_roles, role_permissions,           |    │
 │  | oauth_clients, social_accounts, sessions, login_audit_log      |    │
-│  +----------------------------------------------------------------+   │
+│  └────────────────────────────────────────────────────────────────┘   │
 │                                                                        │
-│  +-----v-----------+     +---------------+     +-------------------+   │
+│  ┌─────v───────────┘     ┌───────────────┘     ┌───────────────────┘   │
 │  |    Redis         |     | Kafka          |     | Threat Detection |   │
 │  | - sessions       |     | (auth-events)  |     | Service          |   │
 │  | - revoked tokens |     |                |     | - credential     |   │
-│  | - login attempts |     +-------+--------+     |   stuffing detect|   │
+│  | - login attempts |     └───────┬────────┘     |   stuffing detect|   │
 │  | - auth codes     |             |              | - impossible     |   │
-│  | - permissions    |     +-------v--------+     |   travel (geo)   |   │
+│  | - permissions    |     ┌───────v────────┐     |   travel (geo)   |   │
 │  |   cache          |     | Audit Log      |     | - brute force    |   │
-│  +------------------+     | Service        |     |   detection      |   │
+│  └──────────────────┘     | Service        |     |   detection      |   │
 │                           | (ClickHouse —  |     | - compromised    |   │
 │                           |  login history,|     |   credential     |   │
 │                           |  geo analysis, |     |   check (HIBP)   |   │
-│                           |  anomalies)    |     +-------------------+  │
-│                           +----------------+                           │
+│                           |  anomalies)    |     └───────────────────┘  │
+│                           └────────────────┘                           │
 └────────────────────────────────────────────────────────────────────────┘
-```
-          |  tokens) |
-          +---------+
 ```
 
 ### Component Deep Dive

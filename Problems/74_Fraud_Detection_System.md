@@ -47,77 +47,77 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    REAL-TIME SCORING PATH (< 100 ms)                   │
 │                                                                        │
-│  Transaction --> API Gateway --> Fraud Scoring Service                  │
+│  Transaction ──> API Gateway ──> Fraud Scoring Service                  │
 │                                       |                                │
-│           +---------------------------+---------------------------+    │
+│           ┌───────────────────────────┼───────────────────────────┐    │
 │           |                           |                           |    │
-│    +------v------+            +-------v-------+           +-------v--+ │
+│    ┌──────v──────┐            ┌───────v───────┐           ┌───────v──┐ │
 │    | Feature     |            | Rule Engine   |           | ML Model | │
 │    | Service     |            | (in-memory,   |           | Service  | │
 │    | (compute    |            |  configurable |           | (in-proc | │
 │    |  200 feat-  |            |  JSON rules)  |           |  XGBoost | │
-│    |  ures in    |            |               |           |  + Auto- | │
+│    |  ures in    |            |               |           |  ┼ Auto- | │
 │    |  < 30 ms)   |            | - impossible  |           |  encoder)| │
-│    +------+------+            |   travel      |           +-------+--+ │
+│    └──────┬──────┘            |   travel      |           └───────┬──┘ │
 │           |                   | - velocity    |                   |    │
-│    +------v------+            |   breach      |                   |    │
+│    ┌──────v──────┐            |   breach      |                   |    │
 │    | Redis       |            | - amount      |                   |    │
 │    | (real-time  |            |   threshold   |                   |    │
-│    |  features:  |            +-------+-------+                   |    │
+│    |  features:  |            └───────┬───────┘                   |    │
 │    |  velocity,  |                    |                           |    │
-│    |  device     |            +-------v---------------------------v--+ │
+│    |  device     |            ┌───────v───────────────────────────v──┐ │
 │    |  history,   |            | Decision Aggregator                  | │
-│    |  geo)       |            | final = 0.5*xgb + 0.3*ae + 0.2*rules| │
+│    |  geo)       |            | final = 0.5*xgb ┼ 0.3*ae ┼ 0.2*rules| │
 │    |             |            |                                      | │
 │    | ClickHouse  |            | < 0.3: ALLOW   0.3-0.7: REVIEW      | │
 │    | (historical |            | > 0.7: BLOCK                        | │
-│    |  features:  |            +------+------+------+---------+-------+ │
+│    |  features:  |            └──────┬──────┬──────┬─────────┼───────┘ │
 │    |  30d avg,   |                   |      |      |                  │
 │    |  patterns)  |                   |      |      |                  │
-│    +-------------+                   v      v      v                  │
+│    └─────────────┘                   v      v      v                  │
 │                               ALLOW  REVIEW  BLOCK                    │
 └────────────────────────────────────|──────|──────|─────────────────────┘
                                      |      |      |
 ┌────────────────────────────────────|──────|──────|─────────────────────┐
 │                          ASYNC LAYER      |      |                    │
 │                                     |     |      |                    │
-│                              +------v-----v------v------+             │
+│                              ┌──────v─────v──────v──────┐             │
 │                              |         Kafka            |             │
 │                              | (fraud-scoring-events)   |             │
-│                              +------+------+------+-----+             │
+│                              └──────┬──────┬──────┬─────┘             │
 │                                     |      |      |                   │
-│                 +-------------------+      |      +--------+          │
+│                 ┌───────────────────┘      |      └────────┐          │
 │                 |                          |               |          │
-│          +------v------+           +------v------+  +------v------+   │
+│          ┌──────v──────┐           ┌──────v──────┐  ┌──────v──────┐   │
 │          | Case Mgmt   |           | Feature     |  | Analytics   |   │
 │          | Service     |           | Updater     |  | (ClickHouse |   │
 │          | (analyst    |           | (Flink:     |  |  model perf,|   │
 │          |  dashboard, |           |  update     |  |  precision/ |   │
 │          |  review     |           |  real-time  |  |  recall per |   │
 │          |  queue,     |           |  features   |  |  category)  |   │
-│          |  decisions) |           |  in Redis)  |  +-------------+   │
-│          +------+------+           +-------------+                    │
+│          |  decisions) |           |  in Redis)  |  └─────────────┘   │
+│          └──────┬──────┘           └─────────────┘                    │
 │                 |                                                      │
-│          +------v------+           +--------------------+             │
+│          ┌──────v──────┐           ┌────────────────────┐             │
 │          | Feedback    |           | Model Training     |             │
-│          | Pipeline    |---------->| Pipeline (weekly)  |             │
+│          | Pipeline    |──────────>| Pipeline (weekly)  |             │
 │          | (analyst    |           | - Spark feature    |             │
 │          |  decisions  |           |   engineering      |             │
 │          |  -> labeled |           | - XGBoost retrain  |             │
 │          |  training   |           | - A/B test new vs  |             │
 │          |  data)      |           |   old model        |             │
-│          +-------------+           | - Auto-deploy if   |             │
+│          └─────────────┘           | - Auto-deploy if   |             │
 │                                    |   metrics improve  |             │
-│                                    +--------------------+             │
+│                                    └────────────────────┘             │
 │                                                                       │
 │  DATA STORES:                                                         │
-│  +----------+ +--------+ +-------+ +-----------+ +--------+          │
+│  ┌──────────┐ ┌────────┐ ┌───────┐ ┌───────────┐ ┌────────┐          │
 │  |PostgreSQL| | Redis  | | Kafka | | ClickHouse| | S3     |          │
 │  |(rules,   | |(real-  | |(all   | |(historical| |(model  |          │
 │  | cases,   | | time   | |events)| | events,   | | artif- |          │
 │  | decisions| | feat-  | |       | | features) | | acts)  |          │
 │  | feedback)| | ures)  | |       | |           | |        |          │
-│  +----------+ +--------+ +-------+ +-----------+ +--------+          │
+│  └──────────┘ └────────┘ └───────┘ └───────────┘ └────────┘          │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -129,7 +129,7 @@
 200 features per transaction, computed in < 30 ms:
 
 Real-time features (Redis, < 5 ms):
-  - transaction_count_last_1h: INCR + TTL key per user
+  - transaction_count_last_1h: INCR ┼ TTL key per user
   - transaction_amount_last_24h: sorted set with timestamp scores
   - unique_merchants_last_7d: HyperLogLog per user
   - failed_transactions_last_1h: counter
@@ -364,7 +364,7 @@ Detection: Every feature hash includes _updated_at timestamp
 
 Handling stale features:
   Strategy 1: Conservative bias
-    If velocity features are stale → add +0.15 to fraud score
+    If velocity features are stale → add ┼0.15 to fraud score
     Rationale: "I can't see recent activity → assume higher risk"
     A legitimate user with stale features gets flagged for REVIEW (not BLOCK)
     
@@ -379,7 +379,7 @@ Handling stale features:
 
 Missing features (cold start — new user):
   Account < 24 hours old → ALL historical features are zero/missing
-  Solution: Use population-level defaults + new_account flag
+  Solution: Use population-level defaults ┼ new_account flag
     new_account is itself a strong fraud signal (most fraud uses new accounts)
     Lower REVIEW threshold: score > 0.2 → REVIEW (vs 0.3 for established users)
 

@@ -44,67 +44,67 @@
 ## 4. High-Level Design (HLD)
 
 ```
-+--------------------------------------------------------------------+
-|                          API Layer                                  |
-|  POST /follow    DELETE /unfollow    GET /followers    GET /following|
-|  GET /mutual-friends    GET /suggestions                            |
-+----------------------------+---------------------------------------+
-                             |
-                      +------v------+
-                      | Follow      |
-                      | Service     |
-                      | (Stateless) |
-                      +------+------+
-                             |
-        +--------------------+--------------------+
-        |                    |                    |
-  +-----v------+     +------v-------+    +-------v------+
-  |  Write     |     |  Read Path   |    | Count        |
-  |  Path      |     |              |    | Service      |
-  |            |     | Redis cache  |    |              |
-  | 1.Validate |     | for hot users|    | Redis INCR/  |
-  | 2.Write to |     |              |    | DECR atomic  |
+┌────────────────────────────────────────────────────────────────────┘
+│                          API Layer                                  |
+│  POST /follow    DELETE /unfollow    GET /followers    GET /following|
+│  GET /mutual-friends    GET /suggestions                            |
+└────────────────────────────┬───────────────────────────────────────┘
+                             │
+                      ┌──────v──────┐
+                      │ Follow      │
+                      │ Service     │
+                      │ (Stateless) │
+                      └──────┬──────┘
+                             │
+        ┌────────────────────┼────────────────────┐
+        │                    │                    │
+  ┌─────v──────┐     ┌──────v───────┐    ┌───────v──────┐
+  │  Write     │     │  Read Path   │    │ Count        │
+  │  Path      │     │              │    │ Service      │
+  │            │     │ Redis cache  │    │              │
+  │ 1.Validate │     │ for hot users│    │ Redis INCR/  │
+  │ 2.Write to │     │              │    │ DECR atomic  │
   |  Cassandra |     | Cassandra    |    |              |
   |  (both     |     | for cold     |    | Hourly       |
   |   tables)  |     | users        |    | reconcile    |
   | 3.Update   |     |              |    | with DB      |
-  |  Redis     |     |              |    |              |
-  | 4.INCR/DECR|     |              |    |              |
-  |  count     |     |              |    |              |
-  | 5.Kafka    |     |              |    |              |
-  |  event     |     |              |    |              |
-  +-----+------+     +--------------+    +--------------+
-        |
-   +----v----------------------------------------------+
-   |              Kafka (follow-events)                 |
-   |                                                    |
-   |  Consumers:                                        |
-   |  1. Feed Fan-Out: deliver new posts to followers   |
-   |  2. Notification: "Alice followed you"             |
-   |  3. Follow Suggestion: update mutual friend graphs |
-   |  4. Analytics: follow/unfollow trends              |
-   +----------------------------------------------------+
+  │  Redis     │     │              │    │              │
+  │ 4.INCR/DECR│     │              │    │              │
+  │  count     │     │              │    │              │
+  │ 5.Kafka    │     │              │    │              │
+  │  event     │     │              │    │              │
+  └─────┬──────┘     └──────────────┘    └──────────────┘
+        │
+   ┌────v──────────────────────────────────────────────┘
+   │              Kafka (follow-events)                 │
+   │                                                    │
+   │  Consumers:                                        │
+   │  1. Feed Fan-Out: deliver new posts to followers   │
+   │  2. Notification: "Alice followed you"             │
+   │  3. Follow Suggestion: update mutual friend graphs │
+   │  4. Analytics: follow/unfollow trends              │
+   └────────────────────────────────────────────────────┘
 
-+--------------------------------------------------------------------+
-|                    Storage Architecture                              |
-|                                                                      |
-|  +------------------+  +------------------+  +--------------------+ |
-|  |    Cassandra      |  |     Redis         |  |    MySQL (counts)  | |
-|  |                   |  |                   |  |                    | |
-|  |  following table  |  |  following:{uid}  |  |  user_counts table | |
-|  |  PK: (user_id,    |  |  = Sorted Set     |  |  follower_count    | |
-|  |      follows)     |  |  (hot users only) |  |  following_count   | |
+┌────────────────────────────────────────────────────────────────────┘
+│                    Storage Architecture                              |
+│                                                                      |
+│  ┌──────────────────┘  └──────────────────┘  └────────────────────┘ │
+│  │    Cassandra      │  │     Redis         │  │    MySQL (counts)  │ |
+│  │                   │  │                   │  │                    │ |
+│  │  following table  │  │  following:{uid}  │  │  user_counts table │ |
+│  │  PK: (user_id,    │  │  = Sorted Set     │  │  follower_count    │ |
+│  │      follows)     │  │  (hot users only) │  │  following_count   │ |
 |  |                   |  |                   |  |                    | |
 |  |  followers table  |  |  followers:{uid}  |  |  Source of truth   | |
 |  |  PK: (user_id,    |  |  = Sorted Set     |  |  for counts        | |
 |  |      bucket,      |  |  (hot users only) |  |                    | |
-|  |      follower)    |  |                   |  |                    | |
-|  |                   |  |  is_following:     |  |                    | |
-|  |  is_following     |  |  {uid}:{target}   |  |                    | |
-|  |  PK: (follower,   |  |  = "1" (TTL 24h)  |  |                    | |
-|  |      followee)    |  |                   |  |                    | |
-|  +------------------+  +------------------+  +--------------------+ |
-+--------------------------------------------------------------------+
+│  │      follower)    │  │                   │  │                    │ |
+│  │                   │  │  is_following:     │  │                    │ |
+│  │  is_following     │  │  {uid}:{target}   │  │                    │ |
+│  │  PK: (follower,   │  │  = "1" (TTL 24h)  │  │                    │ |
+│  │      followee)    │  │                   │  │                    │ |
+│  └──────────────────┘  └──────────────────┘  └────────────────────┘ │
+└────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Component Deep Dive
@@ -292,7 +292,7 @@ If Cassandra writes arrive out of order at replicas:
   
   This is Cassandra's natural Last-Writer-Wins (LWW) behavior.
 
-Redis: ZADD + ZREM are idempotent -> correct regardless of order
+Redis: ZADD ┼ ZREM are idempotent -> correct regardless of order
 Count: INCR then DECR -> net effect = 0 -> correct
 ```
 

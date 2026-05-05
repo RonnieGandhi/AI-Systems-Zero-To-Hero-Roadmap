@@ -44,56 +44,56 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         REAL-TIME SERVING                              │
 │                                                                        │
-│  Buyer (EUR) --> API Gateway --> Payment Service                       │
+│  Buyer (EUR) ──> API Gateway ──> Payment Service                       │
 │                                       |                                │
-│            +--------------------------+---------------------------+    │
+│            ┌──────────────────────────┴───────────────────────────┐    │
 │            |                |                |                    |    │
-│    +-------v------+ +------v-------+ +------v------+ +-----------v--+ │
+│    ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────────v──┐ │
 │    | FX Service   | | Ledger       | | Payment     | | Compliance   | │
 │    | (quote, lock,| | Service      | | Processor   | | Service      | │
 │    |  convert)    | | (multi-ccy   | | (charge     | | (sanctions   | │
 │    |              | |  double-     | |  buyer's    | |  check,      | │
 │    |              | |  entry       | |  card in    | |  capital     | │
 │    |              | |  posting)    | |  local ccy) | |  controls,   | │
-│    +------+-------+ +------+-------+ +------+------+ |  country     | │
+│    └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ |  country     | │
 │           |                |                |         |  restrictions| │
-│    +------v-------+ +------v-------+ +------v------+ +-----------+--+ │
+│    ┌──────v───────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────────┬──┘ │
 │    | Redis        | | PostgreSQL   | | PSP Gateway |             |    │
 │    | (live FX     | | (ledger      | | (Stripe,    |             |    │
 │    |  rates,      | |  entries,    | |  Adyen —    |             |    │
 │    |  rate locks, | |  balances,   | |  supports   |             |    │
 │    |  conversion  | |  fx_locks,   | |  multi-ccy  |             |    │
 │    |  cache)      | |  conversions)| |  natively)  |             |    │
-│    +--------------+ +--------------+ +-------------+             |    │
+│    └──────────────┘ └──────────────┘ └─────────────┘             |    │
 │                                                                  |    │
-│                                                           +------v--+ │
+│                                                           ┌──────v──┐ │
 │                                                           | Kafka   | │
 │                                                           | (payment| │
 │                                                           |  events)| │
-│                                                           +----+----+ │
+│                                                           └────┬────┘ │
 │                                                                |      │
-│                          +-------------------------------------+---+  │
+│                          ┌─────────────────────────────────────┴───┘  │
 │                          |                    |                     |  │
-│                   +------v------+      +------v------+      +------v+ │
+│                   ┌──────v──────┐      ┌──────v──────┐      ┌──────v┼ │
 │                   | Notification|      | FX Risk     |      | Settle│ │
 │                   | Service     |      | Engine      |      | ment  │ │
 │                   | (receipt,   |      | (monitor net|      | Service│
 │                   |  FX details)|      |  exposure   |      | (daily│ │
-│                   +-------------+      |  per ccy,   |      |  batch│ │
+│                   └─────────────┘      |  per ccy,   |      |  batch│ │
 │                                        |  auto-hedge |      |  pay- │ │
 │                                        |  if > $1M)  |      |  outs)│ │
-│                                        +-------------+      +-------+ │
+│                                        └─────────────┘      └───────┘ │
 │                                                                       │
 │  FX RATE INGESTION (background):                                      │
-│  +----------------+    +-----------+    +-----------+                  │
-│  | Reuters API    |--->|           |--->|           |                  │
-│  +----------------+    | Rate      |    |   Redis   |                  │
-│  | ECB API        |--->| Ingestion |    | fx_rate:  |                  │
-│  +----------------+    | Service   |--->| {base}:   |                  │
-│  | Open Exchange  |--->| (poll 30s,|    | {quote}   |                  │
+│  ┌────────────────┐    ┌───────────┐    ┌───────────┐                  │
+│  | Reuters API    |───>|           |───>|           |                  │
+│  ├────────────────┤    | Rate      |    |   Redis   |                  │
+│  | ECB API        |───>| Ingestion |    | fx_rate:  |                  │
+│  ├────────────────┤    | Service   |───>| {base}:   |                  │
+│  | Open Exchange  |───>| (poll 30s,|    | {quote}   |                  │
 │  | Rates API      |    |  validate,|    |           |                  │
-│  +----------------+    |  best bid)|    +-----------+                  │
-│                        +-----------+                                   │
+│  └────────────────┘    |  best bid)|    └───────────┘                  │
+│                        └───────────┘                                   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -137,7 +137,7 @@ Checkout flow with rate lock:
 2. User clicks "Pay €92.17":
    FX Service locks rate:
      INSERT INTO rate_locks (lock_id, from_ccy, to_ccy, rate, expires_at)
-     VALUES ('lock-uuid', 'EUR', 'USD', 1.0850, NOW() + '15 min');
+     VALUES ('lock-uuid', 'EUR', 'USD', 1.0850, NOW() ┼ '15 min');
      
    Returns: lock_id to client
 
@@ -256,13 +256,13 @@ CREATE TABLE fx_conversions (
 
 ```
 Platform accumulates various currencies throughout the day:
-  EUR balance: +€500K, USD balance: -$542K, GBP balance: +£100K
+  EUR balance: ┼€500K, USD balance: -$542K, GBP balance: ┼£100K
 
 Daily settlement:
   1. Calculate net position per currency
   2. Execute FX trades in wholesale market (better rates than retail)
   3. Transfer settled amounts to merchants' bank accounts
-  4. T+1 or T+2 settlement (1-2 business days)
+  4. T┼1 or T┼2 settlement (1-2 business days)
 
 FX hedging:
   If platform knows it will receive €1M tomorrow (from European sales):

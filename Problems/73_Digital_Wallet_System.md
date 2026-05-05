@@ -52,11 +52,11 @@
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         SERVING LAYER                                  │
 │                                                                        │
-│  Client --> API Gateway (auth + rate limit) --> Wallet Service          │
+│  Client ──> API Gateway (auth ┼ rate limit) ──> Wallet Service          │
 │                                                      |                 │
-│             +----------------------------------------+----------+      │
+│             ┌────────────────────────────────────────┴──────────┘      │
 │             |                |                |               |  |      │
-│     +-------v------+ +------v-------+ +------v------+ +------v-+----+ │
+│     ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌──────v─┼────┐ │
 │     | Transaction  | | Balance      | | History     | | Top-up /    | │
 │     | Orchestrator | | Service      | | Service     | | Withdrawal  | │
 │     | (P2P, pay,   | | (real-time   | | (paginated  | | Service     | │
@@ -64,50 +64,50 @@
 │     |  via double- | |  from cache  | |  from PG)   | |  integration| │
 │     |  entry       | |  or PG)      | |             | |  async via  | │
 │     |  ledger)     | |              | |             | |  Kafka)     | │
-│     +------+-------+ +------+-------+ +------+------+ +------+------+ │
+│     └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ └──────┬──────┘ │
 │            |                |                |               |         │
-│     +------v-------+ +-----v--------+ +-----v------+       |         │
+│     ┌──────v───────┐ ┌─────v────────┐ ┌─────v──────┐       |         │
 │     | PostgreSQL   | | Redis        | | PostgreSQL |       |         │
 │     | (wallets,    | | (balance     | | (ledger    |       |         │
 │     |  balances,   | |  cache,      | |  entries,  |       |         │
 │     |  ledger)     | |  idempotency | |  transactions     |         │
 │     | Sharded by   | |  keys,       | |  partitioned     |         │
 │     | user_id      | |  daily_spent | |  by month)  |       |         │
-│     +--------------+ +--------------+ +------+------+       |         │
+│     └──────────────┘ └──────────────┘ └──────┬──────┘       |         │
 │                                              |               |         │
-│                                       +------v------+       |         │
-│                                       |    Kafka    |<------+         │
+│                                       ┌──────v──────┐       |         │
+│                                       |    Kafka    |<──────┘         │
 │                                       | (txn-events)|                  │
-│                                       +------+------+                  │
+│                                       └──────┬──────┘                  │
 │                                              |                         │
-│                        +---------------------+---------------------+   │
+│                        ┌─────────────────────┼─────────────────────┐   │
 │                        |                     |                     |   │
-│                 +------v------+       +------v------+       +------v-+ │
+│                 ┌──────v──────┐       ┌──────v──────┐       ┌──────v─┘ │
 │                 | Notification|       | Fraud       |       |Analytics│
 │                 | Service     |       | Detection   |       |Pipeline │
 │                 | (email, SMS,|       | Service     |       |(Click-  │
 │                 |  push for   |       | (velocity,  |       | House:  │
 │                 |  every txn) |       |  geo-anomaly|       | txn     │
-│                 +-------------+       |  ML scoring)|       | volume, │
-│                                       +------+------+       | trends) │
-│                                              |               +--------+│
-│                                       +------v------+                  │
+│                 └─────────────┘       |  ML scoring)|       | volume, │
+│                                       └──────┬──────┘       | trends) │
+│                                              |               ┌────────┘│
+│                                       ┌──────v──────┐                  │
 │                                       | KYC / AML   |                  │
 │                                       | Service     |                  │
 │                                       | (identity   |                  │
 │                                       |  verify,    |                  │
 │                                       |  sanctions  |                  │
 │                                       |  screening) |                  │
-│                                       +-------------+                  │
+│                                       └─────────────┘                  │
 │                                                                        │
 │  SETTLEMENT (daily batch):                                             │
-│  +----------------+     +------------------+     +-----------------+   │
-│  | Settlement     | --> | Bank Gateway     | --> | Reconciliation  |   │
+│  ┌────────────────┐     ┌──────────────────┐     ┌─────────────────┐   │
+│  | Settlement     | ──> | Bank Gateway     | ──> | Reconciliation  |   │
 │  | Service        |     | (ACH, SWIFT,     |     | Service         |   │
 │  | (net positions |     |  SEPA transfers) |     | (match bank     |   │
-│  |  per user)     |     +------------------+     |  confirmations  |   │
-│  +----------------+                              |  with ledger)   |   │
-│                                                  +-----------------+   │
+│  |  per user)     |     └──────────────────┘     |  confirmations  |   │
+│  └────────────────┘                              |  with ledger)   |   │
+│                                                  └─────────────────┘   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -117,7 +117,7 @@
 Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redis            Kafka            Notification
   │                    │                   │                 │                 │                │                │
   │── POST /transfer ─▶│                   │                 │                 │                │                │
-  │   Idempotency-Key  │── auth + rate ───▶│                 │                 │                │                │
+  │   Idempotency-Key  │── auth ┼ rate ───▶│                 │                 │                │                │
   │   "txn-uuid-123"   │   limit check     │                 │                 │                │                │
   │                    │                   │── check idem ──▶│                 │                │                │
   │                    │                   │   key in Redis  │           ┌─────│                │                │
@@ -143,7 +143,7 @@ Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redi
   │                    │                   │   balance = $50 │           │     │                │                │
   │                    │                   │                 │           │     │                │                │
   │                    │                   │   UPDATE bob    │           │     │                │                │
-  │                    │                   │   balance += $50│           │     │                │                │
+  │                    │                   │   balance ┼= $50│           │     │                │                │
   │                    │                   │                 │           │     │                │                │
   │                    │                   │   INSERT ledger │           │     │                │                │
   │                    │                   │   (alice DEBIT) │           │     │                │                │
@@ -160,7 +160,7 @@ Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redi
   │                    │                   │                 │           │     │                │                │
   │                    │                   │── cache update ─│───────────│────▶│                │                │
   │                    │                   │   SET balance:  │           │     │ (invalidate    │                │
-  │                    │                   │   alice = $50   │           │     │  alice + bob)  │                │
+  │                    │                   │   alice = $50   │           │     │  alice ┼ bob)  │                │
   │                    │                   │   SET balance:  │           │     │                │                │
   │                    │                   │   bob = $150    │           │     │                │                │
   │                    │                   │   INCRBY daily_ │           │     │                │                │
@@ -172,7 +172,7 @@ Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redi
   │    balance: $50}   │                   │                 │           │     │                │                │
   │                    │                   │                 │           │     │                │                │
   │                    │                   │ (async) outbox ─│───────────│─────│───────────────▶│                │
-  │                    │                   │ worker polls +  │           │     │  txn-events    │── push notif ─▶│
+  │                    │                   │ worker polls ┼  │           │     │  txn-events    │── push notif ─▶│
   │                    │                   │ publishes       │           │     │  topic         │  "Alice sent   │
   │                    │                   │                 │           │     │                │   you $50"     │
 ```
@@ -365,18 +365,18 @@ Tier 1: Real-time (inline, < 50ms, on every transaction):
   1. Velocity: > 5 transactions in 1 minute → BLOCK
   2. Amount anomaly: transaction > 5× user's 30-day average → FLAG
   3. Geo-anomaly: transaction from new country within 1 hour of last → FLAG
-  4. Device fingerprint: new device + high-value transaction → require 2FA
+  4. Device fingerprint: new device ┼ high-value transaction → require 2FA
   5. Recipient risk: sending to newly created wallet → require SMS confirm
   6. Time anomaly: transaction at 3 AM local time (unusual for user) → FLAG
   
   Implementation: Redis-backed rule engine
-    Sliding window counters per user (ZADD + ZRANGEBYSCORE)
+    Sliding window counters per user (ZADD ┼ ZRANGEBYSCORE)
     Device fingerprint cache (SET device:{user_id}:{fingerprint})
     
   Actions: ALLOW, FLAG (proceed but alert), STEP_UP (require 2FA), BLOCK
 
 Tier 2: Batch (async, hourly/daily):
-  ML model + graph analysis on full transaction history:
+  ML model ┼ graph analysis on full transaction history:
   
   1. Network analysis: detect mule accounts (receive from many, send to few)
   2. Circular transfer detection (described in section 9)
@@ -701,7 +701,7 @@ But what if commit succeeds but Kafka event publish fails?
 
 ```
 Financial data DEMANDS:
-  1. ACID transactions: debit + credit MUST be atomic (one transaction, one commit)
+  1. ACID transactions: debit ┼ credit MUST be atomic (one transaction, one commit)
   2. Strong consistency: balance is either $50 or $100, never "eventually $50"
   3. CHECK constraints: balance >= 0 enforced at DB level (last line of defense)
   4. Complex queries: "all failed transactions > $1000 in last 7 days" (compliance)
@@ -711,10 +711,10 @@ Financial data DEMANDS:
 PostgreSQL ✓:
   - ACID with serializable isolation for critical paths
   - CHECK(balance >= 0): database rejects any update that would violate this
-  - Multi-row atomic: debit Alice + credit Bob + 2 ledger entries + outbox = 1 commit
+  - Multi-row atomic: debit Alice ┼ credit Bob ┼ 2 ledger entries ┼ outbox = 1 commit
   - Rich query support for compliance and reconciliation
   - JSONB for flexible metadata without sacrificing relational integrity
-  - Partitioning: ledger_entries partitioned by month for fast queries + easy archival
+  - Partitioning: ledger_entries partitioned by month for fast queries ┼ easy archival
 
 DynamoDB:
   - Has transactions (up to 100 items in TransactWriteItems)
@@ -725,13 +725,13 @@ DynamoDB:
   - Could work for simpler wallet (single-currency, no cross-shard transfers)
 
 Cassandra ✗ (critically inappropriate):
-  - No multi-row transactions → CANNOT atomically debit + credit
+  - No multi-row transactions → CANNOT atomically debit ┼ credit
   - Eventual consistency → two reads might show different balances
   - No CHECK constraints → no DB-level guard against negative balance
   → Financial regulators would reject this architecture
 
 At 50M txn/day (~600 TPS, peak 5K):
-  Single PostgreSQL primary handles this easily (PostgreSQL does 10K+ TPS for row updates).
+  Single PostgreSQL primary handles this easily (PostgreSQL does 10K┼ TPS for row updates).
   Shard by user_id hash for 10x scale (64 shards → 160 TPS/shard avg).
   Read replicas for balance queries and transaction history.
 ```
@@ -748,7 +748,7 @@ Shard key: user_id (hash-based)
   Why user_id?
     ✓ All of a user's data (wallet, ledger, transactions) on same shard
     ✓ P2P transfer between users on SAME shard = single DB transaction (atomic)
-    ✓ Balance check + debit = single-shard operation (fast)
+    ✓ Balance check ┼ debit = single-shard operation (fast)
     ✗ P2P transfer between users on DIFFERENT shards = saga pattern (more complex)
 
 Cross-shard transfer frequency:
@@ -767,7 +767,7 @@ Alternative: Shard by wallet_id pairs (co-locate frequent transfer partners)
   → Not recommended. Hash(user_id) is simpler and more predictable.
 
 Shard topology:
-  64 shards × (1 primary + 2 replicas) = 192 PostgreSQL instances
+  64 shards × (1 primary ┼ 2 replicas) = 192 PostgreSQL instances
   Each shard handles: ~100M / 64 ≈ 1.5M wallets
   Each shard TPS: ~600 / 64 ≈ 10 avg (peak 80) → very comfortable
 ```

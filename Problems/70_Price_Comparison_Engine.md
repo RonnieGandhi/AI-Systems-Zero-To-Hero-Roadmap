@@ -44,24 +44,24 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                        DATA COLLECTION LAYER                            │
 │                                                                         │
-│  +-----------+    +-----------+    +-----------+    +-----------+       │
+│  ┌───────────┐    ┌───────────┐    ┌───────────┐    ┌───────────┐       │
 │  | Retailer  |    | Retailer  |    | Retailer  |    | RSS/Atom  |       │
 │  | API       |    | Scraper   |    | Affiliate |    | Price     |       │
 │  | Connector |    | (Playwright|   | Feed      |    | Feeds     |       │
-│  | Service   |    |  + Proxy  |    | Processor |    | Parser    |       │
-│  +-----+-----+    |  rotation)|    +-----+-----+    +-----+-----+       │
-│        |           +-----+-----+         |                |             │
-│        +----------------+----------------+----------------+             │
+│  | Service   |    |  ┼ Proxy  |    | Processor |    | Parser    |       │
+│  └─────┬─────┘    |  rotation)|    └─────┬─────┘    └─────┬─────┘       │
+│        |           ┌─────┼─────┘         |                |             │
+│        └────────────────┬────────────────┴────────────────┘             │
 │                         |                                               │
-│                  +------v------+                                        │
+│                  ┌──────v──────┐                                        │
 │                  |    Kafka    |  (raw-price-events topic)              │
-│                  +------+------+                                        │
+│                  └──────┬──────┘                                        │
 └─────────────────────────|───────────────────────────────────────────────┘
                           |
 ┌─────────────────────────|───────────────────────────────────────────────┐
 │                  PROCESSING LAYER                                       │
 │                         |                                               │
-│                  +------v------+                                        │
+│                  ┌──────v──────┐                                        │
 │                  | Flink       |                                        │
 │                  | Pipeline    |                                        │
 │                  |             |                                        │
@@ -70,11 +70,11 @@
 │                  |             |  < 50% change from last known)         │
 │                  | 3. Enrich   | (add product_id via matching engine)   │
 │                  | 4. Publish  |                                        │
-│                  +------+------+                                        │
+│                  └──────┬──────┘                                        │
 │                         |                                               │
-│          +--------------+--------------+                                │
+│          ┌──────────────┼──────────────┐                                │
 │          |              |              |                                │
-│   +------v------+ +----v-----+ +------v------+                         │
+│   ┌──────v──────┐ ┌────v─────┐ ┌──────v──────┐                         │
 │   | Product     | | Price    | | Anomaly     |                         │
 │   | Matching    | | Alert    | | Detector    |                         │
 │   | Engine      | | Checker  | | (spike/drop |                         │
@@ -83,46 +83,46 @@
 │   |  Network)   | |  with    | |  median)    |                         │
 │   |             | |  alert   | |             |                         │
 │   |             | |  rules)  | |             |                         │
-│   +------+------+ +----+-----+ +------+------+                         │
+│   └──────┬──────┘ └────┼─────┘ └──────┼──────┘                         │
 │          |              |              |                                │
 └──────────|──────────────|──────────────|────────────────────────────────┘
            |              |              |
 ┌──────────|──────────────|──────────────|────────────────────────────────┐
 │                    DATA LAYER                                           │
 │          |              |              |                                │
-│   +------v------+ +----v-----+ +------v------+                         │
+│   ┌──────v──────┐ ┌────v─────┐ ┌──────v──────┐                         │
 │   | PostgreSQL  | | Notif    | | ClickHouse  |                         │
 │   | (Products,  | | Service  | | (Price      |                         │
 │   |  Current    | | (Email,  | |  History,   |                         │
 │   |  Prices,    | |  Push)   | |  Anomaly    |                         │
-│   |  Alerts)    | +----------+ |  Log)       |                         │
-│   +------+------+              +------+------+                         │
+│   |  Alerts)    | └──────────┘ |  Log)       |                         │
+│   └──────┬──────┘              └──────┬──────┘                         │
 │          |                            |                                 │
-│   +------v------+              +------v------+                         │
+│   ┌──────v──────┐              ┌──────v──────┐                         │
 │   |   Redis     |              | S3          |                         │
 │   | (price      |              | (scraped    |                         │
 │   |  cache per  |              |  page HTML  |                         │
 │   |  product,   |              |  snapshots  |                         │
 │   |  search     |              |  for audit) |                         │
-│   |  cache)     |              +-------------+                         │
-│   +------+------+                                                      │
+│   |  cache)     |              └─────────────┘                         │
+│   └──────┬──────┘                                                      │
 │          |                                                              │
-│   +------v------+                                                      │
+│   ┌──────v──────┐                                                      │
 │   |Elasticsearch|                                                      │
 │   | (product    |                                                      │
-│   |  search +   |                                                      │
+│   |  search ┼   |                                                      │
 │   |  faceted    |                                                      │
 │   |  filtering) |                                                      │
-│   +-------------+                                                      │
+│   └─────────────┘                                                      │
 └────────────────────────────────────────────────────────────────────────┘
 
 SERVING LAYER:
-  Client --> CDN (product pages) --> API Gateway --> Comparison Service
-                                                        |
-                                        +---------------+---------------+
-                                        |               |               |
+  Client ──> CDN (product pages) ──> API Gateway ──> Comparison Service
+                                                        │
+                                        ┌───────────────┼───────────────┐
+                                        │               │               │
                                      Redis           PostgreSQL    Elasticsearch
-                                   (price cache)    (current       (search + 
+                                   (price cache)    (current       (search ┼ 
                                                      prices)        filters)
 ```
 
@@ -173,7 +173,7 @@ Three data sources:
    Coverage: major retailers only
 
 2. Data Feeds (bulk):
-   Retailers provide CSV/XML feeds daily with all products + prices
+   Retailers provide CSV/XML feeds daily with all products ┼ prices
    Process: download feed -> parse -> match products -> update prices
    Coverage: retailers with affiliate programs
 
@@ -181,11 +181,11 @@ Three data sources:
    Crawl retailer websites for products without API/feed
    Challenges: anti-bot measures, dynamic JS rendering, rate limiting
    Legal: must comply with robots.txt and terms of service
-   Use: headless browser (Playwright) + residential proxy rotation
+   Use: headless browser (Playwright) ┼ residential proxy rotation
    
 Pipeline:
   Source -> Kafka (raw price events) -> Flink (dedup, validate, match)
-    -> PostgreSQL (current prices) + ClickHouse (price history)
+    -> PostgreSQL (current prices) ┼ ClickHouse (price history)
   
   Validation:
   - Price is positive and reasonable (not $0.01 for a laptop)
@@ -322,11 +322,11 @@ Total: ~108M crawls/day = ~1,250 crawls/sec
 
 Scraper fleet:
   200 scraper workers (Kubernetes pods)
-  Each worker: headless Chromium (Playwright) + residential proxy
+  Each worker: headless Chromium (Playwright) ┼ residential proxy
   Rate limit: 1 request/sec/worker per retailer domain
   
   Anti-detection measures:
-  - Rotate residential IPs (pool of 10K+ IPs)
+  - Rotate residential IPs (pool of 10K┼ IPs)
   - Randomize User-Agent, viewport, timezone, language headers
   - Add random delays (2-5 sec) between requests
   - Execute JavaScript (for SPAs that render prices client-side)
@@ -338,11 +338,11 @@ Scraper fleet:
   - Track block rate (alert if > 5%)
   - Track price extraction accuracy (compare with known prices from APIs)
 
-Crawl scheduler (PostgreSQL + Redis):
+Crawl scheduler (PostgreSQL ┼ Redis):
   crawl_queue table: { product_id, retailer_id, next_crawl_at, priority, last_status }
   Worker polls: SELECT product_id, url FROM crawl_queue 
                 WHERE next_crawl_at <= NOW() ORDER BY priority DESC LIMIT 100
-  After crawl: UPDATE next_crawl_at = NOW() + interval based on tier
+  After crawl: UPDATE next_crawl_at = NOW() ┼ interval based on tier
 ```
 
 ### Edge Case: Price Manipulation Detection

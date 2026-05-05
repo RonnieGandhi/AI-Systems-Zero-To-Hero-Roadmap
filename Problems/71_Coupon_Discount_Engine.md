@@ -42,11 +42,11 @@
 ┌─────────────────────────────────────────────────────────────────────┐
 │                        SERVING PATH                                  │
 │                                                                      │
-│  Client (Checkout) --> API Gateway --> Coupon Service (stateless)    │
+│  Client (Checkout) ──> API Gateway ──> Coupon Service (stateless)    │
 │                                            |                         │
-│           +--------------------------------+------------------+      │
+│           ┌────────────────────────────────┴──────────────────┐      │
 │           |                |                |                 |      │
-│   +-------v------+ +------v-------+ +------v------+ +-------v----+ │
+│   ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────v────┐ │
 │   | Rule Engine  | | Redis        | | PostgreSQL  | | User       | │
 │   | (in-process, | | (usage       | | (coupon     | | Segment    | │
 │   |  evaluate    | |  counters,   | |  definitions| | Service    | │
@@ -54,17 +54,17 @@
 │   |  against     | |  limits,     | |  history)   | |  membership| │
 │   |  cart JSON)  | |  coupon      | |             | |  first-time| │
 │   |              | |  cache)      | |             | |  buyer)    | │
-│   +--------------+ +--------------+ +------+------+ +------------+ │
+│   └──────────────┘ └──────────────┘ └──────┬──────┘ └────────────┘ │
 │                                            |                         │
-│                                     +------v------+                  │
+│                                     ┌──────v──────┐                  │
 │                                     |    Kafka    |                  │
 │                                     | (coupon-    |                  │
 │                                     |  events)    |                  │
-│                                     +------+------+                  │
+│                                     └──────┬──────┘                  │
 │                                            |                         │
-│                          +-----------------+------------------+      │
+│                          ┌─────────────────┼──────────────────┐      │
 │                          |                 |                  |      │
-│                   +------v------+   +------v------+   +------v----+ │
+│                   ┌──────v──────┐   ┌──────v──────┐   ┌──────v────┐ │
 │                   | Analytics   |   | Fraud       |   | Auto-Apply| │
 │                   | Pipeline    |   | Detection   |   | Service   | │
 │                   | (ClickHouse:|   | (multi-acct |   | (evaluate | │
@@ -73,13 +73,13 @@
 │                   |  revenue    |   |  coupon     |   |  against  | │
 │                   |  impact,    |   |  aggregator |   |  cart at  | │
 │                   |  A/B test)  |   |  detection) |   |  page load| │
-│                   +-------------+   +-------------+   +-----------+ │
+│                   └─────────────┘   └─────────────┘   └───────────┘ │
 └──────────────────────────────────────────────────────────────────────┘
 
 ADMIN PATH:
-  Admin Dashboard --> Coupon Admin Service --> PostgreSQL (CRUD coupons)
-                                           --> Bulk Code Generator (async, Kafka)
-                                           --> Campaign Analytics (ClickHouse)
+  Admin Dashboard ──> Coupon Admin Service ──> PostgreSQL (CRUD coupons)
+                                           ──> Bulk Code Generator (async, Kafka)
+                                           ──> Campaign Analytics (ClickHouse)
 ```
 
 ### Component Deep Dive
@@ -131,19 +131,19 @@ Discount calculation:
 #### Stacking Rules — Which Coupons Combine?
 
 ```
-User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
+User applies two coupons: "SUMMER25" (25% off) ┼ "FREESHIP" (free shipping)
 
 Stacking policies:
   1. No stacking: only one coupon per order (simplest, Amazon's approach)
-  2. Category stacking: one coupon per category (percentage + shipping OK)
+  2. Category stacking: one coupon per category (percentage ┼ shipping OK)
   3. Full stacking: any coupons can combine (rare, complex)
 
 Implementation:
   Each coupon has: stackable = true/false, stack_group = "percentage" | "shipping" | "fixed"
   
   Rule: max one coupon per stack_group.
-  "SUMMER25" (stack_group: "percentage") + "FREESHIP" (stack_group: "shipping") -> OK
-  "SUMMER25" (percentage) + "FALL20" (percentage) -> REJECTED (same group)
+  "SUMMER25" (stack_group: "percentage") ┼ "FREESHIP" (stack_group: "shipping") -> OK
+  "SUMMER25" (percentage) ┼ "FALL20" (percentage) -> REJECTED (same group)
   
   Application order matters:
     Option A: Apply percentage THEN fixed: $100 - 25% = $75 - $10 = $65
@@ -247,11 +247,11 @@ user_coupon:{user_id}:{coupon_id} --> "1", TTL 86400
 ```
 Universal: "SAVE20" — anyone can use. Easy to share virally but hard to control.
 Unique per-user: "USR-A3F7K2" — generated per user. Prevents sharing.
-  Generate: prefix + random chars. Store: coupon_id -> user_id mapping.
+  Generate: prefix ┼ random chars. Store: coupon_id -> user_id mapping.
   Validate: check coupon belongs to requesting user.
 
 For campaigns: generate 100K unique codes -> distribute via email/SMS.
-Each code is single-use + tied to recipient. Prevents coupon aggregator sites.
+Each code is single-use ┼ tied to recipient. Prevents coupon aggregator sites.
 ```
 
 ### Auto-Apply Promotions — No Code Needed
@@ -266,7 +266,7 @@ These are applied automatically — user doesn't enter a code.
 Implementation:
   1. On cart page load / checkout initiation:
      Fetch all active auto-apply promotions from Redis cache:
-       auto_promos:{current_date} --> List of auto-apply coupon definitions
+       auto_promos:{current_date} ──> List of auto-apply coupon definitions
        TTL: 300 (refreshed from PostgreSQL)
   
   2. Evaluate each promotion against current cart:
@@ -281,7 +281,7 @@ Implementation:
   4. Show on cart page: "Promotion applied: $15 off orders over $100 ✓"
      User sees discount without doing anything.
 
-Edge case: auto-promo + manual coupon
+Edge case: auto-promo ┼ manual coupon
   Policy options:
   a. Manual coupon replaces auto-promo (user chose this coupon specifically)
   b. Both stack (more customer-friendly)

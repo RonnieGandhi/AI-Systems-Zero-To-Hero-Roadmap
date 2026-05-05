@@ -413,3 +413,123 @@ Attribution chain:
   Value: Publishers pay for this insight → monetization opportunity
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Exact Count vs Approximate Count at Scale
+
+```
+Counting shares exactly at extreme scale (billions of events/day):
+
+Exact Count with Redis INCR:
+  INCR shares:article:12345
+  - O(1), atomic, sub-millisecond
+  - Works well up to ~1M unique articles
+  - Memory: each key ~70 bytes → 1M articles = ~70MB (fine)
+  - Problem: 10M+ trending candidates → Redis memory pressure
+  - Problem: hot articles get millions of INCR calls → hot key problem
+    Solution: local counter aggregation + periodic flush to Redis (batching)
+
+Approximate Count with Count-Min Sketch:
+  - Probabilistic structure: fixed memory regardless of cardinality
+  - 4 hash functions × 1000 counters = ~32KB per sketch
+  - Answers "estimate count of key X" with configurable error bound
+  - Error: ε = 2/width (e.g., width=1000 → ε = 0.2%)
+  - No false negatives; may overcount (never undercount)
+  
+  Trade-off table:
+    Approach           Memory      Accuracy    Latency     Supports delete?
+    ──────────────────────────────────────────────────────────────────────
+    Redis INCR         O(keys)     Exact       1ms         Yes (DECR)
+    Count-Min Sketch   O(1) fixed  ~0.1-1%     Sub-ms      No
+    HyperLogLog        12KB        ~0.81%      Sub-ms      No (cardinality only)
+
+When approximate is acceptable:
+  - Trending articles (rank order matters more than exact count)
+  - Display share count on article ("1.2M shares" vs "1,203,847")
+  - A/B test metrics where statistical significance is already inexact
+
+When exact count is required:
+  - Billing (charged per share event)
+  - Legal/compliance audit trails
+  - Exact leaderboard with tie-breaking
+```
+
+### 9.2 Time Window Trade-offs: Trending Now vs Trending Today
+
+```
+"Trending" requires a time dimension — which window you choose changes behavior dramatically.
+
+Fixed tumbling window (e.g., top articles in last 1 hour):
+  Problem: cliff effect — article shared 59 minutes ago drops off suddenly at T+1h
+  Metric: shares in window [T-3600, T]
+  Implementation: Redis sorted set, expire events using ZREMRANGEBYSCORE
+
+Sliding window (e.g., rolling last 1 hour):
+  Smoother — no cliff. More computationally expensive.
+  Implementation options:
+    Option A: Store each share event with timestamp → ZRANGEBYSCORE to count in window
+      Cost: O(events in window) per query; memory grows linearly with event volume
+    Option B: Minute-bucket counters → sum last 60 buckets
+      shares:article:12345:bucket:minute:1234   → 47
+      shares:article:12345:bucket:minute:1235   → 93
+      Query: SUM of last 60 minute buckets → approximate sliding window
+      Cost: O(60) per query, O(articles × 60) memory
+
+Exponential decay scoring (Twitter/Reddit approach):
+  score = shares × e^(-λ × age_in_hours)
+  λ = ln(2) / half_life_hours
+  
+  With half_life = 4 hours: article from 4 hours ago worth half a fresh article
+  
+  Advantages:
+    - No hard cliff (gradual relevance decay)
+    - Single score per article (not a time window)
+    - Naturally handles viral bursts: high score when fresh, fades automatically
+  
+  Implementation: periodic batch job (every 5 min) recomputes decay scores
+    → update Redis sorted set
+    → avoids per-event score recalculation
+
+Recommended hybrid:
+  Real-time: Redis INCR in 1-minute buckets for last 24 hours
+  Batch: Spark/Flink hourly job computes decay-weighted score for display
+  Serve: Redis sorted set ZREVRANGE for top-K query
+```
+
+### 9.3 Deduplication of Share Events: Browser Retries and Bot Traffic
+
+```
+Problem: A single user clicking "share" may generate multiple events:
+  - Double-click → 2 frontend events
+  - Browser retry on slow network → duplicate POST
+  - Crawler/bot → fake share events inflate counts
+
+Client-side deduplication:
+  - Frontend generates share_event_id = UUID on first click
+  - Disable share button after click (debounce 2s)
+  - Retry with SAME share_event_id (idempotency key)
+  - Server: INSERT INTO share_events (id) ON CONFLICT DO NOTHING
+  - Dedup window: 24 hours (Redis SET share:uuid EX 86400)
+
+Bot detection signals:
+  1. Rate limiting: > 50 shares/min from same IP → reject
+  2. User agent: known bot user agents → reject
+  3. Behavioral: no prior page view event → suspicious
+  4. Account age: newly created account + high share volume → flag
+  5. Velocity: same article shared by same user 10x in 1 min → dedup
+
+Server-side dedup for at-least-once pipelines:
+  Kafka consumer may re-process events on restart.
+  share_events table with UNIQUE(user_id, article_id, share_window)
+    where share_window = floor(timestamp / 300) * 300 (5-min dedup bucket)
+  Same user sharing same article twice in 5 minutes = counted as 1
+
+Impact of not deduplicating:
+  - Trending list polluted by bots → real viral content buried
+  - Artificially inflated share counts → publisher trust issues
+  - Recommendation system poisoned by fake signals
+  Rule of thumb: expect 5-15% of raw share events to be duplicates or bot traffic
+```
+

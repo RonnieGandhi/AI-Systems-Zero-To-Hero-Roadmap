@@ -1362,3 +1362,138 @@ Exactly-once end-to-end requires ALL THREE:
 Most teams choose at-least-once + idempotent consumer (simpler, nearly as safe)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Kafka vs RabbitMQ vs Pulsar: Choosing the Right Broker
+
+```
+Dimension          Kafka                   RabbitMQ                Apache Pulsar
+─────────────────────────────────────────────────────────────────────────────────
+Storage model      Immutable log           Queue (delete on ACK)   Tiered (BookKeeper)
+                   (retention-based)                               + infinite retention
+
+Consumer model     Pull (consumer tracks   Push (broker tracks      Pull + push hybrid
+                   offset)                 delivery state)          (cursor-per-consumer)
+
+Message ordering   Per partition           Per queue               Per partition (topic)
+
+Replay             ✅ Yes (seek to offset)  ❌ No (deleted on ACK)  ✅ Yes (cursor reset)
+
+Multi-tenancy      Namespace isolation     Virtual hosts           First-class namespaces
+                   (manual)                                        + tenant quotas
+
+Geo-replication    MirrorMaker2 (external) Shovel/Federation       Built-in (native)
+                   (operational burden)    (complex setup)
+
+Throughput         Very high               Medium                  High
+                   (millions/sec/broker)   (10s of K/sec)
+
+Latency            Low (5-15ms P99)        Very low (1-5ms P99)    Low (5-15ms P99)
+
+Use Kafka when:
+  - Need event log with replay (audit, CDC, event sourcing)
+  - High throughput (10K-1M msg/sec)
+  - Consumer controls its own pace (batch processing)
+  - Multiple independent consumers reading same events
+
+Use RabbitMQ when:
+  - Task queue semantics (each job processed by exactly one worker)
+  - Complex routing (exchanges: direct, fanout, topic, headers)
+  - Low latency is critical (1-3ms)
+  - Small payload, no replay needed
+
+Use Pulsar when:
+  - Multi-tenant SaaS platform (tenant isolation is hard in Kafka)
+  - Need geo-replication out of the box
+  - Want infinite retention without operational pain of MirrorMaker
+```
+
+### 9.2 Consumer Group Rebalancing: The Throughput Killer
+
+```
+Kafka Consumer Group rebalance: triggered when
+  - New consumer joins
+  - Consumer crashes or leaves
+  - Topic partition count changes
+  - Consumer poll() not called within max.poll.interval.ms
+
+During rebalance: ALL consumers in the group STOP processing
+  - "Stop the world" for the entire consumer group
+  - Duration: 5-30 seconds typical (depends on assignment strategy)
+  - Impact: processing lag spikes, latency SLA violations
+
+Rebalance strategies:
+
+Eager (default — RangeAssignor, RoundRobinAssignor):
+  1. All consumers revoke ALL partitions
+  2. All consumers rejoin and get new assignment
+  - Cost: full processing stop during rebalance
+  - Simple, correct
+
+Cooperative/Incremental (CooperativeStickyAssignor):
+  1. Only partitions that NEED to move are revoked
+  2. Only affected consumers pause briefly
+  3. Other consumers continue processing uninterrupted
+  - Cost: 2-round protocol (slightly more complex)
+  - Benefit: minimal disruption; production recommendation
+
+Static Membership (group.instance.id):
+  - Consumer has fixed identity (e.g., hostname)
+  - On restart within session.timeout.ms: no rebalance triggered
+  - Broker knows this pod will come back within N seconds
+  - Use for: Kubernetes pods with predictable restart times
+
+Best practices:
+  - Use CooperativeStickyAssignor for new deployments
+  - Set max.poll.interval.ms > longest possible processing time
+  - Set session.timeout.ms = 30s (not too low → false disconnects)
+  - Use static membership for stateful consumers with local RocksDB state
+    (avoids re-fetching state from remote store after rebalance)
+```
+
+### 9.3 Message Ordering Guarantees: Per-Partition vs Global
+
+```
+Kafka guarantees ordering WITHIN a partition, not across partitions.
+
+Global ordering (one partition):
+  - All messages totally ordered
+  - Only ONE consumer can read at a time → no parallelism
+  - Throughput limited to one partition's bandwidth (~100MB/s)
+  - Use only when business requires strict global order (rare)
+
+Per-key ordering (partition by key):
+  - All messages with same key → same partition → same consumer
+  - Different keys processed in parallel (different partitions)
+  - Pattern: partition by user_id → all user A events in order
+  
+  kafka.send(ProducerRecord("orders", user_id, order_event))
+  
+  Consumer: processes user A's events in order;
+            processes user B's events in order;
+            user A and B processed concurrently (different partitions)
+
+Ordering guarantees can break when:
+  1. Producer retries without idempotence:
+     Send msg 1 → network error → retry → msg 2 already arrived
+     Result: [msg2, msg1] out of order
+     Fix: enable.idempotence=true (Kafka tracks sequence numbers)
+  
+  2. Multiple producers write to same partition:
+     Producer A: event at T=1
+     Producer B: event at T=0 (arrives at broker at T=2 due to delay)
+     Result: out of order in log
+     Fix: single writer per partition key, or use event timestamps + re-sort at consumer
+  
+  3. Consumer processes partition concurrently (thread pool per message):
+     Messages 1,2,3 given to thread pool → thread 3 finishes before thread 1
+     Fix: process synchronously within partition, OR accept out-of-order with idempotent consumer
+
+Compacted topics (special case):
+  Only last value per key is retained (old messages deleted by log compactor)
+  Use for: snapshots, current state (e.g., latest user address)
+  Ordering: last write wins per key; cross-key ordering not meaningful
+```
+

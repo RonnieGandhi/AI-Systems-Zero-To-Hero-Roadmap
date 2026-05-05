@@ -499,3 +499,119 @@ Backend aggregates in ClickHouse:
   - Historical analysis: 95th percentile quality by region
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### P2P (Mesh) vs SFU vs MCU — Media Routing Architecture
+
+```
+Architecture 1: Peer-to-Peer (Mesh) — Used for 1:1 calls
+  Each participant connects directly to every other participant
+  N participants → N×(N-1)/2 peer connections
+  
+  ✓ Zero server media cost (all computation on clients)
+  ✓ True E2E encryption (data never touches server)
+  ✗ Upload bandwidth per client: N-1 streams × 1.5 Mbps each
+    5 participants: 4 × 1.5 = 6 Mbps upload per client → exceeds mobile limits
+  ✗ Fails at > 4-5 participants (bandwidth explosion)
+  
+  Use for: 1:1 calls, small 2-3 person calls
+
+Architecture 2: SFU (Selective Forwarding Unit) — Zoom, Google Meet ⭐
+  Each client sends ONE stream to SFU server
+  SFU forwards selectively: active speaker's video to all others
+  
+  Client upload: 1 stream (1.5 Mbps) — constant regardless of participant count
+  Client download: N-1 streams (still scales with participants, but controlled)
+  Server: just forwards packets, NO decoding/encoding
+  
+  ✓ Client upload is fixed (1× regardless of N)
+  ✓ Server is cheap (no transcoding, just forwarding)
+  ✓ Near-realtime (< 150ms glass-to-glass)
+  ✗ Client download still scales with N (at 100 participants → 99 streams)
+  ✗ Simulcast needed: client sends 3 resolutions → SFU chooses right one per recipient
+  
+  Use for: 2-1000 participants with acceptable client hardware
+
+Architecture 3: MCU (Multipoint Control Unit) — Legacy, WebEx-era
+  Server decodes ALL streams, composites into single grid video, re-encodes, sends ONE stream to each client
+  
+  ✓ Client download = ONE stream regardless of N → works on weak devices
+  ✓ Works for dial-in phone participants (server mixes audio)
+  ✗ Server compute: N decoders + compositor + N encoders per meeting → EXPENSIVE
+    100-participant meeting: 100 decoders + 100 encoders on server
+  ✗ Transcoding adds 500-1000ms latency
+  ✗ Any quality loss in composition is permanent
+  
+  Use for: PSTN (phone) integration, weak-client meetings (old hardware)
+
+Zoom's hybrid:
+  < 25 participants: SFU (high quality, low latency)
+  > 25 participants: MCU for compositing to standard gallery view
+  Large webinars: MCU for panelists, SFU for attendees (receive composite)
+```
+
+### UDP vs TCP for Media Transport
+
+```
+Why UDP and not TCP for video/audio?
+
+TCP guarantees:
+  - Ordered delivery
+  - Retransmission until acknowledged
+  
+  Problem for real-time video:
+    Packet lost at T=0: TCP retransmits → delivery delayed 100-300ms (1-2 RTTs)
+    By the time retransmitted packet arrives → it's too old to play
+    TCP then BLOCKS the next packets behind the retransmission
+    Result: audio/video FREEZES for 100-300ms → horrible experience
+    
+UDP with custom loss handling:
+  Packet lost? Forward Error Correction (FEC) or just skip it!
+  Video: a lost packet → one macroblock corrupted for 1 frame → barely noticeable
+  Audio: lost 20ms packet → PLC (Packet Loss Concealment) fills in → inaudible
+  
+  Opus codec (used by WebRTC):
+    Built-in FEC: 10% redundancy added to each packet
+    If previous packet lost → current packet contains enough to reconstruct
+    15% packet loss → audio quality degrades gracefully (not silence)
+
+  QUIC (HTTP/3):
+    UDP-based but with selective reliability
+    Can mark some streams as reliable (signaling) and unreliable (media)
+    Netflix/Google exploring QUIC for WebRTC transport in 2024-2026
+
+Rule: use UDP with application-level FEC and PLC for media
+      Use TCP/QUIC for signaling (must be reliable)
+```
+
+### Simulcast: Serving All Clients at Their Optimal Quality
+
+```
+Problem: In a 10-person meeting, some participants have fast WiFi (720p capable),
+  others are on 3G (360p only). SFU needs to serve different qualities.
+
+Solution: Simulcast
+  Each sender encodes the SAME video at 3 resolutions simultaneously:
+    Layer 0: 180p, 200 Kbps (for poor networks)
+    Layer 1: 360p, 500 Kbps (for average networks)
+    Layer 2: 720p, 1.5 Mbps (for good networks)
+  
+  SFU receives all 3 layers from sender
+  For each recipient, SFU forwards only the appropriate layer:
+    Bandwidth available estimation: SFU monitors receiver's RTCP feedback
+    If receiver reports packet loss > 5% → downgrade to lower layer
+    If receiver reports good connection for 10s → try upgrading layer
+  
+  Cost: Sender uploads 3× more: 0.2 + 0.5 + 1.5 = 2.2 Mbps vs 1.5 Mbps
+  Benefit: Each receiver gets optimal quality for their network
+  
+  SVC (Scalable Video Coding) as alternative to simulcast:
+    Single bitstream with embedded layers (base + enhancement layers)
+    ✓ One upload stream (bandwidth savings vs simulcast)
+    ✗ More complex codec, higher CPU usage for encoding
+    ✓ VP9/AV1 support SVC natively → adopted by Google Meet
+    Zoom still uses simulcast (H.264 compatibility)
+```
+

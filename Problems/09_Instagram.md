@@ -476,3 +476,120 @@ Solution: Two-phase publishing
   Fan-out never triggers for "processing" posts → followers never see broken images.
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Fan-Out on Write vs Fan-Out on Read for Feed Generation
+
+```
+Instagram's core design decision: how to deliver posts to followers' feeds?
+
+Fan-Out on Write (push model):
+  When Alice posts → immediately write Alice's post_id to every follower's feed cache
+  
+  ✓ Feed reads are O(1): just read pre-populated feed list
+  ✓ Consistent feed across devices (pre-computed, same order)
+  ✗ Write amplification: Alice has 100M followers → 100M Redis writes per post
+  ✗ Celebrities cause thundering herd on write path
+  ✗ Wasted work: most followers won't see the post in their next session
+
+Fan-Out on Read (pull model):
+  When Bob opens his feed → fetch latest posts from all 500 users he follows
+  
+  ✓ No write amplification
+  ✓ Always fresh (no stale cached feed)
+  ✗ Read fan-out: 500 followees × DB query per = 500 queries per feed load
+  ✗ Latency: N queries serialized or N parallel with fan-out overhead
+
+Instagram's Hybrid Approach ⭐:
+  Regular users (< 50K followers): Fan-out on WRITE
+    Post → async worker → write post_id to Redis feed:{follower_id} for each follower
+    Each follower's feed is a sorted set of post_ids
+    Cost: manageable for typical users (200-1000 followers)
+    
+  Celebrities (> 50K followers): Fan-out on READ
+    Don't pre-compute their posts in follower feeds
+    On feed request: fetch 500 posts from each followed celebrity (pull)
+    
+  Feed assembly on read:
+    pre_computed_feed = Redis: feed:{user_id} (from regular users)
+    celebrity_posts = merge(query latest 50 posts from each followed celeb)
+    final_feed = merge_sorted(pre_computed_feed, celebrity_posts)
+              → ML rank → return top 50
+
+  This is called the "Hybrid Fan-out" and is used by Instagram, Twitter, and Facebook.
+```
+
+### Photo Storage Optimization: CDN Tiering and Image Compression
+
+```
+Instagram serves 100B+ photos/day across multiple resolutions.
+Storage and CDN bandwidth are the largest cost drivers.
+
+Resolution variants stored per photo:
+  thumbnail: 150×150 (for feed grid, 2-3 KB)
+  low_res: 480×480 (feed display on mobile, 20-40 KB)
+  standard: 1080×1080 (full view, 100-200 KB)
+  original: as uploaded (up to 10 MB, never served directly)
+
+Storage tiers:
+  Hot (CDN edge): thumbnails + low_res for recent posts (last 30 days)
+    → ~80% of serves come from recent content
+    Cost: higher per GB but zero origin load
+    
+  Warm (S3 Standard): standard + all sizes for 30-180 day old posts
+    → Served via CDN on demand, cached on first access
+    
+  Cold (S3 Glacier): original files + all sizes for > 180 days old
+    → Retrieved on-demand with 1-12 hour delay (acceptable for old content)
+    → 70% cheaper than S3 Standard per GB
+
+Compression strategy:
+  JPEG → WebP: 30-40% smaller at same visual quality
+  Lossy compression: quality=85 for thumbnails, quality=92 for standard
+  Progressive JPEG: browser shows low-quality preview while downloading
+  Result: 40% reduction in CDN egress cost
+
+CDN cache hit rate: ~95% for thumbnails, ~80% for standard resolution
+  (recently uploaded photos by celebrities get >1B serves from CDN, zero S3 cost)
+```
+
+### Explore Page: Content Discovery via Graph Signals
+
+```
+Instagram Explore shows content from people you DON'T follow.
+Goal: maximize engagement while introducing users to new creators.
+
+Signal types:
+  
+  1. Interest graph (most important):
+     Cluster users by engagement patterns
+     "Users like Alice (who likes dog photos) also engage with these accounts"
+     Graph-based clustering → interest communities
+     
+  2. Content understanding:
+     Computer vision: classify photo content (food, fashion, travel, etc.)
+     Match user's historically engaged categories
+     
+  3. Social graph proximity:
+     Posts liked by people I follow → second-degree signal
+     "12 people you follow saved this post" → strong interest signal
+     
+  4. Trending:
+     Posts with unusually high engagement velocity in past 1 hour
+     ZADD trending:explore post_id {velocity_score}
+     
+Candidate generation → ranking pipeline:
+  1. Retrieve ~10K candidates from interest graph + social graph + trending
+  2. ML ranking model (same as feed): predict P(like), P(save), P(follow)
+  3. Diversity enforcement: max 1 post per creator in top 50
+  4. Safety filter: verified brand-safe content only for non-personalized positions
+  5. Novelty boost: content user hasn't seen before gets a slight rank boost
+  
+Key difference from Feed:
+  Feed: optimize for engagement with KNOWN creators (satisfaction)
+  Explore: optimize for engagement + creator DISCOVERY (growth)
+  Explore uses slightly higher novelty weight to surface new creators
+```
+

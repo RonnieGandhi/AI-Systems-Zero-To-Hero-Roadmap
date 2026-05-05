@@ -383,3 +383,140 @@ Serving: Return pre-computed embedding as part of feature vector
   → Embedding recomputed daily in batch
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Online Store: Redis vs DynamoDB vs Aerospike
+
+```
+Feature stores serve features in real-time for online inference.
+The online store must be < 10 ms p99 for production ML.
+
+Redis (most common choice):
+  ✓ Sub-millisecond latency (memory-only, < 0.5ms p99)
+  ✓ Flexible data types (Hash, String, List)
+  ✓ TTL natively (features expire automatically)
+  ✓ Simple serialization: HSET user:123 age 25 city "NYC"
+  ✗ Memory-only: 10M users × 50 features × 50B = 25 GB RAM
+    At $5/GB for Redis → $125/month per 10M users
+  ✗ Persistence via RDB/AOF (adds I/O overhead)
+  
+  Best for: < 100M active users, features fit in RAM budget
+
+DynamoDB (AWS managed):
+  ✓ Auto-scaling (pay for capacity you use)
+  ✓ Single-digit millisecond latency at scale
+  ✓ DynamoDB DAX cache (adds in-memory caching layer → < 1ms with DAX)
+  ✓ Zero operational overhead (managed)
+  ✗ Latency: 5-10ms without DAX (not fast enough for low-latency inference)
+  ✗ With DAX: still cache misses → cold paths are slow
+  ✗ Cost at 1B features: $1-5K/month (expensive at hyperscale)
+  
+  Best for: AWS ecosystem, medium scale, tolerate 5ms p99
+
+Aerospike (Uber, Criteo, Twitter):
+  ✓ NVMe SSD-optimized: stores data on SSD but achieves < 1ms latency
+    SSD reads: 100µs (NVMe) vs RAM reads: < 100ns
+    With Aerospike's "Hybrid Memory" architecture: indexes in RAM, data on SSD
+  ✓ 10-100× cheaper than Redis for same data volume (SSD vs RAM)
+  ✓ Designed for feature store workloads (built for ad-tech)
+  ✗ More complex to operate than Redis
+  ✗ Less ecosystem support
+  
+  Best for: 1B+ entities where RAM is too expensive, need < 1ms reads
+
+Decision matrix:
+  Small-medium (< 100M users): Redis
+  Medium (100M-1B users, AWS): DynamoDB + DAX
+  Large (1B+ users, cost-sensitive): Aerospike
+  Very large (hyperscale, Uber/Twitter): Custom Aerospike clusters
+```
+
+### Feature Freshness: Batch vs Streaming vs On-Demand Computation
+
+```
+Features need to be "fresh" — reflect recent user behavior.
+
+Batch (Spark, daily/hourly):
+  user_age_bucket: computed daily (doesn't change often)
+  user_avg_purchase_value_30d: recomputed daily
+  
+  ✓ Cheap: recompute all features once per hour/day
+  ✗ Stale: feature value may be 24 hours old
+  ✗ Not suitable for fast-changing signals ("user clicked ad 5 seconds ago")
+  
+  Storage: write to offline store (S3 Parquet), sync to online store (Redis)
+  Latency: write to Redis every 1-24 hours
+
+Streaming (Flink, near real-time):
+  user_clicks_last_5min: updated every event
+  user_cart_total: updated on every add-to-cart
+  
+  ✓ Fresh (seconds latency)
+  ✓ Captures recency signals critical for CTR prediction
+  ✗ More infrastructure (Flink cluster, complex state management)
+  ✗ Higher cost (continuous processing vs batch)
+  
+  Storage: Flink processes Kafka events → HSET user:{id} clicks_5min {count}
+  Latency: 2-10 seconds from event to feature in Redis
+
+On-demand (at inference time):
+  "Does this user follow the seller of this product?"
+  
+  ✓ Always fresh (computed at request time)
+  ✗ Adds latency to inference pipeline (extra DB query per request)
+  ✗ Must be fast (< 1ms) to not violate latency SLA
+  
+  Use sparingly: only for features that can't be pre-computed (relationship checks)
+
+Feature prioritization by freshness requirement:
+  - User's historical purchase categories (weekly batch)
+  - User's average order value last 30 days (daily batch)
+  - User's recent search queries (5-minute streaming)
+  - User's current cart contents (on-demand, < 100ms)
+  - User's last click timestamp (streaming, < 30 seconds)
+```
+
+### Training-Serving Skew: The Silent Killer of ML Models
+
+```
+Training-serving skew = features computed differently in training vs serving
+  → Model sees different inputs in production vs training
+  → Accuracy degrades silently; nobody knows why
+
+Common causes:
+
+1. Different code paths:
+   Training: SQL in Spark
+     SELECT AVG(purchase_amount) FROM orders WHERE user_id = ? AND date >= now() - 30d
+   Serving: Python application code
+     sum(recent_orders) / len(recent_orders)  ← WRONG: uses different time window
+   
+   Fix: Feature Store shares ONE feature definition
+     Both training and serving call: get_feature("user_avg_purchase_30d", user_id)
+     Same code → same value
+
+2. Timestamp handling:
+   Training: uses order creation time
+   Serving: uses current time
+   For time-series features → MUST use same reference point
+   Fix: point-in-time joins (as-of join on timestamp)
+
+3. Missing value handling:
+   Training: NaN → fill with 0
+   Serving: missing key → return None (not 0)
+   Fix: feature store enforces consistent default values
+
+4. Type mismatches:
+   Training: integer feature [1, 2, 3]
+   Serving: string feature ["1", "2", "3"] (JSON serialization)
+   Fix: feature store enforces schema with type validation
+
+Monitoring for skew:
+  Log feature values at serving time → compare distribution to training data
+  Statistical test: Kolmogorov-Smirnov test (KS test) between training and serving distributions
+  Alert: if feature distribution shifts significantly → potential skew
+  ClickHouse: store serving-time feature values for post-hoc analysis
+```
+

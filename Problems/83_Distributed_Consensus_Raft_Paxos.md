@@ -477,3 +477,110 @@ Challenge:
     → Coalesced heartbeats (one message carries heartbeats for all groups)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Raft Leader Election Trade-offs: Availability vs Consistency
+
+```
+Core Raft invariant: only ONE leader at a time, and leader has ALL committed entries.
+
+Election timeout tuning:
+  Too short (e.g., 50ms):
+    ✓ Fast leader re-election on failure → high availability
+    ✗ Network hiccup causes false elections → healthy leader gets deposed
+    ✗ Split votes more likely → wasted elections, temporary unavailability
+  
+  Too long (e.g., 5 seconds):
+    ✓ Stable leadership, no false elections
+    ✗ Leader fails → 5s unavailability for writes
+  
+  Typical sweet spot: 150-300ms election timeout with 50-100ms heartbeat interval
+    Heartbeat: 50ms (ensure followers know leader is alive)
+    Election timeout: randomized [150ms, 300ms] (prevents split votes)
+
+The "unavailability window" on leader failure:
+  Worst case: follower just reset its election timer before leader failed
+    → Wait up to 300ms before starting election
+    → Election runs for another 200ms
+    → 500ms total unavailability for writes
+  
+  Accepted trade-off: 500ms write unavailability on leader failure
+  vs: the alternative (allowing multiple leaders) → data corruption/loss
+
+Pre-vote optimization (used by etcd):
+  Before starting election, node sends "PreVote" to check if it would win
+  Only starts actual election (incrementing term) if likely to win
+  ✓ Prevents partitioned nodes from disrupting cluster on rejoin
+  ✗ One extra round-trip before election (adds 1 RTT to election time)
+```
+
+### When Consensus is NOT Needed: Replicated State Machines vs Simple Replication
+
+```
+Common mistake: using Raft/Paxos when you don't need strong consistency.
+
+Use cases that DO need consensus (Raft/Paxos):
+  - Distributed lock (exactly one owner at a time)
+  - Leader election
+  - Distributed counter (atomic increment across nodes)
+  - Configuration store (single authoritative config)
+  - Distributed transactions (coordinator needs single write point)
+  - Any "exactly once" guarantee across nodes
+
+Use cases that DON'T need consensus:
+  - Read-heavy data (user profiles, product catalog): simple primary+replica replication
+  - Best-effort counters (like counts, view counts): Redis INCR, no consensus
+  - Event logs (Kafka): partition leader with ISR, not full consensus
+  - Caches: Redis cluster with async replication, no consensus
+  - Search indexes: Elasticsearch with async replication
+
+Why avoid unnecessary consensus?
+  Consensus writes require majority quorum acknowledgment
+  At RF=3: write must be acknowledged by 2/3 nodes
+  Added latency: ~2-3ms (local write + replication + ack)
+  vs simple primary: ~0.5ms (local write + async replicate)
+  Throughput: consensus ~50K writes/sec (single leader), primary ~200K writes/sec
+
+Rule: use consensus for metadata/coordination; use primary replication for data.
+  etcd (Raft): stores cluster config (small, critical)
+  Kafka: stores messages (large, throughput-sensitive) → partition leader, not Raft
+```
+
+### Linearizability vs Sequential vs Eventual Consistency
+
+```
+Linearizability (strongest — what Raft provides):
+  Every operation appears to take effect instantaneously at some point
+  between its invocation and response.
+  
+  Example: write(x=1) returns → any subsequent read ANYWHERE returns x=1
+  Cost: all reads must go through leader (or verify with majority)
+  
+Sequential consistency:
+  Operations appear in a sequence consistent with each program order,
+  but the sequence doesn't have to map to real time.
+  
+  Example: write(x=1) on node A might not be visible on node B immediately,
+  but B's reads will see writes in the order they happened
+  
+Eventual consistency (weakest):
+  Eventually all nodes converge to the same value.
+  No guarantees on when. Intermediate reads can see stale values.
+  
+  Example: DynamoDB default, Cassandra CL=ONE
+
+For distributed consensus systems:
+  Raft provides LINEARIZABLE reads through the leader
+  
+  Optimization: "Lease-based reads"
+    Leader holds a time-limited lease (≈ election timeout)
+    During lease: leader can respond to reads without consulting followers
+    Lease expires? Leader must renew by round-trip to majority before reading
+    
+    ✓ Read throughput scales with number of followers (lease reads are local)
+    ✗ Clock skew can cause stale reads if clocks drift > lease duration
+    → Use monotonic clocks + conservative lease timing
+```
+

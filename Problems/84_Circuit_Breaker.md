@@ -475,3 +475,133 @@ Internal microservice:
    - Assert metrics emitted correctly
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Circuit Breaker vs Bulkhead vs Rate Limiter vs Timeout — When to Use What
+
+```
+These four resilience patterns are often confused. They solve different problems:
+
+Timeout:
+  Problem: downstream service hangs → caller threads pile up waiting forever
+  Solution: Set max wait time (e.g., 500ms); fail fast after timeout
+  When: ALWAYS. Every network call must have a timeout. No exceptions.
+  Code: httpclient.timeout = 500ms
+  
+Retry:
+  Problem: transient failures (packet loss, momentary overload)
+  Solution: Retry failed calls with exponential backoff + jitter
+  When: Idempotent operations where transient failure is expected
+  Caution: DON'T retry on 4xx (client errors), only 5xx/network errors
+  
+Circuit Breaker:
+  Problem: downstream is consistently failing → every call wastes resources
+  Solution: Trip the breaker → fast fail all calls for 30-60s → probe recovery
+  When: Service-to-service calls where partial outages are expected
+  Threshold: typically 50% failure rate over last 10 requests
+  
+Bulkhead:
+  Problem: one slow dependency exhausts thread pool → cascading failure
+  Solution: Separate thread pools per dependency; failure in pool A doesn't affect pool B
+  When: Multiple dependencies in one service; want failure isolation
+  Pattern: Semaphore (limit concurrent calls per dependency)
+  
+Rate Limiter:
+  Problem: caller sending too many requests → overloading the callee
+  Solution: Limit calls per second from this service to that dependency
+  When: Protecting your own service from overload, or when API has quotas
+
+Correct layering:
+  caller.callService(x) 
+    → rateLimit(3000/sec)           [prevent overload]
+    → circuitBreaker(50% threshold) [detect degradation]  
+    → bulkhead(50 threads max)      [isolate failures]
+    → timeout(500ms)                [prevent hanging]
+    → retry(3 times, backoff)       [handle transience]
+    → actualNetworkCall()
+```
+
+### Half-Open State: The Critical Recovery Mechanism
+
+```
+The Half-Open state is the most nuanced part of a circuit breaker.
+
+Without Half-Open (naive):
+  CLOSED → [threshold exceeded] → OPEN (forever?)
+  How does it ever recover? Never! Service fixed but CB stays open → revenue loss.
+
+With Half-Open:
+  OPEN → [wait_duration elapsed] → HALF-OPEN → [probe succeeds] → CLOSED
+                                              → [probe fails]    → OPEN (reset timer)
+
+Two approaches to Half-Open:
+
+Conservative (1 probe at a time):
+  On entering HALF-OPEN: allow only the FIRST incoming call through as probe
+  All other calls: fail fast (still open)
+  If probe succeeds → CLOSED
+  If probe fails → OPEN (wait again)
+  
+  ✓ Minimal risk: only 1 call to potentially-failing service
+  ✗ Slow recovery: if traffic is low, probe may take 30+ seconds to arrive
+
+Aggressive (sliding window probe):
+  On entering HALF-OPEN: allow a percentage of requests (e.g., 10%)
+  Track success rate of these probes
+  If success rate > threshold over last N probes → CLOSED
+  If failure rate > threshold → OPEN
+  
+  ✓ Faster recovery (continuous probing)
+  ✓ Statistical confidence in recovery
+  ✗ More requests to potentially-failing service during probe phase
+
+Resilience4j default: 1 request at a time in HALF-OPEN (conservative)
+Netflix Hystrix: configurable number of probes
+
+Best practice:
+  - Set wait_duration slightly longer than your P95 downstream latency
+    If downstream P95 = 2s, use wait_duration = 5-10s
+  - This ensures the issue had time to resolve before probing
+  - Too short: rapid open-close cycling (doesn't help)
+  - Too long: delayed recovery (unnecessary downtime)
+```
+
+### Circuit Breaker in Service Mesh vs Application Code
+
+```
+Two ways to implement circuit breakers:
+
+Option 1: Application code (Resilience4j, Hystrix, Polly)
+  Library embedded in your service code
+  
+  ✓ Fine-grained: CB per method, not per service
+  ✓ Can implement custom fallbacks in application logic
+  ✓ CB state visible to application (can conditionally change behavior)
+  ✗ Must implement in every service, every language
+  ✗ Code coupling (resilience logic mixed with business logic)
+
+Option 2: Service Mesh (Istio, Linkerd, Envoy)
+  Sidecar proxy handles CB logic transparently
+  Configured via YAML/API, not code
+  
+  ✓ Language-agnostic (any service gets CB automatically)
+  ✓ Centralized observability (all CB states visible in dashboard)
+  ✓ No code changes required
+  ✗ Coarser granularity (per service, not per endpoint)
+  ✗ Network-level only (doesn't know about application-level errors)
+  ✗ Adds latency: each call goes through sidecar proxy (~1ms overhead)
+  
+  Example Istio config:
+    outlierDetection:
+      consecutiveErrors: 5
+      interval: 1s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+
+Best practice: service mesh for basic CB + library for complex fallback logic
+  Istio handles: connection-level failures, basic HTTP error rate
+  Resilience4j handles: business logic exceptions, custom fallbacks
+```
+

@@ -466,3 +466,110 @@ Every senior engineer should be able to explain:
   - Exactly-once via idempotent consumers (not distributed transactions)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Log Mining (Debezium/WAL) vs Query Polling vs Dual Write
+
+```
+Three strategies to capture database changes — each with distinct trade-offs:
+
+Approach           Latency         DB Impact              Completeness
+─────────────────────────────────────────────────────────────────────────
+Log Mining         Milliseconds    Minimal (read-only)    100% — DELETEs,
+(Debezium/WAL)                     Replication slot lag   UPDATEs, INSERTs
+                                   risk if consumer stalls captured in order
+
+Query Polling      Seconds–min     Adds SELECT load        Misses DELETEs,
+(WHERE updated_at  (poll interval) on hot tables           misses rows updated
+ > last_seen)                                              twice within gap
+
+Dual Write         Milliseconds    App-side complexity     Inconsistent if app
+(App → DB + Kafka)                 Two network calls       crashes after DB
+                                                           write but before Kafka
+
+Replication Slot Risk (Postgres):
+  - Slot retains WAL segments until consumer ACKs them
+  - If Debezium consumer dies, WAL accumulates indefinitely
+  - Mitigation: monitor slot lag, alert at > 5 GB lag, set max_slot_wal_keep_size
+
+Outbox Pattern (safe dual-write):
+  Step 1: BEGIN TRANSACTION
+  Step 2: Write to business table AND outbox table in SAME transaction
+  Step 3: COMMIT — atomically
+  Step 4: CDC reads outbox via log mining → Kafka
+  Step 5: Consumer marks outbox row as processed
+  Result: Exactly-once event emission with no distributed transactions
+```
+
+### 9.2 Exactly-Once Delivery: When It Matters and How to Achieve It
+
+```
+At-Least-Once (default and easy):
+  - Kafka consumer tracks offset per partition
+  - On crash/restart: re-process from last committed offset
+  - Risk: duplicates in the sink if processing is not idempotent
+
+Making consumers idempotent (most practical approach):
+
+  Technique 1 — Natural idempotency:
+    Elasticsearch: doc ID = DB primary key → re-index = same doc, no duplicate
+    Redis: SET key value → re-set same key = last-write-wins (fine for cache)
+    SQL: INSERT ... ON CONFLICT DO UPDATE (upsert semantics)
+
+  Technique 2 — Dedup table:
+    processed_events(event_id VARCHAR PRIMARY KEY, processed_at TIMESTAMP)
+    Before processing: SELECT 1 FROM processed_events WHERE event_id = ?
+    If exists → skip. Else: process + INSERT into processed_events.
+    Wrap both in same DB transaction for atomicity.
+
+  Technique 3 — Kafka Transactions (read-process-write atomicity):
+    Kafka Streams / Connect support transactional producers
+    Atomic: consume from topic A + produce to topic B in single txn
+    Cost: ~10% throughput reduction, requires all brokers to be up
+
+When exactly-once is critical vs. optional:
+  Critical: financial ledger, inventory decrement, email sends
+  Optional: analytics counters, search index updates, cache warming
+```
+
+### 9.3 Schema Evolution in a Live CDC Pipeline
+
+```
+Challenge: ALTER TABLE runs in production while CDC pipeline is streaming.
+
+Example: Add column `discount_amount DECIMAL` to `orders`.
+
+Naive deploy sequence (DANGEROUS):
+  T=0: ALTER TABLE ADD COLUMN discount_amount
+  T=1: New app starts writing discount_amount
+  T=2: Consumers crash — schema mismatch!
+
+Safe multi-phase deployment:
+  Phase 1: ADD COLUMN nullable, no default (zero-downtime DDL in MySQL/PG)
+  Phase 2: Deploy consumer code that handles BOTH old schema (null) and new values
+  Phase 3: Deploy writers that populate discount_amount
+  Phase 4: After backfill, optionally add NOT NULL constraint
+
+Schema Registry (Confluent / AWS Glue):
+  - Avro or Protobuf schemas stored centrally per Kafka topic
+  - Schema compatibility modes:
+      BACKWARD: new reader can read old messages (safe: add optional field with default)
+      FORWARD:  old reader can read new messages (safe: add optional field)
+      FULL:     both directions satisfied simultaneously
+  - Consumer fetches schema ID from message header on each consume call
+
+Safe schema changes:
+  Add optional field with default         ✅
+  Rename field (with Avro alias)          ✅
+  Remove required field                   ❌
+  Change field type (int → string)        ❌
+  Add required field without default      ❌
+
+Dead Letter Queue for schema failures:
+  Any event that can't be parsed → DLQ topic
+  Never silently drop — schema mismatch = data loss
+  Ops team gets Slack alert + event stored for manual replay
+```
+

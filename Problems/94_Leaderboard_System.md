@@ -328,3 +328,128 @@ Only consider Fenwick Tree when:
   - Don't need top-K with user details (just rank number)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Leaderboard Reset and Archival: The Critical Operational Challenge
+
+```
+Problem: Weekly leaderboard must reset every Monday 00:00 UTC without:
+  1. Data loss (historical rankings must persist)
+  2. Race conditions (score updates during reset = lost in old or new period?)
+  3. Downtime (players can't stop playing during reset)
+
+Naive approach (WRONG):
+  At 00:00 Monday:
+    1. ZRANGEBYSCORE → snapshot top 10K to PostgreSQL  
+    2. DEL lb:weekly (deletes current leaderboard)
+    3. New week begins
+  
+  Race: score update arrives between step 1 and 2 → lost forever
+
+Correct approach: Key rotation with grace period ⭐
+  
+  Leaderboard key includes time bucket:
+    lb:weekly:2026-W11  (week 11 of 2026)
+    lb:weekly:2026-W12  (week 12 of 2026)
+  
+  At 00:00 Monday:
+    1. Update "current week" pointer: SET current_lb_week "2026-W12"
+    2. All NEW scores go to lb:weekly:2026-W12
+    3. Background job: snapshot lb:weekly:2026-W11 to PostgreSQL
+    4. After snapshot complete + verified: DEL lb:weekly:2026-W11
+    
+  Benefits:
+    ✓ No race: "current week" atomically switches with SET
+    ✓ Old data untouched until snapshot confirmed
+    ✓ In-flight score updates to old key go to old week (correct: they're for that week)
+    ✓ Historical data safely archived before deletion
+  
+  Implementation:
+    read_lb_key = "lb:weekly:" + GET("current_lb_week")
+    write_lb_key = "lb:weekly:" + current_week()  # same as read normally
+    On new week: SET current_lb_week {new_week} only after new lb key exists
+```
+
+### Multi-Game, Multi-Region Leaderboards at Scale
+
+```
+Game company: 100 games × 5 game modes × 5 time periods = 2,500 leaderboards
+  Each with up to 10M active players
+  Total Redis memory: 2,500 × 1.5 GB (avg 3M players) = 3.75 TB
+
+This won't fit in a single Redis cluster. How to shard?
+
+Option 1: Shard by leaderboard_id
+  Hash(leaderboard_id) → Redis cluster node
+  Each Redis node handles ~5-10% of leaderboards
+  
+  ✓ Simple consistent hashing
+  ✓ All operations for one leaderboard on same node → no cross-node ops
+  ✗ Hot leaderboards (the most popular game) all may end up on same shard
+  
+  Solution: Use random hash salt → evenly distribute even popular leaderboards
+
+Option 2: Separate Redis cluster per game
+  Game1 → Redis Cluster A (6 nodes)
+  Game2 → Redis Cluster B (6 nodes)
+  ...
+  
+  ✓ Complete isolation — game A's high load doesn't affect game B
+  ✓ Easy capacity planning per game
+  ✗ Many small clusters → higher operational overhead
+  ✗ Harder to share infrastructure for small/inactive games
+
+Option 3: Redis Cluster with slot assignment
+  2500 leaderboards mapped to 16384 Redis hash slots
+  Hot leaderboards → dedicated slot ranges on beefy nodes
+  Cold leaderboards → share nodes
+  
+  ✓ Fine-grained control
+  ✗ Requires manual slot management
+  ✗ Resharding when capacity changes
+
+Recommendation: Option 1 (shard by leaderboard_id) with warm/cold tiering:
+  Hot leaderboards (> 1M active players): dedicated Redis shard
+  Cold leaderboards (< 100K active players): shared Redis shard
+  Identify hot/cold via daily traffic analysis → reshard if needed
+```
+
+### Percentile Ranking at Extreme Scale (1B+ Players)
+
+```
+Problem: "Alice is in the top 0.01% of all 1 billion players"
+
+Approach 1: ZCARD + ZREVRANK
+  total = ZCARD lb:global
+  rank = ZREVRANK lb:global alice
+  percentile = (1 - rank / total) × 100
+  
+  ✓ Exact
+  ✗ 1B entries → ZCARD + ZREVRANK are O(1) but 15 GB memory for 1B player sorted set
+
+Approach 2: Score Histogram ⭐ (for massive scale)
+  Maintain 1000 score buckets:
+    bucket[i] = count of players with score in [i × max_score/1000, (i+1) × max_score/1000)
+  
+  "Alice's percentile" = (players with score > Alice's score) / total_players
+    = (sum of buckets above Alice's bucket) / total × 100
+  
+  Storage: 1000 × 8 bytes = 8 KB (trivial!)
+  Accuracy: ±0.1% (bucket resolution)
+  
+  Update: on score change → decrement old bucket, increment new bucket
+  Query: prefix sum from Alice's bucket to max_score bucket → O(N/1000) per query
+    Precompute prefix sums: update on every bucket change → O(1) lookup
+  
+  This is how games like Candy Crush show "Top 5%" without 15 GB Redis sorted sets
+  
+Approach 3: Approximate with sampling
+  Maintain a random sample of 100K player scores
+  "Alice's percentile" = fraction of sample with lower score × 100
+  Accuracy: ±1% with 100K sample (Central Limit Theorem)
+  Storage: 100K × 8 bytes = 800 KB
+  Update: reservoir sampling → replace random sample entry on each new score
+```
+

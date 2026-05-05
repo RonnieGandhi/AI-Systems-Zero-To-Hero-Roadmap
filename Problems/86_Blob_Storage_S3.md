@@ -493,3 +493,129 @@ Large objects (> 1 GB):
   - Multi-connection download: split GET into range requests, download in parallel
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Erasure Coding vs Replication for Durability
+
+```
+S3's promise: 11 nines durability (0.000000001% annual data loss probability).
+How is this achieved at cost-efficient scale?
+
+Option 1: Pure Replication (3 copies)
+  Store 3 identical copies across 3 AZs
+  
+  ✓ Simple, fast recovery (just copy from replica)
+  ✗ 3× storage overhead ($3 for every $1 of data)
+  ✗ At exabyte scale: too expensive
+  
+  Used for: hot tier (S3 Standard, high access frequency)
+
+Option 2: Erasure Coding (Reed-Solomon) ⭐
+  Object split into k data chunks + m parity chunks
+  Any k of (k + m) chunks sufficient to reconstruct data
+  
+  S3 Standard uses 6+3 erasure coding (approximately):
+    6 data chunks + 3 parity chunks = 9 total
+    Can survive loss of any 3 chunks (3 AZ failures) and still reconstruct
+    Storage overhead: 9/6 = 1.5× (vs 3× for pure replication)
+    
+  Storage efficiency: 50% overhead vs 200% overhead for 3-copy replication
+  
+  S3 Glacier uses 20+3 coding:
+    20 data chunks + 3 parity chunks
+    1.15× overhead → near-raw storage cost
+    
+  Trade-off:
+    ✓ Lower storage cost (critical at exabyte scale: saves billions of dollars/year)
+    ✗ Reconstruction cost: if node fails → must read k other chunks to reconstruct
+       I/O overhead during recovery: 6× the data bandwidth of a simple replica copy
+    ✓ Still achieves 11 nines durability through math (probability of losing > 3 chunks is ~10^-11/year)
+
+Hot vs Cold tier decision:
+  Hot: 3-copy replication → instant recovery, high availability
+  Cold: Erasure coding → much cheaper, acceptable recovery time (minutes)
+```
+
+### Consistency: Eventual vs Strong Read-After-Write
+
+```
+S3 achieved strong read-after-write consistency in December 2020.
+Before that, S3 was eventually consistent → caused many subtle bugs.
+
+What "strong read-after-write" means:
+  PUT s3://bucket/key → returns 200 OK
+  Immediately: GET s3://bucket/key → MUST return the new object
+  Not "eventually" — IMMEDIATELY.
+  
+  Before 2020: GET after PUT might return 404 or old version for 1-2 seconds
+  This caused: application bugs where code checked for file existence after upload
+  Example: Lambda triggered on upload → file not found → crash → retry loop
+
+How S3 achieves strong consistency:
+  Metadata service (per-bucket): tracks which version of each object is "current"
+  On PUT: metadata service atomically updates "current version" pointer
+  On GET: reads through metadata service to find current version location
+  Metadata service is replicated with strong consistency (Raft-like protocol)
+  
+  Cost: metadata service is a bottleneck → rate limiting per prefix matters
+  High-performance: spread objects across many prefixes → parallelize metadata
+
+List consistency:
+  LIST operations are eventually consistent (per S3 docs)
+  "List all objects with prefix /logs/2026-05-06/" → may miss very recent objects
+  
+  Workaround for correctness: use DynamoDB as an index of uploaded objects
+  After PUT: write key to DynamoDB
+  On LIST: query DynamoDB instead of S3 LIST
+  This gives strongly consistent listing at cost of extra write
+
+Interview tip: S3 is strongly consistent for GET/PUT/DELETE on individual objects
+  but LIST is eventually consistent → important nuance for system design.
+```
+
+### Multipart Upload: How Large File Uploads Work
+
+```
+Problem: Uploading a 5 TB file as a single PUT:
+  - Network interruption at 99% → must restart from scratch → wastes hours
+  - Client must hold entire 5TB in memory (impractical)
+  - Single TCP connection saturated → poor throughput
+
+Multipart Upload solves this:
+
+1. Initiate: POST /bucket/key?uploads
+   → Returns upload_id
+
+2. Upload parts: PUT /bucket/key?partNumber=1&uploadId={id}   [5 MB - 5 GB each]
+   → Returns ETag for each part
+   Parts can be uploaded in PARALLEL (different connections)
+   Failed parts can be retried independently
+   
+   Parallelism example: 5 TB file / 100 MB per part = 50,000 parts
+   Upload 100 parts in parallel → 100× throughput improvement
+   Time: 5 TB at 1 Gbps = 40,000 seconds sequential
+         vs 10 Gbps in parallel = 4,000 seconds (10× faster)
+
+3. Complete: POST /bucket/key?uploadId={id}
+   Body: [{"PartNumber": 1, "ETag": "..."}, {"PartNumber": 2, "ETag": "..."}]
+   S3 assembles the parts → object available immediately
+
+4. Abort (on failure): DELETE /bucket/key?uploadId={id}
+   Cleans up all uploaded parts
+
+Storage during upload:
+  Parts stored temporarily until CompleteMultipartUpload
+  Incomplete uploads → charged for part storage
+  Best practice: lifecycle rule to abort incomplete uploads after 7 days
+    Prevents orphaned part storage accumulation
+
+Client-side implementation:
+  Split file → upload N parts in parallel → retry failed parts → complete
+  Library: AWS SDK handles this automatically (TransferManager)
+  
+  Pre-signed part URLs: backend generates per-part pre-signed URL
+  Client uploads directly to S3 (bypasses backend) → massive throughput savings
+```
+

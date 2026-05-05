@@ -1530,3 +1530,135 @@ For a global concert (e.g., Taylor Swift world tour):
 - **User accounts**: Global user service with cross-region replication
 - **CDN**: Posters, assets served from nearest edge worldwide
 - **Virtual queue**: Queue per show (region-local Redis) — no cross-region coordination needed
+
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Seat Reservation Race Conditions: Optimistic vs Pessimistic Locking
+
+```
+Core problem: Two users click "Buy" on seat A12 simultaneously.
+Both see seat as available, both proceed → double booking.
+
+Approach 1 — Pessimistic Locking (SELECT FOR UPDATE):
+  BEGIN;
+  SELECT status FROM seats WHERE event_id=42 AND seat_id='A12' FOR UPDATE;
+  -- row is now locked; other transactions block here
+  IF status = 'available':
+    UPDATE seats SET status='reserved', user_id=123, reserved_until=NOW()+5m
+  COMMIT;
+
+  Pros: Simple, correct, no retry logic needed
+  Cons: Lock contention under high load (50k users → 50k competing locks)
+        Can cause lock queue pile-up, degrading DB performance
+        Works well for standard shows; dangerous for flash sales
+
+Approach 2 — Optimistic Locking (CAS / Version):
+  UPDATE seats
+  SET status='reserved', user_id=123, reserved_until=NOW()+5m, version=version+1
+  WHERE event_id=42 AND seat_id='A12' AND status='available' AND version=7;
+  
+  IF rows_affected == 0: seat already taken → show user "seat unavailable"
+  ELSE: success, proceed to payment
+
+  Pros: No blocking; high throughput under normal contention
+  Cons: Requires retry logic; under extreme contention (flash sale) → high abort rate
+
+Approach 3 — Redis-Based Distributed Lock:
+  SET seat:42:A12 user:123 NX PX 300000  (NX = only if not exists, 5 min TTL)
+  
+  If result = OK: you have the reservation lock; proceed to DB write
+  If result = nil: seat is held by another user
+
+  Pros: Sub-millisecond, scales independently of DB
+  Cons: Redis lock ≠ DB reservation (need to write to DB too → two-phase)
+        Must handle Redis failover (lock loss during failover window)
+
+Recommendation for ticketing:
+  - Standard sale: optimistic locking (low contention, simple)
+  - Flash sale: Redis NX lock → reduces DB write contention drastically
+  - Payment timeout: background worker scans reserved_until < NOW() and resets to available
+```
+
+### 9.2 Virtual Waiting Room Under Demand Spikes
+
+```
+Problem: Taylor Swift tickets go on sale. 2M users hit site simultaneously.
+Without a queue: DB overwhelmed, app crashes, terrible UX.
+
+Virtual Queue Architecture:
+  ┌────────────┐     ┌──────────────────┐     ┌───────────────────┐
+  │ User joins │────►│  Queue Service   │────►│  Booking Service  │
+  │  waiting   │     │  (Redis sorted   │     │  (rate-limited    │
+  │  room      │     │   set by join    │     │   admission)      │
+  └────────────┘     │   timestamp)     │     └───────────────────┘
+                     └──────────────────┘
+                           │ Emits
+                           ▼ position updates
+                     ┌────────────────┐
+                     │ WebSocket /    │
+                     │ SSE push to    │
+                     │ user browser   │
+                     └────────────────┘
+
+Implementation:
+  1. User hits "Buy Tickets" → assigned queue token (UUID)
+  2. Token added to Redis ZADD queue:event_42 timestamp user_token
+  3. Admission controller allows N users/second into booking flow
+      - Pops from ZRANGEBYSCORE (earliest first)
+      - Issues signed JWT with exp=10min: "you may now purchase"
+  4. Polling every 30s: user client sends token → server responds with position
+  5. When position reaches 0: redirect to checkout with JWT
+
+Rate limiting admission:
+  - Formula: capacity = seats / avg_booking_time
+  - If 5,000 seats, avg checkout = 3 min → admit ~28 users/second
+  - Adjust based on real-time conversion rate
+
+Fairness considerations:
+  - Use join timestamp as sort key (FIFO per event)
+  - Bot detection: CAPTCHA before queue entry, rate-limit per IP
+  - Do NOT use client-side queue position (easy to spoof)
+```
+
+### 9.3 Payment Hold and Seat Timeout Coordination
+
+```
+Problem: User has seat reserved and is on payment page for 5 minutes.
+During that time: seat is unavailable to others.
+If user abandons: seat stays locked for 5 min → lost revenue on sold-out shows.
+
+Timeout flow:
+  T=0:  User reserves seat → reserved_until = NOW() + 5 minutes
+  T=4:  User completes payment → status = 'sold', payment_id recorded
+  T=5+: Background sweeper runs: UPDATE seats SET status='available'
+          WHERE status='reserved' AND reserved_until < NOW()
+
+Background Sweeper:
+  - Runs every 30 seconds
+  - Processes all events with an active sale window
+  - Must be idempotent: running twice = same result
+  - Distributed: only one instance runs sweep per event (use Redis lock)
+
+Race condition between payment and timeout sweep:
+  BEGIN;
+  -- Check seat still reserved by this user before charging
+  SELECT status, user_id FROM seats WHERE seat_id=? FOR UPDATE;
+  IF status != 'reserved' OR user_id != current_user: ROLLBACK; error "seat expired"
+  -- Process payment (external call — outside this transaction!)
+  COMMIT and mark as sold only after payment confirmation
+
+  Critical: Never hold DB transaction open while calling Stripe API
+    → Deadlock risk + connection pool exhaustion
+  Pattern: Reserve in DB → Release DB lock → Call Stripe → Re-acquire + mark sold
+    (use payment_id + status='payment_pending' as intermediate state)
+
+Optimistic seat expiry (no sweeper needed, alternative):
+  - Store reserved_until in seat row
+  - On any seat availability read: check reserved_until < NOW()
+    → treat as available even if status='reserved'
+  - Clean up lazily on next write (no background job needed)
+  - Trade-off: stale data in read queries; works for low-cardinality seat maps
+```
+

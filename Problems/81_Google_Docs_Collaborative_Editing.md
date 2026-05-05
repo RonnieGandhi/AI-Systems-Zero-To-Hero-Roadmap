@@ -519,3 +519,119 @@ Git doesn't work because:
 4. Commit-based → users expect continuous autosave
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### OT vs CRDT — The Core Collaborative Editing Decision
+
+```
+Operational Transformation (OT) — Google Docs' approach:
+  Each edit = operation: Insert("a", position=5) or Delete(position=3, length=1)
+  When two operations conflict:
+    Server receives op1 from Alice and op2 from Bob (concurrent)
+    Server transforms op2 relative to op1: op2' = transform(op2, op1)
+    Server applies: op1, then op2'
+    Server sends op2' to Alice (who already has op1)
+    Server sends op1 to Bob (who already has op2)
+  
+  Critical invariant: transform(op1, op2) must produce same result as transform(op2, op1)
+  This is extremely hard to prove correct for all edge cases.
+  
+  ✓ Compact representation (small operations)
+  ✓ Works well for text (insert/delete are natural)
+  ✗ Server is required as central coordinator (can't do P2P)
+  ✗ Correctness is notoriously difficult to prove
+    (The original Jupiter OT protocol had correctness bugs for years)
+  ✗ Complex to implement correctly, especially for rich text
+
+CRDT (Conflict-free Replicated Data Type) — Figma, Notion's approach:
+  Each character has a unique stable identifier (lamport timestamp + author)
+  Operations are commutative and idempotent by design
+  No transformation needed — any order produces same result
+  
+  Example: RGA (Replicated Growable Array)
+    Insert "a" after char-id-42 → always means same position regardless of concurrent edits
+    Characters never lose their logical position even after transformations
+  
+  ✓ Provably correct (mathematical guarantee of convergence)
+  ✓ Works P2P (no central server required for conflict resolution)
+  ✓ Easier to reason about correctness
+  ✗ Higher storage overhead (each character has metadata)
+    For a 100K char document: ~2-4 MB of CRDT metadata vs ~100 KB for plain text
+  ✗ Tombstones accumulate: deleted characters stay as "tombstone" forever
+    After heavy editing: 30% of storage is tombstones
+    Mitigated by: periodic garbage collection (compact tombstones offline)
+  
+  Industry trend: CRDTs are winning for new systems
+  Google Docs uses OT (legacy), but Notion, Figma, Linear use CRDTs
+
+For interviews: Mention both, explain the trade-off, recommend CRDT for new systems.
+```
+
+### Cursor and Presence Broadcasting at Scale
+
+```
+Problem: 200 concurrent editors, each moving cursor → 200 × 200 = 40K msgs/sec
+
+Naive approach: each cursor movement → broadcast to all 199 others
+  40K msgs/sec to WebSocket connections → CPU bottleneck on collaboration server
+
+Optimized approach (what Google Docs does):
+
+1. Cursor debouncing (client-side):
+   Don't send cursor position on every keystroke
+   Throttle to 100ms intervals → 10 cursor updates/sec per user
+   200 users × 10 updates/sec = 2K msgs/sec (20× reduction)
+
+2. Cursor batching (server-side):
+   Instead of forwarding each cursor update individually:
+   Aggregate all 200 cursor positions every 100ms
+   Send ONE JSON blob with all positions to all clients
+   Clients update all cursors from single message
+   → 200 individual messages/100ms → 1 batch message/100ms
+   
+   Cost per server: 1 broadcast × 200 recipients = 200 sends/100ms = 2K sends/sec
+   vs naive: 200 × 199 = 39,800 sends/100ms = 398K sends/sec (200× better!)
+
+3. Region-based sharding for ultra-large docs:
+   If > 500 editors on one doc:
+   Shard the doc into sections (paragraphs)
+   Users in section A only receive cursor updates from section A users
+   Reduces fan-out proportionally
+```
+
+### Document Snapshot Strategy: Frequency vs Storage Cost
+
+```
+All edits are stored as an op log. To reconstruct doc state at time T:
+  replay all ops from beginning → slow for large docs (10K+ ops = seconds)
+
+Snapshot strategy:
+  Take a full document snapshot every N operations
+  To get state at op 8543: find nearest snapshot ≤ 8543, replay ops from there
+  
+  Trade-off:
+  Snapshot every 100 ops:
+    Recovery: at most 99 ops to replay → fast
+    Storage: 1 snapshot per 100 ops → heavy (each snapshot = full doc = 100KB-10MB)
+    At 1M ops total: 10K snapshots × 500KB avg = 5 GB per doc (TOO MUCH)
+    
+  Snapshot every 1000 ops ⭐:
+    Recovery: at most 999 ops to replay → acceptable (< 1 sec)
+    Storage: 1 snapshot per 1000 ops → 10× less storage
+    At 1M ops total: 1K snapshots × 500KB = 500 MB per doc
+    
+  Snapshot every 10000 ops:
+    Recovery: up to 10K ops to replay → may be slow for large docs
+    
+  Google Docs approach: snapshot at meaningful milestones
+    - Every 1000 ops (automated)
+    - On explicit "Version History" save (user-triggered)
+    - On document sharing (ensure shareable state is snapshotted)
+    
+  Delta compression between adjacent snapshots:
+    snapshot[1000] → snapshot[2000]: store diff, not full copy
+    60-90% storage reduction for documents with small incremental changes
+```
+

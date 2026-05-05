@@ -315,3 +315,135 @@ The Top-K problem is related to the "Heavy Hitters" problem in streaming algorit
 
 For system design interviews, **Count-Min Sketch + Min-Heap** is the most common and practical answer.
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Exact vs Approximate Counting — When Approximate Is Good Enough
+
+```
+Exact counting (for small-medium scale):
+  Each item has a counter in a hash map
+  Space: O(N) where N = unique items
+  At 10M unique items × 8 bytes = 80 MB (acceptable)
+  At 1B unique items × 8 bytes = 8 GB → too large for in-memory aggregation
+  
+  Use when: N < 10M unique items per window → exact count is feasible
+  Use case: App Store top 100 apps (only ~5M apps total)
+
+Approximate counting (Count-Min Sketch for massive scale):
+  Space: O(w × d) — fixed regardless of N
+  Typical: w=10K, d=5 → 50K counters × 8 bytes = 400 KB
+  Error rate: ε = e/w = 2.71/10K = 0.027% overcount
+  
+  Use when: N > 10M unique items → exact is memory-prohibitive
+  Use case: Twitter trending hashtags (billions of unique tweets)
+
+Key insight: Top-K is MORE tolerant of approximation than exact counting.
+  If true rank: Item A=1000, Item B=999, Item C=998
+  Count-Min may show: A=1001, B=1000, C=999 (1% overcount uniformly)
+  → Relative ordering PRESERVED → Top K still correct!
+  
+  Only fails if two items have very close counts (e.g., A=1000, B=999):
+    Count-Min might swap their ranks → acceptable for "trending" systems
+    Not acceptable for exact ranking competitions or financial systems
+```
+
+### Flink Tumbling vs Sliding vs Session Windows
+
+```
+For rankings, three window types matter:
+
+Tumbling Windows (non-overlapping):
+  [0-5min] [5-10min] [10-15min] ...
+  ✓ Simple, efficient (each event processed once)
+  ✗ "Top 5 in last hour" jumps at window boundaries
+    At minute 59: window covers 55-60min → only 5 minutes of data in the "1 hour" ranking!
+    At minute 60: window resets → sudden ranking changes
+  Use for: Hourly batch snapshots (Top K this hour = events in [T-60min, T])
+
+Sliding Windows (overlapping):
+  Window size=5min, slide=1min
+  [0-5] [1-6] [2-7] [3-8] ...
+  ✓ Smooth, continuous updates
+  ✗ Each event processed window_size/slide_interval times (5× overhead)
+  ✗ Memory-intensive: keep state for all active windows
+  Use for: "Trending now" that updates every minute (the right choice for rankings)
+
+Session Windows (activity-based):
+  Group events with < 30 min gap into a session
+  ✓ Natural user behavior grouping
+  ✗ Unpredictable size, complex for Top K
+  Use for: User session analytics, not rankings
+
+Recommendation for rankings:
+  Real-time display: Sliding window (5min window, 1min slide) → always shows "last 5 minutes"
+  Hourly rankings: Tumbling window → clear, non-overlapping periods
+  Trending detection: Sliding window with exponential decay
+```
+
+### Reconciling Real-Time vs Batch Rankings
+
+```
+Lambda Architecture for Top-K:
+
+Speed Layer (Flink, ~5s latency):
+  Advantages: Real-time, reflects last 5 minutes of activity
+  Disadvantages: 
+    - Count-Min Sketch has bounded error (may miss items near the K boundary)
+    - Flink state is in-memory → lost on restart (need recovery from checkpoint)
+    - Late events (clock skew > watermark) dropped → undercount
+
+Batch Layer (Spark, hourly):
+  Advantages: Exact counts, processes ALL events including late arrivals
+  Disadvantages: Up to 1 hour stale
+
+Serving Layer (Redis):
+  Merges speed layer output with last batch output
+  "Corrected ranking" = take batch as ground truth, apply speed layer deltas
+
+Why not batch-only?
+  Users expect near-real-time rankings ("trending now" should reflect last few minutes)
+  Hourly updates feel stale for viral events
+
+Why not speed-only?
+  Flink can miss late events and has drift; batch provides correction
+  Without batch reconciliation, rankings drift over days
+
+Practical hybrid:
+  Redis always serves from speed layer (< 5s latency)
+  Every hour, batch job overwrites Redis with exact values
+  Maximum inaccuracy: < 1% for a few hours, corrected hourly
+```
+
+### The "Count Inflation" Problem in Ranking Systems
+
+```
+Problem: Bad actors inflate download/purchase counts to boost rankings.
+
+Detection approaches:
+
+1. Velocity anomaly detection:
+   Normal: app X gets 10K downloads/day (avg last 30d)
+   Suspicious: 500K downloads in 1 hour (50× spike)
+   Action: flag for review, apply "fraud discount" to counting
+
+2. Device/account deduplication:
+   Same device re-downloading → count only once per device per 24h
+   Redis: SETEX dedup:{device_id}:{item_id} 86400 "1"
+   Only count if key didn't exist before (SETNX)
+
+3. Velocity cap per source:
+   Max 1000 downloads per IP per hour
+   Max 10 downloads per account per day (legitimate users rarely need more)
+   Redis: INCR downloads:{ip}:{hour} with TTL
+
+4. Post-hoc adjustment:
+   ML fraud score per event → filtered out before ranking computation
+   High-velocity events from new accounts discounted by 70%
+   
+   Effect: fraud inflates raw count, but fraud-adjusted count stays accurate
+   Implementation: Flink computes fraud_score per event → weighted INCR
+     actual_count += (1 - fraud_score) × 1
+```
+

@@ -757,3 +757,130 @@ Alert rules:
    → "Job is running fine" but sink is 100% busy → latency is minutes, not seconds
    → Always check Flink Web UI backpressure tab
 ```
+
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Flink vs Kafka Streams vs Spark Streaming
+
+```
+Three dominant stream processing frameworks with different trade-off profiles:
+
+Dimension          Apache Flink            Kafka Streams           Spark Structured Streaming
+─────────────────────────────────────────────────────────────────────────────────────────────
+Deployment         Separate cluster        Embedded in app         Separate cluster
+                   (JobManager/TaskManager) (library, no cluster)   (Driver + Executors)
+
+State management   Native RocksDB state    RocksDB state stores    In-memory + checkpoints
+                   backend, large state    per partition            (less suited for huge state)
+                   (TB scale)
+
+Event-time         First-class (watermarks, Limited (wall clock      Event-time via watermarks
+processing         out-of-order handling)   timestamps mainly)      (added in Spark 2.1)
+
+Exactly-once       ✅ Native (Chandy-Lamport ✅ Via Kafka txns        ✅ Via write-ahead log
+                   checkpoints)
+
+Latency            Milliseconds            Milliseconds             Seconds (micro-batch)
+                   (true streaming)        (true streaming)         (default 1s trigger)
+
+Operational        High (separate cluster  Low (just a library,     Medium (Spark cluster)
+complexity         to manage)              no infra)                but familiar to batch teams
+
+Best for:
+  Flink:         Complex CEP, large stateful joins, millisecond latency SLAs
+  Kafka Streams: Simple per-event enrichment, filter, transform within Kafka ecosystem
+  Spark:         Teams already using Spark; mix of batch + streaming (Lambda arch)
+
+Decision: If latency > 1 second is acceptable and team knows Spark → use Spark Structured.
+          If latency must be < 100ms and complex stateful logic needed → use Flink.
+          If processing is simple and you want no new cluster → use Kafka Streams.
+```
+
+### 9.2 Tumbling vs Sliding vs Session Windows
+
+```
+Window type determines how events are grouped for aggregation:
+
+Tumbling Window (non-overlapping, fixed size):
+  |──── 1min ────|──── 1min ────|──── 1min ────|
+  Events in window [0-60s] → aggregated and emitted at T=60s
+  
+  Use case: "Revenue per minute", "Error count per 5 minutes"
+  Properties:
+    - Each event belongs to exactly ONE window
+    - Simplest, lowest memory overhead
+    - No double-counting
+
+Sliding Window (overlapping):
+  |──── 5min ────|
+       |──── 5min ────|
+            |──── 5min ────|
+  Window size=5min, slide=1min → every minute emits last 5 minutes
+  
+  Use case: "Moving average CPU over last 5 minutes"
+  Properties:
+    - Each event belongs to (window_size / slide) windows
+    - Higher memory: 5x vs tumbling for above example
+    - Smoother results (less "edge effects")
+
+Session Window (activity-based, variable size):
+  User activity: [click]--5s--[click]--2s--[click]  (20s gap)  [click]--1s--[click]
+  Session 1: 3 events (gap < 10s threshold)
+  Session 2: 2 events (new session after 20s inactivity)
+  
+  Use case: "User session duration", "Burst detection"
+  Properties:
+    - Window closes after N seconds of inactivity (gap threshold)
+    - Variable size: short sessions = small windows, long activity = big windows
+    - Cannot pre-allocate memory (unbounded session length)
+
+Late data handling across window types:
+  Watermark: "all events with timestamp < watermark are guaranteed to have arrived"
+  Allowed lateness: keep window state for extra N minutes after watermark passes
+  Side output: truly late events (beyond allowed lateness) → separate stream for audit
+  
+  Reality: set watermark = current_time - 5min for 99th percentile on-time delivery
+  Cost: results delayed by 5 minutes; trade off latency vs completeness
+```
+
+### 9.3 Exactly-Once in Stream Processing: Cost vs. Necessity
+
+```
+Exactly-Once guarantees come with real performance costs:
+
+At-Least-Once (default, simpler):
+  - Checkpoint only input offsets
+  - On failure: replay from checkpoint → some events re-processed
+  - Sink may receive duplicate writes → must be idempotent
+  - Throughput: baseline (0% overhead)
+
+Exactly-Once (Flink + idempotent sinks):
+  - 2-phase commit protocol between Flink and sink
+  - Flink checkpoints: pause processing, flush in-flight to stable storage
+  - On recovery: replay only uncommitted checkpoint window
+  - Overhead: 5-15% throughput reduction (checkpoint frequency dependent)
+  - Checkpoint interval trade-off:
+      Short (1s): low duplicate exposure on failure, high overhead
+      Long (10s): low overhead, up to 10s of events re-processed on failure
+
+End-to-end exactly-once requirements:
+  Source must be replayable (Kafka: yes; HTTP webhook: no)
+  Processing must be deterministic (no random(), no current_time() in logic)
+  Sink must support transactions OR be naturally idempotent:
+    Idempotent: Elasticsearch (doc ID), Redis (SET key), S3 (object key overwrite)
+    Transactional: PostgreSQL (2PC with Flink JDBC connector), Kafka (txn producer)
+    NOT idempotent: sending emails, triggering webhooks, incrementing counters
+
+When to NOT pay for exactly-once:
+  - Metrics/dashboards: ±0.1% error is acceptable
+  - Log analytics: duplicate log line = minor annoyance
+  - ML feature computation: small drift in training data is okay
+
+When exactly-once is mandatory:
+  - Financial event aggregation (sum of transactions)
+  - Inventory decrement events
+  - Billing / metering pipelines
+```
+

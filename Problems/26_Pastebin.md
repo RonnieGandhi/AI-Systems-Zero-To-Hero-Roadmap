@@ -46,48 +46,76 @@
 ## 4. High-Level Design (HLD)
 
 ```
-┌──────────────┐
-│    Client    │
-│ (Browser/API)│
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Rate limiting, CAPTCHA for anonymous users
-└──────┬───────┘
-       │
-       ├────────────────────────────┐
-       │                            │
-┌──────▼──────┐             ┌──────▼──────┐
-│ Write       │             │ Read        │
-│ Service     │             │ Service     │
-└──────┬──────┘             └──────┬──────┘
-       │                           │
-       │                    ┌──────▼──────┐
-       │                    │    Redis    │  ← Cache hot pastes
-       │                    │   (Cache)   │
-       │                    └──────┬──────┘
-       │                           │ (cache miss)
-┌──────▼──────────────────────────▼──────┐
-│              Object Store (S3)          │  ← Paste content
-└──────┬──────────────────────────────────┘
-       │
-┌──────▼──────┐
-│  Metadata   │  ← Paste metadata (URL, expiry, user, language)
-│  DB (MySQL) │
-└──────┬──────┘
-       │
-┌──────▼──────┐
-│ Key Gen     │  ← Pre-generated unique short codes
-│ Service     │
-└─────────────┘
+                              ┌─────────────┐
+                              │   Clients   │
+                              │(Browser/API)│
+                              └──────┬──────┘
+                                     │
+                              ┌──────▼──────┐
+                              │    CDN      │  ← Cache read-only paste pages at edge
+                              │(CloudFront) │    (static pastes served without origin hit)
+                              └──────┬──────┘
+                                     │ (on miss / write)
+                              ┌──────▼──────┐
+                              │  DNS +      │
+                              │  Global LB  │  ← GeoDNS routes to nearest region
+                              └──────┬──────┘
+                                     │
+                              ┌──────▼──────┐
+                              │ API Gateway │  ← Rate limiting, CAPTCHA, auth, SSL
+                              └──────┬──────┘
+                                     │
+                  ┌──────────────────┼──────────────────┐
+                  │                  │                  │
+           ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
+           │ Write       │   │ Read        │   │ Delete/     │
+           │ Service     │   │ Service     │   │ Expiry Svc  │
+           └──────┬──────┘   └──────┬──────┘   └──────┬──────┘
+                  │                  │                  │
+           ┌──────▼──────┐   ┌──────▼──────┐          │
+           │  Key Gen    │   │   Redis     │          │
+           │  Service    │   │   Cluster   │  ← Cache hot pastes; TTL aligned to expiry
+           │  (KGS)      │   │   (Cache)   │
+           └──────┬──────┘   └──────┬──────┘
+                  │                  │ (cache miss)
+                  │           ┌──────▼──────┐
+                  │           │  MySQL      │  ← Paste metadata (key, expiry, user, lang)
+                  │           │  (Vitess /  │
+                  │           │  RDS)       │
+                  └───────────┴──────┬──────┘
+                                     │
+                              ┌──────▼──────┐
+                              │   S3        │  ← Paste content (up to 10 MB each)
+                              │ (Object     │    Prefixed: pastes/{2chars}/{key}
+                              │  Store)     │
+                              └─────────────┘
 
-┌──────────────┐
-│ Cleanup      │  ← Background job: delete expired pastes
-│ Worker       │
-└──────────────┘
+           ┌─────────────────────────────────────────┐
+           │            Background Workers            │
+           │  ┌──────────────┐   ┌──────────────┐    │
+           │  │ Cleanup      │   │ Analytics    │    │
+           │  │ Worker       │   │ Worker       │    │
+           │  │ (hourly scan │   │ (Kafka →     │    │
+           │  │  for expired │   │  ClickHouse) │    │
+           │  │  pastes)     │   │              │    │
+           │  └──────────────┘   └──────────────┘    │
+           └─────────────────────────────────────────┘
 ```
 
 ### Component Deep Dive
+
+#### CDN (CloudFront / Fastly)
+- **Why CDN**: Paste reads are globally distributed and content is immutable once created → ideal CDN candidate
+- **Caching strategy**: Cache rendered paste pages at edge; cache key = paste URL path
+- **Cache TTL**: For pastes with expiry set → TTL = min(expiry_remaining, 24h). For never-expiring pastes → TTL = 7 days
+- **Invalidation**: On paste deletion → CloudFront invalidation API call (max 15 paths/request; batched)
+- **Limitation**: Raw content endpoints (`/raw/{key}`) served through CDN too; cache-control headers set by Read Service
+
+#### API Gateway
+- **Rate limiting**: Token bucket per IP — anonymous: 10 pastes/hour, authenticated: 100/hour
+- **CAPTCHA**: Invisible reCAPTCHA for anonymous writes; score < 0.5 → block
+- **SSL termination**: TLS handled at gateway; services communicate over mTLS internally
+- **Routing**: POST `/api/v1/pastes` → Write Service; GET `/{key}`, GET `/raw/{key}` → Read Service
 
 #### Key Generation — Same as URL Shortener
 
@@ -291,4 +319,124 @@ CREATE TABLE used_keys (
 - Special paste type: deleted after first read
 - Implementation: After serving the content, immediately delete from S3 + MySQL
 - Use Redis lock to ensure only one reader gets the content
+
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Storage Architecture: MySQL + S3 vs Pure NoSQL
+
+```
+Option 1: MySQL (metadata) + S3 (content) ⭐
+  Why split?
+  - Paste content can be up to 10 MB — relational DB rows are not designed
+    for blob storage. MySQL MEDIUMTEXT limit is 16 MB but:
+    • Full table scans become expensive (10 MB rows skipped by scanner)
+    • Replication bandwidth bloat
+    • Backup size explosion
+  - S3: 11-nines durability, cheap, scales to exabytes, CDN-friendly
+  - MySQL: ACID transactions for metadata, indexed lookups, TTL via events
+
+Option 2: Cassandra for both metadata and content
+  ✓ No SPOF, auto-replication
+  ✗ Cassandra has 2GB max cell size but not recommended for large blobs
+  ✗ No TTL on Cassandra for partial row data (content stored separately anyway)
+  ✗ More complex operational setup than MySQL + S3
+
+Option 3: DynamoDB + S3
+  ✓ Fully managed
+  ✓ Auto-scaling
+  ✗ AWS vendor lock-in
+  ✗ Higher cost at scale vs MySQL (Pastebin's workload is simple key-value)
+
+Decision: MySQL + S3 is the right choice for Pastebin's scale. MySQL handles
+  ~1M metadata records/day (manageable). S3 handles the heavy lifting for content.
+```
+
+### Expiry Implementation: MySQL Events vs Cassandra TTL vs Cron Job
+
+```
+Option 1: MySQL Scheduled Events (built-in cron)
+  CREATE EVENT cleanup_expired_pastes
+  ON SCHEDULE EVERY 1 HOUR
+  DO DELETE FROM pastes WHERE expires_at < NOW() LIMIT 10000;
+  
+  ✓ No external infrastructure
+  ✓ Transactional — deletes are consistent
+  ✗ Doesn't clean S3 (need separate job for that)
+  ✗ Can't handle burst of expirations (at midnight, lots expire simultaneously)
+  ✗ Manual S3 cleanup needed
+
+Option 2: Cassandra TTL ⭐ (if using Cassandra for metadata)
+  INSERT ... USING TTL 86400
+  ✓ Zero application code
+  ✗ Creates tombstones → read slowdown until compaction
+  ✗ Doesn't clean S3
+
+Option 3: Background Worker + S3 Lifecycle Policy ⭐ (recommended)
+  Worker (hourly):
+    SELECT key FROM pastes WHERE expires_at < NOW() LIMIT 5000
+    → Delete from S3 (batch delete API: up to 1000 objects per request)
+    → DELETE FROM pastes WHERE key IN (...)
+    → DEL Redis key
+  
+  S3 Lifecycle Rule as safety net:
+    Prefix: pastes/
+    Action: Expire after 6 months (catches orphaned objects)
+  
+  ✓ Transactional: DB + S3 + Redis cleaned together
+  ✓ Handles large batches gracefully
+  ✓ S3 lifecycle provides belt-and-suspenders cleanup
+  ✗ Small delay: paste may be visible up to 1 hour past expiry
+
+  "Burn after reading" uses immediate deletion (synchronous), not this batch job.
+```
+
+### Read Path Optimization: When to Skip the Cache
+
+```
+Standard read path:
+  Client → CDN (edge cache hit ~40%) → Redis (cache hit ~85%) → MySQL → S3
+
+For anonymous pastes: CDN caches the rendered page → most reads never reach
+  backend at all.
+
+For pastes that BYPASS cache:
+  - "Burn after reading" pastes: never cached (cache would allow second read after deletion)
+  - Private pastes (if auth required): no public CDN caching
+  - Raw content requests for dynamic rendering: Cache-Control: no-store for dev/tool use
+
+Effective cache hit rates:
+  CDN: ~40% of total requests (popular public pastes)
+  Redis: ~85% of remaining requests (recently-accessed pastes)
+  MySQL + S3: ~9% of requests (cold pastes)
+  
+  Result: < 10% of requests reach MySQL/S3 → system scales with small infrastructure.
+```
+
+### Deduplication: When Should the Same Content Get the Same URL?
+
+```
+Problem: 10,000 users paste the same "Hello World" snippet.
+  Option A: All get unique URLs (KGS approach) — no dedup
+  Option B: Hash content → same URL (dedup approach)
+
+Trade-offs:
+  Dedup (SHA-256 of content):
+    ✓ Storage savings (one S3 object for 10K copies)
+    ✓ URL is content-addressable (deterministic)
+    ✗ User A can "own" user B's paste URL
+    ✗ Privacy issue: if user A deletes paste, user B's URL breaks
+    ✗ Different expiry times for same URL creates conflict
+    ✗ Different metadata (title, language) for same content = chaos
+
+  No dedup (KGS approach) ⭐:
+    ✓ Each user fully owns their URL
+    ✓ Independent expiry, deletion, metadata
+    ✗ Slightly more storage (negligible for text — 10K × 100B = 1 MB)
+
+Decision: No dedup for Pastebin. Storage savings are negligible for text content.
+  Dedup makes sense for BINARY content (images, files) where cost matters.
+  Pastebin is text-only up to 10 MB → no need for dedup complexity.
+```
 

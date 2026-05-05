@@ -429,3 +429,140 @@ Stock: fiat-only, standard hours
 Crypto: multi-currency, 24/7/365 operation
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Matching Engine: In-Memory vs Database-Backed
+
+```
+The matching engine is the heart of an exchange. Performance is critical.
+
+Option 1: Database-backed (naive)
+  Order book stored in PostgreSQL: orders table (price, quantity, side, timestamp)
+  Match: SELECT top bid, ask WHERE bid >= ask
+  Update: UPDATE, INSERT within transaction
+  
+  ✓ Durable (ACID)
+  ✗ Throughput: 10K TPS max (DB lock contention)
+  ✗ Latency: 5-20ms per match (DB round-trips)
+  ✗ Not suitable for professional trading (HFT expects < 1ms)
+
+Option 2: In-memory matching engine ⭐ (used by Binance, Kraken)
+  Order book as in-memory sorted data structures:
+    Bids: max-heap sorted by price DESC (highest bid at top)
+    Asks: min-heap sorted by price ASC (lowest ask at top)
+    
+  Add order: O(log N) insert into heap
+  Match check: O(1) peek at top of each heap
+  Execute trade: pop from heaps, O(log N) each
+  
+  ✓ Microsecond latency (memory operations, no network)
+  ✓ 1M+ orders/sec throughput (single-threaded, no locking)
+  ✗ All state in memory → lost on crash
+  Mitigation:
+    - Write-Ahead Log: every order event persisted to Kafka before processing
+    - On crash: replay Kafka log → rebuild order book state
+    - Checkpoint: periodically snapshot full order book to S3 (every 10 min)
+    - Recovery: load latest snapshot + replay events since snapshot → full rebuild in < 1 min
+
+Option 3: Hybrid (production-grade)
+  In-memory for active order book (hot path)
+  PostgreSQL for trade records, order history (cold path)
+  Kafka as durable event log (source of truth for recovery)
+  
+  This is the standard architecture for modern crypto exchanges.
+
+Key insight: the matching engine must be SINGLE-THREADED for the same trading pair
+  Why? No locks needed → no race conditions → deterministic ordering
+  Each trading pair (BTC/USD, ETH/USD) → separate single-threaded engine
+  Parallelism: run 1000 engines in parallel (one per pair) → horizontal scale
+```
+
+### Order Types and Their Implementation
+
+```
+Market Order:
+  "Buy 1 BTC at whatever price is available"
+  
+  Match immediately against best available asks
+  
+  Implementation:
+    while quantity_remaining > 0 and asks not empty:
+      best_ask = asks.peek()
+      fill_qty = min(quantity_remaining, best_ask.quantity)
+      execute_trade(market_order, best_ask, fill_qty, best_ask.price)
+      quantity_remaining -= fill_qty
+      if best_ask fully filled: asks.pop()
+    
+  Edge case: not enough liquidity (asks exhausted before order filled)
+    → partial fill accepted, remainder cancelled (common behavior)
+    → alternatively: market order rejected if not fully fillable (exchange policy)
+
+Limit Order:
+  "Buy 1 BTC at exactly $50,000 or better"
+  
+  If matching ask exists (ask.price <= 50,000): execute immediately
+  If no match: add to order book, wait
+  
+  "At exactly or better" means: buy limit $50K matches against sell asks $49,999 or $50,000
+    (pays ≤ requested price, but NOT $50,001)
+  
+  GTC (Good Till Cancelled): stays in book until filled or manually cancelled
+  IOC (Immediate or Cancel): fill what you can now, cancel remainder
+  FOK (Fill or Kill): fill entirely now or cancel entirely → no partial fills
+
+Stop-Loss Order:
+  "Sell my BTC if price drops below $45,000"
+  
+  Not in the regular order book — stored in a separate "stop order" book
+  Price feed from market → trigger check
+  When last_price <= 45,000: convert to market order → execute immediately
+  
+  Implementation challenge: price ticker update → check all stops → execute in order
+    Approach: sorted set of stops by trigger price
+    On price drop: ZRANGEBYSCORE stops:BTC_USD -inf {current_price}
+    → Batch trigger all stops at/below current price
+    → Race: multiple price updates → must process stops in sequence (single-threaded)
+```
+
+### Regulatory Compliance: KYC/AML Architecture
+
+```
+All regulated exchanges must implement Know Your Customer (KYC) and 
+Anti-Money Laundering (AML) checks.
+
+KYC (Know Your Customer) flow:
+  User registers → uploads ID (passport/DL) + selfie
+  → Identity Verification Service (Jumio, Onfido):
+    1. Document authenticity: check holograms, fonts, barcode
+    2. Face match: does selfie match ID photo? (ML model, 99.5% accuracy)
+    3. Liveness check: is it a real person (not printed photo)? (blink/smile prompt)
+    4. Watchlist screening: is this person on OFAC/UN sanctions list?
+  → If passes: user_kyc_level = 1 (basic), 2 (full)
+  → KYC level determines trading limits:
+    Level 0: $100/day (no verification needed for small amounts)
+    Level 1: $10K/day (basic ID check)
+    Level 2: $100K/day (full verification + proof of address)
+
+AML (Anti-Money Laundering) monitoring:
+  Rules-based layer:
+    - Deposit of round numbers (100, 1000, 10000) → structuring flag
+    - Deposit followed immediately by withdrawal to different address → pass-through flag
+    - Trading volume suddenly 10× normal → velocity flag
+  
+  ML layer:
+    - Transaction graph analysis: tracing crypto to/from flagged wallets
+    - Pattern detection: smurfing (splitting large amounts into many small ones)
+    - Network clustering: accounts with common counterparties → potential fraud ring
+  
+  Suspicious Activity Report (SAR):
+    Any flagged transaction → compliance review queue
+    If confirmed suspicious → file SAR with FinCEN (US) within 30 days
+    Freeze account pending investigation
+  
+  Travel Rule (FATF):
+    For transfers > $3,000: must share sender + receiver KYC info with counterparty exchange
+    Technical: TRISA or OpenVASP protocols for inter-exchange travel rule compliance
+```
+

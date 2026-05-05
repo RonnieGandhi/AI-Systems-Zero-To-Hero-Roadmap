@@ -392,3 +392,112 @@ for friend_id in user.friends:
 - On search: filter by "open now" using user's timezone
 - Timezone determined from user's location (timezone lookup table)
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### GeoHash vs QuadTree vs Redis GeoSet vs S2 — Which to Use?
+
+| Approach | Query Type | Scale | Pros | Cons | Best For |
+|---|---|---|---|---|---|
+| **GeoHash (DB index)** | Radius | 200M+ | Simple, SQL compatible, B-tree index | Cell boundary edge cases, need 8-neighbor search | Small datasets, MySQL/Postgres geo |
+| **QuadTree (in-memory)** ⭐ | Radius + arbitrary | 200M+ | Fast, <6.4 GB for 200M biz, flexible query | Requires dedicated servers, rebuild overhead | Yelp-scale static data |
+| **Redis GeoSet** ⭐ | Radius only | 100M | Zero infrastructure, built-in GEORADIUS | No polygon queries, precision degrades near poles | Simple proximity (Tinder, Uber) |
+| **Google S2** | Polygon/radius | Unlimited | Most accurate, hierarchical, Hilbert curve | Application-level library, no built-in DB | Google Maps, complex geo queries |
+| **PostGIS** | Any | 100M | Full spatial SQL, arbitrary shapes | Harder to scale horizontally | Complex shapes, GIS applications |
+
+```
+For Yelp-style proximity search:
+  Option A (simple, < 1M businesses): GeoHash in MySQL
+    SELECT * FROM businesses WHERE geohash LIKE '9q8yy%' 
+    AND category = ? ORDER BY distance LIMIT 20
+    Fast, uses existing infrastructure, no extra servers needed
+    
+  Option B (large scale, 200M businesses): In-memory QuadTree ⭐
+    6.4 GB for all 200M businesses → fits on a $500/month server
+    Multiple replicas → high availability
+    Queries: O(log N + M) → < 1 ms for typical radius
+    Rebuild from MySQL nightly → always fresh within 24 hours
+    Incremental Kafka CDC → new businesses appear within seconds
+    
+  Option C (real-time positions, e.g., Nearby Friends): Redis GeoSet
+    GEOADD/GEOSEARCH on user_locations
+    Use for moving objects where in-memory tree would need constant rebuilding
+    
+Rule of thumb:
+  Static data (businesses, POIs) → QuadTree or GeoHash
+  Moving data (users, vehicles, drivers) → Redis GeoSet
+```
+
+### Handling the "Grid Search" vs "Pure Radius" Trade-off
+
+```
+Two common implementations for "find businesses within 5 km":
+
+Approach 1: Cell-based (GeoHash / QuadTree)
+  Find the cell(s) covering the search area → return all businesses in those cells
+  
+  Pros: Fast! Single index lookup
+  Cons: Returns businesses in rectangular area, not a circle
+    → Must post-filter: calculate actual distance for each result
+    → More results than needed (corner of rectangle extends beyond radius)
+    
+  Optimization: use tighter cells (resolution 6: ~1.2 km)
+    More cells to query (25 cells for 5 km radius at res 6 vs 9 at res 5)
+    But fewer false positives → less post-filtering
+
+Approach 2: Sorted distance (brute force in memory)
+  Load all nearby businesses, compute exact Haversine distance, sort
+  Only works if "nearby" is well-bounded (< 100K candidates)
+  
+  For dense cities: 100K businesses in 5 km → too slow
+  For sparse areas: 50 businesses in 50 km → trivial
+  
+Best practice:
+  1. Cell query to get candidate set (~1K businesses)
+  2. Exact Haversine distance calculation to filter to actual radius
+  3. Sort by distance, paginate (no need to return all 1K)
+
+Haversine formula (for 2 GPS points):
+  a = sin²(Δlat/2) + cos(lat1)·cos(lat2)·sin²(Δlng/2)
+  c = 2·atan2(√a, √(1-a))
+  d = R × c  (R = 6371 km)
+  
+  For short distances (< 50 km): flat-earth approximation accurate to 0.1%
+  d = sqrt((Δlat)² + (Δlng × cos(lat))²) × 111 km/degree
+  Much faster (no trig) and sufficient for Yelp use case
+```
+
+### Nearby Friends: Location Privacy and Precision Levels
+
+```
+Privacy concern: sharing exact GPS coordinates exposes home/work locations.
+
+Solution: Use precision-reduced location sharing
+
+Level 1 — Exact (high privacy risk):
+  Share full GPS coordinates: lat=37.774929, lng=-122.419418
+  Distance accurate to meters → reveals exact building
+  AVOID for social features
+
+Level 2 — Fuzzy location (recommended for Nearby Friends) ⭐:
+  Truncate coordinates to 3 decimal places: lat=37.774, lng=-122.419
+  Precision: ~100 meter radius
+  "Alice is about 500m away" — can't pinpoint which house
+  Still accurate enough for "Alice is in this neighborhood"
+
+Level 3 — GeoHash cell (for "in the area"):
+  Share GeoHash of precision 5 (4.9 km × 4.9 km cells)
+  "Alice is in this part of downtown" — approximate zone, not location
+  Works for: "Friends in the same neighborhood" features
+
+Implementation:
+  User shares precise GPS with backend (needed for computation)
+  Backend stores precise location in Redis (TTL: 5 min)
+  API response: returns ONLY distance in meters, never raw coordinates
+  Frontend: shows "Alice is 800m away" → cannot triangulate exact position
+  
+  Privacy toggle: user can set "share location with friends" ON/OFF
+  When OFF: friends see "Alice is in San Francisco" (city-level only)
+```
+

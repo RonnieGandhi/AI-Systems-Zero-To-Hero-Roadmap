@@ -471,3 +471,116 @@ L3: Redis (ranked feeds, vote counts)   — 5 min TTL
 L4: PostgreSQL (source of truth)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Vote Counting: Redis INCR vs DB Counters vs Log-Based Aggregation
+
+```
+Reddit has 2B+ votes/day across billions of posts and comments.
+
+Option 1: Direct DB update (naive)
+  UPDATE posts SET score = score + 1 WHERE post_id = ?
+  ✗ At 2B votes/day → write bottleneck on hot posts
+  ✗ Single-row hot spot for viral posts (millions of concurrent UPDATEs)
+  ✗ DB row locking under high concurrency
+
+Option 2: Redis INCR (real-time approximate) ⭐
+  INCR vote_score:{post_id}
+  INCR vote_up:{post_id}   or   INCR vote_down:{post_id}
+  
+  ✓ O(1) atomic operation, handles millions/sec
+  ✓ Single-threaded Redis → no contention
+  ✓ Reads are instant (no aggregation needed)
+  ✗ Volatile (lost on Redis restart without persistence)
+  ✗ Periodically needs to sync to DB
+  
+  Sync strategy: every 30 seconds, Kafka consumer writes batch to PostgreSQL
+  INSERT INTO post_votes (post_id, score, ups, downs, updated_at) 
+  VALUES (...) ON CONFLICT DO UPDATE SET score=EXCLUDED.score
+
+Option 3: Kafka event log + Flink aggregation
+  Each vote → Kafka event → Flink aggregates → Redis + DB write
+  ✓ Durable (Kafka replays if Flink fails)
+  ✓ Can recompute historical vote counts from log
+  ✗ Higher latency (5-30s until vote reflected)
+  ✗ More infrastructure complexity
+
+Reddit's actual approach: Redis INCR for real-time display + async sync to DB
+  When post ages out of Redis (TTL: 24h for hot, 7d for new) → score frozen in DB
+```
+
+### Comment Tree: Materialized Path vs Adjacency List vs Nested Sets
+
+```
+Reddit threads can have 10K+ comments, 50+ levels deep.
+
+Option 1: Adjacency List (parent_id)
+  Schema: comments(comment_id, post_id, parent_id, body, score)
+  
+  "Get entire thread": recursive CTE
+  WITH RECURSIVE tree AS (
+    SELECT * FROM comments WHERE post_id = ? AND parent_id IS NULL
+    UNION ALL
+    SELECT c.* FROM comments c JOIN tree t ON c.parent_id = t.comment_id
+  )
+  ✓ Simple schema, easy inserts
+  ✗ Recursive CTE expensive for deep/wide trees
+  ✗ N+1 queries in application code without recursive query
+
+Option 2: Materialized Path ⭐ (Reddit-style)
+  Schema: comments(comment_id, path TEXT)
+  path = "1.4.23.87" (IDs of all ancestors, dot-separated)
+  
+  "All descendants of comment 4": WHERE path LIKE '1.4.%'
+  "Sort by depth then score": ORDER BY path, score DESC
+  "Insert reply to comment 87": path = parent.path + '.' + new_id
+  
+  ✓ Single query for entire subtree
+  ✓ Natural sort order (hierarchical)
+  ✓ Path encodes depth (split('.').length)
+  ✓ Prefix index makes queries fast
+  ✗ Path must be updated if post hierarchy changes (rare for comments)
+
+Option 3: Nested Sets (left/right values)
+  ✓ Super fast subtree queries
+  ✗ Inserts require re-numbering all nodes → catastrophically slow for comments
+  ✗ Not suitable for write-heavy trees
+
+Reddit uses materialized path. Fetch top 200 comments sorted by path + score.
+Client renders tree UI. "Load more replies" fetches children lazily via path prefix.
+```
+
+### Hot Score Algorithm: Wilson Score vs Hacker News vs Reddit
+
+```
+Different ranking algorithms for different goals:
+
+Simple score: upvotes - downvotes
+  ✗ Biased toward old posts (more time = more votes)
+  ✗ A post from 2010 with 100K upvotes beats today's post with 5K
+
+Hacker News algorithm:
+  score = points / (age + 2)^1.8
+  Simple, but ignores downvotes
+
+Reddit's Wilson Score (for comments) ⭐:
+  Lower bound of Wilson confidence interval for a Bernoulli parameter
+  wilson = (p + z²/(2n) - z√((p(1-p) + z²/(4n))/n)) / (1 + z²/n)
+  p = upvotes/(upvotes + downvotes), n = total votes, z = 1.96
+  
+  ✓ Balances vote ratio with vote count confidence
+  ✓ A 100% upvoted comment with 5 votes ranks below an 80% upvoted comment with 100 votes
+  ✓ Handles controversial content (50/50 split = low confidence = lower rank)
+
+Reddit's "Hot" algorithm (for posts):
+  score = log10(ups - downs) + sign(ups - downs) × seconds_since_epoch(post) / 45000
+  
+  Key properties:
+    - Logarithmic: 10 votes → same boost as 100 votes? No. log10(10)=1, log10(100)=2
+      Each 10× more votes = 1 rank unit. Prevents mega-viral posts dominating forever
+    - Recency: +1 rank unit per 12.5 hours → recent posts naturally rise
+    - Post from today with 100 upvotes ranks above post from 2 weeks ago with 200 upvotes
+```
+

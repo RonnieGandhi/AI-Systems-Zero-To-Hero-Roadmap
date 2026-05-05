@@ -557,3 +557,118 @@ For senior/staff engineers:
   - Timer management at scale (millions of pending timers)
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### 9.1 Temporal vs Airflow vs AWS Step Functions
+
+```
+Three dominant workflow orchestration approaches:
+
+Dimension          Temporal / Cadence      Airflow                 Step Functions (AWS)
+───────────────────────────────────────────────────────────────────────────────────────
+Execution model    Durable functions       DAG scheduler           State machine (JSON)
+                   Code = workflow def     Python DAGs             Visual, low-code
+
+Replay / resume    Full event-sourced      Re-run whole task       Re-drive from failed
+                   replay from history     from checkpoint         state (limited)
+
+Long-running       ✅ Timers up to years   ❌ Task timeout limits  ✅ Heartbeat timers
+workflows          (sleep(30 days) works)  (max ~1 year in Celery) via Wait state
+
+Activity retries   Per-activity config     Per-task retry config   Per-state retry
+                   with backoff + jitter   with exponential        policy
+
+Saga/compensation  Built-in via           Manual compensation     Catch + rollback
+                   workflow code          logic in tasks          branch in state machine
+
+Developer model    Write code (Go/Java/    Write Python DAGs       Write JSON/YAML
+                   TypeScript)             (declarative + code)    (fully declarative)
+
+Best for:
+  Temporal: complex, long-running business processes (order lifecycle, onboarding)
+  Airflow: data pipelines, ETL jobs, scheduled batch work
+  Step Functions: simple AWS-native automation, glue between Lambda functions
+
+Temporal's durable execution magic:
+  - Workflow code runs as if it never crashes
+  - Temporal server stores every event in workflow history
+  - On worker restart: replay history → reconstruct in-memory state
+  - sleep(30 * day) compiles to a timer → no thread held!
+```
+
+### 9.2 Activity Idempotency: Designing Side-Effect-Safe Activities
+
+```
+Problem: Temporal guarantees at-least-once activity execution.
+If worker crashes mid-activity, Temporal retries → side effects run twice.
+
+Example: ChargeCustomer activity
+  Naive: POST /charge → creates duplicate charge on retry
+
+Idempotency Key Pattern:
+  1. Generate idempotency key before calling activity:
+       key = sha256(workflow_id + activity_id + attempt_number)
+  2. Pass key to downstream API:
+       POST /charge { idempotency_key: "abc123", amount: 100 }
+  3. Downstream stores (idempotency_key → result) for TTL=24h
+  4. Duplicate request → return cached result, no re-charge
+
+Temporal's built-in idempotency:
+  - activity_id is stable across retries (same attempt = same ID)
+  - Use workflow_id + activity_id as natural idempotency key
+  - For external APIs that don't support idempotency keys:
+      Maintain processed_activity_ids table in DB
+      Check before executing: "already done? return cached result"
+
+Non-retryable errors (don't retry infinitely):
+  HTTP 400 Bad Request     → ApplicationError(non_retryable=True)
+  Card declined            → non_retryable (retrying won't help)
+  Network timeout          → retryable (transient failure)
+  HTTP 503 Service Unavail → retryable with backoff
+```
+
+### 9.3 Workflow Versioning for Zero-Downtime Deploys
+
+```
+Problem: Temporal replays workflow history deterministically.
+If you change workflow code, replay of old histories may diverge → nondeterminism error.
+
+Example:
+  v1 workflow: activity A → activity B → activity C
+  v2 workflow: activity A → activity D → activity B → activity C (added D)
+
+Old workflow instances running v1 history will replay v2 code → history mismatch crash.
+
+Solution: GetVersion / Patching API
+
+  v2 code using Temporal's versioning:
+    version = workflow.get_version("add-activity-D", DEFAULT_VERSION, MAX_VERSION=1)
+    
+    if version == DEFAULT_VERSION:
+        # old path: skip D
+        pass
+    elif version == 1:
+        # new path: run D
+        await workflow.execute_activity(activity_D)
+    
+    await workflow.execute_activity(activity_B)
+    await workflow.execute_activity(activity_C)
+
+  Result:
+    Old workflows (no version marker): take DEFAULT_VERSION path
+    New workflows (version marker = 1): take new path
+
+When is it safe to remove old code paths?
+  - When all workflow instances that started before v2 deploy have completed
+  - Monitor: query for open workflow instances older than deploy date
+  - Use search attributes: StartTime < deploy_timestamp
+  - Deprecate version after 0 open old instances remain
+
+Workflow ID reuse policies (related concern):
+  ALLOW_DUPLICATE:       New run if previous terminal. Safe for cron workflows.
+  ALLOW_DUPLICATE_FAILED_ONLY: Retry only failed runs (idempotent triggers).
+  REJECT_DUPLICATE:      One workflow per ID ever (payment processing dedup).
+```
+

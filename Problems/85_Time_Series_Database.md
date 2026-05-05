@@ -517,3 +517,136 @@ When user sees CPU spike on dashboard:
 This bridges metrics ↔ traces observability
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Write Path Optimization: LSM-Tree vs B-Tree for Time-Series
+
+```
+Time-series data has a unique write pattern:
+  - 95% writes, 5% reads
+  - Writes are always append-only (timestamp monotonically increases)
+  - Reads are range queries (time range)
+
+B-Tree (PostgreSQL, MySQL):
+  ✓ Good for random reads (point lookups)
+  ✗ Random writes cause page splits → write amplification
+  ✗ Not optimized for sequential time-range writes
+  ✗ Read path checks many pages for time-range scans
+  
+  Write amplification: each write potentially updates multiple B-tree nodes
+  At 10M writes/sec: B-tree is too slow for most time-series workloads
+
+LSM-Tree (Cassandra, InfluxDB, Prometheus):
+  Write path:
+    1. Write to in-memory MemTable (sorted by timestamp)
+    2. When full → flush to immutable SSTable on disk
+    3. Background compaction: merge SSTables → sorted, compressed file
+  
+  ✓ Sequential disk writes (flush is sequential, fast)
+  ✓ Perfect for time-series: timestamps arrive in order → MemTable naturally sorted
+  ✓ High write throughput (in-memory buffer absorbs bursts)
+  ✓ Compaction applies Gorilla/delta compression → 2-4 bytes per datapoint
+  ✗ Read amplification: may need to check multiple SSTables for a range query
+  ✗ Compaction overhead: background I/O can spike (tunable via compaction strategies)
+
+Time-optimized variant (Gorilla TSDB — Facebook):
+  Chunk-per-series storage:
+    Each time series (metric + tags) gets its own chunk
+    Chunk = 2-hour window of data points, compressed together
+    XOR compression: store deltas of deltas of timestamps and values
+    
+  Result: 1.37 bytes per data point (vs 16 bytes raw) = 12× compression
+  
+  Read: decompress entire 2-hour chunk, scan for range → sequential, fast
+  
+  This is the compression algorithm used by Prometheus and Gorilla.
+```
+
+### Cardinality Explosion: The TSDB Killer
+
+```
+Cardinality = number of unique time series = unique (metric + tag combinations)
+
+High cardinality kills TSDBs:
+  Low cardinality:
+    cpu_usage{host="web-01"} → 1 series per host
+    100 hosts → 100 series → trivial
+  
+  High cardinality (dangerous):
+    http_requests{host="web-01", path="/api/users/12345", status=200}
+    Unique paths: 10M users × 50 endpoints = 500M unique path combinations
+    500M series × 16 bytes index = 8 GB just for indexes
+    Metric lookups: O(N) scan for matching series → slow
+  
+  "Cardinality bomb" example:
+    Team adds user_id tag to every metric
+    1M users → 1M series per metric × 100 metrics = 100M new series
+    Prometheus: memory usage 10× → OOM crash
+
+  Solutions:
+  
+  1. Label value limits:
+     Reject metrics with > 10K unique values for any single label
+     Error: "too many label values for user_id"
+     
+  2. Label normalization:
+     Don't record user_id in metrics; use cohort labels instead
+     http_requests{user_tier="premium"} instead of {user_id="12345"}
+     
+  3. Hierarchical metrics:
+     Roll up to coarser granularity: per-endpoint → per-service
+     Store high-cardinality in ClickHouse/Druid (better suited)
+     
+  4. Bloom filter on series existence:
+     Before creating new series, check if it already exists
+     Bloom filter: O(1) check, 10 bytes per series → 1 GB for 100M series
+     Prevents accidental new series creation from mislabeled metrics
+     
+Rule of thumb: max 1M unique series per Prometheus instance
+  Beyond that: use VictoriaMetrics or Thanos federation
+```
+
+### Downsampling and Retention: The Storage Cost Equation
+
+```
+Raw data retention is expensive at scale:
+  10M points/sec × 16 bytes × 86400 sec = 13.8 TB/day raw
+
+Downsampling strategy (retention tiers):
+
+Tier 1: Raw resolution (0-7 days)
+  Every data point stored
+  Purpose: real-time dashboards, active incident investigation
+  Storage: 10M × 4 bytes × 604800 sec = 24 TB total
+
+Tier 2: 1-minute aggregates (7-90 days)
+  1 data point per minute per series (aggregated from raw)
+  Resolution loss: can't see spikes shorter than 1 minute
+  Storage: 10M × 4 bytes × 3600 × 24 × 83 = ~28 GB total (1000× compression)
+  Aggregation: MAX, AVG, MIN, P95 stored per minute
+
+Tier 3: 1-hour aggregates (90 days - 2 years)
+  1 data point per hour per series
+  Storage: ~1 GB total (massive reduction)
+  Purpose: trend analysis, capacity planning, compliance reports
+
+Total storage with downsampling:
+  Raw: 24 TB (7 days)
+  1-min: 28 GB (83 days)
+  1-hour: 1 GB (675 days)
+  Total: ~25 TB (vs ~10 PB without downsampling = 400× reduction)
+
+Implementation (Flink + Kafka):
+  Raw ingestion → Kafka → Flink (aggregate per minute) → Cassandra Tier 2
+  Tier 2 data ages out → Flink aggregates per hour → Cassandra Tier 3
+  Cassandra TTL handles automatic deletion of aged-out tiers
+  
+Continuous Aggregate / Materialized View (TimescaleDB):
+  CREATE MATERIALIZED VIEW cpu_1min WITH (timescaledb.continuous) AS
+    SELECT time_bucket('1 minute', time), host, AVG(value)
+    FROM cpu_usage GROUP BY 1, 2;
+  TimescaleDB refreshes automatically → zero manual downsampling job
+```
+

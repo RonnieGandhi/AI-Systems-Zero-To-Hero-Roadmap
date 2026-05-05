@@ -338,3 +338,129 @@ All three: prevent email spoofing and phishing
 - Delivery guarantee: RFC mandates no silent drops → bounce on failure
 ```
 
+---
+
+## 9. Deep Dive: Engineering Trade-offs
+
+### Storage Architecture: Bigtable vs Cassandra vs Sharded MySQL for Mailbox
+
+```
+Gmail stores 100B+ emails for 1B+ users. The key access pattern:
+  - List inbox: latest N emails for user U, sorted by date DESC
+  - Get email by ID
+  - Search: full-text across all user's emails
+  - Label operations: add/remove labels on emails
+
+Option 1: Bigtable (Google's actual choice) ⭐
+  Row key: {user_id}#{reverse_timestamp}#{email_id}
+  Reverse timestamp: MAX_TIMESTAMP - received_at → newest emails appear first
+  
+  ✓ Single-key prefix scan gives inbox in order → no sorting needed
+  ✓ Horizontally scalable to exabytes
+  ✓ Atomic cell-level operations for label updates
+  ✓ Native multi-dimensional range scans
+  ✗ Complex to operate (Google manages their own Bigtable)
+  ✗ No secondary indexes → search requires Elasticsearch sidecar
+
+Option 2: Cassandra
+  Partition key: user_id
+  Clustering columns: received_at DESC, email_id
+  
+  ✓ Handles mailbox queries well (single partition = user's inbox)
+  ✓ Tunable consistency, multi-DC replication
+  ✗ 2GB partition limit → users with 20+ years of email need bucket partitioning
+    Workaround: partition by (user_id, year_month)
+    "Get inbox": parallel reads from all months + merge-sort
+  ✗ No full-text search (need Elasticsearch separately)
+
+Option 3: Sharded MySQL (Hotmail/Outlook approach)
+  Shard by user_id hash
+  
+  ✓ Familiar, ACID, supports complex queries
+  ✗ Cross-shard queries for "all emails by sender X" → expensive
+  ✗ User with 1M emails → slow pagination without careful indexing
+  ✗ Schema migrations across shards are painful
+
+Decision:
+  For Google-scale: Bigtable (Google) or Cassandra (Yahoo Mail, others)
+  For Microsoft-scale: Sharded SQL + search sidecar
+  For new system: Cassandra for mailbox + Elasticsearch for search
+```
+
+### Email Deduplication: How to Store the Same Attachment Once
+
+```
+Problem: A company sends the same 10 MB PDF to 50,000 employees.
+  Naive: 50,000 × 10 MB = 500 GB for one email campaign
+  Optimal: store ONE copy, reference it from all 50K emails
+
+Content-addressable storage (dedup):
+  1. Compute SHA-256 of attachment
+  2. Check blob store: exists(sha256) → return existing blob_id
+  3. If not exists → upload new blob, store with sha256 as key
+  4. Email metadata references blob_id (not content directly)
+  
+  Storage: {sha256} → {blob data in S3}
+  Email metadata: {attachment_refs: [sha256_1, sha256_2]}
+  
+  Result: 50K emails referencing same PDF → 1 S3 object (10 MB)
+  Dedup ratio for corporate email: typically 60-80% for attachments
+
+Challenges:
+  1. Deletion: if email A and email B both reference blob X,
+     deleting email A doesn't delete blob X (reference counting needed)
+     Redis counter: INCR blob_refs:{sha256} on add, DECR on delete
+     Delete blob when counter = 0
+     
+  2. Privacy: company Y's attachment shouldn't be readable by company Z
+     even if they happen to share the same PDF
+     Solution: encrypt each blob with tenant-specific key → different ciphertext
+     OR: accept cross-tenant dedup only for company-internal emails
+     
+  3. Corruption: if blob is corrupted, ALL emails referencing it are corrupted
+     Mitigation: store SHA-256 in metadata, verify on read, auto-heal from replica
+```
+
+### Spam Filtering Architecture: Rules vs ML vs Reputation
+
+```
+50%+ of all email is spam. Gmail processes 300B+ emails/day.
+Three-layer defense:
+
+Layer 1: Connection-level filters (< 1ms per connection)
+  Reject before accepting the email body (most efficient):
+  - IP reputation: is this IP in known spammer lists? (Spamhaus ZEN, Barracuda)
+  - Volume limits: > 1000 emails from this IP in last hour → rate limit
+  - DNS checks: does IP reverse-resolve to a legitimate hostname?
+  - Geographic: unexpected country for this sender domain?
+  
+  Cost: near-zero (DNS lookup cache + IP set lookup)
+  Catches: ~70% of spam before content inspection
+
+Layer 2: Content analysis (10-50ms per email)
+  Applied after accepting DATA:
+  - SPF/DKIM/DMARC: cryptographic proof of sender legitimacy
+  - Spam rules: regex patterns, known spam phrases, HTML structure
+  - URL analysis: links in email → check against phishing databases
+  - Attachment scanning: ClamAV for malware
+  
+  Catches: additional ~20% of spam
+
+Layer 3: ML classification (100-300ms per email)
+  Applied after content analysis (can run async):
+  - NLP model: BERT fine-tuned on spam/ham corpus
+  - Features: text, sender reputation, social graph (do you know this sender?),
+    historical interaction (have you replied to this sender before?)
+  - Output: P(spam) ∈ [0, 1]
+  
+  Score > 0.85 → spam folder
+  Score 0.5-0.85 → show with "This might be spam" warning
+  Score < 0.5 → inbox
+  
+  User feedback loop: "Report as spam" / "Not spam" → retraining pipeline
+  Catching: additional ~9% of spam (the sophisticated campaigns)
+
+Result: < 0.1% false positive rate (legitimate email marked as spam)
+  This is the critical metric — users losing legitimate email = trust catastrophe
+```
+

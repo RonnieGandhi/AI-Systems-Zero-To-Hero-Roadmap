@@ -2,7 +2,89 @@
 
 > **For senior / staff engineers** who already know the fundamentals but need to sharpen depth, nail tricky trade-offs, and plug gaps that cost rounds.
 
-The 102 problems are split into **three progressive batches**:
+The 103 problems are split into **three progressive batches**:
+
+| Batch | Problems | Goal |
+|---|---|---|
+| **🔴 Batch 1 — Must Do** | 31 | High ROI. Covers the widest spread of categories, each one chosen because it teaches a **non-obvious depth concept** that senior/staff interviews specifically probe. Completing just this batch gives you strong coverage across all major domains. |
+| **🟡 Batch 2 — Expand** | 32 | Broadens your arsenal. Fills remaining categories, introduces niche domains (fintech, ad-tech, ML systems, CDC, workflow orchestration), and adds problems where the **differentiator is a specific technique** (CRDT, circuit breaker, consensus, durable execution). |
+| **🟢 Batch 3 — Good to Have** | 40 | Lower marginal ROI. Either simpler problems you can reason through in an interview without deep prep, or very specialized systems. Study if time permits — these won't be your weak link. |
+
+Within each batch, problems are ordered so that **earlier ones build foundations that later ones reference**.
+
+---
+
+## ⏱️ Study Strategy by Time Available
+
+| Time | Focus |
+|---|---|
+| **1 week** | Batch 1 problems 1–15 only |
+| **2 weeks** | All of Batch 1 (31 problems) |
+| **3 weeks** | Batch 1 + Batch 2 problems 1–20 |
+| **4+ weeks** | Batch 1 + all Batch 2 + cherry-pick from Batch 3 |
+
+**Per-problem approach (45 min each):**
+1. Draw the HLD from memory first without reading (5 min)
+2. Read the file — note what you missed
+3. Focus on Section 7 (Fault Tolerance) + Sections 8/9 (Deep Dives) + Section 10 (Interview Guide)
+4. Say the trade-offs aloud — interviewers reward verbal clarity over written notes
+
+---
+
+## 🧠 Top 10 Concepts That Span Multiple Problems
+
+Master these and you handle 80% of follow-up questions across any problem:
+
+| Concept | Appears In |
+|---|---|
+| **Consistent Hashing** | KV Store, Distributed Cache, Message Broker, CDN |
+| **Fan-out strategies** (write vs read vs hybrid) | News Feed, Twitter, Instagram, Notification System |
+| **Idempotency keys** | Payment, Rate Limiter, Job Scheduler, CDC Pipeline |
+| **CAP Theorem applied** — when to choose CP vs AP per subsystem | KV Store, Chat, Distributed Cache, Consensus |
+| **Redis patterns** — sorted sets, Pub/Sub, Lua scripts, HLL, Bloom filters | Typeahead, Rate Limiter, Live Reactions, Leaderboard |
+| **Kafka patterns** — partitioning, consumer groups, exactly-once, compaction | Message Broker, Stream Processing, CDC, Analytics |
+| **Saga pattern vs 2PC** | Payment, Ticketing, Order Management, Digital Wallet |
+| **Geospatial indexing** — H3, GeoHash, QuadTree, S2 | Uber, Proximity, Geofencing, Food Delivery |
+| **JWT + token revocation** | Auth, any problem involving user sessions |
+| **Write-ahead log (WAL)** | Stock Exchange, CDC, Event Sourcing, any durability question |
+
+---
+
+## 🎯 45-Minute Interview Execution Framework
+
+```
+Minutes 0–5:   Clarify requirements. Ask about scale. State assumptions.
+               "How many DAU? Read:write ratio? Latency SLA? Global or single region?"
+
+Minutes 5–10:  Back-of-envelope capacity estimation.
+               Show you can reason about storage, bandwidth, QPS.
+
+Minutes 10–20: High-level design. Draw the system.
+               Name every component. Explain WHY (not just what).
+
+Minutes 20–30: Deep dive 1–2 components (interviewer choice or your strongest).
+               Cover: data model, failure modes, trade-offs.
+
+Minutes 30–40: Bottlenecks + scaling.
+               "At 10x load, what breaks first? How do you fix it?"
+
+Minutes 40–45: Questions. Ask something smart about their actual system.
+```
+
+---
+
+## 🚩 Red Flags Interviewers Watch For
+
+- **No scale reasoning** — saying "use a database" without sharding, indexing, or query pattern discussion
+- **No failure handling** — happy path only, never mentioning what happens when a node dies
+- **Over-engineering** — proposing Kafka + Flink + Redis + Cassandra for a problem that needs a CRUD app
+- **Technology namedropping** — "just use Elasticsearch" without explaining why or how it's configured
+- **Ignoring consistency trade-offs** — not acknowledging the CAP trade-off you're making
+- **No hot spot discussion** — celebrity users, trending content, and viral posts always break naive designs
+- **Forgetting the read path** — spending 40 minutes on writes, then no time to discuss how reads scale
+- **No numbers** — vague answers without estimations; interviewers need to see your reasoning process
+
+---
 
 | Batch | Problems | Goal |
 |-------|----|------|

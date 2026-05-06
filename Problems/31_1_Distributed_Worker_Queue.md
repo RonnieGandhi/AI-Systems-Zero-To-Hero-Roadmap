@@ -885,3 +885,28 @@ Credit system:
     Level 3: Broker-wide memory alarm (block publishers)
     Level 4: Broker-wide disk alarm (block publishers)
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Confusing worker queue with message broker**: A worker queue (RabbitMQ/SQS) is for task distribution — each message processed by exactly one worker. A message broker (Kafka) is for event streaming — multiple consumers read the same events independently. These solve different problems.
+- **No dead letter queue**: Describing retry logic without a DLQ. After N retries, a poison pill message will loop forever, blocking the queue. DLQ is the answer.
+- **No visibility timeout handling**: In SQS, when a worker fetches a message, it becomes invisible for the visibility timeout. If the worker crashes before deleting it, the message reappears. Candidates often forget this mechanism.
+- **Fan-out misconception**: Using a worker queue for fan-out (multiple services need the same event). Worker queues deliver to ONE consumer. For fan-out: use a topic/exchange with multiple queues, or a message broker like Kafka.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you handle a task that takes longer than the visibility timeout?"** → Worker sends a heartbeat: periodically calls `ChangeMessageVisibility` to extend the timeout. If the worker dies, it stops sending heartbeats, timeout expires, message reappears for another worker.
+2. **"What's the difference between at-least-once and exactly-once in a worker queue?"** → At-least-once (default): worker may process a message twice on crash/retry. Fix: make tasks idempotent. Exactly-once: expensive — requires distributed transactions or idempotency keys stored in a DB. Most systems choose at-least-once + idempotent workers.
+3. **"How do you prioritize tasks? High-priority jobs must complete before low-priority ones."** → Separate queues per priority tier. Workers poll high-priority queue first; fall through to low-priority only when high-priority is empty. Or: priority field + sorted queue (Redis sorted set by priority score).
+4. **"What happens if a task fails repeatedly and fills the DLQ?"** → Alert on DLQ depth. Investigate root cause: is it a bug in worker code, or bad data in the message? Fix: re-drive messages (move from DLQ back to main queue) after deploying a fix, or manually inspect and discard.
+
+### 🏢 Real-World References
+
+- **Amazon SQS**: The hosted standard. Visibility timeout, DLQ, FIFO queues (exactly-once, 300 TPS), standard queues (at-least-once, nearly unlimited TPS). [SQS developer guide](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/) is comprehensive.
+- **RabbitMQ**: The classic open-source option. Exchange → binding → queue model enables sophisticated routing (direct, fanout, topic, headers). Used by Instagram at the early scale.
+- **Celery + Redis/RabbitMQ**: The dominant Python task queue. Good reference for how application-level task scheduling (cron jobs, async tasks) maps to the underlying queue infrastructure.
+

@@ -584,3 +584,27 @@ Reddit's "Hot" algorithm (for posts):
     - Post from today with 100 upvotes ranks above post from 2 weeks ago with 200 upvotes
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Flat comment structure**: Designing comments as a simple list. Reddit-style nested comments require a tree structure. Expected: either adjacency list (parent_id FK), materialized path, or nested sets — each with different query trade-offs.
+- **Real-time vote counting on DB**: Running `COUNT(*) WHERE post_id=?` on every vote to update rankings. At Reddit's scale this murders the DB. Expected: Redis INCR for vote counts, async flush to DB.
+- **Not addressing vote manipulation**: Users creating multiple accounts to upvote their own content. Expected: rate limiting, account age threshold for voting, IP-based deduplication, ML fraud scoring.
+- **No subreddit isolation**: Designing a global trending system without acknowledging that Reddit's trending is scoped per subreddit. A post trending in r/gaming shouldn't appear in r/cooking.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you fetch a deeply nested comment tree (200 comments, 5 levels deep) efficiently?"** → Never use recursive CTEs in production at scale — N+1 queries. Fetch all comments for a post in one query (`WHERE post_id = ?`), build the tree in application memory. For very deep threads: fetch only top 2 levels initially, lazy-load deeper levels on expand.
+2. **"How do Reddit's Hot/Best/Controversial algorithms differ and when is each used?"** → Hot: time-decayed score (recent votes worth more). Best: Wilson score confidence interval (rewards high upvote ratio with enough votes). Controversial: high vote count + close to 50/50 upvote ratio. New: pure recency. Rising: early velocity detection. Each serves a different discovery intent.
+3. **"How do you prevent vote brigading (organized downvoting from another subreddit)?"** → Detect: sudden spike in votes from accounts that are new, haven't posted in this subreddit before, or came from a specific referring subreddit. Action: quarantine votes for human review, temporarily lock voting on the post, notify moderators. IP rate limiting: max 10 votes per minute per IP.
+4. **"How do you implement Reddit Awards (gold, silver) with special effects?"** → Awards are just post metadata with special rendering logic. Store: `post_awards: {post_id, award_type, count}`. Rendering: client checks award list and applies visual overlays. Special effects (post highlighted to more users): modify the post's hot score by adding bonus points when award is given.
+
+### 🏢 Real-World References
+
+- **Reddit's architecture (2017)**: Migrated from Postgres monolith to Cassandra + Zookeeper + Kafka. [Reddit's database migration post](https://redditblog.com/2017/12/20/migrating-the-reddit-communities-platform-from-postgres-to-cassandra/) — good real-world case study.
+- **Reddit's vote fuzzing**: Reddit deliberately obscures exact vote counts (shows "approximated" numbers) to prevent vote manipulation bots from testing their effectiveness in real time. A clever anti-gaming mechanism.
+- **Hacker News ranking algorithm**: The simplest real production ranking formula. `score = (upvotes - 1) / (age_hours + 2)^1.8`. Open source, [documented here](https://news.ycombinator.com/item?id=1781013). Good benchmark for explaining time-decay ranking.
+

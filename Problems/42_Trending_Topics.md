@@ -400,3 +400,27 @@ Implementation: entity_id as the trend key, not the raw hashtag text
   Flink: group by entity_id (resolved via a pre-built entity dictionary)
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Absolute count as the trend signal**: Ranking topics by total mention count. "iPhone" is mentioned 100x/hour every day — it's not trending. Trending = unusual velocity relative to baseline. Expected: relative acceleration, not absolute count.
+- **No time windowing**: Computing trends over all time. Expected: sliding window (last 1 hour, last 24 hours) with decay — recent activity counts more than old activity.
+- **Not knowing Count-Min Sketch**: Counting 500M distinct hashtags exactly in memory requires 500M × 8 bytes = 4GB per worker. Count-Min Sketch achieves ~0.1% error with kilobytes of memory. Expected at staff level.
+- **No spam/bot filtering**: Any trending system without bot detection will be gamed. Expected: IP rate limiting, account age requirements, anomaly detection for coordinated activity.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you detect that '#earthquake' is trending when it had zero mentions yesterday?"** → Baseline = average count over same time window across past 4 weeks. Trend score = `(current_count - baseline) / (baseline + 1)`. New topics with zero baseline get a high score naturally — they just need enough absolute mentions to pass a minimum threshold.
+2. **"How do you calculate trending across 500M events per hour without overwhelming memory?"** → Count-Min Sketch per time bucket. Width=10K, depth=5 → ~400KB per sketch, handles unlimited distinct topics. Per-minute buckets, keep last 60 minutes. Sum across buckets for hourly count. Error: ε = 0.027% of total events — imperceptible in rankings.
+3. **"How do you prevent a coordinated campaign from artificially trending a hashtag?"** → Diversity score: trending score weighted by the diversity of users mentioning the topic. If 90% of mentions come from <1,000 accounts: penalize heavily. Account velocity: if 1,000 accounts all joined in the last hour and are all tweeting the same topic: flag as coordinated. Velocity cap per account: max 10 identical tweets per hour.
+4. **"Twitter shows 'trending in your area' — how is that implemented?"** → Per-region Count-Min Sketch (one per country/city). User's location (IP geolocation or profile location) maps to a region ID. Each event incremented in both global sketch and the user's region sketch. Trend page: query region sketch for local trends, global sketch for worldwide trends.
+
+### 🏢 Real-World References
+
+- **Twitter's trending algorithm**: Open-sourced in 2023 as part of Twitter/X's code release. Uses a modified [Wilcoxon rank-sum test](https://github.com/twitter/the-algorithm) to detect statistical significance relative to a historical baseline.
+- **Google Trends**: Uses search query volume data rather than social mentions. [Google Trends methodology](https://support.google.com/trends/answer/4365533) is publicly documented — normalizes by total searches to show relative interest rather than absolute count.
+- **Reddit's trending subreddits**: A simpler approach — rank by subscriber growth rate over 24 hours, filtered by a minimum activity threshold. Less sophisticated but effective for a smaller-scale problem.
+

@@ -611,3 +611,27 @@ Layer 4: Distributed LB (no single LB)
   Used by: Kubernetes with Istio/Linkerd
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Conflating L4 and L7**: Not distinguishing that L4 load balancers route by TCP/IP (fast, no content inspection) while L7 route by HTTP (can inspect headers, cookies, URLs — enables sticky sessions, canary routing). Most candidates describe only one.
+- **No health check design**: Saying "remove failed nodes" without explaining active health checks (HTTP /health every 10s), passive health detection (connection failures), and connection draining (wait for in-flight requests before removing a node).
+- **Ignoring the LB itself as SPOF**: Designing a load balancer without addressing its own availability. Expected: Active-passive pair with VRRP/keepalived, or Anycast routing to multiple LB instances.
+- **Not discussing consistent hashing**: Round-robin is mentioned but consistent hashing for session affinity (sticky sessions) or cache servers is often missed.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you do a zero-downtime deployment with a load balancer?"** → Rolling deploy: take one instance out of rotation (health check fails), deploy to it, health check passes, add back. Canary deploy: route 5% of traffic to new version, monitor error rates, gradually increase to 100%. Both require LB support for weighted routing.
+2. **"What's the difference between sticky sessions and session affinity?"** → Same thing. The LB consistently routes a client to the same backend, usually via a cookie or client IP hash. Problem: sticky sessions reduce load balancing effectiveness (one backend gets more traffic if its "sticky" clients are more active). Solution: externalize session state to Redis — eliminate the need for stickiness.
+3. **"How does the Global Server Load Balancer (GSLB) work?"** → DNS-based routing: GeoDNS returns the IP of the nearest data center. GSLB monitors health of each data center — if US-East is down, DNS responses route traffic to US-West. TTL tradeoff: short TTL (30s) = fast failover but high DNS load; long TTL (300s) = caching reduces DNS load but slower failover.
+4. **"How does a load balancer handle 1M+ concurrent connections?"** → Kernel bypass (DPDK), epoll for async I/O (not one thread per connection), connection multiplexing (HTTP/2). Nginx handles 50K+ concurrent connections on commodity hardware. Hardware LBs (F5, Citrix) handle millions via ASICs.
+
+### 🏢 Real-World References
+
+- **Nginx/HAProxy**: The dominant open-source software LBs. Nginx uses event-driven async I/O; HAProxy is known for its comprehensive health checking and ACL-based routing rules.
+- **AWS ALB/NLB**: ALB is L7 (HTTP/HTTPS, WebSocket, gRPC routing). NLB is L4 (ultra-low latency, static IP, millions of req/sec). Their architecture documentation is a good reference.
+- **Google Maglev (2016)**: Google's software LB replacing hardware boxes. [Maglev paper](https://research.google/pubs/pub44824/) — consistent hashing for connection tracking, ECMP routing, 1M+ packets/sec per machine.
+

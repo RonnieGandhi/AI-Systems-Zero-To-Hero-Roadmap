@@ -447,3 +447,27 @@ Detection approaches:
      actual_count += (1 - fraud_score) × 1
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Exact count on raw events**: Proposing `SELECT item_id, COUNT(*) FROM events GROUP BY item_id ORDER BY COUNT(*) DESC LIMIT 10` on a live events table. At 1B events, this is a full table scan every time. Expected: streaming pre-aggregation + approximate algorithms.
+- **Global sort for top-K**: Sorting all items globally to find top-10. If you have 10M items, sorting 10M records to find 10 is wasteful. Expected: min-heap of size K — O(N log K) instead of O(N log N).
+- **No windowing discussion**: Not addressing the time dimension. "Top K of all time" vs "Top K in the last hour" are different problems. Time-windowed rankings require sliding window counters or Flink window operators.
+- **Not knowing Count-Min Sketch**: Interviewers at data-heavy companies (Twitter, Meta) expect approximate counting algorithms. Not knowing Count-Min Sketch (or HyperLogLog for cardinality) is a gap.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you compute top K across 100 partitioned Flink workers?"** → Each worker maintains its own local top-K heap. Every minute, workers flush their local top-K to a coordinator. The coordinator merges N local top-K lists using a min-heap: total complexity O(N × K log K) instead of O(N × total_items).
+2. **"What's the error bound of Count-Min Sketch for top-K?"** → With width=w and depth=d: error bound is ε = e/w with probability 1 - e^(-d). For w=1000, d=5: error ≤ 0.27% of the total event count with 99.3% probability. Good enough for rankings where approximate ordering is acceptable.
+3. **"How do you handle a sudden new trending item that wasn't in yesterday's top-K?"** → Real-time layer: maintain a separate high-frequency window (last 5 minutes) that can surface new items quickly even if their all-time count is low. Recency boost: velocity (count in last hour / count last week) as a ranking signal. Items growing fast surface before they have high absolute counts.
+4. **"How do you prevent a bot from artificially inflating a song's play count to reach top charts?"** → Multi-signal verification: count only plays from verified accounts, require a minimum listening duration (>30 seconds for Spotify), rate limit plays from the same IP/device, apply ML fraud score per play event. Real count stored separately from displayed count — allow human review before publishing to public charts.
+
+### 🏢 Real-World References
+
+- **Spotify Charts**: Computes top songs/artists per country in near-real-time. Uses Apache Flink for streaming aggregation + BigQuery for historical analysis. [Spotify Engineering blog](https://engineering.atspotify.com/) covers their streaming data infrastructure.
+- **Twitter Trends**: Uses a modified Wilcoxon rank-sum test to detect statistical significance of a topic's recent acceleration over its baseline. [Twitter's trending topics algorithm paper](https://github.com/twitter/the-algorithm) (open-sourced 2023).
+- **YouTube view counts**: Famously the early YouTube view counter froze at 301 to prevent gaming (video needed human review before going higher). Modern YouTube uses probabilistic counting with fraud filtering applied before publishing the count.
+

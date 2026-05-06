@@ -380,3 +380,27 @@ Virtual Queue (recommended):
 
 Auto-scaling takes 2-5 minutes to spin up new instances. Flash sale goes from 0 to 500K req/sec in < 1 second. By the time scaling kicks in, sale is OVER (sold out in 5-30 sec). Solution: Pre-provision servers 24h before + CDN for page loads + Queue for API gating + Redis for stock (single node, no scaling needed).
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Relying on auto-scaling**: The most common mistake. Flash sales spike to 500K req/sec in under 1 second. Auto-scaling takes 2-5 minutes. The solution is pre-provisioning, not reactive scaling.
+- **DB as the rate limiter**: Using `SELECT FOR UPDATE` on the inventory row under 1M concurrent requests. The DB becomes the bottleneck instantly. Expected: Redis atomic DECR as the gating mechanism — DB updated asynchronously.
+- **No queue for fairness**: Letting all 1M users hit the purchase API simultaneously. Expected: virtual waiting room or request queue to serialize purchase attempts. Without queuing, random users succeed based on network luck, not fairness.
+- **Not pre-warming caches**: Starting the flash sale with cold CDN and empty application caches. Expected: CDN pre-warming for static assets, Redis pre-loading for product data, LB pre-scaling starting 30 minutes before.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you prevent overselling 1,000 units to 1M simultaneous buyers?"** → Redis Lua script: `local stock = redis.call('DECR', 'stock:item123'); if stock < 0 then redis.call('INCR', 'stock:item123'); return 0 end; return 1`. This is atomic — exactly one thread gets the last unit. No race condition. Async write to DB after the Lua script succeeds.
+2. **"How do you handle a user who completes checkout but payment fails — do they get their unit back?"** → Yes. On payment failure: Redis INCR (restore unit), cancel the order. On payment timeout (user abandons): background job detects orders stuck in `PAYMENT_PENDING` for >10 minutes, cancels and restores stock.
+3. **"How do you show users an accurate countdown timer when stock is running out?"** → Server-Side Events (SSE) streaming `{units_remaining: X}` updates every 500ms to all connected clients. Avoid sending to 1M clients simultaneously — batch updates, only send to clients on the product page. At extreme scale: show approximate buckets ("less than 100 left") rather than exact count.
+4. **"How does your design differ for a flash sale at Amazon vs a small startup?"** → Amazon: dedicated pre-warming pipeline, isolated sale infrastructure (separate DB cluster, separate Redis), traffic shaping at CDN before requests reach origin. Startup: single Redis node for stock, CloudFront CDN, pre-provisioned Lambda concurrency. The patterns are the same — the scale of pre-provisioning differs.
+
+### 🏢 Real-World References
+
+- **Alibaba's Double 11**: The most extreme flash sale event. 583K orders/second peak. Their engineering team publishes extensively — [Alibaba Cloud blog](https://www.alibabacloud.com/blog) covers their pre-sale infrastructure and traffic management.
+- **Amazon Lightning Deals**: AWS Lambda + DynamoDB for inventory management. DynamoDB conditional writes (`condition_expression="available_stock > 0"`) provide atomic stock decrements without Redis.
+- **Supreme's website drops**: The streetwear brand's weekly product drops are notoriously hard to survive technically — a real-world case study of flash sale infrastructure under extreme bot traffic.
+

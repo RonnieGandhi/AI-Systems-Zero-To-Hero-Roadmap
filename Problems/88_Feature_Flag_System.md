@@ -486,3 +486,28 @@ Recommendation: Deterministic hash for most flags
   Experiment platform (see #79) handles server-assigned cohorts separately
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **No mention of consistency/monotonicity**: Saying "roll out to 10% then 20%." But if using random selection, some of the 10% may be excluded from 20% (user bounces). This breaks user experience (flickering feature on/off).
+- **Missing rollback story**: Designing feature flags without a kill switch. Real systems: deploy bad code → need instant rollback (< 30 seconds to turn off via flag, not redeploy).
+- **Ignoring client-side caching**: Assuming "query flag service every request." At scale, this means 1M+ QPS to flag service. Need CDN / local caching.
+- **No mention of analytics/metrics**: Feature flags are useless without comparing metrics between treatment and control. Missing: experiment dashboards, statistical significance tests.
+
+### 🔥 Interviewers Will Push On
+
+1. **"You're rolling out a new payment flow to 5% of users. Suddenly you notice 50% of them are getting errors. You need to rollback NOW. How do you do it?"** → Update the flag rule to 0% (instant in admin UI). Client-side SDK sees config change (via webhook / polling) → rolls back within seconds. No redeploy needed. This is THE point of feature flags.
+2. **"You have 1B users and 50K feature flags. If the flag service goes down, does the app stop working?"** → YES if clients have no local cache. Design: (1) Local in-process cache (LRU, 1000 flags) (2) Redis cache (all flags, 10GB) (3) Fallback: serve default value (feature OFF). Circuit breaker: if flag service is slow/down, assume OFF rather than block.
+3. **"Design a feature flag for 'Show new checkout page to users in US, age 18-65, plan >= premium'."** → Rule engine: {country: "US", age: {min: 18, max: 65}, plan: {in: ["premium", "enterprise"]}} → evaluate per request → return true/false or variant name. Evaluation should be fast (< 1ms, all in-memory).
+4. **"You rolled out a feature to 1% of users but need to exclude internal employees. How do you do this?"** → Add a rule: NOT(domain == "@company.com"). Rules are evaluated in order: first match wins. So exclusion rules should come FIRST (highest priority).
+
+### 🏢 Real-World References
+
+- **LaunchDarkly**: Feature flag market leader. SDKs for 15+ languages, webhook-based config delivery, experiments integration, kill switch dashboards. Used by Stripe, Atlassian, IBM.
+- **Unleash**: Open-source feature flag platform. Simpler than LaunchDarkly, Kubernetes-native, community-driven.
+- **Firebase Remote Config**: Google's feature flag system. Integrated with Firebase analytics, simple REST API. Limited compared to LaunchDarkly but lower ops burden.
+- **Statsig**: Feature flag + experiment platform combined. Strong on A/B testing and statistical analysis.
+- **Gradual rollout best practice**: Start at 1%, measure for 24h (catch immediate errors) → 5% (broader testing) → 25% → 100%. Total time: 2-3 days for high-risk features.

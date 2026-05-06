@@ -458,3 +458,27 @@ How to achieve 99.999%:
     • Timer worker crash (new worker picks up pending timers)
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not addressing alert fatigue**: Saying "send all alerts." Missing: deduplication, grouping, silencing rules. Real systems: 80% of alerts are duplicates or noise.
+- **Ignoring acknowledgment timeout races**: Timer for escalation can fire while user is clicking "acknowledge" (race condition). Need atomic compare-and-set or distributed locks.
+- **Missing multi-provider redundancy**: Saying "use Twilio." If Twilio is down, no one gets paged. Need fallback providers and redundancy.
+- **No mention of notification delays**: Assuming instant SMS delivery. Reality: SMS can take 1-5 minutes to arrive (telecom delays). Design must handle and communicate this.
+
+### 🔥 Interviewers Will Push On
+
+1. **"An alert fires at 3 AM. Primary doesn't acknowledge for 10 minutes → page escalates to secondary. But primary was sleeping deeply. How do you wake them up?"** → Push notification (always-on) → SMS (can wake from sleep). If still no ACK after 10 min: phone call (most invasive). Escalate policy: immediate push, then SMS after 1 min, then call after 5 min.
+2. **"Design alerting for a service that has frequent false positives. Engineers are tired of being paged."** → Implement alert silencing (1-hour silence after N pages). Better: tune alerting threshold (alert on sustained high error rate, not spikes). Or: combine metrics (error rate AND latency; must both be bad). Best: correlation engine (alert only if correlated with other services' alerts).
+3. **"Twilio SMS provider is down for 30 minutes. No engineers are paged. What went wrong?"** → No redundancy. Solution: have Twilio + MessageBird SMS providers. On Twilio failure → automatic failover to MessageBird. Circuit breaker: if SMS provider consistently fails, skip to phone call. Test this regularly (chaos engineering).
+4. **"An engineer is on call but travelling. Will they get paged in a different timezone/country?"** → Yes: alerts go to their device. But SMS delivery may be unreliable (roaming). Solution: push notification (works globally) as primary, SMS as backup. Warn on-call person: "You will be in timezone X at Y time; international SMS may be delayed."
+
+### 🏢 Real-World References
+
+- **PagerDuty**: Industry standard. 99.999% SLA. Multi-region, multiple notification providers, escalation policies, alert aggregation. Used by most tech companies.
+- **OpsGenie (Atlassian)**: Similar offering. Acquired by Atlassian. Strong incident management features.
+- **Splunk On-Call (formerly VictorOps)**: Open-source option + SaaS. Similar architecture to PagerDuty.
+- **Incident response**: Escalation is just the first step. Need: runbooks (what to do), incident war room (Slack channel), status page (communicate to users), post-mortem template.

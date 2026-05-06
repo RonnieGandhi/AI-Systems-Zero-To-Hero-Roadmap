@@ -516,3 +516,32 @@ RateLimit-Reset: 1710320460
 ```
 
 Including these headers on EVERY response (not just 429) is a best practice — it lets well-behaved clients self-throttle before hitting the limit.
+
+---
+
+## 11. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Confusing rate limiting algorithms**: Not clearly distinguishing between Fixed Window, Sliding Window Log, Sliding Window Counter, Token Bucket, and Leaky Bucket. Each has different trade-offs.
+- **Ignoring distributed complexity**: Assuming a single Redis counter is enough. Missing: clock skew, partial failures, latency, network partitions between rate limiter and backend.
+- **No failure mode discussion**: Not addressing what happens if Redis goes down. Should mention fail-open vs fail-closed trade-off and justify the choice.
+- **Missing atomic operations**: Using separate `GET` then `SET` instead of `INCR` or Lua script, which leads to race conditions.
+- **Overlooking burst handling**: Not explaining how the rate limiter allows short bursts (critical for bursty traffic patterns).
+
+### 🔥 Interviewers Will Push On
+
+1. **"What if two servers update Redis simultaneously for the same client?"** → Use atomic operations: Redis `INCR`, `EXPIRE`, or a Lua script. Explain that Redis is single-threaded, so operations are atomic by design.
+2. **"How do you handle the 'boundary burst' problem in Fixed Window?"** → At the window boundary, a client can make 2× the limit by straddling two windows. Sliding Window solves this but at higher memory/computation cost.
+3. **"Design global rate limiting across data centers with replication lag"** → Acknowledge eventual consistency: each DC has its own Redis replica. Over-allow slightly during replication lag. Stripe and GitHub accept this approximation.
+4. **"What's the actual latency overhead of your rate limiter?"** → Should be < 1ms: Redis roundtrip ~0.5ms + Lua script execution ~0.1ms. In-process local counter + periodic sync is faster but loses accuracy.
+
+### 🏢 Real-World References
+
+- **Token Bucket**: Industry standard (Stripe, Google Cloud API quota). Allows burst, smooths traffic.
+- **Leaky Bucket**: Used in traffic shaping (tc in Linux), ensures constant output rate. Complex to implement distributed.
+- **Sliding Window**: GitHub API uses a variant. More accurate but higher memory.
+- **Stripe's approach**: Token Bucket with per-customer buckets. Read-only queries check local state; writes atomically update Redis. Handles clock skew by syncing server times.
+- **Cloudflare's Argo Tunnel**: Uses fixed windows with sub-second granularity to avoid boundary burst problem.
+
+

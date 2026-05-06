@@ -464,3 +464,29 @@ Solutions (Mimir approach):
      Prevents accidental "SELECT * FROM all_metrics" queries
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not addressing cardinality explosion**: Saying "store all labels" without discussing cardinality (unique combinations of label values). If each metric has 100+ labels, millions of hosts → billions of series = memory explosion.
+- **No downsampling strategy**: Storing raw 1s resolution for 3 years. This requires petabytes of storage. Must explain time-based downsampling (1s → 1m → 1h).
+- **Missing high-cardinality limits**: Not discussing what happens when a misbehaving service emits millions of unique series (e.g., logging request ID as a label). Needs admission control / label validation.
+- **Ignoring write amplification from replication**: Assuming single-replica. RF=3 → 3× write throughput and storage. Affects ingestion path design.
+
+### 🔥 Interviewers Will Push On
+
+1. **"A service starts logging every request UUID as a label. You go from 10K series to 100M series in hours. What happens?"** → Distributor should validate labels before accepting. Use whitelist of allowed label names, reject high-cardinality labels. Store cardinality metrics per service and alert on spikes.
+2. **"Design downsampling so old data uses less storage."** → Time-based retention: 1s raw → 7 days, then downsample to 1m → 30 days, then 1h → 1 year. Downsampling job computes aggregates (sum, avg, max, p95) and writes to separate indices.
+3. **"Query latency is 30 seconds for a 6-month time range across 1M series."** → Read from downsampled indices (1h resolution instead of 1s). For 6-month query: 6m data points instead of 16B data points → query hits 6M instead of 16B. Or use pre-computed aggregates (materialized views).
+4. **"How do you handle a datacenter failure with your Distributor?"** → Traffic shifts to other DCs via DNS/LB. Ingesters in failed DC flush state to object store (or already replicated). Other Ingesters start accepting data. Some recent metrics (in-memory buffer) may be lost (acceptable for time-series).
+
+### 🏢 Real-World References
+
+- **Prometheus**: Pull-based scraping (agents emit metrics, Prometheus pulls). Single-node (vertical scaling). TimeSeries database built-in. Used at scale by huge companies via Thanos (distributed layer).
+- **Grafana Cortex/Loki**: Horizontally scalable Prometheus-compatible system. Distributor → Ingester → Storage. De-facto standard for cloud-native metrics.
+- **InfluxDB**: Time-series database with native downsampling (continuous aggregates). Push-based ingestion. Single-node InfluxDB vs distributed InfluxDB Enterprise.
+- **VictoriaMetrics**: High-performance time-series DB. Better compression than Prometheus. Can replace Prometheus in existing setups.
+- **DataDog / New Relic**: SaaS metrics platforms. Billions of metrics. Handle cardinality limits via tiering (free tier: low cardinality, premium: higher).
+

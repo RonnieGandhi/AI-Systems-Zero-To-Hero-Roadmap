@@ -569,3 +569,28 @@ At 43 TB/day raw:
     94% cost reduction through engineering!
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not discussing volume scaling**: Saying "use Elasticsearch" without addressing that unfiltered log volume (1 billion logs/day) makes ES uneconomical. Need sampling, filtering, tiering strategy.
+- **Missing retention policy**: Assuming "keep all logs forever." This is prohibitively expensive. Real systems need: hot (7d), warm (30d), cold (1y+).
+- **No parsing/extraction strategy**: Raw logs are just strings. To search "by service", must parse logs, extract service field. Missing: grok patterns, JSON parsing, schema validation.
+- **Ignoring hot-shard problem**: Logs from popular service go to single shard → hot spot, slow queries. Need sharding by time (day-based indices) + service.
+
+### 🔥 Interviewers Will Push On
+
+1. **"You're storing 1 billion logs/day. Your ES cluster has 50 nodes. At this scale, what's your biggest concern?"** → Cost. 1B logs × 1KB = 1TB/day. Annual: 365TB. With replication/overhead: 2-3PB. At AWS prices: $50-100K/month just for storage. Need aggressive filtering (drop 80% of logs at source) + tiering + compression.
+2. **"Design a query: 'Show me ERROR logs from service=payment from last 7 days.' Your Elasticsearch is slow (10s query time). Why?"** → ES must scan all 7 days of data (potentially 100s of millions of docs). Solution: create daily indices (payment-errors-2026-03-01, payment-errors-2026-03-02, ...), query only relevant days. OR: pre-aggregate (Elasticsearch has rollup feature).
+3. **"A buggy service starts logging 10MB/sec instead of 1MB/sec. Your ES cluster starts to lag. How do you prevent cascade?"** → Backpressure at agent level: if buffer is full, drop logs (DEBUGs first). OR: Kafka between agents and ES acts as buffer; ES processes at own pace. Circuit breaker: if ES lag > 30min, stop accepting new logs, alert ops.
+4. **"How do you handle compliance (GDPR) — user requests 'delete all my logs'?"** → Logs are in Elasticsearch indices → re-index without that user's data, swap indices. Complex because logs are append-only. Better: log user ID separately, have separate "redaction" process that marks user data for deletion, purge during reindex.
+
+### 🏢 Real-World References
+
+- **Elasticsearch + Kibana (ELK Stack)**: De-facto standard. Horizontally scalable, real-time indexing. Used by Uber, Netflix, Amazon.
+- **Splunk**: Enterprise log analytics. Closed-source, very expensive (~$600/GB/year) but powerful. Used by financial institutions, healthcare.
+- **Grafana Loki**: Prometheus-inspired logging. Label-based indexing (not full-text). Much cheaper than ES for large volumes.
+- **Datadog Logs**: SaaS solution. Handles retention/tiering/sampling automatically. Lower operational burden.
+- **CloudFlare's approach**: Store only ERROR+WARN in hot storage; sample INFO at 10%; sample DEBUG at 1%. Massive cost savings.

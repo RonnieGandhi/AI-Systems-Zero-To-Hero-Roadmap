@@ -329,6 +329,69 @@ Solutions:
 - 1M+: rounded ("1.5M")
 - This means slight count inaccuracies are invisible to users → eventual consistency is perfectly fine
 
+### Reaction Analytics — What Publishers Actually Need
+
+```
+Beyond displaying counts, publishers want:
+  - Reaction breakdown over time: "Loves peaked at minute 3 of the video"
+  - Demographic breakdown: "18-24 year olds react with 😂 most"
+  - Comparison: "This post got 3x more reactions than average"
+  - Viral signal: reaction velocity (reactions/sec) as early virality predictor
+
+ClickHouse tables:
+  reaction_events: { content_id, user_id, type, timestamp, user_segment }
+  
+  Queries:
+    "Reactions per minute for content X" → GROUP BY toStartOfMinute(timestamp)
+    "Top reaction type by segment" → GROUP BY type, user_segment
+    "Velocity" → COUNT(*) WHERE timestamp > now() - INTERVAL 60 SECOND
+```
+
+### Cross-Platform Reactions (Mobile vs Web)
+
+```
+Problem: User likes on mobile, unfocuses browser tab → reaction not visible until refresh.
+
+WebSocket approach (this design):
+  ✓ Real-time push → no stale state on any client
+  ✓ Works across mobile and web
+  ✗ Requires persistent connection
+  ✗ Battery drain on mobile
+
+Polling fallback:
+  If WebSocket unavailable (corporate proxy blocking WS):
+  Client polls GET /reactions/counts?content_id=X every 10 seconds
+  Acceptable for non-live content (post reactions don't need sub-second updates)
+  
+Reconnection strategy:
+  WebSocket drop (network change, sleep/wake):
+  1. Client stores last_seen_count locally
+  2. On reconnect: GET /reactions/counts (REST) to get current state
+  3. Re-subscribe to WebSocket
+  4. Merge: local count + any deltas missed = current accurate count
+```
+
+### Why Not Use SSE Instead of WebSocket?
+
+```
+Server-Sent Events (SSE) vs WebSocket for reaction updates:
+
+SSE:
+  ✓ Simpler (built on HTTP, no upgrade handshake)
+  ✓ Auto-reconnect built into browser
+  ✓ Works through HTTP/2 multiplexing
+  ✗ Unidirectional (server → client only)
+  ✗ Some proxies/firewalls block EventSource
+
+WebSocket:
+  ✓ Bidirectional (client can also send reactions over same connection)
+  ✓ Lower framing overhead for high-frequency updates
+  ✗ More complex (requires WS server, separate from HTTP servers)
+
+For live reactions specifically: WebSocket is better because the same connection
+handles both SENDING reactions and RECEIVING updates.
+For read-only reaction counts (e.g., on a blog post): SSE would be simpler.
+
 ---
 
 ## 9. Deep Dive: Engineering Trade-offs

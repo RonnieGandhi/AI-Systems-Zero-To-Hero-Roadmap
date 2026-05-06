@@ -545,3 +545,27 @@ Celebrity tweet deletion:
   the celebrity's timeline no longer includes it → naturally disappears
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Fan-out on write for everyone**: Proposing to write to all 150M followers' feeds when Elon Musk tweets. This is the #1 failure point. You must identify the celebrity threshold and use hybrid fan-out.
+- **Not defining "celebrity"**: Interviewers push — what IS the threshold? What's the cost model? Expected: configurable (e.g., 1M+ followers), can be tuned, backed by profiling data.
+- **No feed freshness**: Designing a system with no mechanism to expire stale feed entries. At 500 tweets/day × 500 following = 250K entries in Redis per user — needs LTRIM to cap feed size.
+- **Conflating timeline with search**: Timeline is about people you follow, sorted by time. Ranking/relevance is a separate layer. Don't merge them in the initial design.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you handle a celebrity with 150M followers tweeting?"** → Fan-out on READ for celebrities. When a user loads their feed, fetch their pre-built feed (fan-out-on-write) PLUS fetch latest N tweets from followed celebrities (fan-out-on-read). Merge and deduplicate.
+2. **"What happens if the fan-out worker is slow — is the feed eventually consistent?"** → Yes. Deliberately. Casual users accept 5-30 second feed lag. Celebrities don't fan-out at all so there's no lag for their content — it's always pulled fresh.
+3. **"How do you rank the feed? Pure chronological vs algorithmic?"** → Chronological is simpler and is what this design does. Algorithmic ranking requires a scoring model (engagement signals, freshness, network affinity) as a separate layer over the timeline. Twitter uses ML re-ranking.
+4. **"How do you handle unfollows? Do you clean up the follower's feed?"** → No immediate cleanup — too expensive. Unfollow event recorded in follow graph. When user reads feed, filter out tweets from unfollowed users at read time (using current follow list). Feed entries naturally expire via LTRIM.
+
+### 🏢 Real-World References
+
+- **Twitter's architecture**: The famous "10,000 tweets/sec to 150M writes/sec" fan-out problem was solved with a hybrid approach. [Raffi Krikorian's 2013 QCon talk](https://www.infoq.com/presentations/Twitter-Timeline-Scalability/) is the canonical reference.
+- **Twitter's Snowflake**: Distributed ID generation — the timestamp-based approach covered in this repo came directly from Twitter's open-sourced Snowflake service.
+- **Instagram Feed**: Uses a similar hybrid fan-out. Documented in [Instagram's engineering blog](https://instagram-engineering.com/). They also use Redis sorted sets for the feed with score = tweet timestamp.
+

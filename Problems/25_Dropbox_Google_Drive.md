@@ -602,3 +602,28 @@ Streaming Upload (for very large files):
   ✗ More complex server-side reassembly
   ✗ Harder to implement dedup during upload
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Full file upload on every change**: Not describing chunked upload + delta sync. Dropbox's core innovation is uploading only changed chunks. Uploading a 1GB file every time a doc changes is unusable.
+- **No conflict resolution**: Designing for single-user edits. "What if the same file is edited on two devices while offline?" is a guaranteed follow-up. Expected: last-write-wins for simple cases, conflict copy for true simultaneous edits (Dropbox creates a "conflicted copy").
+- **Ignoring deduplication**: Not mentioning that identical file chunks across different users are stored once (content-addressable storage). This is a huge storage savings — commonly 30-40% dedup ratio.
+- **Storage directly in the app server**: Proposing to store file data in the application DB. Files go to S3/blob storage; only metadata goes to DB.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you detect which chunks changed after a file edit?"** → Client-side chunking (e.g., 4MB fixed or content-defined/Rabin fingerprint chunks). Hash each chunk (SHA-256). Compare chunk hashes against the last-synced manifest. Only upload chunks with changed hashes.
+2. **"How do you sync file changes to multiple devices in real-time?"** → Long-polling or WebSocket from each device to a notification service. When server receives a file change: publish event to a pub/sub channel per user. All connected devices for that user receive the event and pull the changed chunks.
+3. **"How do you handle two users editing the same shared document simultaneously?"** → Google Docs-style: OT (Operational Transformation) or CRDTs. For non-real-time collaboration (Dropbox model): last-write-wins + create a "conflicted copy" of the older version. Both versions preserved.
+4. **"How do you handle very large files (100GB video uploads)?"** → S3 multipart upload: upload in 5-100MB parts, each independently. If upload interrupted: resume from last successful part (server tracks completed parts). Max S3 object size: 5TB.
+
+### 🏢 Real-World References
+
+- **Dropbox**: [Dropbox Magic Pocket](https://dropbox.tech/infrastructure/inside-the-magic-pocket) — their custom exabyte-scale block storage system replacing S3. Also their [Sync Engine](https://dropbox.tech/infrastructure/rewriting-the-heart-of-our-sync-engine) rewrite is required reading for understanding delta sync at scale.
+- **Google Drive**: Uses Google's internal Colossus filesystem. The real-time collaborative editing is OT-based. Metadata stored in Spanner (globally consistent).
+- **iCloud Drive**: Apple's implementation — interesting for its integration with device-native sync frameworks (CloudKit) and handling of low-bandwidth mobile scenarios.
+

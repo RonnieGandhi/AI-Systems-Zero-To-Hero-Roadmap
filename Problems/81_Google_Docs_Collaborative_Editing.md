@@ -635,3 +635,27 @@ Snapshot strategy:
     60-90% storage reduction for documents with small incremental changes
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not knowing OT vs CRDT**: Answering "Google Docs uses CRDTs" — it does not. Google Docs uses Operational Transformation (OT). CRDTs are used by Figma, Notion, and others. Interviewers at Google/Figma/Notion will immediately probe this.
+- **Treating it as a simple chat system**: Designing a WebSocket broadcast without addressing conflict resolution. "What if two users type in the same position simultaneously?" is the core challenge and must be answered.
+- **No offline support**: Designing only for connected users. Real collaborative editors must handle: user goes offline for 30 seconds, makes edits, comes back online. Their changes must merge correctly.
+- **No cursor synchronization**: Designing only document content sync without awareness positions. Every collaborative editor shows other users' cursors — this requires a separate awareness protocol.
+
+### 🔥 Interviewers Will Push On
+
+1. **"Walk me through exactly what happens when Alice types 'X' at position 5 and Bob simultaneously types 'Y' at position 5."** → With OT: both operations are sent to the server. Server receives Alice's op first, applies it, transforms Bob's op against Alice's (Bob's position shifts to 6), applies the transformed op. Both see the same final document.
+2. **"Why not use CRDTs instead of OT? What's the trade-off?"** → CRDTs (like YATA, used by Yjs) don't require a central server for conflict resolution — each client can merge independently, enabling peer-to-peer collaboration. OT requires a central server that applies operations in a canonical order. CRDTs: better for offline/P2P. OT: simpler to reason about for server-side architectures.
+3. **"How do you handle an undo operation in a collaborative document?"** → Undo is non-trivial: you can't just reverse the last operation if others have edited since. Selective undo: undo only the current user's last operation, but transform it against all subsequent operations from other users.
+4. **"How do you store document snapshots efficiently at scale?"** → Delta compression: store the base snapshot + incremental operations as diffs. Periodic compaction: merge N operations into a new snapshot when the operations log grows too large (e.g., >1000 ops). Balance: frequent snapshots = fast load time, infrequent = smaller storage.
+
+### 🏢 Real-World References
+
+- **Google Wave (2009)**: The first large-scale OT implementation. Failed as a product but the [OT whitepaper](https://svn.apache.org/repos/asf/incubator/wave/whitepapers/operational-transform/operational-transform.html) remains foundational.
+- **Figma's multiplayer architecture**: [Figma's blog post on CRDTs](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/) — they switched from OT to a custom CRDT-inspired approach. Essential reading for the OT vs CRDT debate.
+- **Yjs**: The leading open-source CRDT library for collaborative editing. Used by Notion, Overleaf, and dozens of other products. The [Yjs documentation](https://docs.yjs.dev/) has excellent explanations of YATA algorithm internals.
+

@@ -652,3 +652,28 @@ Large Channels (1000+ members, Slack/Discord-style):
     With 1000 active channels = 1B deliveries/hour → infeasible with fan-out-on-write
     Instead: each member fetches new messages when they open the channel
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Using HTTP polling instead of WebSocket**: Describing polling for "real-time" chat. Interviewers immediately push back. WebSocket or long-polling is mandatory.
+- **No offline message handling**: Designing only for online users. "What about users who are offline?" must be answered: persist messages, push notification on reconnect.
+- **Single server for WebSocket connections**: Not addressing that WebSocket servers are stateful — horizontal scaling requires a pub/sub layer (Redis) so any server can deliver to any user's connection.
+- **Not addressing message ordering**: Multiple users sending simultaneously. How do you guarantee message order in a group chat? Expected answer: sequence numbers per conversation, or server-side timestamp + Snowflake IDs.
+
+### 🔥 Interviewers Will Push On
+
+1. **"What happens if the WebSocket server crashes with 100K active connections?"** → Clients detect disconnect (onclose event), retry with exponential backoff + jitter. On reconnect, client sends `last_seen_message_id` to fetch missed messages.
+2. **"How do you deliver messages to offline users?"** → Persist to DB first. When user reconnects: fetch all messages since `last_seen`. Also send a push notification (APNs/FCM) to wake the mobile app.
+3. **"How do you scale to 1B users like WhatsApp?"** → Partition users across regional data centers. Messages between regions go through a cross-region message bus. User's WebSocket server is their "home server" — routing table maps user_id → server.
+4. **"How do you handle message ordering in a group chat with 500 members?"** → Assign sequence numbers per conversation using a distributed counter (Redis INCR or a Snowflake ID). Recipients sort by sequence number, not arrival time.
+
+### 🏢 Real-World References
+
+- **WhatsApp**: Uses Erlang/OTP (built for telecom-grade concurrency). A single WhatsApp server handles ~2M concurrent connections. Stores messages in Mnesia (in-memory DB) + S3 for media. [WhatsApp Engineering Blog](https://engineering.fb.com/2011/08/24/android/whatsapp-the-inside-story/).
+- **Slack**: Pub/sub using their own "channels" abstraction backed by Kafka. WebSocket connections to a stateful connection server. Messages persisted in MySQL sharded by workspace. [Slack Engineering Blog](https://slack.engineering/real-time-messaging/).
+- **Discord**: Switched from WebSocket long-polling to persistent WebSocket. Uses Go for gateway servers. Cassandra for message storage (famous migration from MongoDB). 8.7M concurrent users, 6M+ messages/minute.
+

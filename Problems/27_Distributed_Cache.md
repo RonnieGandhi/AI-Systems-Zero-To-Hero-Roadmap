@@ -578,3 +578,28 @@ Solutions:
    ✗ Stale data for up to 30 seconds
    ✓ Zero cache misses ever
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not discussing eviction policies**: Saying "use Redis" without explaining that LRU is the default but LFU (Least Frequently Used) is better for certain access patterns. Interviewers expect you to know the trade-offs.
+- **Cache invalidation hand-waving**: Saying "invalidate on write" without addressing the race condition between the DB write and cache delete. The classic "cache aside + write through" pattern must be explained correctly.
+- **Ignoring the thundering herd**: Not addressing what happens when a cache key expires and 1,000 requests all miss simultaneously and hit the DB. Expected: probabilistic early expiration, mutex lock (SETNX), or background refresh.
+- **Single Redis node**: Describing a single Redis instance for 100K QPS. Must discuss Redis Cluster (hash slots), or at minimum read replicas for read-heavy workloads.
+
+### 🔥 Interviewers Will Push On
+
+1. **"Explain the race condition in cache-aside pattern"** → Thread 1: read DB → (context switch) Thread 2: write DB → delete cache → Thread 1: write stale value to cache. Cache is now stale until TTL. Fix: short TTL as backstop, or write-through (always write DB + cache together).
+2. **"What's the difference between write-through and write-behind?"** → Write-through: write to cache + DB synchronously (consistent, but slows writes). Write-behind (write-back): write to cache immediately, flush to DB asynchronously (fast writes, risk of data loss on crash).
+3. **"How does Redis handle memory eviction at capacity?"** → 8 eviction policies: noeviction (reject new writes), allkeys-lru, volatile-lru, allkeys-lfu, volatile-lfu, volatile-ttl, allkeys-random, volatile-random. For a pure cache: allkeys-lru or allkeys-lfu. For mixed (cache + persistent data): volatile-lru.
+4. **"How do you warm a cache after a cold start (e.g., after a Redis cluster restart)?"** → Pre-warm by reading the top-N hot keys from DB or from the access log. Or: accept the gradual warm-up, but implement a circuit breaker to protect the DB from the flood of misses during warm-up.
+
+### 🏢 Real-World References
+
+- **Facebook Memcache (2013)**: The canonical paper on scaling caching to trillion-scale. [Scaling Memcache at Facebook](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf). Covers regional caches, lease mechanism (solves thundering herd + stale sets), and cross-region consistency.
+- **Twitter's Twemproxy**: A proxy layer in front of Redis/Memcached that handles consistent hashing and connection pooling — solves the N connections × M servers problem at scale.
+- **Redis Labs**: Their [Redis persistence](https://redis.io/docs/management/persistence/) documentation explains RDB vs AOF trade-offs — essential for any caching deep dive.
+

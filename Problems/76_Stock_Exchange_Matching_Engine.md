@@ -1399,3 +1399,27 @@ The replication to standby provides the durability guarantee; the local WAL
 provides regulatory compliance for "order received" timestamping.
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Multi-threaded matching engine**: Proposing a multi-threaded order book. The entire point of an exchange matching engine is that it's single-threaded and deterministic. Multi-threading + locks = non-determinism + replay failures. This is an immediate red flag.
+- **Using a DB for the order book**: Saying "store the order book in PostgreSQL." At 10μs latency targets, any DB I/O during matching is fatal. The order book lives in memory (red-black tree / sorted linked list).
+- **Not mentioning the sequencer**: Designing a system where multiple clients can write to the order book concurrently. The sequencer (single point of serialization) is the key architectural primitive.
+- **Ignoring regulatory requirements**: Not mentioning that every order and trade must be durably written to a WAL before acknowledgement — this is a legal requirement, not optional.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you achieve microsecond latency when you also need durability?"** → NVMe SSD (7-10μs fsync) for the WAL. Battery-backed NVDIMM for top-tier instruments (0.1-0.5μs). The sequencer writes to WAL, then matching happens in-memory. WAL write is on the critical path — everything else is off it.
+2. **"What happens if the matching engine crashes?"** → Replay the WAL from the last checkpoint. The engine is deterministic: same input sequence = same output. Warm standby: a shadow engine ingests the same feed and is ready to take over in <100ms.
+3. **"How do you test a matching engine for correctness?"** → Property-based testing: generate random order sequences, verify output satisfies invariants (no phantom fills, price-time priority always maintained, no order double-filled). Determinism makes this tractable.
+4. **"How does your design handle the Opening Auction?"** → Market opens with a call auction: collect all orders during pre-market, find the price that maximizes matched volume (uncrossing price), execute all orders at that single price. Different algorithm from continuous matching — batch not streaming.
+
+### 🏢 Real-World References
+
+- **LMAX Disruptor**: The lock-free ring buffer used by LMAX Exchange (UK). Single-threaded business logic at 6M TPS on commodity hardware. [LMAX Disruptor paper](https://lmax-exchange.github.io/disruptor/disruptor.html) — required reading for low-latency system design.
+- **Nasdaq's INET**: Migrated from a monolithic Unix system to a distributed architecture in 2002. Single-threaded matching engine per instrument. Processes 1B+ messages per day.
+- **Jane Street's OCaml stack**: Jane Street builds trading systems in OCaml for its GC predictability (no stop-the-world pauses) — relevant for discussing language choice in latency-sensitive systems.
+

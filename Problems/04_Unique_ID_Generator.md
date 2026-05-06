@@ -436,3 +436,28 @@ Option 5: Pre-assigned Range (Instagram approach)
   ✓ No runtime coordination
   ✗ Static, doesn't scale dynamically
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Auto-increment IDs across shards**: Proposing `AUTO_INCREMENT` without acknowledging that this only works on a single DB node — across shards, two nodes will generate the same ID.
+- **UUIDs as the only answer**: Saying "just use UUIDs" without discussing that UUID v4 is random (no ordering, bad for index locality) and UUID v7 (timestamp-prefixed) is the better option for DB primary keys.
+- **Not knowing clock skew**: Snowflake IDs embed a timestamp. If the system clock goes backward (NTP sync), you'll generate duplicate IDs. Expected: detect backward clock, sleep until caught up, or reject requests during skew window.
+- **Not discussing k-sortability**: Not all unique ID requirements need sortability. Counter-based IDs are sequential (predictable/enumerable). Timestamp-based IDs are k-sortable (roughly ordered). The choice depends on the use case.
+
+### 🔥 Interviewers Will Push On
+
+1. **"What happens to your Snowflake ID generator when the clock goes backward?"** → Three options: (a) throw an exception and reject ID generation until the clock catches up (Twitter's approach), (b) wait/sleep until `current_time >= last_timestamp`, (c) use a sequence number to absorb small backward jumps. Twitter chose (a) — fail loudly rather than silently generate wrong IDs.
+2. **"How many IDs per second can one Snowflake node generate?"** → 12-bit sequence = 4096 IDs per millisecond = ~4M IDs/second per node. With 1024 machine IDs: 4B IDs/second globally. More than enough for any realistic system.
+3. **"What's wrong with sequential IDs (1, 2, 3...) from a security perspective?"** → Enumerable — an attacker can scrape all resources by incrementing the ID. Solution: use a non-sequential ID (Snowflake, UUID) for externally visible resources, even if you use sequential internal IDs.
+4. **"How do you generate unique IDs without a central coordinator?"** → UUID v4 (pure random, 122 bits of entropy — collision probability negligible). Or ULID/UUID v7 (timestamp prefix + random suffix — sortable AND decentralized). No coordination required.
+
+### 🏢 Real-World References
+
+- **Twitter Snowflake**: The original blog post is gone but well-documented elsewhere. 64-bit IDs: 41-bit timestamp, 10-bit machine ID, 12-bit sequence. Open-sourced, then later replaced with a simpler centralized service.
+- **Instagram's Sharding IDs**: [Engineering blog post](https://instagram-engineering.com/sharding-ids-at-instagram-1cf5a71e5a5c) — uses Postgres sequences per logical shard + custom epoch. Simple and effective.
+- **UUID v7 (RFC 9562, 2024)**: The modern standard for time-ordered UUIDs. Timestamp in the first 48 bits + random suffix. Sorts lexicographically by creation time. Better DB index performance than UUID v4.
+

@@ -475,3 +475,28 @@ Production approach: Lazy delete + async background cleanup
   → Background consumer eventually removes from affected feeds (best-effort)
   → Feed serving always double-checks post validity as safety net
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not distinguishing timeline from feed**: A timeline is raw chronological posts from people you follow. A feed is ranked and personalized. These are different systems — conflating them leads to a confused design.
+- **Fan-out naivety**: Proposing fan-out on write for all users including celebrities without identifying the threshold problem. Or proposing fan-out on read for everyone, which is fine for celebrities but burns DB for normal users.
+- **No feed ranking**: Returning posts in pure chronological order for a "news feed" question at Instagram/Facebook/TikTok. These companies explicitly ask about feed ranking — ML ranking layer must at least be mentioned.
+- **No feed cache eviction**: Storing the full feed for every user forever. Expected: cap at 1000 entries per user (LTRIM), expire feeds for inactive users.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you decide what goes into a user's feed — is it chronological or ranked?"** → Two phases: (1) Candidate generation: collect recent posts from followed users (fan-out). (2) Ranking: ML model scores candidates by predicted engagement (likes, comments, watch time). Return top-N. Chronological is the fallback for simple cases.
+2. **"User A follows 5,000 accounts. How do you build their feed efficiently?"** → Fan-out on write for non-celebrities: each post write triggers delivery to followers' Redis feeds. For celebrities (>1M followers): pull at read time. The user's feed = pre-built feed (fan-out) + latest posts from celebrities (merged at read time).
+3. **"How do you handle a post that gets deleted after it's been fanned out to 1M feeds?"** → Don't go back and remove it from every feed (too expensive). Instead: filter at read time. When serving the feed, check if each post_id is still valid. Deleted post → skip. Lazy cleanup: background job removes deleted posts from feeds over time.
+4. **"How does the feed work for a new user with no follows?"** → Cold start problem. Options: (a) Onboarding: prompt to follow accounts during signup. (b) Interest graph: show popular content in user's selected categories. (c) Trending: show top posts across platform. Facebook/Instagram combine all three.
+
+### 🏢 Real-World References
+
+- **Instagram's feed ranking**: [Instagram's 2019 blog post](https://engineering.instagram.com/powered-by-ai-instagrams-explore-recommender-system-7ca901d2a882) on their ranking system. Uses a multi-stage ranking approach (candidate retrieval → light ranking → heavy ranking with ML).
+- **Facebook's News Feed**: The original News Feed launch (2006) is a great case study — users rebelled, Facebook stuck with it, and it became the industry standard. EdgeRank (their original ranking algorithm) is well-documented.
+- **LinkedIn Feed**: [LinkedIn Engineering blog](https://engineering.linkedin.com/blog/topic/feed) on their feed ranking — interesting for the B2B context (professional relevance signals vs social signals).
+

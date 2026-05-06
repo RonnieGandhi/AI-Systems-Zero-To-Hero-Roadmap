@@ -598,3 +598,28 @@ Trade-off:
     
   This is acceptable for AP systems where availability > consistency
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Forgetting virtual nodes**: Saying "consistent hashing" without explaining that without virtual nodes, node failure causes uneven load redistribution. One node getting 2x data = hot spot.
+- **Not knowing quorum math**: Can't answer "what's the minimum nodes needed for W+R > N to guarantee consistency?" Memorize: N=3, W=2, R=2 is the Dynamo standard.
+- **Missing anti-entropy**: Describing a system with no mechanism to detect/repair diverged replicas. Merkle trees + read repair are the expected answers.
+- **Single-threaded misconception**: Saying "Dynamo is eventually consistent so it's fast" — not explaining the actual trade-off in terms of CAP theorem applied to each operation.
+
+### 🔥 Interviewers Will Push On
+
+1. **"What happens during a network partition between two data centers?"** → Describe: writes to one side succeed, the other side serves stale reads. On partition heal: last-write-wins (LWW) or vector clocks resolve conflicts. Name the trade-off explicitly: you chose AP over CP.
+2. **"How do you handle a hot key (millions of reads per second on one key)?"** → Read replicas for that specific key, local in-memory cache in the client SDK, or key replication (duplicate the hot key across N random shards with load balancing reads).
+3. **"Explain Merkle trees for anti-entropy"** → Each node maintains a hash tree of its key space. Compare tree roots: if equal, no sync needed. Traverse tree to find diverged branches. Sync only the differing keys.
+4. **"How does your design compare to DynamoDB vs Redis?"** → DynamoDB: managed, CP-configurable, durability guaranteed. Redis: in-memory, fast, optional persistence. Your design is the Dynamo architecture (leaderless, AP, eventual consistency).
+
+### 🏢 Real-World References
+
+- **Amazon Dynamo (2007)**: The seminal paper. Read it — [Dynamo: Amazon's Highly Available Key-Value Store](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf). This paper invented consistent hashing + vector clocks + quorum reads/writes in one place.
+- **Apache Cassandra**: Dynamo's architecture applied to wide-column storage. Facebook open-sourced it. Now used by Netflix, Apple (850+ nodes, 75+ TB), Discord.
+- **Redis Cluster**: Hash slot-based partitioning (16,384 slots) with gossip protocol. Simpler than consistent hashing but serves as a great comparison point.
+

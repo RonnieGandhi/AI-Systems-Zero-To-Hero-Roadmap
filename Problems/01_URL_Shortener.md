@@ -489,3 +489,28 @@ Layer 4: Cassandra (Persistent Store)
 | **Base64** | Base62 + `/` + `+` | ✗ (need URL encoding) | N/A |
 
 **Recommendation**: **Base58** if users might type URLs manually. **Base62** if URLs are only shared as links (more combinations per character).
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not discussing 301 vs 302**: Saying "just redirect" without explaining 301 is browser-cached (kills analytics) vs 302 hits your service every time (enables click tracking). Interviewers love this distinction.
+- **Not handling hash collisions**: Generating a hash and assuming uniqueness. Must address: what happens when `hash(longURL)` maps to an existing short code?
+- **No expiry/cleanup strategy**: Assuming "store forever" — billions of URLs require TTL and a background cleanup job.
+- **Over-engineering the write path**: Proposing Kafka + async workers for ~38 writes/sec. This is a simple synchronous write to a DB.
+
+### 🔥 Interviewers Will Push On
+
+1. **"What if the KGS goes down?"** → Pre-fetch a batch of 1000 unused keys into application memory. KGS downtime only affects new URL creation, existing redirects still work from cache/DB.
+2. **"How do you handle custom short URLs like bit.ly/mycompany?"** → Check for collision with existing auto-generated codes. If free, store with `is_custom=true` flag and skip the KGS pool.
+3. **"At 10x traffic, what breaks first?"** → The read path (3,800 → 38K redirects/sec). Fix: CDN for top 20% hot URLs, Redis cluster for read cache. The write path (~38/sec) is never the bottleneck.
+4. **"How do you prevent abuse?"** → Rate limit writes per IP/user (Redis counter), integrate Google Safe Browsing API to reject known malware URLs at creation time.
+
+### 🏢 Real-World References
+
+- **Bitly**: Uses base58 encoding (~6-7 chars). Stores full click analytics per short URL with geo, referrer, and device breakdowns. Runs on PostgreSQL + Redis.
+- **TinyURL**: Counter-based approach (sequential IDs → base62). Simple but URLs are enumerable — a known security tradeoff.
+- **Instagram Short IDs**: Postgres sequence + base64 encoding for photo IDs — same concept applied to primary keys. [Instagram Engineering Blog](https://instagram-engineering.com/sharding-ids-at-instagram-1cf5a71e5a5c)
+

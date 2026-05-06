@@ -450,3 +450,27 @@ Edge case: same document on multiple shards?
   With near-duplicate detection (SimHash): dedup in re-ranking stage
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Searching the raw document store**: Designing a system that does a full-text scan of all documents on every query. The inverted index is the fundamental data structure — without it, there's no search engine.
+- **Not discussing the indexing pipeline**: Jumping straight to query serving without explaining how documents get into the index (crawl → parse → tokenize → build inverted index → serve). The pipeline is half the design.
+- **No ranking explanation**: Returning results with no mention of relevance scoring. At minimum: TF-IDF, BM25, or PageRank must be mentioned. A search that returns results in random order is useless.
+- **Ignoring query latency**: Not addressing that querying an inverted index across billions of documents still needs sharding, caching of hot queries, and potentially pre-computed top-K results.
+
+### 🔥 Interviewers Will Push On
+
+1. **"How does the inverted index handle phrase queries like 'machine learning'?"** → Positional index: store not just which documents contain each term, but the position of each term in the document. Phrase query: find docs where `learning` appears at position `pos(machine) + 1`. Without positions, you can only do AND queries, not phrase matching.
+2. **"How do you keep the index fresh when documents change?"** → Segment-based architecture (Lucene model): never update in place. Write new segments for new/updated documents, mark old segments for deletion. Periodic merging (compaction) removes deleted documents. Updates are effectively delete + insert.
+3. **"How do you shard the inverted index across 100 machines?"** → Document-based sharding: each shard holds a subset of documents with a complete inverted index for those docs. Query fan-out: broadcast query to all shards, each returns its local top-K, coordinator merges and re-ranks. Alternative: term-based sharding (each shard owns certain terms) — higher coordination overhead.
+4. **"How do you handle typos in search queries like 'machien learning'?"** → Edit distance (Levenshtein) for spell correction. At query time: check the query term against a dictionary of known terms, suggest the closest match within edit distance 2. More efficient: BK-tree or SymSpell for fast nearest-neighbor lookup.
+
+### 🏢 Real-World References
+
+- **Apache Lucene / Elasticsearch**: The dominant open-source full-text search engine. Lucene's inverted index, BM25 scoring, and segment merge model are industry standard. Elasticsearch adds distributed sharding + REST API on top.
+- **Google's original PageRank paper (1998)**: [The Anatomy of a Large-Scale Hypertextual Web Search Engine](http://infolab.stanford.edu/~backrub/google.html) — the foundation of web search ranking. Still worth reading for the PageRank derivation.
+- **Bing's infrastructure**: Microsoft has published several papers on web-scale indexing and the Cosmos distributed storage system underlying it.
+

@@ -611,3 +611,28 @@ Adaptive approach (even better):
   - Moving normally (> 10 km/h): Update every 4 seconds
   - In an active ride: Update every 2 seconds (rider wants accurate tracking)
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not discussing geospatial indexing**: Saying "find nearby drivers" without explaining HOW. H3, GeoHash, or QuadTree must be named. SQL `ST_Distance` on 1M drivers updated every 4 seconds = DB death.
+- **Ignoring the matching algorithm**: Designing a system that returns the nearest driver without any discussion of acceptance rate, driver preferences, or what happens if the nearest driver declines.
+- **No surge pricing mechanism**: Treating supply/demand as static. Interviewers expect you to at minimum mention that pricing is dynamic and that the supply/demand ratio drives it.
+- **GPS update frequency vs precision trade-off**: Not mentioning that updating driver location every second is overkill when idle (wastes battery + bandwidth) vs every 2 seconds during an active ride (accuracy matters).
+
+### 🔥 Interviewers Will Push On
+
+1. **"How do you match a rider to the nearest available driver at 1M drivers?"** → H3 hexagon-based geospatial index. Driver locations stored in Redis GeoSet (`GEOADD drivers lat lng driver_id`). `GEORADIUS` query returns drivers within 2km sorted by distance. Complexity: O(N+log(M)) where N = results, M = sorted set size.
+2. **"What happens if the matched driver declines or doesn't respond?"** → State machine: PENDING → MATCHED → ACCEPTED/DECLINED. On decline: mark driver as unavailable for 30 seconds (penalty), find next nearest. Repeat up to 3 times. After 3 failures: expand search radius.
+3. **"How do you handle a city with a sudden surge of ride requests (stadium event ending)?"** → Surge pricing increases fares → drivers from neighboring zones are incentivized to drive to the area. Predictive surge: ML model predicts demand 15 min ahead based on event calendar, proactively shows drivers the upcoming surge zone.
+4. **"How do you calculate the ETA accurately?"** → Not just straight-line distance. Historical travel time data per road segment, time of day, real-time traffic from GPS trace aggregation. Similar to Google Maps routing but simplified for the context of a single city.
+
+### 🏢 Real-World References
+
+- **Uber H3**: Uber open-sourced their hexagonal hierarchical geospatial indexing library. [H3 GitHub](https://github.com/uber/h3) and their [engineering post](https://www.uber.com/blog/h3/) explain why hexagons beat squares for proximity queries.
+- **Uber's matching architecture**: ["How Uber Computes ETA at Half a Million Requests per Second"](https://www.uber.com/blog/how-uber-computes-eta-at-half-a-billion-requests-per-second/) — covers their routing engine and map data pipeline.
+- **Lyft's real-time data platform**: Uses Kafka + Flink for driver location processing. Their blog covers the geospatial challenges at scale.
+

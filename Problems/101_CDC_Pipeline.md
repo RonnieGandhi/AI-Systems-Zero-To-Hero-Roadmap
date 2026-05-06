@@ -573,3 +573,27 @@ Dead Letter Queue for schema failures:
   Ops team gets Slack alert + event stored for manual replay
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Proposing dual writes**: Suggesting the application writes to both the DB and Kafka. This is the wrong answer — if the app crashes between the two writes, you have an inconsistency. The outbox pattern or log-based CDC is the correct solution.
+- **Not knowing about replication slots**: Proposing Debezium without mentioning replication slot risk. Slots retain WAL segments until the consumer confirms them — if the consumer dies, the Postgres disk fills up and the DB crashes. This is a known production incident pattern.
+- **Conflating CDC with ETL**: Treating CDC as just "data movement." CDC is event-driven (real-time, ordered, captures deletes). ETL is batch (periodic, misses deletes). These are architecturally different.
+- **Not addressing schema evolution**: Designing a CDC pipeline that can't handle `ALTER TABLE`. Adding a column to a source table mid-stream will break consumers unless schema registry + compatibility rules are in place.
+
+### 🔥 Interviewers Will Push On
+
+1. **"What happens if the Debezium consumer falls behind and the WAL grows too large?"** → Postgres keeps WAL segments until the replication slot consumer confirms them. If the consumer is down for 2 hours and the DB is write-heavy: WAL accumulates, disk fills, DB crashes. Mitigation: monitor slot lag with alerting at >5GB, set `max_slot_wal_keep_size`, have an on-call runbook to drop the slot as a last resort.
+2. **"How do you guarantee exactly-once delivery in a CDC pipeline?"** → True exactly-once is expensive. Most systems use at-least-once + idempotent consumers. Idempotency: use the DB row's primary key as the Kafka message key (ensures ordering), design the sink to handle upserts (`INSERT ON CONFLICT DO UPDATE`). Kafka transactions can provide strict exactly-once but add ~10% overhead.
+3. **"A developer runs ALTER TABLE ADD COLUMN on a production table. What breaks in your CDC pipeline?"** → Debezium emits the new schema automatically. But downstream Kafka consumers may fail to deserialize the new schema. Fix: use Confluent Schema Registry with BACKWARD compatibility mode — new schema must be readable by old consumers. All new fields must have defaults.
+4. **"How do you bootstrap a CDC pipeline on a table that already has 500M rows?"** → Debezium initial snapshot: reads the entire table as of a consistent snapshot (uses a transaction to lock the table briefly), emits all rows as INSERT events, then switches to streaming from the WAL. For 500M rows: use parallel snapshot readers to reduce bootstrap time from hours to minutes.
+
+### 🏢 Real-World References
+
+- **Debezium**: The dominant open-source CDC tool. Supports Postgres WAL, MySQL binlog, MongoDB change streams. [Debezium documentation](https://debezium.io/documentation/) is excellent for implementation details.
+- **LinkedIn's Databus (2012)**: One of the earliest CDC systems, built before Debezium existed. [The Databus paper](https://engineering.linkedin.com/research/2012/all-aboard-the-databus--linkedins-scalable-consistent-change-data-capture-platform) describes the log-mining approach and inspired modern CDC tools.
+- **Shopify's CDC architecture**: [Shopify engineering blog](https://shopify.engineering/capturing-every-change-shopify-sharded-monolith) on using CDC to synchronize their sharded MySQL monolith to analytics systems — good real-world case study with scale numbers.
+

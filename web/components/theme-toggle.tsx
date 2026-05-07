@@ -6,7 +6,7 @@ type Theme = "light" | "dark";
 
 function readInitialTheme(): Theme {
   if (typeof window === "undefined") {
-    return "light";
+    return "dark";
   }
 
   const stored = window.localStorage.getItem("hld-theme");
@@ -14,7 +14,7 @@ function readInitialTheme(): Theme {
     return stored;
   }
 
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "dark";
 }
 
 function subscribeTheme(callback: () => void): () => void {
@@ -41,7 +41,7 @@ function emitThemeUpdate(): void {
 }
 
 export function ThemeToggle() {
-  const theme = useSyncExternalStore(subscribeTheme, readInitialTheme, () => "light");
+  const theme = useSyncExternalStore(subscribeTheme, readInitialTheme, () => "dark");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

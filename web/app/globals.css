@@ -179,6 +179,20 @@ p {
   color: var(--muted);
 }
 
+.nav-tab-switch-active {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--accent-2), transparent 86%);
+  color: var(--fg);
+}
+
+.nav-tab-switch-active .nav-tab-main {
+  color: var(--fg);
+}
+
+.nav-tab-switch-active .nav-caret {
+  color: var(--fg);
+}
+
 .nav-tab-switch .nav-tab-main {
   border: 0;
   padding-right: 0.45rem;
@@ -873,7 +887,7 @@ p {
   padding: 0.75rem;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .problem-table th:not(:nth-child(3)),

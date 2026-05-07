@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
+import { emitLocalStorageUpdate, saveMap, useLocalStorageMap } from "@/components/explorer/local-state";
+import { ConfirmDeleteModal, NoteModal } from "@/components/explorer/modals";
+import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
 import type { CategoryKey, Problem } from "@/lib/types";
 
 type ExplorerProps = {
@@ -81,70 +84,6 @@ function formatCategoryLabel(value: CategoryKey): string {
     .join(" ");
 }
 
-function readStorageString(key: string): string {
-  if (typeof window === "undefined") {
-    return "";
-  }
-
-  return window.localStorage.getItem(key) ?? "";
-}
-
-function parseMap<T extends Record<string, unknown>>(value: string): T {
-  if (!value) {
-    return {} as T;
-  }
-
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return {} as T;
-  }
-}
-
-function saveProgress(progress: ProgressMap): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.localStorage.setItem("hld-progress", JSON.stringify(progress));
-}
-
-function saveStarred(starred: StarredMap): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.localStorage.setItem("hld-starred", JSON.stringify(starred));
-}
-
-function saveNotes(notes: NotesMap): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  window.localStorage.setItem("hld-notes", JSON.stringify(notes));
-}
-
-function emitLocalStorageUpdate(): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  window.dispatchEvent(new Event("hld-local-state-updated"));
-}
-
-function subscribeLocalState(callback: () => void): () => void {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-
-  const handler = () => callback();
-  window.addEventListener("storage", handler);
-  window.addEventListener("hld-local-state-updated", handler);
-
-  return () => {
-    window.removeEventListener("storage", handler);
-    window.removeEventListener("hld-local-state-updated", handler);
-  };
-}
-
 export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryKey | "all">("all");
@@ -152,24 +91,9 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const progressRaw = useSyncExternalStore(
-    subscribeLocalState,
-    () => readStorageString("hld-progress"),
-    () => ""
-  );
-  const starredRaw = useSyncExternalStore(
-    subscribeLocalState,
-    () => readStorageString("hld-starred"),
-    () => ""
-  );
-  const notesRaw = useSyncExternalStore(
-    subscribeLocalState,
-    () => readStorageString("hld-notes"),
-    () => ""
-  );
-  const progress = useMemo(() => parseMap<ProgressMap>(progressRaw), [progressRaw]);
-  const starred = useMemo(() => parseMap<StarredMap>(starredRaw), [starredRaw]);
-  const notes = useMemo(() => parseMap<NotesMap>(notesRaw), [notesRaw]);
+  const progress = useLocalStorageMap<ProgressMap>("hld-progress");
+  const starred = useLocalStorageMap<StarredMap>("hld-starred");
+  const notes = useLocalStorageMap<NotesMap>("hld-notes");
   const [activeNoteProblemId, setActiveNoteProblemId] = useState<string | null>(null);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
@@ -264,19 +188,19 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
 
   function toggleSolved(problemId: string): void {
     const next = { ...progress, [problemId]: !progress[problemId] };
-    saveProgress(next);
+    saveMap("hld-progress", next);
     emitLocalStorageUpdate();
   }
 
   function updateNote(problemId: string, value: string): void {
     const next = { ...notes, [problemId]: value };
-    saveNotes(next);
+    saveMap("hld-notes", next);
     emitLocalStorageUpdate();
   }
 
   function toggleStar(problemId: string): void {
     const next = { ...starred, [problemId]: !starred[problemId] };
-    saveStarred(next);
+    saveMap("hld-starred", next);
     emitLocalStorageUpdate();
   }
 
@@ -285,7 +209,7 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   }
 
   function confirmClearProgress(): void {
-    saveProgress({});
+    saveMap("hld-progress", {});
     emitLocalStorageUpdate();
     setIsResetConfirmOpen(false);
   }
@@ -500,28 +424,7 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
           </label>
         </div>
 
-        <div className="view-switch-inline">
-          <div className="segmented-toggle segmented-toggle-compact" role="tablist" aria-label="View mode">
-            <button
-              type="button"
-              className={viewMode === "list" ? "segment segment-active" : "segment"}
-              onClick={() => setViewMode("list")}
-            >
-              List
-            </button>
-            <button
-              type="button"
-              className={viewMode === "grouped" ? "segment segment-active" : "segment"}
-              onClick={() => setViewMode("grouped")}
-            >
-              Grouped
-            </button>
-          </div>
-
-          <button type="button" className="badge badge-danger" onClick={clearProgress}>
-            Delete progress
-          </button>
-        </div>
+        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
       </div>
 
       {viewMode === "list" ? (
@@ -582,47 +485,21 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
       )}
 
       {activeProblem ? (
-        <div className="note-modal-overlay" role="presentation" onClick={closeNote}>
-          <div className="note-modal" role="dialog" aria-modal="true" aria-label="Edit notes" onClick={(event) => event.stopPropagation()}>
-            <h3>Notes: {activeProblem.title}</h3>
-            <textarea
-              className="note-input"
-              value={notes[activeProblem.id] ?? ""}
-              onChange={(event) => updateNote(activeProblem.id, event.target.value)}
-              placeholder="Add your interview notes"
-              rows={8}
-            />
-            <div className="problem-head">
-              <span className="muted">Stored locally in this browser.</span>
-              <button type="button" className="badge" onClick={closeNote}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <NoteModal
+          title={`Notes: ${activeProblem.title}`}
+          value={notes[activeProblem.id] ?? ""}
+          placeholder="Add your interview notes"
+          onChange={(value) => updateNote(activeProblem.id, value)}
+          onClose={closeNote}
+        />
       ) : null}
 
       {isResetConfirmOpen ? (
-        <div className="note-modal-overlay" role="presentation" onClick={closeResetConfirm}>
-          <div
-            className="note-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Confirm reset progress"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3>Delete saved progress?</h3>
-            <p className="muted">This will remove all solved checkmarks for this browser.</p>
-            <div className="confirm-modal-actions">
-              <button type="button" className="badge" onClick={closeResetConfirm}>
-                Cancel
-              </button>
-              <button type="button" className="badge badge-danger" onClick={confirmClearProgress}>
-                Yes, delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeleteModal
+          message="This will remove all solved checkmarks for this browser."
+          onCancel={closeResetConfirm}
+          onConfirm={confirmClearProgress}
+        />
       ) : null}
     </section>
   );

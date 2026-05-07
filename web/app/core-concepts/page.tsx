@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { SiteShell } from "@/components/site-shell";
+import { CoreConceptExplorer } from "@/components/core-concept-explorer";
 import { getAllCoreConcepts } from "@/lib/content";
 
 export default function CoreConceptsPage() {
@@ -7,26 +7,10 @@ export default function CoreConceptsPage() {
 
   return (
     <SiteShell>
-      <section className="hero stack-lg">
-        <p className="eyebrow">Core Concepts</p>
-        <h1>Foundational system design concepts.</h1>
-        <p className="lead">
-          Build a strong mental model before jumping into full case studies.
-          These concept notes are ordered for progressive depth.
-        </p>
-      </section>
-
-      <section className="stack-md" style={{ marginTop: "1rem" }}>
-        <div className="problem-grid">
-          {concepts.map((concept) => (
-            <Link key={concept.slug} href={`/core-concepts/${concept.slug}`} className="problem-card stack-sm">
-              <p className="eyebrow">Concept {concept.order === Number.MAX_SAFE_INTEGER ? "-" : concept.order}</p>
-              <h2>{concept.title}</h2>
-              <p className="muted">{concept.summary}</p>
-            </Link>
-          ))}
-        </div>
-      </section>
+      <CoreConceptExplorer
+        concepts={concepts}
+        hrefBase="/core-concepts"
+      />
     </SiteShell>
   );
 }

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-const HLD_SHEETS = [
+const HLD_SHEETS: readonly SwitcherItem[] = [
   {
     key: "arch30",
     label: "Arch30",
@@ -34,7 +35,21 @@ const HLD_SHEETS = [
 const SYSTEM_MENU = [...HLD_SHEETS] as const;
 
 function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
-  const active = HLD_SHEETS.find((sheet) => pathname === sheet.href);
+  const exactActive = HLD_SHEETS.find((sheet) => pathname === sheet.href);
+  if (exactActive) {
+    return exactActive;
+  }
+
+  const match = pathname.match(/^\/(?:system-design\/sheets|sheets)\/([^/]+)/);
+  if (match?.[1]) {
+    const key = match[1] as (typeof HLD_SHEETS)[number]["key"];
+    const byKey = HLD_SHEETS.find((sheet) => sheet.key === key);
+    if (byKey) {
+      return byKey;
+    }
+  }
+
+  const active = HLD_SHEETS.find((sheet) => pathname.startsWith(`${sheet.href}/`));
   return active ?? HLD_SHEETS[0];
 }
 
@@ -61,6 +76,7 @@ export function SiteShell({
     currentPath === "/system-design/core-concepts" ||
     currentPath.startsWith("/system-design/core-concepts/");
   const selectedHldSheet = getSelectedHldSheet(currentPath);
+  const sheetActive = !coreActive;
   const sectionDescription = coreActive
     ? "Build foundational distributed-systems concepts before deep dives."
     : selectedHldSheet.description;
@@ -89,35 +105,16 @@ export function SiteShell({
       </header>
 
       {shouldShowSystemDesignSwitcher ? (
-        <div className="section-switcher-wrap">
-          <div className="section-switcher" aria-label="Sheet switcher">
-            <div className={coreActive ? "nav-dropdown nav-tab-switch" : "nav-dropdown nav-tab-switch nav-tab-active"}>
-              <Link href={selectedHldSheet.href} className="nav-tab-main">
-                {selectedHldSheet.label}
-              </Link>
-              <span className="nav-tab-divider" aria-hidden="true" />
-              <span className="nav-tab-sheet" aria-hidden="true">
-                <span className="nav-caret">▾</span>
-              </span>
-              <div className="nav-menu" role="menu" aria-label="HLD sheets">
-                {SYSTEM_MENU.map((item) => (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    className={selectedHldSheet.key === item.key ? "nav-item-active" : undefined}
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <Link href="/system-design/core-concepts" className={coreActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-              Core Concepts
-            </Link>
-          </div>
-          <p className="muted section-switcher-desc">{sectionDescription}</p>
-        </div>
+        <SectionSwitcher
+          leftItems={SYSTEM_MENU}
+          selectedLeftItem={selectedHldSheet}
+          leftActive={sheetActive}
+          rightLabel="Core Concepts"
+          rightHref="/system-design/core-concepts"
+          rightActive={coreActive}
+          description={sectionDescription}
+          menuAriaLabel="HLD sheets"
+        />
       ) : null}
 
       {shouldShowMachineCodingSwitcher ? (

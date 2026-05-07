@@ -619,27 +619,3 @@ Client-side implementation:
   Client uploads directly to S3 (bypasses backend) → massive throughput savings
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Routing uploads through the application server**: Designing a system where file upload goes: Client → App Server → S3. The app server becomes a bandwidth bottleneck. Expected: pre-signed URLs so the client uploads directly to S3.
-- **Not discussing erasure coding**: Saying "replicate 3 times for durability" is correct but basic. S3's 11-nines durability comes from erasure coding (reed-solomon), not 3x replication. Knowing this differentiates senior candidates.
-- **No multipart upload**: Treating file upload as a single HTTP request. For files >5MB, multipart upload (parallel chunk uploads with resume capability) is expected.
-- **Confusing consistency models**: Not knowing that S3 has offered strong read-after-write consistency since December 2020. Older candidates may incorrectly state S3 is eventually consistent.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you handle a 100GB file upload that fails halfway?"** → Multipart upload: divide into 100 parts of 1GB each (or smaller). Upload each part independently. Track completed parts server-side. On failure: resume from the last successful part using the `UploadId`. Only re-upload failed parts. S3 stores incomplete multipart uploads — clean up with lifecycle policies.
-2. **"How does S3 achieve 11-nines (99.999999999%) durability?"** → Erasure coding: split each object into k data blocks + m parity blocks (e.g., k=6, m=3). Object is recoverable as long as any k blocks survive. Store blocks across multiple availability zones and devices. Can tolerate simultaneous failure of m devices. Far more storage-efficient than 3x replication.
-3. **"How does your system handle hot objects — a file accessed by 1M users simultaneously?"** → S3 itself scales horizontally (it's a distributed system). Pre-signing URLs: generate one signed URL per request — no rate limit on downloads. For extreme hot objects: add a CDN in front of S3 (CloudFront). The CDN absorbs the traffic; S3 origin is only hit on cache miss.
-4. **"How do you implement object versioning efficiently?"** → Store each version as an independent object with a version_id. Metadata table: `(bucket, key, version_id, is_latest)`. GET without version_id returns the latest. Lifecycle policies automate deletion of old versions. Storage cost: versions accumulate — show you've thought about this.
-
-### 🏢 Real-World References
-
-- **Amazon S3's architecture**: [Andy Warfield's 2023 talk on S3's internals](https://www.youtube.com/watch?v=sc3J4McebHE) at re:Invent is the best public description of S3's architecture — billions of objects, storage nodes, metadata service design.
-- **Backblaze B2 architecture**: Backblaze published their vault architecture in detail. [Their blog](https://www.backblaze.com/blog/vault-cloud-storage-architecture/) explains erasure coding in plain English — a great reference for the durability math.
-- **Dropbox Magic Pocket**: Dropbox migrated off S3 to their own block storage. [Their engineering post](https://dropbox.tech/infrastructure/inside-the-magic-pocket) on Magic Pocket is an excellent example of blob storage design at exabyte scale.
-

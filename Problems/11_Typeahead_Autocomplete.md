@@ -452,27 +452,3 @@ Approach 3: Two-level trie
   ✗ Higher latency for rare queries (two lookups)
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not discussing the trie update problem**: Tries can't be updated atomically in production. Every write requires rebuilding or locking the trie. Expected answer: trie is rebuilt offline (batch), served read-only from a snapshot.
-- **Not addressing personalization**: Saying "return top global suggestions" without acknowledging that Google shows personalized results based on your search history. It's a valid scope question — but you should raise it.
-- **Suggesting a DB full-text scan**: `LIKE 'pref%'` on a table of 10B queries is O(N). This is exactly what the trie/prefix index solves.
-- **Ignoring mobile considerations**: Typeahead on mobile should debounce (wait 150ms after last keystroke) and cache suggestions client-side for the current session to avoid hammering the API.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you update suggestion rankings in real-time?"** → You don't, in real-time. Aggregate query logs in a stream (Kafka → Flink), recompute top-K per prefix hourly/daily, rebuild the trie from the updated counts, deploy as a new snapshot. Real-time updates would require locking the trie on every query.
-2. **"How do you handle a sudden trending search term?"** → The batch rebuild won't catch it for hours. Solution: maintain a Redis sorted set of real-time top queries (last 1 hour) as a fast-path layer. Merge with trie results at serve time: take top 3 from trie, top 2 from Redis trending.
-3. **"What's the memory footprint of a trie with 10B unique queries?"** → Trie nodes are expensive — 10B queries × avg 10 chars × ~50 bytes per node = ~5 TB. Expected: compress with Patricia/Radix trie (merge single-child nodes), reducing to ~10-50× smaller. Or serialize to a hash map keyed by prefix string.
-4. **"How do you filter offensive suggestions?"** → Blocklist of prefixes stored in Redis. Before returning suggestions, filter any term matching the blocklist. Blocklist updated by a moderation team in near-real-time.
-
-### 🏢 Real-World References
-
-- **Google Suggest**: Uses a combination of query frequency from logs, personalization based on user history, and trending signals. The backend is a custom trie-like prefix index. [Google's 2009 paper on query suggestions](https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/36304.pdf).
-- **Elasticsearch Completion Suggester**: Production implementation of typeahead — uses a finite-state transducer (FST) for memory-efficient prefix matching. Good reference for how industry solves the trie memory problem.
-- **LinkedIn Typeahead**: Handles structured entities (people, companies, jobs) not just query strings. Uses a federated search approach across multiple entity-specific indexes.
-

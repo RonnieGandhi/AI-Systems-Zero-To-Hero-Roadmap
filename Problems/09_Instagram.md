@@ -593,27 +593,3 @@ Key difference from Feed:
   Explore uses slightly higher novelty weight to surface new creators
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Treating photo upload as synchronous**: Describing a flow where the user waits while the photo is processed and distributed to CDN. The correct design: async pipeline — upload returns immediately, processing happens in background, client polls or gets push notification when ready.
-- **No CDN strategy for user-generated content**: Describing S3 for photo storage without a CDN in front. Every photo request hitting S3 directly = high latency for international users + high egress costs.
-- **Not addressing the explore feed vs home feed**: These are different problems. Home feed = posts from followed accounts (fan-out). Explore = personalized discovery from accounts the user doesn't follow. Conflating them misses the key algorithmic difference.
-- **No storage tiering**: Storing all photos on the same hot storage. Old photos (>1 year, rarely accessed) should move to cold/glacier storage — dramatic cost savings at Instagram's 100+ petabyte scale.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you handle a photo that gets shared by 1M users in 1 hour (viral content)?"** → CDN handles the read traffic — cached at edge nodes, not hitting origin. The problem is the write side: 1M new share events flooding the feed service. Solution: async fan-out, backpressure via Kafka, prioritize feed writes for active users only.
-2. **"How do you implement Instagram Stories (24-hour disappearing content)?"** → TTL-based: story metadata stored with `expires_at = created_at + 24h`. Background job (cron every hour) deletes expired stories from DB and CDN. Viewer list: write to Redis list with same TTL. Soft-delete first, CDN invalidation async.
-3. **"How does Instagram's Explore page decide what to show you?"** → Two-stage: (1) Candidate retrieval: ANN (approximate nearest neighbor) search over content embeddings — find media similar to what you've engaged with. (2) Ranking: ML model scores candidates by predicted engagement probability for this specific user. No social graph needed.
-4. **"How do you store 1 billion photos cost-efficiently?"** → Storage tiering: hot (last 30 days, S3 Standard), warm (30 days–1 year, S3 IA), cold (>1 year, S3 Glacier). Compression: WebP encoding is 25-34% smaller than JPEG at the same quality. Multiple resolution variants (thumbnail, medium, HD) stored separately — serve the smallest sufficient size.
-
-### 🏢 Real-World References
-
-- **Instagram engineering blog**: [instagram-engineering.com](https://instagram-engineering.com/) — original posts on Cassandra for feed, PostgreSQL sharding, Django + gevent architecture. Historical goldmine.
-- **Instagram's TAO**: Uses Facebook's TAO graph store for the social graph. The [TAO paper](https://www.usenix.org/system/files/conference/atc13/atc13-bronson.pdf) describes the MySQL + cache layer architecture at 1B+ user scale.
-- **Instagram's early scaling story**: [Handling 1 billion users with 13 employees](https://www.slideshare.net/iamclovin/instagram-architecture-and-engineering) — the original architecture talk from 2012. Shows how far you can get with PostgreSQL + Redis + Cassandra.
-

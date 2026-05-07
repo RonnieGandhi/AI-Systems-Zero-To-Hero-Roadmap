@@ -574,27 +574,3 @@ Normalization rules (applied before Bloom filter check):
   8. Prefer HTTPS canonical URL (follow <link rel="canonical">)
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Single-threaded crawler**: Designing a crawler that fetches one URL at a time. Expected: massively parallel (thousands of concurrent fetches), partitioned by domain to respect rate limits.
-- **No politeness**: Not mentioning robots.txt compliance, crawl-delay, or domain rate limiting. Crawling a single domain at 100 req/sec = getting IP-banned. Expected: max 1 req/second per domain by default.
-- **No URL deduplication**: Without a Bloom filter or seen-URLs set, the crawler will revisit the same pages infinitely. The web has massive link cycles (every page links to the homepage).
-- **Not addressing trap detection**: Dynamic pages that generate infinite URLs (`?page=1`, `?page=2`, ... `?page=999999`). Without a URL normalization + trap detection step, the crawl queue grows unboundedly.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you scale to crawl 1 billion pages per day?"** → ~11,500 pages/second. At 1 req/sec/domain: need 11,500 concurrent domains in the frontier. Use a distributed queue (Kafka) partitioned by domain. 100 crawler worker nodes, each handling ~115 domains. Each worker has domain-specific rate limiters.
-2. **"How do you avoid revisiting the same page forever?"** → Two-level deduplication: (a) URL Bloom filter (fast, probabilistic, ~1% false positive — acceptable for crawling). (b) Content hash dedup: even if URL is new, if content hash matches a seen document, skip indexing.
-3. **"How often do you re-crawl pages?"** → Adaptive refresh rate based on change frequency. News sites: re-crawl every few hours. Static documentation: re-crawl monthly. Detect change rate using Last-Modified headers and content hash comparison. High-change pages get shorter re-crawl intervals.
-4. **"How do you handle JavaScript-rendered content (SPAs)?"** → Headless browser (Chromium via Puppeteer) for JS-heavy sites. Expensive: ~10x slower and 10x more resources than simple HTTP fetch. Strategy: detect if page requires JS rendering (check for `<div id="root"></div>` patterns), use headless only when needed.
-
-### 🏢 Real-World References
-
-- **Googlebot**: Google's crawler uses a distributed architecture across multiple data centers. They handle JS rendering with a dedicated rendering cluster that processes fetched pages asynchronously. [Google's web crawling documentation](https://developers.google.com/search/docs/crawling-indexing/googlebot).
-- **Common Crawl**: An open-source web crawl dataset — 3.5 billion pages, ~380TB. Their architecture blog is a useful reference for large-scale crawling without Google's resources.
-- **Internet Archive's Heritrix**: The open-source crawler behind the Wayback Machine. Good reference for crawl frontier management, politeness, and long-running crawl jobs.
-

@@ -494,27 +494,3 @@ Problem 3: "Rabbit hole" effect
     Hard cap: no single category > 40% of any user's feed
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Collaborative filtering as the only approach**: Describing only user-user or item-item collaborative filtering. Modern recommendation systems use two-tower neural networks (user embedding + item embedding), not traditional CF. Matrix factorization is the bridge concept to know.
-- **No two-stage architecture**: Designing a single-stage system that scores all items for every user. At Netflix scale (10K titles × 100M users), you can't score everything — candidate retrieval (fast, approximate) followed by ranking (slow, precise) is the industry standard.
-- **Cold start ignored**: Not addressing the core challenge: a new user with no history, and a new item with no interactions. Expected: content-based features for items, demographic/geolocation for users, exploration policy.
-- **No feedback loop discussion**: Designing recommendations without addressing how user feedback (clicks, completions, ratings) flows back to retrain the model. Without this loop, the model goes stale.
-
-### 🔥 Interviewers Will Push On
-
-1. **"Explain the two-tower model and why it's used for retrieval."** → Two separate neural networks (towers): one encodes the user (using user history, demographics, context) into a dense embedding vector; one encodes items (using content features, metadata) into a dense embedding vector. Similarity = dot product of user and item embeddings. ANN search (FAISS) finds top-K similar items in milliseconds. Pre-compute item embeddings offline; compute user embedding at request time.
-2. **"How do you handle the explore vs exploit trade-off?"** → ε-greedy: with probability ε (e.g., 10%), show a random recommendation (explore); otherwise show the best predicted item (exploit). UCB (Upper Confidence Bound): show items with high uncertainty — they might be great, we just don't know yet. Thompson Sampling: Bayesian approach, sample from the estimated reward distribution.
-3. **"How do you measure if your recommendation model is actually better?"** → Online A/B test: run new model on 5% of traffic. Metrics: click-through rate, session duration, items purchased, user retention (D7/D30). Offline evaluation: NDCG, MAP, Precision@K on historical data. Key insight: offline metrics don't always predict online performance — always A/B test before full rollout.
-4. **"How do you avoid filter bubbles (recommending only one type of content forever)?"** → Diversity injection in re-ranking: penalize items too similar to recently shown items. Serendipity term in the ranking formula: add a small bonus for items that are somewhat unexpected. Explore days: periodically (e.g., 10% of sessions) intentionally diversify recommendations to expand the user's interest profile.
-
-### 🏢 Real-World References
-
-- **Netflix's recommendation system**: [Netflix tech blog](https://netflixtechblog.com/) — "The Netflix Recommender System: Algorithms, Business Value, and Innovation" paper is the canonical reference. They estimate 75% of viewing comes from recommendations.
-- **YouTube's DNN for recommendations (2016)**: [Deep Neural Networks for YouTube Recommendations](https://research.google/pubs/pub45530/) — introduced the two-stage retrieval + ranking architecture that the entire industry now uses.
-- **Meta's DLRM**: Deep Learning Recommendation Model — [Facebook's open-source recommendation framework](https://arxiv.org/abs/1906.00091). Handles billions of daily training examples across massive embedding tables.
-

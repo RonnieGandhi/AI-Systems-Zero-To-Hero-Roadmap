@@ -443,27 +443,3 @@ Track for each mention:
     Used for: spam detection (low engagement -> likely spam mentions)
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not addressing mention parsing**: Saying "store mentions in DB." Missing: how do you EXTRACT mentions from unstructured text? Need regex / NLP to find @username patterns during ingestion.
-- **Ignoring case sensitivity**: "Alice" vs "alice" → same user? Need to normalize usernames (lowercase) before lookup.
-- **Missing mention spam handling**: Anyone can mention anyone. Need rate limiting (max 50 mentions per post) and reports (mark as spam/harassment).
-- **Not handling invalid mentions**: Typo: "@bbb" where user "bbb" doesn't exist. Store mention anyway? Or reject at post time? Design choice with consequences.
-
-### 🔥 Interviewers Will Push On
-
-1. **"User types a post with 100 mentions. How do you validate all of them exist?"** → Batch lookup: MGET user:username:{u1} user:username:{u2} ... user:username:{u100} (pipeline in Redis or multi-get in Cassandra). ~10-20ms for 100 lookups. Reject post if ANY mention doesn't exist, or store failed mentions separately.
-2. **"Prevent spam/harassment: user mentions the same person in 1000 posts. How do you surface this?"** → Analytics: count mentions of user B by user A over time. Alert if > threshold (e.g., 100/day). Flag account or require approval for future mentions. Similar to rate limiting.
-3. **"Design tagging in photos: place tag at position (x, y) on an image."** → Store per post: JSONB array of tags. [{user_id: "u1", x: 120, y: 340}, {user_id: "u2", x: 500, y: 200}]. On image load, client renders tags at those coordinates. On remove: DELETE from array. On update: REPLACE in array.
-4. **"How do you deduplicate mentions? Post says '@alice @alice hello'. Is that 1 or 2 mentions?"** → Parse text -> extract unique usernames (set). Store as set internally {alice}, not list. Notify Alice once, not twice. Analytics: count unique mentions, not total mentions.
-
-### 🏢 Real-World References
-
-- **Twitter**: @mentions are core. Search by mention. Notifications via API/email/push.
-- **Instagram**: @mentions in captions + photo tagging (position-based). Photo tags are separate from mentions (can tag without @).
-- **Slack**: @mentions with @username or @channel. Threading with mentions. Notifications only if mentioned.
-- **Discord**: @mentions with @username/@role/@everyone. Granular notification settings per role.

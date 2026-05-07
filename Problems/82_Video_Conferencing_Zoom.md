@@ -615,27 +615,3 @@ Solution: Simulcast
     Zoom still uses simulcast (H.264 compatibility)
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Proposing a full-mesh P2P architecture**: Saying "use WebRTC between all participants" without addressing that full mesh means each participant uploads N-1 streams and downloads N-1 streams. At N=10: each sends 9 streams. This collapses on mobile networks.
-- **Not knowing SFU vs MCU**: The architecture question IS the interview question. Expected: SFU (Selective Forwarding Unit) is the modern standard. MCU (Multipoint Conferencing Unit) transcodes centrally (high server cost). Know the trade-offs cold.
-- **No packet loss handling**: Real-time video must work over lossy networks. Expected: FEC (Forward Error Correction), NACK (Negative Acknowledgment + retransmit), or graceful quality degradation — not just "it works on good WiFi."
-- **Using TCP for media**: Proposing to stream video over TCP. TCP's congestion control causes buffering during packet loss. Real-time media uses UDP + application-layer error correction (RTP/RTCP protocol).
-
-### 🔥 Interviewers Will Push On
-
-1. **"Why does Zoom use an SFU instead of P2P for calls with 3+ people?"** → In P2P full mesh: each peer uploads to every other peer. For 10 people: 9 upload streams each. SFU: each peer uploads once to the SFU; SFU selectively forwards to others. Upload bandwidth usage drops from O(N) to O(1) per participant.
-2. **"How do you handle a participant on a poor mobile network (500ms latency, 20% packet loss)?"** → Adaptive bitrate: reduce video resolution for that participant specifically. Jitter buffer: hold 150-300ms of packets to smooth out arrival variance. FEC: send redundant packets to recover from single packet loss without retransmit. NACK: request retransmit for critical frames (I-frames).
-3. **"How does simulcast work and why is it valuable?"** → Each sender encodes video at 3 resolutions simultaneously (e.g., 180p, 360p, 720p) and sends all three to the SFU. SFU selects which stream to forward to each receiver based on their network capacity. No SFU-side transcoding needed.
-4. **"How do you achieve sub-150ms end-to-end latency?"** → WebRTC UDP path. No TCP (no head-of-line blocking). Minimal buffering (20-50ms jitter buffer). DTLS-SRTP encryption (fast). Nearest SFU region to both sender and receiver (reduce network hops). Pre-established ICE candidates.
-
-### 🏢 Real-World References
-
-- **Zoom's architecture**: [Zoom's technical blog](https://zoom.us/blog) covers their multimedia router (custom SFU) and how they handle 300M daily meeting participants. They built a custom media protocol on top of UDP for better performance than standard WebRTC.
-- **WebRTC spec**: The IETF/W3C specification. [webrtc.org](https://webrtc.org/) — Google, Apple, and Mozilla all implement it. Understanding ICE, STUN, TURN, DTLS-SRTP is expected for this problem.
-- **Discord's voice architecture**: [Discord engineering blog](https://discord.com/blog/how-discord-handles-two-and-half-million-concurrent-voice-users-using-webrtc) on how they handle 2.5M concurrent voice users. Interesting contrast to Zoom — optimized for gaming (low latency) rather than video quality.
-

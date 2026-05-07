@@ -429,28 +429,3 @@ Solutions:
   3. Snapshot versioning: Include snapshot schema version.
      If aggregate logic changes, invalidate old snapshots.
 ```
-
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Updating events**: Proposing to update or delete events in the event log. Events are immutable facts — you never update the past. To "undo" something, you append a compensating event. Candidates who suggest `UPDATE events` have fundamentally misunderstood event sourcing.
-- **No snapshot strategy**: Describing event sourcing without addressing replay performance. Replaying 10M events to rebuild state on every request is O(N). Expected: periodic snapshots + replay only events since the last snapshot.
-- **Conflating event sourcing with event-driven architecture**: Event-driven architecture uses events for communication between services. Event sourcing uses events as the *storage mechanism* for a service's state. They're often combined but are distinct patterns.
-- **No CQRS understanding**: Event sourcing almost always pairs with CQRS. The write model (command handler → event store) is separate from the read model (projections → query DB). Conflating read and write models is a red flag.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you query 'what was the state of order #12345 at 3 PM yesterday?'"** → This is a key benefit of event sourcing — temporal queries are free. Replay all events for order #12345 up to the target timestamp. Or if you have snapshots: find the nearest snapshot before the timestamp + replay events since that snapshot.
-2. **"How do you handle a bug in your event processing logic that incorrectly computed state for the last 6 months?"** → Fix the logic, then replay all events through the corrected handler to rebuild the read model. This is the "repair" superpower of event sourcing — the raw events are truth, not the derived state.
-3. **"What's the schema evolution problem in event sourcing?"** → Events are stored forever. If you change the structure of an event (rename a field, change a type), old events won't deserialize with the new schema. Solutions: upcasting (transform old events to new format on read), versioned event types (OrderPlacedV1, OrderPlacedV2), or maintain backward compatibility strictly.
-4. **"How do you handle transactions spanning multiple aggregates in event sourcing?"** → Saga pattern: each aggregate handles its own events. The saga orchestrates the sequence by reacting to events and sending commands. If a step fails: emit compensating events (not rollback — compensate forward).
-
-### 🏢 Real-World References
-
-- **Greg Young**: The creator of the CQRS/event sourcing pattern. His talks and writings are the canonical reference. [CQRS Documents](https://cqrs.files.wordpress.com/2010/11/cqrs_documents.pdf).
-- **EventStoreDB**: Purpose-built event store database. Supports append-only streams, subscriptions (push to consumers when new events arrive), and built-in projection support.
-- **Axon Framework**: Java framework for CQRS/event sourcing. Their documentation has excellent examples of how aggregate roots, command handlers, and event handlers map to the pattern in production.
-

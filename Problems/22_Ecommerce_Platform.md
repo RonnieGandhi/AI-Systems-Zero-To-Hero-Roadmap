@@ -657,28 +657,3 @@ With CQRS (Command Query Responsibility Segregation):
     During this gap, a user might see an old price
     Mitigation: On checkout, ALWAYS re-fetch price from write DB (source of truth)
 ```
-
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Single monolithic service**: Designing one "ecommerce service" that handles catalog, cart, inventory, orders, and payments. This is a decomposition problem — interviewers expect microservices with clear domain boundaries.
-- **No inventory reservation**: Allowing checkout without reserving inventory first. "Add to cart" is not the same as "reserve stock." Expected: soft reservation on checkout initiation, hard decrement on payment confirmation.
-- **Checkout without idempotency**: Not addressing that payment + order creation must be idempotent. A network retry on checkout could create two orders and charge twice.
-- **No search architecture**: Describing an ecommerce platform without a proper search layer. Product search with facets (category, price range, brand, rating) requires Elasticsearch or similar — not SQL LIKE queries.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you prevent overselling — 1 unit left in stock, 100 users try to buy simultaneously?"** → Optimistic locking: `UPDATE inventory SET quantity = quantity - 1 WHERE product_id = ? AND quantity > 0`. Check `rows_affected == 1`. If 0, reject. Or: Redis atomic DECR with a floor check via Lua script. Don't read then write — that's a race condition.
-2. **"What's the difference between a cart item and a reserved inventory slot?"** → Cart: user's intent list — doesn't affect stock, can exist for days. Reservation: a committed hold on inventory — created at checkout initiation, expires after 15 minutes if payment not completed. This separation prevents cart-based DoS on inventory.
-3. **"How do you handle a flash sale of 1,000 units with 1M users trying to buy?"** → Pre-warm: load inventory count into Redis before sale starts. Use Redis atomic DECR: `DECR stock:product_123` — if result < 0, INCR back and reject. Queue excess users with a virtual waiting room. Never touch the DB during the hot path.
-4. **"How do you keep product search results consistent with catalog updates?"** → CDC pipeline: catalog DB → Debezium → Kafka → Elasticsearch indexer. Lag: 1-5 seconds. For the product detail page: serve from catalog DB (always fresh). For search results: serve from Elasticsearch (eventually consistent). Clearly separate these two read paths.
-
-### 🏢 Real-World References
-
-- **Amazon's service-oriented architecture**: The famous Jeff Bezos mandate (2002) requiring all teams to expose functionality via service interfaces. This is the origin story of modern ecommerce microservices.
-- **Shopify's architecture**: Built on a Rails monolith, then gradually decomposed. [Shopify engineering blog](https://shopify.engineering/) documents their journey — especially relevant for their sharded MySQL strategy and the "pods" architecture.
-- **Alibaba's Double 11 (Singles Day)**: 583K orders/second peak, $84B in 24 hours (2021). Their engineering blog covers the extreme-scale commerce infrastructure including inventory management and payment processing.
-

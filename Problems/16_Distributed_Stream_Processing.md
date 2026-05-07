@@ -884,29 +884,3 @@ When exactly-once is mandatory:
   - Billing / metering pipelines
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Confusing event-time vs processing-time**: Assuming "process event immediately when received" means correct results. Missing: out-of-order events, late arrivals, and watermark concept for dealing with them.
-- **No mention of watermarks**: Saying "use windows" without explaining how you know when a window is complete. Watermarks signal "no more events older than timestamp T will arrive."
-- **Ignoring state management**: Designing streaming joins or aggregations without discussing stateful operators, RocksDB backends, state size, and recovery during failure.
-- **Missing backpressure handling**: Assuming infinite buffer. Real systems must discuss upstream throttling when downstream is slow (backpressure).
-
-### 🔥 Interviewers Will Push On
-
-1. **"You're aggregating events in 1-minute tumbling windows. An event arrives 5 minutes late. What happens?"** → Default: dropped (missed window). Mitigation: configurable watermark delay or allowed lateness. Design trade-off: correctness vs complexity.
-2. **"Design a streaming join between two unbounded streams. User events (stream A) joined with purchase events (stream B)."** → Need state store holding user events. For each purchase, lookup matching user. Timeout stale user records to bound state size. Explain join type (inner, left, right, full).
-3. **"Failure in middle of 10-minute processing. What's already written to sink?"** → With At-Least-Once: partial results written. With Exactly-Once: nothing written (2-phase commit protocol blocks until checkpoint completes). Discuss trade-off: latency vs correctness.
-4. **"Scale from 1M to 100M events/sec. What breaks?"** → Shuffle between stages becomes bottleneck. Need more partitions in input stream. Rebalance partitions to tasks dynamically.
-
-### 🏢 Real-World References
-
-- **Apache Flink**: Open-source reference implementation. Used by Alibaba (trillion events/day), Uber, Netflix for real-time analytics.
-- **Apache Spark Structured Streaming**: Micro-batch model (mini-batch every N ms). Simpler than continuous, good for <1s latency needs.
-- **Kafka Streams**: Kafka-native stream processing. Stateless by default (horizontal scaling), can add state stores for stateful ops.
-- **Google Dataflow / Beam**: Unified batch + streaming API. Cloud-managed, handles scaling + ops automatically.
-- **LinkedIn Samza**: Stream processing over Kafka. Lower-level DSL, good for custom operators.
-

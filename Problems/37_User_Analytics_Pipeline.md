@@ -484,28 +484,3 @@ Deletion pipeline (Right to Erasure):
   → Solution: Mark as deleted (soft delete), physical deletion in weekly compaction job
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not addressing bot/invalid traffic**: Saying "track all events" without discussing bot filtering, invalid user agents, click farms, spoofed geography. This skews metrics by 10-30%.
-- **Missing attribution and deduplication**: Not explaining how to handle replayed events, cached page views (same user, same page, 1 second apart = 1 view, not 2).
-- **No privacy/consent strategy**: Assuming "just collect everything." Missing: GDPR consent (banner), cookie handling, deletion pipelines, CCPA compliance.
-- **Ignoring real-time lag**: Designing system that shows analytics with 1-hour delay. Real-time dashboard requires sub-second stream processing (Flink/Spark), not batch jobs.
-
-### 🔥 Interviewers Will Push On
-
-1. **"User rapidly clicks the same button 100 times. Is that 100 events or 1 event?"** → Depends on business logic. If tracking "conversions", deduplicate via (user_id, event_type, URL, 5s window). If tracking "user behavior", count all 100. Design tradeoff: more storage vs cleaner analytics.
-2. **"How do you detect and filter out bot traffic?"** → Check user agent (bot patterns: Googlebot, crawlers, etc.). Check behavior (humanlike: ~100ms between clicks; bot: <10ms). Use ML (anomaly detection on click patterns). Keep a "flagged_bot" field; filter in dashboards (or keep separate metrics for bot vs real).
-3. **"A campaign goes viral. Pageviews go from 10K/sec to 100K/sec. Your Kafka lag grows to 30 minutes. What do you do?"** → Kafka absorbs the spike; Flink scales dynamically. If Flink parallelism is maxed out → drop low-priority events (track ad clicks, NOT scroll events). OR: sample events (keep 100% of conversions, 10% of page views).
-4. **"Design a retention cohort table: 'Of users who signed up on 2026-03-01, what % came back on day 1, 7, 30?'"** → Two tables: (1) signups by cohort_date, (2) events by user_id + timestamp. Join on user_id, filter events >= cohort_date, group by days_since_signup. Precompute nightly, store in Redis/ClickHouse for fast dashboard queries.
-
-### 🏢 Real-World References
-
-- **Google Analytics**: Industry standard. Event-based model, funnels, segments, real-time dashboard. Collects on client side (JavaScript tag), processes server-side, caches in BigQuery.
-- **Mixpanel**: Event analytics platform. Product analytics (tracking user actions), retention analysis, funnels. Real-time dashboard.
-- **Amplitude**: Product insights platform. Built on event data, cohort analysis, machine learning for anomaly detection.
-- **Plausible / Fathom**: Privacy-first analytics. No cookies, no user tracking, no personal data → no GDPR/CCPA compliance burden. Trade-off: less detailed insights.
-- **Segment**: Customer data platform (CDP). Collects events from multiple sources, unifies user profiles, routes to 300+ destinations (data warehouses, ad platforms, CRMs).

@@ -496,27 +496,3 @@ Tail-based (decide after trace completes):
   Implementation: OpenTelemetry Collector with tail-sampling processor
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Tracing everything at 100%**: Proposing to capture every trace in production. At 100K req/sec, that's petabytes/day of trace data. Expected: head-based sampling (e.g., 1%) for normal traffic, 100% for errors.
-- **Not knowing context propagation**: Describing a tracing system without explaining how the trace ID travels across service boundaries (HTTP headers: `traceparent`, gRPC metadata, Kafka message headers). Without propagation, spans from different services can't be joined into a single trace.
-- **No storage discussion**: Skipping the data store for traces. Jaeger uses Cassandra or Elasticsearch. The key property: traces are written once, read rarely (only when debugging). Time-series + tag-indexed access pattern.
-- **Conflating logging, metrics, and tracing**: The three pillars of observability serve different purposes. Traces: request flow across services. Metrics: aggregate numerical measurements. Logs: discrete events. A complete observability system needs all three.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you find the root cause of a 99th-percentile latency spike using distributed tracing?"** → Query traces filtered by: high latency AND timestamp in spike window. Find the span with the longest duration. That span points to the slow service. Drill into that service's traces to find the specific operation (DB query, external API call) causing the delay.
-2. **"What's the difference between head-based and tail-based sampling?"** → Head-based: sampling decision made at the first service (fast, but may miss interesting traces). Tail-based: collect all spans, make sampling decision at the end based on outcome (e.g., keep all errors + slow traces). Tail-sampling is more powerful but requires buffering all spans before deciding.
-3. **"How do you correlate a user complaint ('my request was slow at 3:42 PM') with a specific trace?"** → Include the trace ID in the response to the client (e.g., `X-Request-ID` header). User reports the request ID. Or: query traces by user_id + timestamp range. Requires user_id as a searchable tag on spans.
-4. **"How do you handle trace context propagation across async boundaries (Kafka messages)?"** → Inject trace context into Kafka message headers. Consumer extracts the trace ID, creates a child span with the same trace ID. The async gap appears as a span gap in the timeline — shows the queue wait time visually.
-
-### 🏢 Real-World References
-
-- **Google Dapper (2010)**: The paper that invented modern distributed tracing. [Dapper paper](https://research.google/pubs/pub36356/). Introduced trace IDs, span IDs, parent-child relationships, and sampling concepts that all modern systems use.
-- **Jaeger (Uber/CNCF)**: Open-source distributed tracing. Uses Cassandra or Elasticsearch for storage. The [Jaeger architecture docs](https://www.jaegertracing.io/docs/architecture/) are a clean reference.
-- **OpenTelemetry**: The vendor-neutral standard for instrumentation. Merges OpenTracing + OpenCensus. Now the industry default — instrumentation written once works with Jaeger, Zipkin, Datadog, etc.
-

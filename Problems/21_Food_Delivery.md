@@ -648,27 +648,3 @@ ETA update during delivery:
   Recalculated every 30 seconds as dasher moves
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Two-sided vs three-sided marketplace**: Describing food delivery as a two-sided platform (user + restaurant). It's three-sided: user + restaurant + driver. The driver matching problem is a completely separate design challenge from the ordering flow.
-- **Synchronous order confirmation**: Waiting for the restaurant to accept the order before returning to the user. Restaurants may take 1-5 minutes to confirm. Expected: accept immediately, notify restaurant async, user sees "order received" while restaurant confirms.
-- **No batching of deliveries**: Designing a system where each driver picks up exactly one order. Efficient platforms (DoorDash Fastpay) batch nearby orders to the same dasher — reduces driver miles, increases earnings. Expected to at least mention batching logic.
-- **Static ETA**: Giving an ETA at order creation and never updating it. Real-time recalculation as the order progresses (restaurant delay, traffic) is expected.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you match a delivery driver to an order?"** → Geographic proximity (H3/GeoHash for driver location). Driver availability state machine (IDLE → ASSIGNED → PICKUP → DELIVERY → IDLE). Optimization: minimize total delivery time considering driver's current route, not just distance to restaurant. This is the vehicle routing problem (VRP) — use a greedy heuristic for real-time matching.
-2. **"How do you handle a restaurant that's much slower than their estimated prep time?"** → Adaptive prep time: track historical prep times per restaurant per time-of-day. On new order: use ML-predicted prep time to delay driver dispatch (don't send the driver 20 minutes early). If restaurant runs late during active order: recalculate ETA, notify user proactively.
-3. **"How do you handle surge (too many orders, too few drivers)?"** → Surge pricing (like Uber): increase delivery fee → attract more drivers. Show user dynamic pricing before confirming order. Demand shaping: longer estimated delivery times appear on the menu → some users decide to wait or cancel. Rate limit new orders if supply is critically low (avoid over-promising).
-4. **"What's your data model for tracking an order through its full lifecycle?"** → Order state machine: `PLACED → CONFIRMED → PREPARING → READY → PICKED_UP → DELIVERED`. Each state transition stored with timestamp. Driver location events in a time-series store. User notification triggered on each state change. All events published to Kafka for analytics and anomaly detection.
-
-### 🏢 Real-World References
-
-- **DoorDash's dispatch system**: [DoorDash engineering blog](https://doordash.engineering/2020/02/28/next-generation-optimization-for-dasher-dispatch-at-doordash/) on their ML-based dispatch optimization. Reduced average delivery time by 10%+ using predicted travel times vs Google Maps estimates.
-- **Uber Eats**: Reuses much of Uber's driver dispatch infrastructure. Their [engineering blog](https://www.uber.com/blog/engineering/) on order forecasting and demand prediction is worth reading.
-- **Instacart**: Interesting variant — grocery delivery with longer fulfillment windows and batching (shopper picks multiple orders simultaneously). Different optimization problem from restaurant delivery.
-

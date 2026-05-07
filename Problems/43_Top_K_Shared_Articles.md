@@ -533,28 +533,3 @@ Impact of not deduplicating:
   Rule of thumb: expect 5-15% of raw share events to be duplicates or bot traffic
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not addressing ranking freshness latency**: Saying "compute top-K daily." Missing: trending articles become stale within hours. Real systems recompute every 5-10 minutes.
-- **Ignoring spam and bot shares**: Treating all shares equally. Missing: bot networks inflate certain articles artificially. Need traffic quality scoring.
-- **Missing time-window complexity**: Saying "top K all-time." Missing: computing top-K for multiple windows (1h, 24h, 7d) requires storing partial aggregates or recomputation overhead.
-- **No discussion of feed ordering vs ranking**: Top-K ranking and feed (what each user sees) are different. Top-K is global; feed is personalized. Conflating them.
-
-### 🔥 Interviewers Will Push On
-
-1. **"Compute top-100 articles for both '24-hour' and '7-day' windows. New article published at T=0. When does it appear in top-100?"** → At T+5min, recompute rankings → article shows in 24h ranking if it has enough shares. At T+1day, it appears in 7d ranking. Different recompute schedules for different windows: 1h → every 1 min, 24h → every 5 min, 7d → every 30 min.
-2. **"A bot network artificially inflates share count for a political article. How do you detect and suppress it?"** → Scoring: shares from new accounts < shares from established accounts. Shares from same IP range < diverse IPs. Shares clustered in time < spread over time. Multi-signal model: share_quality_score = min(account_age_score, IP_diversity_score, temporal_spread_score). Only count shares with quality_score > threshold.
-3. **"Design top-K that updates in real-time (< 1 second) instead of batched."** → Use Flink/Spark with 10-second windows instead of 5-minute batches. Every 10s, update the top-K ranking in Redis. Trade-off: higher computational cost, more frequent updates. For most use cases, 5-minute batching is sufficient.
-4. **"How do you handle the 'rich get richer' problem? Top articles dominate ranking, new articles never surface."** → Decay factor: discount old shares (exponential decay in time). Recent shares weighted higher than old shares. Fresh articles get a time-based boost (articles < 1 hour old get 2× weight). Diversity algorithms (ensure some space for new content).
-
-### 🏢 Real-World References
-
-- **Twitter Trends**: Computed every 5 minutes. Includes spam detection + location-based ranking. Promoted trends vs organic.
-- **Hacker News**: Ranking = score(upvotes, age, comments) with exponential time decay. Community-curated (not algorithmic).
-- **Reddit**: Subreddit-specific trending. Time-decay ranking: upvotes / (age_in_hours ^ 1.8).
-- **Google Trends**: Global + regional trending topics. Significant spike detection (vs historical baseline).
-- **BuzzFeed/Viral**: Tracks shares across 20+ social platforms. Quality scores per platform (Twitter organic > bots).

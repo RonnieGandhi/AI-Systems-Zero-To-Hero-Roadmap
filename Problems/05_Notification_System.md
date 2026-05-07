@@ -591,28 +591,3 @@ Client-side rendering:
   ✗ Only works for push/in-app (not email/SMS)
   ✗ Client must handle rendering logic
 ```
-
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Synchronous notification delivery**: Sending push/email/SMS in the same API call that triggers the event. If APNs is slow (2-5 seconds), your checkout API times out. Notifications must be async via a queue.
-- **No deduplication**: If the notification worker crashes after sending but before marking as sent, it retries and the user gets two identical notifications. Expected: idempotency key + `sent_at` timestamp.
-- **Not addressing priority tiers**: Treating all notifications equally. A "OTP for login" must arrive in <3 seconds. A "weekly digest" can wait hours. These have different queue priorities, different retry logic, different SLAs.
-- **Not discussing unsubscribe/preferences**: Every notification system needs a user preference store. Sending a notification to a user who opted out is both a UX failure and a legal issue (CAN-SPAM, GDPR).
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you handle a notification that fails to deliver?"** → Retry with exponential backoff (1min, 5min, 30min, 2h). After 5 failures: mark as `permanently_failed`, alert on-call. Different retry strategies per channel: SMS has higher delivery guarantees than push (device may be offline).
-2. **"How do you prevent notification storms when a popular user does something?"** → Rate limiting per user per channel (max N notifications/hour). Notification deduplication window (don't send the same template twice within 10 minutes). Batching: "You have 5 new followers" instead of 5 separate notifications.
-3. **"How do you send a notification to 10M users for a system-wide alert?"** → Fan-out pattern: push the notification once to a Kafka topic, partition by user_id, each consumer shard handles its subset of users. At 10M users with 1M/sec delivery capacity: 10 seconds to reach all users. Not simultaneous — that's acceptable.
-4. **"How do you handle a user's device token becoming stale (app uninstalled)?"** → APNs/FCM return an error code when a token is invalid. On receiving this error: mark the token as invalid in DB, stop sending to it. Token cleanup runs after each send batch.
-
-### 🏢 Real-World References
-
-- **Uber's notification system**: Handles 1B+ notifications/day across push, SMS, and email. [Uber's engineering blog on real-time push notifications](https://www.uber.com/blog/real-time-push-platform/) covers their pub/sub architecture and reliability requirements.
-- **Slack notifications**: Interesting for the challenge of cross-platform delivery (desktop, mobile, email digest) with smart batching — don't send a mobile push if the user is actively reading on desktop.
-- **Firebase Cloud Messaging (FCM)**: Google's notification infrastructure, handles hundreds of billions of messages daily. Understanding FCM's architecture (connection servers → device) is directly relevant to this design.
-

@@ -1497,28 +1497,3 @@ Compacted topics (special case):
   Ordering: last write wins per key; cross-key ordering not meaningful
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Conflating message brokers with queues**: Not explaining the key differences — brokers retain messages, use offset tracking, support replay, and are pull-based. Worker queues (RabbitMQ/SQS) delete after ACK.
-- **No ISR (in-sync replicas) discussion**: Saying "replication factor 3" without explaining min.insync.replicas, leader election, and how ISR ensures durability. Missing: acks=all requires RF ≥ min.isr.
-- **Consumer group rebalancing ignored**: Not addressing what happens when a consumer fails, joins, or leaves. Missing: impact on lag, temporary pause, and strategies to minimize disruption (static membership).
-- **Ignoring exactly-once complexity**: Saying "use exactly-once delivery" without acknowledging this requires idempotent producers + transactional consumers + careful offset management.
-
-### 🔥 Interviewers Will Push On
-
-1. **"Design a system where ordering matters but you need parallelism"** → Partition by order key (e.g., user_id), ensure single writer per partition or use idempotent retries, multi-threaded consumer per partition (but serialize within).
-2. **"What if broker fails mid-replication?"** → With min.isr=2 and acks=all, the producer blocks until at least 2 in-sync replicas ACK. On broker failure, ISR shrinks, new leader is elected from survivors. Older replicas can catch up from leader's log.
-3. **"How do you prevent consumer group starvation when new consumers join?"** → Rebalancing pauses consumption temporarily. Mitigation: static.group.instance.id (no rebalance on transient disconnects), co-locate consumers in Kubernetes using pod disruption budgets.
-4. **"Design a system where you need to replay messages from 30 days ago."** → Log compaction for state changelog topics. Time-based retention for event topics. Consumer seeks to offset at timestamp T. Must compute offset → timestamp mapping (index).
-
-### 🏢 Real-World References
-
-- **Kafka**: Apache Kafka is the gold standard. Originated at LinkedIn (distributed commit log), now used by Netflix (1M+ events/sec), Uber, Airbnb for event streaming.
-- **Exactly-once semantics**: Kafka 0.11+ added transactional writes + idempotent producers. Read the paper: "Kafka: a Distributed Messaging System" (Kreps et al., VLDB 2011).
-- **AWS Kinesis**: Amazon's managed alternative. Shard-based partitioning (less granular than Kafka topics). Simpler operational burden.
-- **RabbitMQ vs Kafka**: RabbitMQ for request-reply, microservice choreography. Kafka for event sourcing, stream processing, audit logs.
-

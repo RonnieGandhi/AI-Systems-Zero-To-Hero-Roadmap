@@ -414,38 +414,3 @@ LambdaMART intuition:
   gradients ARE the NDCG changes from pairwise swaps
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not distinguishing retrieval from ranking**: Saying "retrieve all documents and rank." Retrieving millions of candidates is expensive. Real systems: retrieve top 1000 via BM25, re-rank top 100 with ML. Miss: multi-stage pipeline.
-- **Missing feature engineering**: Assuming "just use query and document text." Missing: query features (intent, freshness), document features (authority, click CTR), interaction features (TF-IDF, BM25 score). Features make or break the model.
-- **No mention of online learning / feedback loops**: Designing a static model. Missing: A/B testing new ranking models, click-through rate signals feeding back to improve rankings. Stale models lose to fresh competitors.
-- **Not addressing training data**: "Use historical clicks as labels." Missing: position bias (position 1 gets more clicks even if less relevant), selection bias (old ranking system determined what was shown). Need de-biased labels via interleaving or bandit feedback.
-
-### 🔥 Interviewers Will Push On
-
-1. **"Your ranking model is trained on historical click data. Why is it biased?"** → Position bias: user clicks more on results at position 1 even if less relevant (less effort to examine). Selection bias: old ranker determined what users saw, so clicks reflect old ranker's decisions, not true relevance. Solution: unbiased learning via counterfactual risk minimization (IPS estimator) or interactive experiments (interleaving, A/B tests).
-2. **"Design a multi-stage ranking pipeline. Where's the latency bottleneck?"** → Retrieval: fast (BM25, <10ms). Coarse ranking: 100K candidates × simple features = 50ms. Fine ranking: 100 candidates × heavy model = slow. Re-ranking: <10 candidates × context/personalization = fine. Re-ranking is the bottleneck if using heavy models. Solution: distillation (small student model runs fast).
-3. **"How do you deploy a new ranking model without breaking existing queries?"** → Canary deploy: 5% traffic to new model, monitor NDCG, CTR, relevance metrics. If metrics improve → roll out. If degrade → rollback. Shadow mode: run new model on 100% traffic but don't show results, collect metrics. A/B test: 50% old, 50% new, measure end-to-end metrics (revenue, engagement).
-4. **"How do you handle data freshness? Old documents should rank lower."** → Add freshness feature: freshness_score = 1 - (now - last_updated_time) / max_age. Older docs → lower score. Or: exponential decay by document age. In training data: give lower labels to stale documents. In inference: apply freshness penalty dynamically.
-
-### 🏢 Real-World References
-
-- **Google Search**: Multi-stage pipeline (retrieval, ranking) with hundreds of ranking signals. Uses LambdaMART or neural ranking models. Continuous A/B testing. PageRank as a canonical authority signal.
-- **LinkedIn Search**: Relevance, freshness, and personalization. Learning-to-rank with company/skill matching. Real-time index updates.
-- **Airbnb Search Ranking**: Personalized by user preferences (location, price, reviews). Online learning: bandit algorithm adjusts rankings based on booking signals.
-- **Amazon Product Search**: Combines text relevance (BM25), sales velocity, seller reputation, reviews. GBDT models (LightGBM) for fast inference.
-
----
-
-## Summary: Interview Guide Complete
-
-This guide covers:
-- **Where candidates typically fail**: Common misconceptions about ranking, multi-stage pipelines, training data biases
-- **Deep-dive questions**: How interviewers test your understanding of practical challenges (position bias, multi-stage latency, model deployment)
-- **Real-world context**: How major tech companies implement search ranking
-
-The key insight: search ranking is NOT a pure ML problem. It's a systems problem with ML as one component. Infrastructure (multi-stage pipeline, feature serving, online learning loops) matters as much as the model itself.

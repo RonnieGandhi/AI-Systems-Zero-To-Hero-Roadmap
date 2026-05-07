@@ -612,28 +612,3 @@ Routing algorithm:
 This optimization can improve overall authorization rates by 2-5%, 
 which at scale means millions in additional revenue.
 ```
-
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not addressing idempotency from the start**: The #1 failure. A payment system without idempotency keys is broken — network retries cause double charges. This should be in your design within the first 10 minutes.
-- **Synchronous payment flow**: Designing a user-facing API that waits for the bank's response. At 99th percentile, bank latency can be 8-10 seconds. The expected pattern: async processing with webhook/polling for status.
-- **No reconciliation**: Designing payment processing without addressing how you detect and fix discrepancies between your DB and the payment processor's records. End-of-day reconciliation is mandatory in production.
-- **Single payment processor dependency**: Not mentioning failover to a backup processor. When Stripe has an incident, you need Braintree/Adyen as fallback.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you prevent double charges if the network fails mid-payment?"** → Idempotency key: client generates a UUID before calling the API. Store `idempotency_key → result` in DB. On duplicate request: return the cached result, don't re-charge. The key must be stored transactionally with the payment record.
-2. **"What's the difference between authorization, capture, and settlement?"** → Auth: hold funds on card (no money moved). Capture: initiate the money transfer. Settlement: money actually moves (T+1 to T+2 days via ACH/wire). Most systems separate auth and capture — useful for pre-orders, hotels, car rentals.
-3. **"How do you handle a payment that appears to succeed but the webhook never arrives?"** → Webhook delivery is best-effort. Always poll for payment status as a fallback. Implement a background job that checks "pending" payments older than 10 minutes against the processor API.
-4. **"How do you design for PCI DSS compliance?"** → Never touch raw card data. Redirect users to the processor's hosted payment page (Stripe Elements/Checkout) OR use tokenization: processor's JS captures card → returns a token → your server stores the token, never the card number.
-
-### 🏢 Real-World References
-
-- **Stripe**: Their engineering blog is the gold standard for payment system design. [Designing robust and predictable APIs with idempotency](https://stripe.com/blog/idempotency). Their distributed systems team has posts on exactly-once semantics and saga patterns.
-- **Uber Payments**: Handles payments in 70+ countries, 30+ currencies. [Uber's payment platform blog](https://www.uber.com/blog/money-scale-strong-data/) — strong consistency for financial records using MySQL with careful transaction design.
-- **Lyft's payment architecture**: Built on top of Stripe with their own orchestration layer for retry logic, ledger management, and multi-processor failover. Good reference for the layer above the payment processor.
-

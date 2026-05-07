@@ -439,27 +439,3 @@ Optimization strategies:
      User scrolls to middle → only fetch that segment → low TTFB
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Social graph-based feed only**: Designing TikTok's For You Page (FYP) as a follower-based feed. TikTok's entire differentiation is the interest graph — most content comes from creators the user does NOT follow. A pure social graph design misses the core product.
-- **No cold start handling**: Not addressing what the FYP shows to a brand new user with zero history. Expected: geographic trends, broad interest categories from onboarding, fast initial exploitation of early interactions (first 3 videos watched tell a lot).
-- **Video serving without ABR**: Describing video delivery as a single file download. Short videos (15-60s) can be served as single files but longer ones need HLS/DASH with adaptive bitrate — especially critical for mobile networks.
-- **Not discussing content safety at upload**: Billions of video uploads/day with potential harmful content. ML content moderation at ingest is mandatory before a video goes live.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How does TikTok's recommendation work for a user with no history?"** → Cold start: (1) Geolocation → serve regional trending content. (2) Quick interest selection during onboarding → seed the interest vector. (3) Exploit early signals aggressively: first 3 videos watched → update interest embedding. TikTok is known for reaching a "personalized state" in ~5 videos — faster than any other platform.
-2. **"How do you ensure a video goes viral but also avoid recommending harmful content?"** → Two-phase: (1) Safety gate at upload: ML classifiers for violence, nudity, misinformation. Block or quarantine until reviewed. (2) Recommendation: separate the safety score from the engagement score in the ranking formula. A video can have high engagement signal but zero distribution if safety score is below threshold.
-3. **"How does TikTok handle a short video (15s) differently from a long video (10 min)?"** → Short: serve as a single pre-fetched file (the next 2-3 videos in the feed are pre-loaded). Long: HLS with 2-second segments + ABR. Pre-fetching strategy: pre-load the next video while user is watching current one — eliminates perceived loading time.
-4. **"At 1B daily users, how do you compute personalized recommendations in real time?"** → Two-stage: (1) Candidate retrieval: ANN search over user interest embedding vs video content embedding — find top-1000 relevant videos from billions. (2) Ranking: lightweight ML model scores the 1000 candidates, returns top-20. Candidate retrieval uses FAISS/ScaNN (vector similarity search). Full ranking runs in <50ms.
-
-### 🏢 Real-World References
-
-- **TikTok's recommendation system**: Rare public info — [TikTok's 2020 blog post](https://newsroom.tiktok.com/en-us/how-tiktok-recommends-videos-for-you) gives a high-level view. The key insight: they weight completion rate and replay rate more than likes.
-- **ByteDance's Monolith**: Their ML recommendation framework paper — [Monolith: Real Time Recommendation System With Collisionless Embedding Table](https://arxiv.org/abs/2209.07663). Covers their collision-free embedding table for online learning.
-- **Instagram Reels** (the competitor): [Meta's engineering blog](https://engineering.fb.com/2023/08/09/ml-applications/scaling-the-instagram-explore-recommendations-system/) on scaling their interest-graph-based recommendations — directly comparable to TikTok's approach.
-

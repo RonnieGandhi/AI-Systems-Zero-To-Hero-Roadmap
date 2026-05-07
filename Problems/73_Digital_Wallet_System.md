@@ -915,27 +915,3 @@ Alternative: CDC (Change Data Capture) via Debezium
 Decision: Transactional outbox for simplicity. Migrate to CDC at scale.
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Single-table balance storage**: Storing a balance as a single row (`user_id, balance`). This loses audit history and is vulnerable to corruption. Expected: double-entry ledger (every transaction creates debit + credit entries; balance is derived from the ledger).
-- **No idempotency for transfers**: Designing a transfer endpoint without idempotency keys. Network retry = double charge. This is a critical flaw in any financial system.
-- **Distributed transactions without a clear pattern**: Proposing 2PC across multiple services without acknowledging its pitfalls. Expected: either single-service transaction (preferred) or saga pattern with compensation.
-- **Not discussing regulatory requirements**: A digital wallet without mentioning KYC (Know Your Customer), AML (Anti-Money Laundering), or transaction limits will raise flags at any fintech company.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you ensure a transfer is atomic — either both accounts are updated or neither is?"** → If sender and receiver are on the same DB shard: use a DB transaction (BEGIN, debit sender, credit receiver, COMMIT). If on different shards: saga pattern with compensation (debit sender → publish event → credit receiver; on failure: compensate by crediting sender back).
-2. **"How do you compute a user's balance from the ledger?"** → `SELECT SUM(amount) FROM ledger_entries WHERE account_id = ?` — but this is O(N) for users with many transactions. Solution: materialized balance cache (updated on each entry), reconciled against ledger in background. Or: periodic snapshots (store `balance_as_of_date` + sum transactions since that date).
-3. **"How do you prevent fraud — a user transferring $10,000 in 100 rapid $100 transfers?"** → Velocity checks: max transaction amount per 24h per user (Redis rolling window counter). Max transaction frequency (max 10/minute). Suspicious patterns trigger manual review. Real-time ML scoring on transaction features.
-4. **"How do you handle currency conversion in a multi-currency wallet?"** → Source currency → intermediate (USD) → destination currency using exchange rates. Rate source: live feed from providers (XE, OANDA). Rate lock: lock the rate for 10 seconds during the user's checkout flow. Record: store both the original amounts AND the rate used for each transaction for auditability.
-
-### 🏢 Real-World References
-
-- **Stripe's approach to financial infrastructure**: [Stripe's engineering blog](https://stripe.com/blog/engineering) covers ledger design, idempotency, and distributed financial systems in depth. Their [idempotent API design post](https://stripe.com/blog/idempotency) is required reading.
-- **PayPal's ledger**: Uses a double-entry accounting system on top of relational databases. Their migration from monolith to microservices is documented in their engineering blog.
-- **M-Pesa (Safaricom)**: The original mobile money system. Handles 47M+ transactions/day in Kenya. Simple SMS-based interface on top of a surprisingly robust financial backend — good reference for the core reliability requirements.
-

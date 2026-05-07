@@ -548,27 +548,3 @@ Decision tree:
     "This involves money" → ZooKeeper/etcd + fencing token, always
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Redlock misunderstanding**: Either not knowing what Redlock is, OR blindly recommending it without knowing its known weaknesses (clock drift, GC pauses). Martin Kleppmann's critique of Redlock is well-known — interviewers at FAANG will probe this.
-- **No fencing tokens**: Describing a lock that prevents concurrent access without addressing the safety violation: lock expires while the holder is still running (GC pause, slow network). Without a fencing token, the "protected" operation can execute twice.
-- **Lock as a correctness guarantee**: Treating distributed locks as strong guarantees. They're best-effort — used for performance (prevent duplicate work), not correctness. For correctness, use fencing tokens + idempotent operations.
-- **Not discussing TTL selection**: Saying "set a TTL" without explaining how to choose it — too short = lock expires during valid work, too long = stale lock blocks others for too long after a crash.
-
-### 🔥 Interviewers Will Push On
-
-1. **"What's the problem with Redlock and how do you mitigate it?"** → Clock drift between Redis nodes can cause two clients to both think they hold the lock. GC pauses can cause a lock to expire while the holder is still "active." Mitigation: fencing tokens (monotonically increasing token from the lock service; storage system rejects requests with old tokens). [Martin Kleppmann's analysis](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html).
-2. **"A lock holder crashes while holding the lock. How long do others wait?"** → TTL of the lock. Choose TTL = estimated max operation time + safety margin. For a 1-second DB operation: TTL = 10 seconds. If the holder restarts and tries to re-acquire: it waits for TTL expiry (up to 10 seconds) — this is the availability cost of distributed locks.
-3. **"How do you implement a fair lock (FIFO ordering)?"** → Redis alone doesn't support fairness. Use ZooKeeper ephemeral sequential nodes: each waiter creates a node, watches the node with the next-lower sequence number. When that node is deleted (previous holder releases), the next waiter gets the lock. Strict FIFO ordering.
-4. **"When would you use a DB-based lock vs Redis lock vs ZooKeeper lock?"** → DB lock (SELECT FOR UPDATE): simple, transactional, correct — use for low-throughput, when already in a DB transaction. Redis lock: fast, low-latency — use for high-throughput locking (rate limiting, dedup) where occasional miss is acceptable. ZooKeeper/etcd: strong consistency, fencing tokens, fair — use for leader election, critical resource coordination.
-
-### 🏢 Real-World References
-
-- **Redis SETNX**: [Redis documentation on distributed locks](https://redis.io/docs/manual/patterns/distributed-locks/). The official Redis recommendation acknowledges Redlock limitations.
-- **ZooKeeper recipes**: The canonical reference for distributed lock implementation with ephemeral sequential nodes. [ZooKeeper recipe documentation](https://zookeeper.apache.org/doc/r3.4.9/recipes.html#sc_recipes_Locks).
-- **Google Chubby**: The internal distributed lock service that inspired ZooKeeper. [The Chubby lock service for loosely-coupled distributed systems paper](https://static.googleusercontent.com/media/research.google.com/en//archive/chubby-osdi06.pdf) — foundational reading.
-

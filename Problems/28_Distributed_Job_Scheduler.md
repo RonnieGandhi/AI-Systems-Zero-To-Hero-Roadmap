@@ -880,27 +880,3 @@ Exactly-Once (hardest):
     This is simpler than transactional exactly-once and works in practice
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not handling exactly-once execution**: The hardest part of job schedulers. Saying "use a cron job" without addressing what happens if the job runs twice (worker crash + retry). Idempotent job design must be discussed.
-- **No leader election for the scheduler**: A single-node scheduler is a SPOF. Multi-node schedulers need consensus to decide who fires each job. Expected: distributed lock (Redis/ZK) or dedicated leader via Raft.
-- **Missing job dependency DAG**: Treating all jobs as independent. Real job schedulers (Airflow, Temporal) have DAG-based dependencies: job B only runs after job A succeeds.
-- **No dead letter / failure handling**: What happens after 5 retries? Job goes to a dead letter queue for manual inspection — not silently dropped.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you guarantee a job runs exactly once across 10 worker nodes?"** → Distributed lock: worker acquires `SETNX job_lock:{job_id} worker_id PX 300000` before executing. Only one worker wins. On completion: release lock. On crash: lock auto-expires (TTL), another worker can pick it up. But the job may re-run — so design jobs to be idempotent.
-2. **"What if a job takes longer than its scheduled interval?"** → Two policies: skip (don't start a new run if previous is still running — good for ETL), or queue (start a new run, run in parallel — good for independent tasks). Must be configurable per job. Default: skip with alerting if a job misses more than 3 consecutive intervals.
-3. **"How do you handle the clock skew between scheduler nodes?"** → NTP synchronization (within ±10ms typically). For distributed scheduling: use relative time (delay from now) rather than absolute wall clock. Or use a centralized clock source (single DB timestamp). Wall clock comparisons across nodes should always include a jitter buffer.
-4. **"How do you scale to 1M concurrent scheduled jobs?"** → Partition jobs by hash(job_id) across scheduler shards. Each shard owns a subset of jobs. Use a priority queue (sorted by `next_run_at`) per shard. Polling interval: use a single `SELECT ... WHERE next_run_at <= NOW() LIMIT 1000 FOR UPDATE SKIP LOCKED` per shard to avoid contention.
-
-### 🏢 Real-World References
-
-- **Apache Airflow**: The dominant open-source workflow scheduler. DAG-based, Python-defined jobs. Uses a Celery or Kubernetes executor for distributed execution. The Airflow scheduler itself is the SPOF — addressed in Airflow 2.0 with the HA scheduler.
-- **Quartz Scheduler (Java)**: Uses DB-backed clustering with pessimistic locking (`FOR UPDATE`) to prevent duplicate firing. A practical reference for the DB-level implementation.
-- **AWS EventBridge Scheduler**: Serverless managed job scheduler. Interesting for its "at-least-once" delivery guarantee and how they handle exactly-once at the application layer.
-

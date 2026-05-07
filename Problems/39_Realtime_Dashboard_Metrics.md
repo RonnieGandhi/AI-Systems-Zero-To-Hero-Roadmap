@@ -408,28 +408,3 @@ Sharing options:
      Admin: manage data sources, users, permissions
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Over-fetching all data**: Querying raw metrics (1s resolution) for a 30-day dashboard view. Results in billions of data points, slow rendering. Should query downsampled (1h) or use time-series aggregation.
-- **No caching strategy**: Every dashboard refresh queries the backend (Prometheus/ClickHouse). At scale, hundreds of dashboards with same queries = backend overload. Need caching (Redis) with appropriate TTL.
-- **Ignoring real-time constraints**: Saying "push all data to browser via WebSocket" without discussing backpressure, dropped connections, reconnection storms, or memory usage.
-- **Missing error handling**: Assuming backend always responds. Real systems need circuit breakers (slow Prometheus → return cached/stale data instead of timeout).
-
-### 🔥 Interviewers Will Push On
-
-1. **"Your dashboard shows CPU over 30 days. That's 2.6M data points. How do you render it efficiently?"** → Query downsampled metrics (1h instead of 1s). OR use time-series aggregation on backend (only return data needed for screen resolution). OR virtualize chart rendering (show only visible portion).
-2. **"100K users access 10K dashboards simultaneously, each auto-refreshing every 15 seconds. Prometheus can only handle 10K QPS. What do you do?"** → Cache query results (Redis, 30-60s TTL). Batch queries (send [query1, query2, ...] in single request). Deduplicate: if 1000 users view same dashboard, execute query ONCE, share result.
-3. **"Design a real-time alert when metrics cross a threshold."** → Backend continuously evaluates alert rules against incoming metrics (stream processing). On alert trigger: emit event to notification system (email, Slack, PagerDuty). Store alert state to avoid duplicate firing.
-4. **"User's WebSocket connection drops during auto-refresh. How do you handle reconnection without losing data?"** → Client reconnects, asks backend for "what happened since T=disconnect time". Backend serves cached query results for that time range. Client merges with local data.
-
-### 🏢 Real-World References
-
-- **Grafana**: Open-source dashboarding leader. Queries Prometheus, ClickHouse, Elasticsearch. Alerting engine built-in. Used by Netflix, Google, Yahoo.
-- **Prometheus**: Scrapes metrics, has limited built-in dashboarding. Grafana is the standard frontend.
-- **Kibana**: Dashboard + visualization for Elasticsearch. Designed for logs but can display metrics.
-- **Datadog Dashboards**: SaaS solution with real-time streaming, advanced widgets, heavy caching strategy.
-

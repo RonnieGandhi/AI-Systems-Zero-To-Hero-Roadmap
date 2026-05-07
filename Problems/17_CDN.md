@@ -478,27 +478,3 @@ Hybrid (recommended):
   Request coalescing at origin shield: collapse concurrent misses into 1 fetch
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **CDN as an afterthought**: Adding "and a CDN in front" without explaining cache key design, TTL strategy, or how cache invalidation works. Interviewers probe this immediately.
-- **Not distinguishing static vs dynamic content**: Static assets (images, JS, CSS) → long TTL, aggressive edge caching. Dynamic content (user feed, inventory) → short TTL or cache bypass. Treating everything the same is wrong.
-- **Ignoring the thundering herd on cache miss**: Saying "cache miss → fetch from origin" without addressing that 10,000 users requesting the same uncached object simultaneously = 10,000 origin requests. Coalescing / request collapsing is the fix.
-- **Not knowing cache invalidation mechanisms**: "Change the URL" (cache-busting) vs "purge via API" vs "short TTL + let it expire." Each has different trade-offs.
-
-### 🔥 Interviewers Will Push On
-
-1. **"How do you invalidate cached content instantly after a breaking news story is updated?"** → CDN purge API (Cloudflare/Fastly support tag-based or URL-based purge). For critical content: use surrogate keys — tag all assets related to an article with `article-12345`, purge by tag on update. Propagation: <1 second globally.
-2. **"How do you handle a cache miss storm when a new viral video gets uploaded?"** → Origin shield / shield PoP — all edge nodes for a region route misses to one intermediate node, which coalesces parallel requests into a single origin fetch. Origin sees 1 request, not 10,000.
-3. **"How do large files (e.g., 4K video) behave differently from small assets?"** → Range requests. Video player fetches byte ranges, not the whole file. CDN supports range caching: cache individual byte-range responses. Also: CDN pre-fetches popular large files to edge before demand (predictive prefetch).
-4. **"How do you route a user to the nearest PoP?"** → Anycast routing (same IP announced from multiple PoPs, BGP routes to nearest), or GeoDNS (return different CNAME based on user's IP geolocation). Anycast is more resilient; GeoDNS is simpler.
-
-### 🏢 Real-World References
-
-- **Cloudflare**: 285+ PoPs, processes ~45 million HTTP requests/second. Uses Anycast routing. [Cloudflare blog](https://blog.cloudflare.com) has excellent deep dives on caching, TLS termination at edge, and Workers (serverless at edge).
-- **Fastly**: Introduced surrogate keys (cache tagging) for instant bulk invalidation — now an industry standard. [Fastly's instant purge post](https://www.fastly.com/blog/instant-purging-granular-cache-control).
-- **Akamai**: The original CDN. 340,000+ servers in 130+ countries. Their architecture paper is foundational reading for CDN internals.
-

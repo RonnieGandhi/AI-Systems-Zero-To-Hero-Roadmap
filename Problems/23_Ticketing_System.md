@@ -1662,27 +1662,3 @@ Optimistic seat expiry (no sweeper needed, alternative):
   - Trade-off: stale data in read queries; works for low-cardinality seat maps
 ```
 
----
-
-## 10. Interview Guide
-
-### ❌ Where Candidates Fail
-
-- **Not addressing the seat reservation race**: Jumping straight to payment without explaining how two users simultaneously selecting the same seat are handled. This is THE central design challenge. Expected: optimistic locking (CAS) or Redis NX lock.
-- **Holding DB locks during payment**: Opening a DB transaction, locking the seat row, then waiting for Stripe's response (8-10 seconds). This holds a DB connection for 10 seconds = connection pool exhaustion at scale.
-- **No virtual waiting room**: For high-demand events (Taylor Swift), millions of users hit the site simultaneously. Without a queue, the system collapses. Expected: virtual queue with position tracking.
-- **Oversimplified inventory**: Treating seats as a simple count without considering: seat categories, accessibility requirements, companion seating, blocked/held seats.
-
-### 🔥 Interviewers Will Push On
-
-1. **"Walk me through the exact race condition when two users grab seat A12 at the same millisecond."** → Both read `status=available`. Without locking: both write `status=reserved` and one overwrites the other. Fix: `UPDATE seats SET status='reserved' WHERE seat_id='A12' AND status='available'` — check `rows_affected == 1`. If 0, someone else got it.
-2. **"How do you handle a user who reserves a seat but doesn't complete payment in 5 minutes?"** → TTL-based expiry: `reserved_until = NOW() + 5 min`. Background sweeper (runs every 30s): `UPDATE SET status='available' WHERE status='reserved' AND reserved_until < NOW()`. Seat released automatically.
-3. **"During a flash sale for 50,000 seat arena, how do you prevent DB overload?"** → Redis NX lock per seat: `SET seat:12345:A12 user:uuid NX PX 300000`. Only 50,000 concurrent lock operations on Redis, not on DB. DB write happens after Redis lock is secured. Reduces DB write contention by 99%.
-4. **"How does the virtual waiting room work technically?"** → User gets a queue token (UUID) on arrival. Token added to Redis sorted set (`ZADD queue:event_42 timestamp token`). Admission controller pops N tokens/second and issues signed JWTs. User polls `/queue/position` with their token. When position=0, JWT allows entry to checkout.
-
-### 🏢 Real-World References
-
-- **Ticketmaster**: Uses a virtual waiting room for high-demand events. Famously struggled with Taylor Swift's Eras Tour — [their post-mortem statement](https://newsroom.ticketmaster.com/eras-tour-ticketing/) reveals scale challenges. Their tech stack is largely undocumented.
-- **Eventbrite**: More transparent engineering blog. Uses Redis for seat reservation locks and PostgreSQL for the booking of record.
-- **Dice.fm**: Smaller venue ticketing. Uses a FIFO queue model with anti-scalping measures (face value resale only).
-

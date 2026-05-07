@@ -1,4 +1,4 @@
-# Strategy
+# Strategy Pattern
 
 Category: Behavioral Design Pattern
 

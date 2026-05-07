@@ -1,4 +1,4 @@
-# Bridge
+# Bridge Pattern
 
 Category: Structural Design Pattern
 

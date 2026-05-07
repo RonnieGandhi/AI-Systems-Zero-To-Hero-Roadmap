@@ -1,4 +1,4 @@
-# Composite
+# Composite Pattern
 
 Category: Structural Design Pattern
 

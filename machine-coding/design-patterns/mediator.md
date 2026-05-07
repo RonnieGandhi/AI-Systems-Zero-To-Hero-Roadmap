@@ -1,4 +1,4 @@
-# Mediator
+# Mediator Pattern
 
 Category: Behavioral Design Pattern
 

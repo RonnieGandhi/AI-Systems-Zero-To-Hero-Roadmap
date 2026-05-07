@@ -1,4 +1,4 @@
-# Interpreter
+# Interpreter Pattern
 
 Category: Behavioral Design Pattern
 

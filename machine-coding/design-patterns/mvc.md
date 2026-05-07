@@ -1,4 +1,4 @@
-# Mvc
+# MVC Pattern
 
 Category: Additional Design Pattern
 

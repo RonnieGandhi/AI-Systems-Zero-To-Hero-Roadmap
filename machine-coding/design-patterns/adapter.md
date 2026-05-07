@@ -1,4 +1,4 @@
-# Adapter
+# Adapter Pattern
 
 Category: Structural Design Pattern
 

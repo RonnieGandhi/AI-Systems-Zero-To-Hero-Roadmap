@@ -1,4 +1,4 @@
-# Flyweight
+# Flyweight Pattern
 
 Category: Structural Design Pattern
 

@@ -1,4 +1,4 @@
-# Singleton
+# Singleton Pattern
 
 Category: Creational Design Pattern
 

@@ -1,4 +1,4 @@
-# Prototype
+# Prototype Pattern
 
 Category: Creational Design Pattern
 

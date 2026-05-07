@@ -223,16 +223,16 @@ function inferPatternCategory(baseName: string): string {
     return "SOLID Principles";
   }
   if (creational.has(baseName)) {
-    return "Creational";
+    return "Creational Patterns";
   }
   if (structural.has(baseName)) {
-    return "Structural";
+    return "Structural Patterns";
   }
   if (behavioral.has(baseName)) {
-    return "Behavioral";
+    return "Behavioral Patterns";
   }
   if (additional.has(baseName)) {
-    return "Additional";
+    return "Additional Patterns";
   }
 
   return "Other";

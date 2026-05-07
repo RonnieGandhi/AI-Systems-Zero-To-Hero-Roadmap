@@ -1,4 +1,4 @@
-# Abstractfactory
+# Abstract Factory Pattern
 
 Category: Creational Design Pattern
 

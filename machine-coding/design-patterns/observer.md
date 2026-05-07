@@ -1,4 +1,4 @@
-# Observer
+# Observer Pattern
 
 Category: Behavioral Design Pattern
 

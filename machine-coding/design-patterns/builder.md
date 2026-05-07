@@ -1,4 +1,4 @@
-# Builder
+# Builder Pattern
 
 Category: Creational Design Pattern
 

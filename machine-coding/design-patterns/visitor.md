@@ -1,4 +1,4 @@
-# Visitor
+# Visitor Pattern
 
 Category: Behavioral Design Pattern
 

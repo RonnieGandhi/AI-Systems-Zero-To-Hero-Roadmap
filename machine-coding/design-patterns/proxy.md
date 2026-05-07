@@ -1,4 +1,4 @@
-# Proxy
+# Proxy Pattern
 
 Category: Structural Design Pattern
 

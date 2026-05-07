@@ -1,4 +1,4 @@
-# Chainofresponsibility
+# Chain of Responsibility Pattern
 
 Category: Behavioral Design Pattern
 

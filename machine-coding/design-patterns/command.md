@@ -1,4 +1,4 @@
-# Command
+# Command Pattern
 
 Category: Behavioral Design Pattern
 

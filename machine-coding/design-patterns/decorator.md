@@ -1,4 +1,4 @@
-# Decorator
+# Decorator Pattern
 
 Category: Structural Design Pattern
 

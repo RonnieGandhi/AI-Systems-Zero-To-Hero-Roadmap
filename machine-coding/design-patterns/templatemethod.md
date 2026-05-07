@@ -1,4 +1,4 @@
-# Templatemethod
+# Template Method Pattern
 
 Category: Behavioral Design Pattern
 

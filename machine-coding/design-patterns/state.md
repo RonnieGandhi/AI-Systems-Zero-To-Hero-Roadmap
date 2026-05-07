@@ -1,4 +1,4 @@
-# State
+# State Pattern
 
 Category: Behavioral Design Pattern
 

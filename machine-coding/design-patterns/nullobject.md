@@ -1,4 +1,4 @@
-# Nullobject
+# Null Object Pattern
 
 Category: Additional Design Pattern
 

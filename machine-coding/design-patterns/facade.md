@@ -1,4 +1,4 @@
-# Facade
+# Facade Pattern
 
 Category: Structural Design Pattern
 

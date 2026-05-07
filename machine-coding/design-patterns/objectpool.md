@@ -1,4 +1,4 @@
-# Objectpool
+# Object Pool Pattern
 
 Category: Creational Design Pattern
 

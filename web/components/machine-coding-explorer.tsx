@@ -25,7 +25,7 @@ type ViewMode = "list" | "grouped";
 
 const CATEGORY_PRIORITY: string[] = [
   // Design patterns
-  "SOLID Principles", "Creational", "Structural", "Behavioral", "Additional",
+  "SOLID Principles", "Creational Patterns", "Structural Patterns", "Behavioral Patterns", "Additional Patterns",
   // Problems — core categories (MaCo30)
   "Utility", "Games", "Infrastructure", "Fintech", "Commerce",
   "Real-time", "Marketplace", "Productivity", "Search", "Social", "Geo", "Education",

@@ -769,5 +769,244 @@ Proactive vs reactive:
     Requires accurate demand prediction (±2 bikes per hour)
 ```
 
+---
+
+## 9. Interview Guide
+
+### ❌ Where Candidates Fail
+
+1. **Ignoring exactly-once checkout semantics**: Candidates propose "check available bikes, then reserve", missing race conditions where two users grab the same bike simultaneously. ACID transaction with SELECT FOR UPDATE is essential (or Redis atomic operations).
+
+2. **No handling for network failures at docks**: Dock controllers communicate with servers via cellular. When connectivity drops, candidates assume bikes can't be unlocked. Missing: local fallback (controller uses stored member database to authorize locally, syncs when online).
+
+3. **Billing race conditions**: User returns bike at station (dock triggers unlock event → trip ends). But Kafka lag means billing service doesn't see it immediately. Candidates don't address "what if user leaves before trip is recorded?" (should be in-memory state + durable log).
+
+4. **E-bike battery monitoring naive**: Candidates don't realistically model battery drain (20% per hour of use vs 5% idle). Battery prediction for trip requires ML (battery level + trip distance + weather = predicted arrival SOC).
+
+5. **Rebalancing inefficiency**: Candidates propose "fill stations that are empty", missing that optimal rebalancing is Vehicle Routing Problem (NP-hard). Requires heuristic solver + constraints (truck capacity, operation hours, driver breaks).
+
+### 🔥 Interviewers Will Push On
+
+**Q1: It's 8 AM rush hour. 10,000 users are trying to rent bikes simultaneously. Your system normally handles 50 checkouts/sec, peak 100. How do you prevent thundering herd + overselling (granting two users the same bike)?**
+
+Answer: Request coalescing + distributed locking + inventory ring buffers.
+
+Strategy:
+1. **Distributed locking per bike** (Redis):
+   - When user requests bike checkout at station S, dock D:
+   - Acquire lock: SET bike_lock:{station_id}:{dock_id} {user_id} EX 30 NX
+   - If NX fails (already locked) → immediately return "sorry, someone took it"
+   - If NX succeeds → you have 30-second exclusive right to this bike
+   - Retrieve bike from database within lock window
+   - If error: release lock → bike available for next user
+
+2. **Request coalescing** (per station):
+   - 1000 users all requesting bikes from station S
+   - API Gateway detects: high rate of requests for same station
+   - Batch them: collect 100 requests in a 1-second window
+   - Process 100 checkouts in parallel (100 dock locks acquired)
+   - Result: 1000 requests served, only 100 actual database operations
+
+3. **Inventory ring buffer** (pre-calculated availability):
+   - Don't calculate real-time inventory per request
+   - Background job: every 10 seconds, calculate bikes_available per station
+   - Store in Redis: station_inventory:{station_id} → { bikes: 45, docks: 8 }
+   - On checkout request: immediately check Redis inventory
+   - If bikes: 0 → reject (no need to check database)
+   - If bikes: > 0 → attempt checkout
+   - Result: 90% of requests rejected at Redis (< 1ms), no database load
+
+4. **Graceful degradation under peak**:
+   - If checkout rate exceeds 100/sec for > 10 seconds:
+     - Activate "queue" mode: user requests checkout, joins queue
+     - System processes queue at stable rate (50/sec)
+     - User gets notification: "You're 5th in queue, checkout in ~100ms"
+     - User can cancel queue + try different station
+   - Result: no thundering herd; system stays stable
+
+5. **Overselling prevention via PostgreSQL ACID**:
+   ```sql
+   BEGIN TRANSACTION;
+   SELECT bikes_available FROM stations WHERE station_id = ? FOR UPDATE;
+   
+   IF bikes_available > 0:
+     INSERT INTO trips (user_id, bike_id, station_id, start_time) VALUES (...);
+     UPDATE stations SET bikes_available = bikes_available - 1 WHERE station_id = ?;
+     PUBLISH "bike_checkout_event" { user_id, bike_id, station_id };
+   ELSE:
+     ROLLBACK; -- no bikes, fail the transaction
+   END IF;
+   COMMIT;
+   ```
+   - FOR UPDATE: row-level lock ensures only one transaction increments at a time
+   - Even with 1000 concurrent requests, transactions serialize on station lock
+   - Result: no overselling, guaranteed exactly-once checkout
+
+Result: 10,000 surge handled with coalescing + ring buffer + queue mode. No bike overselling.
+
+---
+
+**Q2: A docked e-bike has 30% battery left. A user requests a 20-km trip. How do you predict if they'll make it, and what do you do if battery might run out mid-trip?**
+
+Answer: Battery model + trip simulation + live monitoring.
+
+Strategy:
+1. **Battery consumption model** (trained offline):
+   - Features: distance, time_of_day, weather, elevation_gain, bike_type (heavy e-bike vs light)
+   - Output: predicted battery_used (%)
+   - Example: 20 km trip = 30% battery
+   - Start: 30%, use 30% → arrive with 0% (risky!)
+
+2. **Risk prediction**:
+   - Arrival SOC = start_SOC - predicted_consumption
+   - If arrival_SOC < 5%: "risky" (5% margin for safety)
+   - In this case: 30% - 30% = 0% → risky!
+
+3. **Risk mitigation options**:
+   a. **Warn user**: "This trip might run out of battery. Battery will be ~0% on arrival."
+      - User can: accept risk, choose different bike, use regular bike
+      - Some users willing to take risk (they're close to destination)
+   
+   b. **Suggest charged bike**: "This station has 5 charged bikes (60%+ battery) 2 docks away"
+      - User walks 2 docks → gets better bike
+   
+   c. **Restrict checkout**: if arrival_SOC < 0%, refuse checkout entirely
+      - User forced to use regular bike or different station
+
+4. **Live monitoring during trip**:
+   - E-bike streams battery every 30 seconds (via Bluetooth/LTE)
+   - Server tracking: "User is at 8 km, battery is 15% (matches prediction)"
+   - If battery drops faster than predicted: send notification
+     "Your battery is running low. You're 5 km from destination but battery might die."
+     → Suggest nearest service station (10 km away, can't reach)
+     → Instead: suggest regular bike lane to pedal remaining distance
+
+5. **Station-level e-bike rebalancing** (automated):
+   - Algorithm predicts demand for e-bikes (users preferring ease)
+   - Algorithm ensures charging stations have enough bikes for tomorrow
+   - Nightly: delivery truck picks up low-battery bikes (20% battery) → brings to charging hub
+   - Next morning: charged bikes returned
+
+Result: Users don't strand themselves. System proactively manages battery constraints.
+
+---
+
+**Q3: Your bike sharing network spans 5 cities. Station A (NYC) has 50 available bikes at 9 AM. Station B (NYC, 1 km away) has 1 bike. You predict A will have excess of 30 bikes by 5 PM, B will have 0. How do you optimize rebalancing?**
+
+Answer: Demand prediction + vehicle routing + operational constraints.
+
+Strategy:
+1. **Demand prediction model** (trained on historical data):
+   - Features: hour, day_of_week, weather, nearby events, subway lines
+   - Output: predicted trips_starting_from_A, trips_ending_at_A
+   - Example:
+     - A (NYC transit hub): 100 trips start, 50 trips end → net -50 bikes by 5 PM
+     - B (downtown office): 5 trips start, 35 trips end → net +30 bikes by 5 PM
+
+2. **Inventory forecast**:
+   - A current: 50 bikes
+   - A predicted (5 PM): 50 - 100 + 50 = 0 bikes (bad! will be empty)
+   - B current: 1 bike
+   - B predicted (5 PM): 1 - 5 + 35 = 31 bikes (overstuffed!)
+
+3. **Rebalancing as assignment problem**:
+   - Surplus stations: [A (will have -50 shortage), ...]
+   - Deficit stations: [B (30 overstuffed), ...]
+   - Available truck: 1 truck, capacity 20 bikes, max 2-hour round trip
+   - Objective: minimize total truck miles
+   - Constraints: 
+     - Truck can't be in two places at once
+     - Must finish before 2 PM (predictions are for 5 PM, need time to rebalance)
+     - Driver break rules
+
+4. **Optimal solution** (OR-Tools Solver):
+   - Truck picks up 20 bikes from B at 1 PM
+   - Drives to A (1 km, 10 minutes)
+   - Delivers 20 bikes to A at 1:20 PM
+   - Result: A now has 50 + 20 = 70 bikes, can sustain until evening
+
+5. **Alternative if predictions wrong**:
+   - If A's demand is higher than predicted → runs out of bikes at 3 PM (before rebalancing window)
+   - Solution: reactive rebalancing (triggered by real-time inventory alerts)
+   - If A < 5 bikes for 10 min straight: send emergency truck NOW (not based on prediction)
+
+6. **Seasonal adjustments**:
+   - Summer: more demand for bikes in downtown leisure areas (B)
+   - Winter: less demand (cold weather) → shift resources to high-traffic stations (A)
+   - Model retrains quarterly to capture seasonal patterns
+
+Result: Proactive rebalancing prevents empty/full stations. Truck utilization optimized (1 trip serves two stations).
+
+---
+
+**Q4: A user completes a bike share trip, returns the bike to dock 7, but the dock lock fails (solenoid stuck). The bike is taken by another user without permission (theft). How does your system detect + respond?**
+
+Answer: State machine + audit trail + multi-signal detection.
+
+Strategy:
+1. **Expected dock state machine**:
+   - Dock 7 receives "bike returned by user A" event
+   - Controller triggers lock solenoid → lock should engage
+   - Dock reports: "bike locked successfully"
+   - Expected state: LOCKED with bike_id, owner=None (available for next user)
+
+2. **Anomaly detection**:
+   - Dock 7 reports: "lock engaged" ✓
+   - 5 minutes later: dock sensor detects bike has been removed (manual interference!)
+   - Expected: only happens if someone requests unlock via app
+   - Reality: removed without authorization
+   - Alert: "Unauthorized bike removal from dock 7, bike {id}"
+
+3. **Multi-signal confirmation**:
+   - Signal 1: Dock sensor
+   - Signal 2: GPS tracker on bike (if present)
+     - Bike location: should match dock location
+     - Suddenly: bike GPS moves away (someone rode it)
+   - Signal 3: User app activity
+     - User A completed trip, left app
+     - New user (User B) never requested checkout through app
+     - But bike is in motion (GPS signal)
+     - Theft confirmed!
+
+4. **Response**:
+   a. **Bill user A** (original renter):
+      - Since trip was properly returned + locked, user A is not charged for this
+      - Trip cost: $0 (bike returned successfully)
+   
+   b. **Alert operations**:
+      - "Bike {id} at dock 7: lock failure + unauthorized removal"
+      - Lock solenoid needs replacement (maintenance)
+      - Bike available for tracking (GPS enabled)
+   
+   c. **Track stolen bike** (if GPS-enabled):
+      - Lock down bike remotely (prevent further rides)
+      - Send notification to fleet manager: "Bike located at [GPS coords]"
+      - Manager or police can retrieve
+   
+   d. **Non-GPS bikes**:
+      - Mark bike as "lost" in system
+      - All future checkout requests fail for this bike_id
+      - Bike status: "in-transit, suspected theft"
+      - Depreciate bike from inventory (write off)
+
+5. **Prevention**:
+   - Preventive maintenance: inspect all solenoids monthly
+   - Upgrade dock controllers: sensor confirmation + 2-stage unlock (requires confirmation from app)
+   - Instead of solenoid alone: solenoid + mechanical lock (dual-stage security)
+
+Result: Theft detected within 5 minutes. Stolen bike tracked (if equipped) or written off. User A not charged.
+
+### 🏢 Real-World References
+
+1. **Citi Bike (NYC)**: Citi Bike uses exact-once checkout semantics. Users tap card at dock → system checks availability → triggers unlock. If two users tap simultaneously: one gets "bike taken, try another dock" (not oversold). Uses distributed locks across dock controllers.
+
+2. **China's Bike Share Wars**: Ofo, Mobike, and competitors deployed millions of bikes. Major operational issue: rebalancing across massive geographic areas. Winners used ML demand prediction + truck fleets. Losers (Ofo) couldn't rebalance efficiently → bikes piled up in wrong locations → bankruptcy.
+
+3. **Uber Bikes (Lime integration)**: Uber inherited bike-share after acquiring Lime scooters. They face the same battery + demand prediction problems. Their solution: predict high-demand times, ensure charged bikes at those locations. Heavy ML investment.
+
+4. **Scooter Share Systems**: Similar to bikes but with rechargeable batteries. Bird, Lime track battery percentage, predict charge time needed for rebalancing. Some systems' scooters die mid-route (bad UX). Winners use strict battery thresholds (don't rent below 10%).
+
+5. **Paris Vélib': Multi-Modal Integration**: Vélib' integrated with Paris Metro. Stations near metro exits heavily biased for "inbound" (commuters from metro to destinations). Their rebalancing truck routes align with this flow (move bikes from destination areas back to metro stations at night for morning rush).
+
 
 

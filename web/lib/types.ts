@@ -1,0 +1,44 @@
+export type SheetKey = "arch30" | "arch70" | "arch100" | "archAll";
+
+export type CategoryKey =
+  | "web-services"
+  | "infrastructure"
+  | "storage"
+  | "search"
+  | "messaging"
+  | "social"
+  | "realtime-systems"
+  | "media-streaming"
+  | "commerce-marketplace"
+  | "fintech-payments"
+  | "geo-location"
+  | "data-analytics"
+  | "machine-learning"
+  | "observability-devops"
+  | "security-trust";
+
+export interface Problem {
+  id: string;
+  order: number;
+  major: number;
+  minor?: number;
+  slug: string;
+  title: string;
+  fileName: string;
+  sourcePath: string;
+  batch: 1 | 2 | 3;
+  category: CategoryKey;
+  stars: number;
+  keyConcepts: string;
+  tags: string[];
+  difficulty: "easy" | "medium" | "hard";
+  score: number;
+  sheets: SheetKey[];
+}
+
+export interface Sheet {
+  key: SheetKey;
+  name: string;
+  description: string;
+  problemIds: string[];
+}

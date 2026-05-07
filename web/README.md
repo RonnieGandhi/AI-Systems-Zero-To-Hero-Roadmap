@@ -52,4 +52,4 @@ bun install
 ## Notes
 
 - The project is configured for Bun in [web/package.json](web/package.json).
-- Problem content is loaded from `../Problems` at build/runtime.
+- Problem content is loaded from `../system-design/Problems` at build/runtime.

@@ -3,9 +3,9 @@ import path from "node:path";
 import { cache } from "react";
 import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 
-const PROBLEMS_DIR = path.resolve(process.cwd(), "..", "Problems");
-const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "Core");
-const ROOT_README_PATH = path.resolve(process.cwd(), "..", "Readme.md");
+const PROBLEMS_DIR = path.resolve(process.cwd(), "..", "system-design", "Problems");
+const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "system-design", "Core");
+const ROOT_README_PATH = path.resolve(process.cwd(), "..", "system-design", "Readme.md");
 
 export type CoreConcept = {
   id: string;

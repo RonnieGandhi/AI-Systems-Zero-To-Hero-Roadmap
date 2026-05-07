@@ -381,3 +381,28 @@ Approach 2: Pre-compute (for profile display)
   Update incrementally (not recomputed from scratch)
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not addressing the hot user problem**: Saying "store followers in Cassandra." If a celebrity has 100M followers, fetching the full list becomes a bottleneck. Need sharding + pagination at design time.
+- **Missing indexing for "following" queries**: Follower list queries are natural, but following list (what does Alice follow?) requires reverse index. Missing: bi-directional indexing.
+- **Ignoring mutual follower detection**: Saying "just fetch follower list." Missing: computing "mutual friends" requires set intersection, which is expensive for celebrities (100M intersection).
+- **No mention of "follow request" for private accounts**: Public users: follow immediately. Private users: requires approval flow (pending state).
+
+### 🔥 Interviewers Will Push On
+
+1. **"A celebrity has 100M followers. Profile page shows 'followers list'. You can't fetch all 100M. What do you show?"** → Don't show the full list. Show: "100M followers" with a button "View sample followers". Sample: random 50 followers (via ZRANGE with random offset on the sorted set) or recent 50 followers (ZRANGE with limit).
+2. **"How do you compute 'mutual followers' (friends you both follow)?"** → ZINTERSTORE between following:{alice} and following:{bob} WEIGHTS 1 1 → result is mutual following. But if both have 5M+ following → expensive. Optimization: limit to max 1000 each before intersection.
+3. **"User A follows User B. Later, User B blocks User A. Should User A still be a follower?"** → Follow relationship is not symmetric (B isn't following back). Blocking just hides B's content from A. But A is technically still in B's follower list (for follower count). Most apps: don't delete the follow, just hide B's content + don't show A in B's follower list if queried by B.
+4. **"Design 'follow requests' for private accounts."** → New state: "pending". follower_requests:{private_user} = {pending_follower_ids}. Private user approves → move from pending to follower list. Reject → delete from pending. Pending user can cancel anytime.
+
+### 🏢 Real-World References
+
+- **Twitter**: Followers/following lists are paginated (cursor-based). Public by default (non-searchable on website but queryable via API).
+- **Instagram**: Followers/following lists visible to mutual followers only (configurable). Private accounts need follow approval. Follower list shows recency.
+- **TikTok**: Similar to Instagram. Emphasizes "for you" recommendations more than explicit follower counts.
+- **Facebook**: "Friends" are mutual (symmetric). "Followers" are directional (follow without friendship). Complex privacy controls per list.
+

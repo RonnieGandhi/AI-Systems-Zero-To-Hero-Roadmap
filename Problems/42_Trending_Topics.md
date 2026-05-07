@@ -420,7 +420,7 @@ Implementation: entity_id as the trend key, not the raw hashtag text
 
 ### 🏢 Real-World References
 
-- **Twitter's trending algorithm**: Open-sourced in 2023 as part of Twitter/X's code release. Uses a modified [Wilcoxon rank-sum test](https://github.com/twitter/the-algorithm) to detect statistical significance relative to a historical baseline.
-- **Google Trends**: Uses search query volume data rather than social mentions. [Google Trends methodology](https://support.google.com/trends/answer/4365533) is publicly documented — normalizes by total searches to show relative interest rather than absolute count.
-- **Reddit's trending subreddits**: A simpler approach — rank by subscriber growth rate over 24 hours, filtered by a minimum activity threshold. Less sophisticated but effective for a smaller-scale problem.
-
+- **Twitter Trends**: Most prominent trending system. Computed every 5 minutes globally + per-region. Bot detection via velocity and account age. Promoted trends available.
+- **TikTok Discover**: Hashtag trending with video engagement signals (views, shares, engagement rate). Personalized based on user's interests and location.
+- **YouTube Trending**: Ranking by velocity + engagement quality (likes, shares, comments weighted higher than views). Regional variations.
+- **Google Trends**: Spike detection algorithm compares current volume to historical baseline. Filters out spam automatically.

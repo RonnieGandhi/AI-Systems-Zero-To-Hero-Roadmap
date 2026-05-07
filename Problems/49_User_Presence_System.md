@@ -449,3 +449,28 @@ Why client-side formatting?
   Server returns raw timestamp → client formats based on locale and timezone
   Avoids server computing relative times for millions of queries
 ```
+
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Assuming real-time presence for all users**: Saying "update presence on every action." At 500M users, tracking every keystroke would be impossibly expensive. Real systems use heuristics (5-min inactivity = offline).
+- **Not handling mobile app state transitions**: App backgrounded ≠ offline. User might receive notifications, check phone briefly. Need lifecycle events (foreground, background, terminated).
+- **Missing typing indicator design**: Typing indicator is ephemeral (disappears after 3 sec of inactivity). Don't confuse with persistent "online" status.
+- **Ignoring clock skew**: Server and client clocks diverge → "last seen" shows wrong time. Use server timestamps for storage; client formats relative times.
+
+### 🔥 Interviewers Will Push On
+
+1. **"User opens your app at 2pm. They close it at 2:05pm. What should their 'last seen' show to friends?"** → At 2:05:05, update Redis: last_seen:{user} = now. If friend queries at 2:06pm → "Last seen 1 minute ago". But if user was inactive in-app (no action for 5 min before closing) → last_seen updated at 2:04:59 → at 2:06pm shows "Last seen 1 minute ago" which is accurate.
+2. **"How do you prevent 'last seen' from updating too frequently and becoming a bottleneck?"** → Batch updates: update every 5 minutes of inactivity, not per keystroke. Use a client-side timer: if user hasn't done anything for 5 minutes, send heartbeat. If they resume activity within 5 minutes → no update needed, still shows "online".
+3. **"User has 10K friends. When they go online, do you notify all 10K?"** → No, that's 10K messages. Instead: use Redis bitmap (1 bit per friend) → compress to ~1.25 KB per user. Subscribe to "online:{user}" channel; friends' apps are listening. One Redis PUBLISH reaches all listening apps instantly.
+4. **"A user is logged in on two devices (phone + laptop). Both show as 'online'?"** → Yes, both connections are active. On logout of one device: remove that specific connection session. Presence = "has ANY active connection". Last seen = "max(last_activity across all sessions)".
+
+### 🏢 Real-World References
+
+- **Facebook Messenger**: Shows exact last-seen timestamp for privacy control ("Last seen on..." with date). Uses Cassandra for storage, Redis for real-time presence.
+- **WhatsApp**: Shows "Online", "Last seen at HH:MM", or "Last seen today/yesterday" (privacy controls: show all/contacts only/nobody).
+- **Telegram**: "Last seen recently", "Last seen within a week", "Last seen long ago" (privacy controls; exact time hidden by default).
+- **Slack**: Shows online/idle/offline status per workspace. Idle = no activity for 30 minutes. Typing indicator appears + disappears.

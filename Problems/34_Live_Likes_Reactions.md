@@ -419,3 +419,26 @@ we get the best of both worlds: speed + durability.
 | **Flink window aggregation** | 1-5 sec window | Exact within window | Durable output | Complex aggregations (by region, time) |
 | **HyperLogLog (approx)** | < 1 ms | ~0.81% error | Volatile | Unique reactor count (not total reactions) |
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Assuming persistent storage for counters**: "Save every like to the database." At 1M reactions/sec, database dies in seconds. Real systems: use Redis for real-time counts, Cassandra for durable snapshots.
+- **Not addressing deduplication**: Saying "accept all reactions." Missing: user submits like twice in rapid succession → counts as 2. Need idempotent writes with request dedup keys.
+- **Ignoring the read amplification**: Showing "reaction counts" requires reading from Redis/DB. If UI refreshes every 1 second for 1M viewers → 1M reads/sec per content item. Need efficient broadcasting (SSE/WebSocket).
+- **Missing the "fanout at write" vs "fanout at read" tradeoff**: Not explaining when to push updates to viewers vs when viewers should pull.
+
+### 🔥 Interviewers Will Push On
+
+1. **"During a viral moment, 1M reactions hit in 10 seconds. Redis fills up. What do you do?"** → Redis memory is finite (~64 GB per node). Eviction policy: LRU (eject oldest like counts first). But wait, like counts are HOT data. Better: shard by content_id (reactions for post #1 on redis-shard-0, post #2 on redis-shard-1, etc.). Scale Redis cluster.
+2. **"User A likes a post, then unlike 1 second later. What's the final count?"** → Idempotent reactions: store {user_id, content_id, reaction_type} as a SET or flag. UPDATE reactions SET status = 'active' WHERE user_id = 1 AND content_id = 123 ... idempotent. Like/unlike = toggle (or explicit state machine).
+3. **"How do you show the reaction count to 100K viewers without killing Redis?"** → Broadcast the count once per second via SSE to all connected viewers. Don't let each viewer query Redis. Subscribers: {viewer_1, viewer_2, ...} → one batch update to all. Or: push via Kafka → CDN → viewers.
+4. **"User sees 5M likes, but after refresh it shows 4.9M. Why?"** → Cache inconsistency or multiple data centers. Cassandra is eventually consistent. If reader hits different replica → stale count. Acceptable for this use case (likes are ephemeral; exact accuracy isn't critical). If accuracy is critical: read from primary Cassandra node (sacrifice latency).
+
+### 🏢 Real-World References
+
+- **Facebook Live**: 1M+ concurrent viewers, reactions every second. Uses internal HBase + Redis for real-time counts.
+- **TikTok**: "Like" animations as video overlay. Server processes 10M reactions/sec at peak. Architecture: Kafka → Flink → Redis for fanout.
+- **YouTube Live**: Super Chat + reactions. Displayed as overlay + aggregated count. Similar tiered architecture (hot Redis → cold BigQuery).

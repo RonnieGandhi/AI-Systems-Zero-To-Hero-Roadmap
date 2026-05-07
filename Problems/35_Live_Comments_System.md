@@ -336,3 +336,26 @@ Use BOTH:
   Kafka for durable pipeline to Cassandra + moderation (reliability)
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not addressing spam/toxicity at scale**: Saying "just store comments." Missing: at 100K comments/sec, you can't manually moderate. Need automated filtering (keyword blocklist, NLP classifiers, user reputation).
+- **Ignoring the fanout bottleneck**: Not explaining how to deliver 100K comments/sec to 1M viewers. That's 100B messages/sec → will overwhelm WebSocket gateway if not sampled/filtered.
+- **Missing the read-after-write consistency**: Viewer posts comment but doesn't see it immediately (it's in Kafka buffer). Build UI to optimistically render comment while server processes it.
+- **Not discussing historical persistence**: Comments during live stream are ephemeral (fire-and-forget), but after stream ends, they should be queryable. Need different storage strategy for hot vs cold comments.
+
+### 🔥 Interviewers Will Push On
+
+1. **"During a viral stream, 100K comments/sec hit your service. But you can only store 10K comments/sec in Cassandra. What do you do?"** → Use Kafka as a buffer (absorbs 100K/sec, persists to disk). Parallel Cassandra writers process Kafka at 10K/sec. Some comments get delayed (5-10 sec) before persisting, but they're all eventually stored. Viewers see comments in real-time via Pub/Sub (not waiting for Cassandra).
+2. **"A user posts a hateful comment. How quickly can you remove it from all viewers' screens?"** → User posts → Kafka queue → moderation pipeline checks it → if flagged, publish DELETE event to Redis Pub/Sub within 1-2 seconds. Viewers receive the DELETE → remove from UI. Total: 1-2 seconds to remove.
+3. **"How do you sample comments when you have 100K/sec but can only display 1K/sec?"** → Reservoir sampling: collect comments in a sliding window (e.g., 100ms), randomly sample 1 comment per window, broadcast that. Or: stratified sampling (1 comment per user, 1 per sentiment, 1 per location). Ensure samples are representative, not just random.
+4. **"User scrolls back in the live comment stream. They see old comments. Where are these stored and how fast are they retrieved?"** → Old comments in Cassandra (rows per stream_id + timestamp). Query: SELECT * FROM comments WHERE stream_id = ? AND timestamp > ? ORDER BY timestamp DESC LIMIT 50. Cassandra is fast for this (< 100ms). UI pagination: load 50 at a time as user scrolls.
+
+### 🏢 Real-World References
+
+- **Facebook Live**: 100K+ comments/sec on viral events. Uses Kafka + HBase with Redis Pub/Sub for fanout.
+- **YouTube Live**: 1M concurrent viewers on major events. Comments stored in BigTable, real-time delivery via custom Pub/Sub.
+- **Twitch Chat**: Stream processing architecture. Comments → Kafka → moderation + storage. Live chat delivered via WebSocket with sampling during peaks.

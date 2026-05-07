@@ -448,3 +448,27 @@ Implementation:
   Rate limiting: Max 20 story replies/hour (prevent spam replies to celebrities)
 ```
 
+---
+
+## 10. Interview Guide
+
+### ❌ Where Candidates Fail
+
+- **Not addressing the 24-hour expiration challenge**: Saying "set TTL=24h on records." Missing: what about view counts / analytics that need to be read AFTER the story expires? Need separate analytics table with longer retention.
+- **Missing the "story feed ranking" logic**: Assuming "show all stories from follows." Real stories feeds rank by: recency (newest first), engagement (who has viewed most?), friend closeness. Need ML or heuristics.
+- **Ignoring hot stories with millions of views**: At 10M views per story, every view updating the count becomes a bottleneck. Need tiered counting (Redis → Cassandra).
+- **Not discussing the DM story reply problem**: Stories can have threaded replies (DMs). When story expires, should replies be deleted? No — replies are conversations, separate from ephemeral story.
+
+### 🔥 Interviewers Will Push On
+
+1. **"A celebrity posts a story. 100M users view it in 24 hours. How do you track 100M views without melting the database?"** → Redis counter (atomic INCR) handles 1M+ increments/sec. After 24h when story expires: take final count from Redis → store in Cassandra (permanent record for analytics). Don't query Cassandra for real-time view count.
+2. **"User A views User B's story. Later, User A blocks User B. Should the view still be counted?"** → The view already happened and is immutable. But: don't show the viewer in B's "who viewed" list. Logic: store views with timestamp; on fetch of "who viewed", filter out blocks. View count isn't affected (count is objective fact; visibility is filtered).
+3. **"Design the 'story feed' — show stories from my follows ranked by recency and relevance."** → Feed: {user_id, story_rank_score} computed at query time. Factors: story_age (newer = higher), has_viewed_by_user (unviewed higher), user_closeness (best friends higher). Store in Redis sorted set: feed:{user_id} = {story_rank_score: story_id}. Update every 5 min or on new story.
+4. **"Story expires at T=24h:00m:01s. User tries to view it at T=24h:00m:05s. What happens?"** → Story is gone (Cassandra TTL deleted it). Response: 404 Not Found or empty. Client shows "Story expired" message. All replicas expire at roughly the same time (Cassandra TTL is approximate, ±1 minute), but eventual consistency is fine for a 24h window.
+
+### 🏢 Real-World References
+
+- **Instagram Stories**: 500M daily active users. Stories are the second highest engagement after Feed. Uses distributed counter system for view tracking.
+- **Snapchat**: Invented ephemeral stories (2013). Handles 200M daily active users, ~100B snaps sent per day.
+- **WhatsApp Status**: 300M daily active users. Similar 24h expiration model, stored in Object Storage (S3-like), deletion via TTL policies.
+- **Facebook Stories**: Aggregated from multiple sources (Instagram + Facebook + Messenger) in one unified feed. Ranking algorithm considers: recency, engagement, relationship strength, time spent on author's content.

@@ -3,6 +3,13 @@
 This content is populated from Java implementations in:
 `LLD-Prep-main/src/main/java/com/conceptcoding/*patterns`
 
+## SOLID Principles
+- [singleresponsibility](singleresponsibility.md)
+- [openclosed](openclosed.md)
+- [liskovsubstitution](liskovsubstitution.md)
+- [interfacesegregation](interfacesegregation.md)
+- [dependencyinversion](dependencyinversion.md)
+
 ## Creational Patterns
 - [abstractfactory](abstractfactory.md)
 - [builder](builder.md)

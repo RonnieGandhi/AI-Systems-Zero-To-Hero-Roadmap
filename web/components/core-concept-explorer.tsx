@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { emitLocalStorageUpdate, saveMap, useLocalStorageMap } from "@/components/explorer/local-state";
 import { ConfirmDeleteModal, NoteModal } from "@/components/explorer/modals";
 import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
+import { ProgressPanel } from "@/components/explorer/progress-panel";
+import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CoreConcept } from "@/lib/content";
 
 type CoreConceptExplorerProps = {
@@ -60,7 +62,10 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [activeNoteConceptId, setActiveNoteConceptId] = useState<string | null>(null);
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const reset = useResetProgress(
+    "hld-core-progress",
+    "Your Core Concepts progress will be permanently deleted.",
+  );
 
   const progress = useLocalStorageMap<ProgressMap>("hld-core-progress");
   const starred = useLocalStorageMap<StarredMap>("hld-core-starred");
@@ -116,6 +121,30 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
   const solvedCount = concepts.filter((concept) => progress[concept.id]).length;
   const completionPercent = concepts.length === 0 ? 0 : Math.round((solvedCount / concepts.length) * 100);
 
+  const difficultyProgress = useMemo(() => {
+    const solved = concepts.filter((concept) => progress[concept.id]).length;
+    const total = concepts.length;
+    return [{ level: "default" as const, label: "Studied", solved, total }];
+  }, [concepts, progress]);
+
+  const donut = useMemo(() => {
+    const radius = 46;
+    const circumference = 2 * Math.PI * radius;
+    const total = concepts.length;
+    let consumed = 0;
+    const segments = difficultyProgress.map((item) => {
+      const length = total === 0 ? 0 : (item.solved / total) * circumference;
+      const segment = {
+        level: item.level,
+        dasharray: `${length} ${circumference - length}`,
+        dashoffset: -consumed,
+      };
+      consumed += length;
+      return segment;
+    });
+    return { radius, segments };
+  }, [difficultyProgress, concepts.length]);
+
   function toggleSolved(conceptId: string): void {
     const next = { ...progress, [conceptId]: !progress[conceptId] };
     saveMap("hld-core-progress", next);
@@ -150,17 +179,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
   }
 
   function clearProgress(): void {
-    setIsResetConfirmOpen(true);
-  }
-
-  function closeResetConfirm(): void {
-    setIsResetConfirmOpen(false);
-  }
-
-  function confirmClearProgress(): void {
-    saveMap("hld-core-progress", {});
-    emitLocalStorageUpdate();
-    setIsResetConfirmOpen(false);
+    reset.open();
   }
 
   const activeConcept = activeNoteConceptId
@@ -248,25 +267,14 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
         {subtitle ? <p className="lead sheet-subtitle">{subtitle}</p> : null}
-        <div className="progress-panel">
-          <div className="progress-main stack-sm">
-            <div className="progress-kpi-row">
-              <div>
-                <p className="progress-label">Overall progress</p>
-                <p className="progress-value">
-                  {solvedCount}/{concepts.length} solved
-                </p>
-              </div>
-              <p className="progress-percent">{completionPercent}%</p>
-            </div>
-            <div className="progress-head">
-              <p className="muted">Saved locally in this browser.</p>
-            </div>
-            <div className="progress-track">
-              <span className="progress-fill" style={{ width: `${completionPercent}%` }} />
-            </div>
-          </div>
-        </div>
+        <ProgressPanel
+          solvedCount={solvedCount}
+          total={concepts.length}
+          completionPercent={completionPercent}
+          donutRadius={donut.radius}
+          donutSegments={donut.segments}
+          legend={difficultyProgress}
+        />
       </header>
 
       <div className="controls-panel stack-sm">
@@ -373,11 +381,11 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
         />
       ) : null}
 
-      {isResetConfirmOpen ? (
+      {reset.isOpen ? (
         <ConfirmDeleteModal
-          message="This will remove all solved checkmarks for core concepts in this browser."
-          onCancel={closeResetConfirm}
-          onConfirm={confirmClearProgress}
+          message={reset.message}
+          onCancel={reset.close}
+          onConfirm={reset.confirm}
         />
       ) : null}
     </section>

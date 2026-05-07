@@ -695,6 +695,10 @@ p {
   stroke: #d54848;
 }
 
+.donut-segment-default {
+  stroke: var(--accent-2);
+}
+
 .donut-center {
   position: absolute;
   inset: 0;

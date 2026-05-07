@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { emitLocalStorageUpdate, saveMap, useLocalStorageMap } from "@/components/explorer/local-state";
 import { ConfirmDeleteModal, NoteModal } from "@/components/explorer/modals";
 import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
+import { ProgressPanel } from "@/components/explorer/progress-panel";
+import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CategoryKey, Problem } from "@/lib/types";
 
 type ExplorerProps = {
@@ -95,7 +97,10 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   const starred = useLocalStorageMap<StarredMap>("hld-starred");
   const notes = useLocalStorageMap<NotesMap>("hld-notes");
   const [activeNoteProblemId, setActiveNoteProblemId] = useState<string | null>(null);
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const reset = useResetProgress(
+    "hld-progress",
+    "Your System Design progress will be permanently deleted.",
+  );
 
   const categoryOptions = useMemo(() => {
     return Array.from(new Set(problems.map((problem) => problem.category))).sort(compareCategories);
@@ -179,11 +184,7 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
       return segment;
     });
 
-    return {
-      radius,
-      circumference,
-      segments,
-    };
+    return { radius, segments };
   }, [difficultyProgress, problems.length]);
 
   function toggleSolved(problemId: string): void {
@@ -205,17 +206,7 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   }
 
   function clearProgress(): void {
-    setIsResetConfirmOpen(true);
-  }
-
-  function confirmClearProgress(): void {
-    saveMap("hld-progress", {});
-    emitLocalStorageUpdate();
-    setIsResetConfirmOpen(false);
-  }
-
-  function closeResetConfirm(): void {
-    setIsResetConfirmOpen(false);
+    reset.open();
   }
 
   function toggleGroup(categoryKey: CategoryKey): void {
@@ -321,63 +312,14 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
         {subtitle ? <p className="lead sheet-subtitle">{subtitle}</p> : null}
-        <div className="progress-panel">
-          <div className="progress-layout">
-            <div className="progress-main stack-sm">
-              <div className="progress-kpi-row">
-                <div>
-                  <p className="progress-label">Overall progress</p>
-                  <p className="progress-value">
-                    {solvedCount}/{problems.length} solved
-                  </p>
-                </div>
-                <p className="progress-percent">{completionPercent}%</p>
-              </div>
-              <div className="progress-head">
-                <p className="muted">Saved locally in this browser.</p>
-              </div>
-              <div className="progress-track">
-                <span className="progress-fill" style={{ width: `${completionPercent}%` }} />
-              </div>
-            </div>
-
-            <div className="donut-panel">
-              <div className="progress-legend" aria-label="Difficulty progress">
-                {difficultyProgress.map((item) => (
-                  <p key={item.level} className={`legend-row legend-${item.level}`}>
-                    <span>{item.level}</span>
-                    <span>
-                      {item.solved}/{item.total}
-                    </span>
-                  </p>
-                ))}
-              </div>
-
-              <div className="donut-wrap" role="img" aria-label={`Solved ${solvedCount} out of ${problems.length}`}>
-                <svg viewBox="0 0 120 120" className="progress-donut" aria-hidden="true">
-                  <circle className="donut-track" cx="60" cy="60" r={donut.radius} />
-                  {donut.segments.map((segment) => (
-                    <circle
-                      key={segment.level}
-                      className={`donut-segment donut-segment-${segment.level}`}
-                      cx="60"
-                      cy="60"
-                      r={donut.radius}
-                      strokeDasharray={segment.dasharray}
-                      strokeDashoffset={segment.dashoffset}
-                    />
-                  ))}
-                </svg>
-                <div className="donut-center">
-                  <p className="donut-value">
-                    {solvedCount}/{problems.length}
-                  </p>
-                  <p className="donut-label">Solved</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ProgressPanel
+          solvedCount={solvedCount}
+          total={problems.length}
+          completionPercent={completionPercent}
+          donutRadius={donut.radius}
+          donutSegments={donut.segments}
+          legend={difficultyProgress}
+        />
       </header>
 
       <div className="controls-panel stack-sm">
@@ -494,11 +436,11 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
         />
       ) : null}
 
-      {isResetConfirmOpen ? (
+      {reset.isOpen ? (
         <ConfirmDeleteModal
-          message="This will remove all solved checkmarks for this browser."
-          onCancel={closeResetConfirm}
-          onConfirm={confirmClearProgress}
+          message={reset.message}
+          onCancel={reset.close}
+          onConfirm={reset.confirm}
         />
       ) : null}
     </section>

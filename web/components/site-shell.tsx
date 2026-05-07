@@ -34,6 +34,29 @@ const HLD_SHEETS: readonly SwitcherItem[] = [
 
 const SYSTEM_MENU = [...HLD_SHEETS] as const;
 
+const MACO_SHEETS: readonly SwitcherItem[] = [
+  {
+    key: "maco30",
+    label: "MaCo 30",
+    href: "/machine-coding/sheets/maco30",
+    description: "Core 30 machine-coding problems — highest ROI for interviews.",
+  },
+  {
+    key: "maco60",
+    label: "MaCo 60",
+    href: "/machine-coding/sheets/maco60",
+    description: "MaCo 30 plus extended coverage across all categories.",
+  },
+  {
+    key: "macoAll",
+    label: "MaCoAll",
+    href: "/machine-coding/sheets/macoAll",
+    description: "Complete list of all machine-coding problems.",
+  },
+] as const;
+
+const MACHINE_CODING_MENU = [...MACO_SHEETS] as const;
+
 function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
   const exactActive = HLD_SHEETS.find((sheet) => pathname === sheet.href);
   if (exactActive) {
@@ -59,6 +82,16 @@ function isSystemDesignPath(pathname: string): boolean {
   );
 }
 
+function getSelectedMachineCodingSheet(pathname: string): (typeof MACO_SHEETS)[number] {
+  const exactActive = MACO_SHEETS.find((sheet) => pathname === sheet.href);
+  if (exactActive) {
+    return exactActive;
+  }
+
+  const active = MACO_SHEETS.find((sheet) => pathname.startsWith(`${sheet.href}/`));
+  return active ?? MACO_SHEETS[0];
+}
+
 export function SiteShell({
   children,
   showSectionSwitcher = true,
@@ -70,6 +103,10 @@ export function SiteShell({
   const currentPath = pathname ?? "";
   const systemActive = isSystemDesignPath(currentPath);
   const machineCodingActive = currentPath === "/machine-coding" || currentPath.startsWith("/machine-coding/");
+  const machineCodingDesignPatternsActive =
+    currentPath === "/machine-coding/design-patterns" || currentPath.startsWith("/machine-coding/design-patterns/");
+  const machineCodingSheetActive = machineCodingActive && !machineCodingDesignPatternsActive;
+  const selectedMachineCodingSheet = getSelectedMachineCodingSheet(currentPath);
   const coreActive =
     currentPath === "/core-concepts" ||
     currentPath.startsWith("/core-concepts/") ||
@@ -81,9 +118,7 @@ export function SiteShell({
     ? "Build foundational distributed-systems concepts before deep dives."
     : selectedHldSheet.description;
   const shouldShowSystemDesignSwitcher = showSectionSwitcher && systemActive;
-
-  // This keeps SiteShell ready for a separate Machine Coding switcher in future.
-  const shouldShowMachineCodingSwitcher = false;
+  const shouldShowMachineCodingSwitcher = showSectionSwitcher && machineCodingActive;
 
   return (
     <div className="page-wrap">
@@ -96,7 +131,7 @@ export function SiteShell({
           <Link href="/system-design/sheets/arch30" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             System Design
           </Link>
-          <Link href="/machine-coding" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+          <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             Machine Coding
           </Link>
         </nav>
@@ -118,7 +153,16 @@ export function SiteShell({
       ) : null}
 
       {shouldShowMachineCodingSwitcher ? (
-        <div className="section-switcher-wrap" aria-label="Machine coding switcher" />
+        <SectionSwitcher
+          leftItems={MACHINE_CODING_MENU}
+          selectedLeftItem={selectedMachineCodingSheet}
+          leftActive={machineCodingSheetActive}
+          rightLabel="Design Patterns"
+          rightHref="/machine-coding/design-patterns"
+          rightActive={machineCodingDesignPatternsActive}
+          description={machineCodingDesignPatternsActive ? "Master reusable object-oriented design patterns." : selectedMachineCodingSheet.description}
+          menuAriaLabel="Machine coding sheets"
+        />
       ) : null}
 
       <main>{children}</main>

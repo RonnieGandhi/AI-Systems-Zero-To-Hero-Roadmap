@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -10,6 +11,16 @@ type Props = {
 
 export function generateStaticParams() {
   return getAllCoreConcepts().map((concept) => ({ slug: concept.slug }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const concept = getCoreConceptBySlug(slug);
+  if (!concept) return {};
+  return {
+    title: `${concept.title} – Core Concept`,
+    description: concept.summary,
+  };
 }
 
 export default async function SystemDesignCoreConceptDetailPage({ params }: Props) {

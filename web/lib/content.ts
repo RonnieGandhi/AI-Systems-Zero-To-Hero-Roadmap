@@ -43,12 +43,12 @@ const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
   arch70: {
     key: "arch70",
     name: "Arch 70",
-    description: "Arch 30 plus broad category expansion.",
+    description: "Arch30 plus broad category expansion.",
   },
   arch100: {
     key: "arch100",
     name: "Arch 100",
-    description: "Arch 70 plus advanced and niche systems.",
+    description: "Arch70 plus advanced and niche systems.",
   },
   archAll: {
     key: "archAll",

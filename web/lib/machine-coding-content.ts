@@ -76,7 +76,7 @@ const SHEET_META: Record<MachineCodingSheetKey, Omit<MachineCodingSheet, "itemId
   },
   macoAll: {
     key: "macoAll",
-    name: "MaCoAll",
+    name: "MaCo All",
     description: "Complete list of all 103 machine-coding problems.",
   },
 };

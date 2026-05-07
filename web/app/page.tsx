@@ -4,16 +4,18 @@ import { SiteShell } from "@/components/site-shell";
 import { getAllCoreConcepts, getAllProblems, getAllSheets, getCategories, getTags } from "@/lib/content";
 
 export const metadata: Metadata = {
-  title: "System Design Interview Prep Roadmap | ArchPrep",
+  title: "The Design Round – System Design & Machine Coding Interview Prep",
   description:
-    "Prepare for senior software engineering interviews with structured System Design sheets, core concept deep dives, and category-based practice across distributed systems.",
+    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch30, Arch70, MaCo30, Design Patterns, Core Concepts — built for senior engineering interviews.",
   keywords: [
     "system design interview prep",
+    "machine coding interview",
     "software engineer interview",
     "distributed systems interview",
     "system design roadmap",
     "architecture interview questions",
     "hld interview preparation",
+    "lld interview preparation",
   ],
 };
 
@@ -31,7 +33,7 @@ export default function HomePage() {
           <p className="eyebrow">For Software Engineers</p>
           <h1>Turn system design practice into interview-ready decision making.</h1>
           <p className="lead">
-            ArchPrep gives you a step-by-step preparation path for senior backend and
+            The Design Round gives you a step-by-step preparation path for senior backend and
             distributed systems interviews: what to study first, how to expand coverage,
             and how to build confidence under real interview constraints.
           </p>
@@ -155,7 +157,7 @@ export default function HomePage() {
       </section>
 
       <section className="home-panel stack-md" style={{ marginTop: "1rem" }}>
-        <h2>Why Engineers Use ArchPrep</h2>
+        <h2>Why Engineers Use The Design Round</h2>
         <ul className="home-benefits">
           <li>Builds consistent system design intuition instead of ad hoc memorization.</li>
           <li>Improves depth on reliability, scalability, and data consistency trade-offs.</li>

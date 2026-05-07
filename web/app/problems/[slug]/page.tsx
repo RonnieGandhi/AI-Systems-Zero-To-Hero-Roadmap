@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Markdown from "react-markdown";
@@ -11,6 +12,16 @@ type Props = {
 
 export function generateStaticParams() {
   return getAllProblems().map((problem) => ({ slug: problem.slug }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const problem = getProblemBySlug(slug);
+  if (!problem) return {};
+  return {
+    title: `${problem.title} – System Design Problem`,
+    description: `${problem.title} system design deep dive — architecture, trade-offs, and interview walkthrough.`,
+  };
 }
 
 export default async function ProblemDetailPage({ params }: Props) {

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -14,6 +15,16 @@ type Props = {
 
 export function generateStaticParams() {
   return getAllMachineCodingProblems().map((item) => ({ slug: item.slug }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const item = getMachineCodingProblemBySlug(slug);
+  if (!item) return {};
+  return {
+    title: `${item.title} – Machine Coding Problem`,
+    description: `${item.title} machine coding problem — OOP design, class structure, and interview implementation guide.`,
+  };
 }
 
 export default async function MachineCodingProblemDetailPage({ params }: Props) {

@@ -8,25 +8,25 @@ import { ThemeToggle } from "@/components/theme-toggle";
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
     key: "arch30",
-    label: "Arch30",
+    label: "Arch 30",
     href: "/system-design/sheets/arch30",
     description: "Highest ROI foundation set for interviews.",
   },
   {
     key: "arch70",
-    label: "Arch70",
+    label: "Arch 70",
     href: "/system-design/sheets/arch70",
-    description: "Arch30 plus broad category expansion.",
+    description: "Arch 30 plus broad category expansion.",
   },
   {
     key: "arch100",
-    label: "Arch100",
+    label: "Arch 100",
     href: "/system-design/sheets/arch100",
-    description: "Arch70 plus advanced and niche systems.",
+    description: "Arch 70 plus advanced and niche systems.",
   },
   {
     key: "archAll",
-    label: "ArchAll",
+    label: "Arch All",
     href: "/system-design/sheets/archAll",
     description: "Complete list of all available problems.",
   },
@@ -49,7 +49,7 @@ const MACO_SHEETS: readonly SwitcherItem[] = [
   },
   {
     key: "macoAll",
-    label: "MaCoAll",
+    label: "MaCo All",
     href: "/machine-coding/sheets/macoAll",
     description: "Complete list of all machine-coding problems.",
   },
@@ -124,7 +124,7 @@ export function SiteShell({
     <div className="page-wrap">
       <header className="site-header">
         <Link href="/" className="brand">
-          ArchPrep
+          TDR
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -14,6 +15,16 @@ type Props = {
 
 export function generateStaticParams() {
   return getAllMachineCodingDesignPatterns().map((item) => ({ slug: item.slug }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const item = getMachineCodingDesignPatternBySlug(slug);
+  if (!item) return {};
+  return {
+    title: `${item.title} – Design Pattern`,
+    description: `${item.title} design pattern — implementation guide, trade-offs, and machine coding interview notes.`,
+  };
 }
 
 export default async function MachineCodingDesignPatternDetailPage({ params }: Props) {

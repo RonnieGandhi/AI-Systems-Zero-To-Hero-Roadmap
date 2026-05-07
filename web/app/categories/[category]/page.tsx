@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProblemExplorer } from "@/components/problem-explorer";
 import { SiteShell } from "@/components/site-shell";
@@ -10,6 +11,15 @@ type Props = {
 
 export function generateStaticParams() {
   return getCategories().map((category) => ({ category: category.key }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { category } = await params;
+  const label = getCategoryLabel(category as CategoryKey);
+  return {
+    title: `${label} – System Design Problems`,
+    description: `System design interview problems in the ${label} category. Practice architecture, trade-offs, and design decisions for senior engineering interviews.`,
+  };
 }
 
 export default async function CategoryPage({ params }: Props) {

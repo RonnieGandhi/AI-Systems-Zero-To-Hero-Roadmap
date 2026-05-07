@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
@@ -77,7 +78,7 @@ function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
 }
 
 function isSystemDesignPath(pathname: string): boolean {
-  return ["/", "/system-design", "/problems", "/sheets", "/categories", "/tags", "/core-concepts"].some((prefix) =>
+  return ["/system-design", "/problems", "/sheets", "/categories", "/tags", "/core-concepts"].some((prefix) =>
     pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }
@@ -123,8 +124,9 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       <header className="site-header">
-        <Link href="/" className="brand">
-          TDR
+        <Link href="/" className="brand" aria-label="The Design Round home">
+          <Image src="/logo.png" alt="TDR" width={48} height={48} priority />
+          <span className="brand-name">The Design Round</span>
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">

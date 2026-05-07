@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProblemExplorer } from "@/components/problem-explorer";
 import { SiteShell } from "@/components/site-shell";
@@ -9,6 +10,14 @@ type Props = {
 
 export function generateStaticParams() {
   return getTags().map((tag) => ({ tag: tag.key }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { tag } = await params;
+  return {
+    title: `${tag} – System Design Problems`,
+    description: `System design problems tagged with "${tag}" on The Design Round. Practice architecture and interview problems covering ${tag} concepts.`,
+  };
 }
 
 export default async function TagPage({ params }: Props) {

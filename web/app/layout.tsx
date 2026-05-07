@@ -20,6 +20,13 @@ export const metadata: Metadata = {
   },
   description:
     "The Design Round (TDR) is a structured interview prep platform for system design and machine coding rounds. Practice with Arch30, Arch70, MaCo30, and more curated problem sheets.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/logo-32.png", type: "image/png", sizes: "32x32" },
+    ],
+    apple: { url: "/logo-192.png", sizes: "192x192" },
+  },
 };
 
 export default function RootLayout({

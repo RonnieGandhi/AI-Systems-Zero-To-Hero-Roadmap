@@ -55,7 +55,7 @@ function compareCategories(a: string, b: string): number {
 
 function renderDifficulty(n: number): React.ReactNode {
   const label = n <= 2 ? "easy" : n === 3 ? "medium" : "hard";
-  return <span className={`difficulty-level difficulty-${label}`}>{"⭐".repeat(n)}</span>;
+  return <span className={`difficulty-level difficulty-${label}`}>{label.charAt(0).toUpperCase() + label.slice(1)}</span>;
 }
 
 export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storageKeyPrefix }: ExplorerProps) {
@@ -107,7 +107,10 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
 
         return `${item.title} ${item.category}`.toLowerCase().includes(q);
       })
-      .sort((a, b) => a.order - b.order);
+      .sort((a, b) => {
+        const diffDiff = a.difficulty - b.difficulty;
+        return diffDiff !== 0 ? diffDiff : a.order - b.order;
+      });
   }, [items, query, category, statusFilter, progress, starred]);
 
   const grouped = useMemo(() => {

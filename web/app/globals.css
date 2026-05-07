@@ -97,9 +97,18 @@ p {
 }
 
 .brand {
-  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  line-height: 0;
+}
+
+.brand-name {
+  font-size: 1rem;
   font-weight: 700;
   color: var(--accent);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .site-nav {
@@ -386,7 +395,10 @@ p {
 
 .home-hero-stats {
   display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
   gap: 0.5rem;
+  align-content: start;
 }
 
 .home-stat-card {
@@ -409,7 +421,7 @@ p {
 
 .home-sheet-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
 }
 
@@ -525,6 +537,74 @@ p {
   gap: 0.45rem;
   color: var(--muted);
 }
+
+/* ── new home page layout ─────────────────────────────── */
+
+.home-cta-secondary {
+  border-color: color-mix(in srgb, var(--accent-2), var(--line) 55%);
+  color: var(--accent-2);
+}
+
+.home-tracks {
+  margin-top: 1.1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+
+.home-track {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--bg-panel), transparent 8%);
+}
+
+.home-track-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.home-track-head h2 {
+  font-size: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.home-track-footer-link {
+  display: inline-block;
+  font-size: 0.82rem;
+  color: var(--accent-2);
+  font-family: var(--font-mono), monospace;
+  margin-top: 0.2rem;
+}
+
+.home-track-footer-link:hover {
+  text-decoration: underline;
+}
+
+.home-bottom-strip {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.home-bottom-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.85rem;
+  background: color-mix(in srgb, var(--bg-panel), transparent 8%);
+}
+
+.home-bottom-card h3 {
+  font-size: 0.95rem;
+  margin-bottom: 0.25rem;
+}
+
+/* ─────────────────────────────────────────────────────── */
 
 .eyebrow {
   color: var(--accent);
@@ -1214,5 +1294,13 @@ p {
 
   .home-section-head {
     display: grid;
+  }
+
+  .home-tracks {
+    grid-template-columns: 1fr;
+  }
+
+  .home-bottom-strip {
+    grid-template-columns: 1fr;
   }
 }

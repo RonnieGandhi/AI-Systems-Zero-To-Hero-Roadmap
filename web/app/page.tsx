@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteShell } from "@/components/site-shell";
-import { getAllCoreConcepts, getAllProblems, getAllSheets, getCategories, getTags } from "@/lib/content";
+import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
+import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets } from "@/lib/machine-coding-content";
 
 export const metadata: Metadata = {
   title: "The Design Round – System Design & Machine Coding Interview Prep",
   description:
-    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch30, Arch70, MaCo30, Design Patterns, Core Concepts — built for senior engineering interviews.",
+    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch 30, Arch 70, MaCo 30, Design Patterns, Core Concepts — built for senior engineering interviews.",
   keywords: [
     "system design interview prep",
     "machine coding interview",
@@ -20,150 +21,141 @@ export const metadata: Metadata = {
 };
 
 export default function HomePage() {
-  const sheets = getAllSheets();
-  const categories = getCategories();
-  const tags = getTags().slice(0, 18);
-  const totalProblems = getAllProblems().length;
+  const hldSheets = getAllSheets();
+  const macoSheets = getAllMachineCodingSheets();
+  const totalHldProblems = getAllProblems().length;
+  const totalMacoProblems = getAllMachineCodingProblems().length;
   const totalConcepts = getAllCoreConcepts().length;
+  const totalPatterns = getAllMachineCodingDesignPatterns().length;
 
   return (
     <SiteShell showSectionSwitcher={false}>
+
+      {/* ── HERO ── */}
       <section className="home-hero">
         <div className="home-hero-main stack-md">
-          <p className="eyebrow">For Software Engineers</p>
-          <h1>Turn system design practice into interview-ready decision making.</h1>
+          <p className="eyebrow">The Design Round</p>
+          <h1>Crack the design round. Every time.</h1>
           <p className="lead">
-            The Design Round gives you a step-by-step preparation path for senior backend and
-            distributed systems interviews: what to study first, how to expand coverage,
-            and how to build confidence under real interview constraints.
+            Curated problem sheets and core concept deep dives for system design and machine coding
+            interviews. Track progress, build intuition, ship confidence.
           </p>
           <div className="home-hero-actions">
             <Link href="/system-design/sheets/arch30" className="home-cta home-cta-primary">
-              Start Arch30
+              Start with Arch 30
             </Link>
-            <Link href="/system-design/core-concepts" className="home-cta">
-              Review Core Concepts
+            <Link href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
+              Machine Coding
             </Link>
           </div>
         </div>
 
         <aside className="home-hero-stats">
           <article className="home-stat-card">
-            <p className="eyebrow">Problems</p>
-            <h2>{totalProblems}</h2>
-            <p className="muted">Curated HLD case studies</p>
+            <p className="eyebrow">HLD Problems</p>
+            <h2>{totalHldProblems}</h2>
+            <p className="muted">System design case studies</p>
+          </article>
+          <article className="home-stat-card">
+            <p className="eyebrow">LLD Problems</p>
+            <h2>{totalMacoProblems}</h2>
+            <p className="muted">Machine coding problems</p>
           </article>
           <article className="home-stat-card">
             <p className="eyebrow">Core Concepts</p>
             <h2>{totalConcepts}</h2>
-            <p className="muted">Foundational deep dives</p>
+            <p className="muted">Distributed systems deep dives</p>
           </article>
           <article className="home-stat-card">
-            <p className="eyebrow">Categories</p>
-            <h2>{categories.length}</h2>
-            <p className="muted">Coverage across domains</p>
+            <p className="eyebrow">Design Patterns</p>
+            <h2>{totalPatterns}</h2>
+            <p className="muted">OOP &amp; structural patterns</p>
           </article>
         </aside>
       </section>
 
-      <section className="home-outcomes" style={{ marginTop: "1rem" }}>
-        <article className="home-outcome-card stack-sm">
-          <div className="home-outcome-head">
-            <span className="home-outcome-icon" aria-hidden="true">▦</span>
-            <h3>What You Get</h3>
-          </div>
-          <p className="muted">
-            A practical curriculum, not a random feed of prompts.
-          </p>
-          <ul className="home-outcome-points">
-            <li>Curated case studies mapped to real interview patterns.</li>
-            <li>Progressive sheets from foundation to advanced depth.</li>
-            <li>Core concept notes for stronger first-principles thinking.</li>
-          </ul>
-        </article>
-        <article className="home-outcome-card stack-sm">
-          <div className="home-outcome-head">
-            <span className="home-outcome-icon" aria-hidden="true">◉</span>
-            <h3>What You Can Achieve</h3>
-          </div>
-          <p className="muted">
-            Interview performance that feels structured and repeatable.
-          </p>
-          <ul className="home-outcome-points">
-            <li>Clearer architecture communication under time pressure.</li>
-            <li>Stronger trade-off analysis on scale, consistency, and cost.</li>
-            <li>Higher confidence for senior software engineering interviews.</li>
-          </ul>
-        </article>
-        <article className="home-outcome-card stack-sm">
-          <div className="home-outcome-head">
-            <span className="home-outcome-icon" aria-hidden="true">→</span>
-            <h3>How To Start</h3>
-          </div>
-          <p className="muted">
-            Follow this flow and repeat weak sections until fluent.
-          </p>
-          <div className="home-start-flow" aria-label="Preparation flow">
-            <span>Arch30</span>
-            <span>Arch70</span>
-            <span>Arch100</span>
-            <span>Core Concepts</span>
-          </div>
-        </article>
-      </section>
+      {/* ── TWO TRACKS ── */}
+      <div className="home-tracks">
 
-      <section className="stack-md" style={{ marginTop: "1.2rem" }}>
-        <div className="home-section-head">
-          <h2>Sheet Roadmap</h2>
-          <p className="muted">Move in this order for best interview ROI.</p>
-        </div>
-
-        <div className="home-sheet-grid">
-          {sheets.map((sheet) => (
-            <Link key={sheet.key} href={`/system-design/sheets/${sheet.key}`} className="home-sheet-card stack-sm">
-              <div className="home-sheet-top">
-                <p className="eyebrow">{sheet.name}</p>
-                <span className="home-sheet-count">{sheet.problemIds.length}</span>
-              </div>
-              <h3>{sheet.problemIds.length} problems</h3>
-              <p className="muted">{sheet.description}</p>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="home-lower-grid" style={{ marginTop: "1.1rem" }}>
-        <div className="home-panel stack-md">
-          <h2>Categories</h2>
-          <div className="chip-row">
-            {categories.map((category) => (
-              <Link key={category.key} href={`/categories/${category.key}`} className="chip">
-                {category.label} ({category.count})
+        {/* System Design track */}
+        <section className="home-track stack-sm">
+          <header className="home-track-head">
+            <p className="eyebrow">System Design</p>
+            <h2>HLD Sheets</h2>
+            <p className="muted">Progress from foundation to full coverage.</p>
+          </header>
+          <div className="home-sheet-grid">
+            {hldSheets.map((sheet) => (
+              <Link key={sheet.key} href={`/system-design/sheets/${sheet.key}`} className="home-sheet-card stack-sm">
+                <div className="home-sheet-top">
+                  <p className="eyebrow">{sheet.name}</p>
+                  <span className="home-sheet-count">{sheet.problemIds.length}</span>
+                </div>
+                <p className="muted">{sheet.description}</p>
               </Link>
             ))}
           </div>
-        </div>
+          <Link href="/system-design/core-concepts" className="home-track-footer-link">
+            + Core Concepts ({totalConcepts} deep dives) →
+          </Link>
+        </section>
 
-        <div className="home-panel stack-md">
-          <h2>Top Tags</h2>
-          <div className="chip-row">
-            {tags.map((tag) => (
-              <Link key={tag.key} href={`/tags/${tag.key}`} className="chip">
-                {tag.key} ({tag.count})
+        {/* Machine Coding track */}
+        <section className="home-track stack-sm">
+          <header className="home-track-head">
+            <p className="eyebrow">Machine Coding</p>
+            <h2>LLD Sheets</h2>
+            <p className="muted">OOP design, LLD patterns, and interview implementation.</p>
+          </header>
+          <div className="home-sheet-grid">
+            {macoSheets.map((sheet, i) => (
+              <Link
+                key={sheet.key}
+                href={`/machine-coding/sheets/${sheet.key}`}
+                className="home-sheet-card stack-sm"
+                style={i === macoSheets.length - 1 && macoSheets.length % 2 !== 0 ? { gridColumn: "1 / -1" } : undefined}
+              >
+                <div className="home-sheet-top">
+                  <p className="eyebrow">{sheet.name}</p>
+                  <span className="home-sheet-count">{sheet.itemIds.length}</span>
+                </div>
+                <p className="muted">{sheet.description}</p>
               </Link>
             ))}
           </div>
-        </div>
+          <Link href="/machine-coding/design-patterns" className="home-track-footer-link">
+            + Design Patterns ({totalPatterns} patterns) →
+          </Link>
+        </section>
+
+      </div>
+
+      {/* ── BOTTOM STRIP ── */}
+      <section className="home-bottom-strip">
+        <article className="home-bottom-card">
+          <span className="home-outcome-icon" aria-hidden="true">⚡</span>
+          <div>
+            <h3>Progressive difficulty</h3>
+            <p className="muted">Start with the highest-ROI 30 problems. Expand when you’re ready.</p>
+          </div>
+        </article>
+        <article className="home-bottom-card">
+          <span className="home-outcome-icon" aria-hidden="true">◎</span>
+          <div>
+            <h3>Track what you’ve studied</h3>
+            <p className="muted">Progress is saved locally — checkmarks, stars, and notes persist in your browser.</p>
+          </div>
+        </article>
+        <article className="home-bottom-card">
+          <span className="home-outcome-icon" aria-hidden="true">⇄</span>
+          <div>
+            <h3>Both rounds covered</h3>
+            <p className="muted">System design HLD and machine coding LLD — one place, structured prep.</p>
+          </div>
+        </article>
       </section>
 
-      <section className="home-panel stack-md" style={{ marginTop: "1rem" }}>
-        <h2>Why Engineers Use The Design Round</h2>
-        <ul className="home-benefits">
-          <li>Builds consistent system design intuition instead of ad hoc memorization.</li>
-          <li>Improves depth on reliability, scalability, and data consistency trade-offs.</li>
-          <li>Provides focused coverage for practical, interview-relevant architecture patterns.</li>
-        </ul>
-      </section>
     </SiteShell>
   );
 }
+

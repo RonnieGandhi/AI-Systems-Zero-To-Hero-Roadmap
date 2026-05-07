@@ -164,6 +164,8 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   }, [difficultyProgress, items.length]);
 
   const activeItem = activeItemId ? items.find((item) => item.id === activeItemId) : undefined;
+  const hasDifficulty = !isPatterns && items.some((item) => item.difficulty > 0);
+  const hasKeyFocus = items.some((item) => item.keyFocus);
 
   function toggleSolved(itemId: string): void {
     const next = { ...progress, [itemId]: !progress[itemId] };
@@ -257,8 +259,6 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   }
 
   function renderTable(tableItems: MachineCodingItem[], showCategory: boolean): React.ReactNode {
-    const hasDifficulty = tableItems.some((item) => item.difficulty > 0);
-    const hasKeyFocus = tableItems.some((item) => item.keyFocus);
     const colLabel = title === "Design Patterns" ? "Pattern" : "Problem";
 
     return (
@@ -266,13 +266,13 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
         <table className="problem-table">
           <thead>
             <tr>
-              <th className="col-center">Status</th>
-              <th className="col-center">Star</th>
+              <th className="col-center" style={{ width: "40px" }}>Status</th>
+              <th className="col-center" style={{ width: "40px" }}>Star</th>
               <th>{colLabel}</th>
-              {hasDifficulty ? <th>Difficulty</th> : null}
-              {hasKeyFocus ? <th>Key Focus</th> : null}
-              {showCategory ? <th>Category</th> : null}
-              <th className="col-center">Notes</th>
+              {hasDifficulty ? <th style={{ width: "140px" }}>Difficulty</th> : null}
+              {hasKeyFocus ? <th style={{ width: "200px" }}>Key Focus</th> : null}
+              {showCategory ? <th style={{ width: "160px" }}>Category</th> : null}
+              <th className="col-center" style={{ width: "52px" }}>Notes</th>
             </tr>
           </thead>
           <tbody>{renderTableRows(tableItems, showCategory)}</tbody>

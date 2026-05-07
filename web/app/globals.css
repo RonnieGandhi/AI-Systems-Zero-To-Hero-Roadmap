@@ -963,12 +963,12 @@ p {
 .problem-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 900px;
+  min-width: 600px;
 }
 
 .problem-table th,
 .problem-table td {
-  padding: 0.75rem;
+  padding: 0.65rem 1.4rem;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: middle;
@@ -977,6 +977,11 @@ p {
 .problem-table th:not(:nth-child(3)),
 .problem-table td:not(:nth-child(3)) {
   text-align: center;
+}
+
+.problem-table th:nth-child(3),
+.problem-table td:nth-child(3) {
+  padding-left: 3rem;
 }
 
 .problem-table tr:last-child td {

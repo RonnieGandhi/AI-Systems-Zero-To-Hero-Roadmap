@@ -294,12 +294,12 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
         <table className="problem-table">
           <thead>
             <tr>
-              <th className="col-center">Status</th>
-              <th className="col-center">Star</th>
+              <th className="col-center" style={{ width: "40px" }}>Status</th>
+              <th className="col-center" style={{ width: "40px" }}>Star</th>
               <th>Problem</th>
-              <th>Difficulty</th>
-              {showCategory ? <th>Category</th> : null}
-              <th className="col-center">Notes</th>
+              <th style={{ width: "140px" }}>Difficulty</th>
+              {showCategory ? <th style={{ width: "180px" }}>Category</th> : null}
+              <th className="col-center" style={{ width: "52px" }}>Notes</th>
             </tr>
           </thead>
           <tbody>{renderTableRows(items, showCategory)}</tbody>

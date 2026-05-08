@@ -1,6 +1,6 @@
 # 31.2 Design a Distributed Message Broker (Kafka-style)
 
-> **Key distinction from Worker Queue (31_1)**: A message broker / event log **retains messages after consumption** (append-only log), uses **offset-based tracking** (consumer tracks position, not broker), supports **replay** (seek to any offset), and is **pull-based** (consumer controls pace). Worker queues (RabbitMQ/SQS) delete messages after ACK — see `31_1_Distributed_Worker_Queue.md`.
+A message broker / event log **retains messages after consumption** (append-only log), uses **offset-based tracking** (consumer tracks position, not broker), supports **replay** (seek to any offset), and is **pull-based** (consumer controls pace). Worker queues (RabbitMQ/SQS) delete messages after ACK.
 
 ---
 

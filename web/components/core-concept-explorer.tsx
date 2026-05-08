@@ -216,7 +216,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
             </button>
           </td>
           <td>
-            <Link href={`${hrefBase}/${concept.slug}`} className="problem-link">
+            <Link href={`${hrefBase}/${concept.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
               {concept.title}
             </Link>
             <p className="muted" style={{ marginTop: "0.2rem" }}>{concept.summary}</p>

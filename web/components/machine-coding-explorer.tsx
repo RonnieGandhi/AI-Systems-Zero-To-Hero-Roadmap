@@ -225,7 +225,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
             </button>
           </td>
           <td>
-            <Link href={`${hrefBase}/${item.slug}`} className="problem-link">
+            <Link href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
               {item.title}
             </Link>
           </td>

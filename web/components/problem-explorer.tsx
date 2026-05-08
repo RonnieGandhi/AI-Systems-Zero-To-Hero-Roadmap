@@ -258,7 +258,7 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
             </button>
           </td>
           <td>
-            <Link href={`/problems/${problem.slug}`} className="problem-link">
+            <Link href={`/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
               {problem.title}
             </Link>
           </td>

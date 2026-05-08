@@ -4,6 +4,7 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
+import { DiagramImage } from "./diagram-image";
 
 type Props = {
   markdown: string;
@@ -60,12 +61,8 @@ function stripH1(body: string): string {
 
 const mdComponents: Components = {
   img({ src, alt }) {
-    return (
-      <span className="diagram-wrap">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={alt ?? ""} className="diagram-img" />
-      </span>
-    );
+    if (!src || typeof src !== "string") return null;
+    return <DiagramImage src={src} alt={alt ?? ""} />;
   },
   code({ className, children }) {
     return <code className={className}>{children}</code>;

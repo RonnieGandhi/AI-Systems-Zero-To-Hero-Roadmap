@@ -45,113 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│                                                                        │
-│  ┌──────────────────────────────────────────────┐                      │
-│  │  Client (Mobile / Web / Desktop)              │                      │
-│  │                                                │                      │
-│  │  • Local message DB (SQLite / IndexedDB)      │                      │
-│  │  • E2EE: encrypt with recipient's public key  │                      │
-│  │  • WebSocket for real-time send/receive        │                      │
-│  │  • Sync: track last_synced_message_id          │                      │
-│  │  • Typing indicator (ephemeral, no persist)    │                      │
-│  └──────────────────────┬────────────────────────┘                      │
-│                         │ WebSocket (persistent, full-duplex)           │
-└─────────────────────────│───────────────────────────────────────────────┘
-                          │
-┌─────────────────────────│───────────────────────────────────────────────┐
-│                  CHAT SERVER LAYER (Stateful)                           │
-│                         │                                               │
-│  L4 LB (consistent hash on user_id for sticky sessions)               │
-│                         │                                               │
-│  ┌──────────────────────▼─────────────────────────────────────────┐     │
-│  │  Chat Server Instance (one of ~1,000 servers)                  │     │
-│  │                                                                │     │
-│  │  In-memory map: user_id → WebSocket connection                │     │
-│  │  On connect:  register in Session Service (Redis)             │     │
-│  │  On message:                                                   │     │
-│  │    1. Validate (auth, rate limit, content size)               │     │
-│  │    2. Persist to Cassandra (before ACK — durability guarantee)│     │
-│  │    3. ACK to sender (message_id + "sent" status)              │     │
-│  │    4. Lookup recipient's server via Session Service            │     │
-│  │    5a. Recipient ONLINE (same server):                        │     │
-│  │        → deliver via local WebSocket                          │     │
-│  │    5b. Recipient ONLINE (different server):                   │     │
-│  │        → publish to Message Router (Kafka/Redis Pub-Sub)      │     │
-│  │        → recipient's Chat Server delivers via WebSocket       │     │
-│  │    5c. Recipient OFFLINE:                                     │     │
-│  │        → publish to Push Notification Service (Kafka)         │     │
-│  │        → message stored in Cassandra (synced on reconnect)    │     │
-│  │  On disconnect: remove from Session Service, set last_seen    │     │
-│  └────────────────────────────────────────────────────────────────┘     │
-│                                                                         │
-└────────┬──────────────────┬──────────────────┬──────────────────────────┘
-         │                  │                  │
-┌────────▼──────┐   ┌──────▼──────┐    ┌──────▼──────┐
-│ Session       │   │ Message     │    │ Message     │
-│ Service       │   │ Router      │    │ Service     │
-│               │   │             │    │             │
-│ Redis:        │   │ Kafka:      │    │ Persist +   │
-│ session:{uid} │   │  per-server │    │ retrieve    │
-│ = {server_id, │   │  topic or   │    │ messages    │
-│  device_id,   │   │  partition  │    │             │
-│  connected_at}│   │             │    │ Assign      │
-│               │   │ Redis P/S:  │    │ Snowflake   │
-│ presence:{uid}│   │  fast path  │    │ message_id  │
-│ = "online"    │   │  for online │    │             │
-│ TTL: 60s      │   │  delivery   │    │             │
-│ (heartbeat    │   │             │    │             │
-│  refreshes)   │   │             │    │             │
-└───────────────┘   └─────────────┘    └──────┬──────┘
-                                              │
-                                       ┌──────▼──────┐
-                                       │ Cassandra   │
-                                       │ (Messages)  │
-                                       │             │
-                                       │ PK: conv_id │
-                                       │ CK: msg_id  │
-                                       │ (time-      │
-                                       │  ordered)   │
-                                       └─────────────┘
+![07-real-time-chat HLD](/diagrams/07-real-time-chat-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                   SUPPORTING SERVICES                                  │
-│                                                                        │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────┐ │
-│  │ Push Notif   │  │ Group        │  │ Media        │  │ E2EE Key  │ │
-│  │ Service      │  │ Service      │  │ Service      │  │ Service   │ │
-│  │              │  │              │  │              │  │           │ │
-│  │ Kafka topic: │  │ Group CRUD,  │  │ 1. Upload    │  │ Public key│ │
-│  │ push-notifs  │  │ membership,  │  │    media via │  │ directory │ │
-│  │              │  │ admin roles  │  │    HTTP → S3 │  │           │ │
-│  │ APNs (iOS)   │  │              │  │ 2. Generate  │  │ X3DH key  │ │
-│  │ FCM (Android)│  │ Msg fan-out: │  │    CDN URL   │  │ exchange  │ │
-│  │              │  │ look up all  │  │ 3. Send URL  │  │ protocol  │ │
-│  │ Rate: batch  │  │ members →    │  │    in msg    │  │           │ │
-│  │ "Alice sent  │  │ route to     │  │    over WS   │  │           │ │
-│  │  you a msg"  │  │ each member's│  │              │  │           │ │
-│  │ (collapse    │  │ chat server  │  │ Thumbnail    │  │           │ │
-│  │  multiple    │  │              │  │ generation   │  │           │ │
-│  │  into one)   │  │ Large groups:│  │ for preview  │  │           │ │
-│  │              │  │ Kafka topic  │  │              │  │           │ │
-│  │              │  │ per group    │  │              │  │           │ │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └───────────┘ │
-│                                                                        │
-│  Data Stores:                                                          │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                 │
-│  │ MySQL        │  │ S3 + CDN     │  │ Kafka        │                 │
-│  │ (Users,      │  │ (Media       │  │ (messages,   │                 │
-│  │  Groups,     │  │  Storage)    │  │  presence,   │                 │
-│  │  Contacts)   │  │              │  │  push-notifs)│                 │
-│  └──────────────┘  └──────────────┘  └──────────────┘                 │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### WebSocket Connection & Chat Servers
+
+### WebSocket Connection & Chat Servers
 - **Why WebSocket**: HTTP is request-response (half-duplex). WebSocket provides full-duplex, persistent connection — essential for real-time messaging
 - **How**:
   1. Client opens WebSocket connection to a chat server (via load balancer)
@@ -163,13 +63,13 @@
 - **Sticky sessions**: A user's WebSocket must remain on the same server for the duration of the connection. Use consistent hashing on `user_id` at the L4 load balancer
 - **Connection state**: Each server maintains an in-memory map: `user_id → WebSocket connection`
 
-#### Session Service + Redis
+### Session Service + Redis
 - **Purpose**: Track which chat server each user is connected to
 - **Data**: `session:{user_id}` → `{server_id, connected_at, last_active}`
 - **Why Redis**: In-memory, sub-ms lookups, supports TTL for auto-cleanup
 - **Flow**: When user connects, chat server registers in Redis. When user disconnects, entry is removed
 
-#### Message Router (Cross-Server Communication)
+### Message Router (Cross-Server Communication)
 - **Problem**: User A is on Chat Server 1, User B is on Chat Server 2. How does the message get from Server 1 to Server 2?
 - **Solution 1 — Redis Pub/Sub**:
   - Each chat server subscribes to a Redis channel named after its server_id
@@ -183,7 +83,7 @@
   - **Cons**: Slightly higher latency (~5-10ms) vs Redis Pub/Sub (~1ms)
 - **Hybrid**: Use Redis Pub/Sub for online→online delivery (fast path). Use Kafka as durable fallback for offline users and reliability
 
-#### Message Service
+### Message Service
 - **Purpose**: Persist messages, retrieve chat history
 - **Write flow**:
   1. Receive message from chat server
@@ -192,7 +92,7 @@
   4. Update conversation's `last_message` in cache
 - **Read flow**: Paginated retrieval: `SELECT * FROM messages WHERE conversation_id = ? AND message_id < ? ORDER BY message_id DESC LIMIT 20`
 
-#### Cassandra (Message Store)
+### Cassandra (Message Store)
 - **Why Cassandra**:
   - Write-heavy workload (580K writes/sec)
   - Natural time-series access pattern (messages by conversation, ordered by time)
@@ -201,7 +101,7 @@
 - **Partition key**: `conversation_id` (all messages for a chat are co-located)
 - **Clustering key**: `message_id` (ordered retrieval)
 
-#### Presence / Online Status
+### Presence / Online Status
 - **How**: 
   - When user connects → set `presence:{user_id}` = "online" in Redis (with TTL 60s)
   - Heartbeat every 30s resets the TTL
@@ -211,7 +111,7 @@
   - For users with many contacts, this is expensive → batch and throttle presence updates
   - Only show presence for active conversations (Slack approach)
 
-#### Group Service
+### Group Service
 - **Manages**: Group creation, membership, admin roles
 - **Group message delivery**:
   1. Sender sends message to group
@@ -220,7 +120,7 @@
   4. Store one copy of the message in DB (not N copies)
   - **Optimization**: For large groups (1000+ members), use Kafka topic per group. Members' chat servers subscribe to the group topic
 
-#### Media Service
+### Media Service
 - **Flow**: 
   1. Client uploads media to Media Service (HTTP, not WebSocket — WebSocket is for text)
   2. Media Service stores in S3, generates a CDN URL
@@ -229,7 +129,7 @@
 - **Thumbnail generation**: For images/videos, generate a low-res thumbnail (< 10 KB) stored inline in the message — displayed before full media is downloaded
 - **Size limits**: Max file size ~100 MB. For large files, use multipart upload with resumable support
 
-#### Push Notification Service
+### Push Notification Service
 - **When triggered**: Chat Server detects recipient is OFFLINE (no session in Redis) → publishes to Kafka topic `push-notifications`
 - **Consumer** picks up the event and sends via:
   - **APNs** (Apple Push Notification Service) for iOS
@@ -240,7 +140,7 @@
 - **Badge count**: Update unread badge count via silent push (iOS) or data message (Android)
 - **Rate limiting**: Max 1 push per conversation per 30 seconds to avoid spamming
 
-#### E2EE Key Service
+### E2EE Key Service
 - **Public key directory**: Each user registers their public key (identity key + signed pre-key + one-time pre-keys) with the server
 - **Key exchange (X3DH)**: When Alice wants to message Bob for the first time:
   1. Alice fetches Bob's pre-key bundle from Key Service
@@ -250,7 +150,7 @@
 - **Pre-key rotation**: One-time pre-keys are consumed on use. Client periodically uploads new batches (100 pre-keys at a time). If exhausted → fall back to signed pre-key (less forward secrecy)
 - **Double Ratchet**: After initial key exchange, each message derives a new key — so compromise of one key doesn't expose other messages
 
-#### End-to-End Encryption (E2EE)
+### End-to-End Encryption (E2EE)
 - **Signal Protocol** (used by WhatsApp):
   - Each user generates a key pair (public + private)
   - Public key registered with the server
@@ -261,7 +161,7 @@
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Send Message
 ```
@@ -321,7 +221,7 @@ POST /api/v1/groups/{group_id}/members
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Cassandra — Messages
 
@@ -410,7 +310,7 @@ Topic: push-notifications
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General
 | Technique | Application |
@@ -460,7 +360,7 @@ Topic: push-notifications
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Message Sync Protocol
 - Each client tracks `last_synced_message_id` per conversation
@@ -494,7 +394,7 @@ Topic: push-notifications
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### WebSocket vs Long Polling vs SSE: Why WebSocket?
 

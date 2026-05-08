@@ -45,85 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    ORDER PLACEMENT (SAGA ORCHESTRATION)                 │
-│                                                                        │
-│  Client ──> API Gateway ──> Order Service (Saga Orchestrator)           │
-│                                  |                                     │
-│         Step 1                Step 2              Step 3               │
-│    ┌─────v──────┐       ┌──────v───────┐    ┌──────v───────┐          │
-│    | Create     |       | Inventory    |    | Payment      |          │
-│    | Order      |       | Service      |    | Service      |          │
-│    | (status =  |       | (reserve     |    | (authorize   |          │
-│    |  PLACED)   |       |  stock at    |    |  ┼ capture   |          │
-│    |            |       |  selected    |    |  payment)    |          │
-│    | PostgreSQL |       |  warehouse)  |    |              |          │
-│    └─────┬──────┘       └──────┬───────┘    └──────┼───────┘          │
-│          |                     |                    |                  │
-│          |              On failure:           On failure:              │
-│          |              → cancel order        → release inventory     │
-│          |              (compensate)          → cancel order           │
-│          |                                    (compensate)             │
-│          |                                                            │
-│    Step 4 (on success)                                                │
-│    ┌─────v──────┐                                                     │
-│    | Order      |                                                     │
-│    | Confirmed  |                                                     │
-│    | (status =  |                                                     │
-│    | CONFIRMED) |                                                     │
-│    └─────┬──────┘                                                     │
-│          |                                                            │
-│    ┌─────v──────┐                                                     │
-│    |   Kafka    |  (order-events topic)                               │
-│    └─────┬──────┘                                                     │
-│          |                                                            │
-│    ┌─────┼──────────┬──────────┬───────────┬───────────┐              │
-│    |     |          |          |           |           |              │
-│ ┌──v──┐ ┌v──────┐ ┌v───────┐ ┌v────────┐ ┌v────────┐ ┌v─────────┘   │
-│ |Notif| |Invoice| |Shipping| |Analytics| |Search   | |Recommend|   │
-│ |Svc  | |Svc    | |Svc     | |(Click-  | |Index    | |ation    |   │
-│ |(email| |(PDF   | |(create | | House)  | |(ES:     | |Engine   |   │
-│ | SMS, | | gen ┼ | | label, | |         | | order   | |(bought  |   │
-│ | push)| | S3)   | | assign | |         | | search) | | together|   │
-│ └──────┘ └───────┘ | carrier| └─────────┘ └─────────┘ └─────────┘   │
-│                     ┌───┬────┘                                        │
-│                         |                                             │
-│                   ┌─────v──────┐                                      │
-│                   | Carrier    |                                      │
-│                   | Integration|                                      │
-│                   | (FedEx,UPS,|                                      │
-│                   |  USPS API  |                                      │
-│                   |  webhooks  |                                      │
-│                   |  for       |                                      │
-│                   |  tracking) |                                      │
-│                   └─────┬──────┘                                      │
-│                         |                                             │
-│                   ┌─────v──────┐                                      │
-│                   | Tracking   |                                      │
-│                   | Service    |                                      │
-│                   | (poll      |                                      │
-│                   |  carrier   |                                      │
-│                   |  API every |                                      │
-│                   |  30 min ┼  |                                      │
-│                   |  webhook)  |                                      │
-│                   └────────────┘                                      │
-│                                                                       │
-│  DATA STORES:                                                         │
-│  ┌─────────────┐  ┌────────┐  ┌───────┐  ┌───────────┐  ┌──────────┐ │
-│  | PostgreSQL  |  | Redis  |  | Kafka |  | Elastic-  |  | S3       | │
-│  | (orders,    |  | (order |  | (order|  | search    |  | (invoices| │
-│  |  items,     |  |  status|  |  events| | (order    |  |  return  | │
-│  |  shipments, |  |  cache,|  |  ship- | |  search   |  |  labels) | │
-│  |  state_log, |  |  idemp-|  |  ment  | |  for CS   |  |          | │
-│  |  returns)   |  |  otency|  |  events| |  dashboard|  |          | │
-│  └─────────────┘  └────────┘  └───────┘  └───────────┘  └──────────┘ │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![68-order-management-system HLD](/diagrams/68-order-management-system-hld.svg)
 
-### Component Deep Dive
 
-#### Order State Machine — The Core
+## 5. Component Deep Dives
+
+
+### Order State Machine — The Core
 
 ```
                     ┌──────────┐
@@ -195,7 +123,7 @@ Implementation:
       publish_kafka('order-events', { order_id, new_state, timestamp })
 ```
 
-#### Order Placement — The Orchestration Saga
+### Order Placement — The Orchestration Saga
 
 ```
 Placing an order involves multiple services. Use SAGA pattern (not 2PC):
@@ -233,7 +161,7 @@ Why SAGA (not distributed transaction / 2PC)?
   At e-commerce scale, SAGA is the industry standard (Amazon, Shopify, etc.)
 ```
 
-#### Split Shipments
+### Split Shipments
 
 ```
 Order has 3 items:
@@ -262,7 +190,7 @@ Partial cancellation:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Place Order
 ```http
@@ -333,7 +261,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Source of Truth
 
@@ -433,7 +361,7 @@ Topic: return-events      (return initiated, received, refunded)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -467,7 +395,7 @@ Solution:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Saga vs 2PC for Distributed Order Placement
 

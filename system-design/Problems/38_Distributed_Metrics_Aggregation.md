@@ -41,109 +41,15 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Metric Sources (500K Hosts)                      │
-│                                                                       │
-│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
-│  │ Host Agent │  │ Host Agent │  │ K8s Pods   │  │ Cloud        │  │
-│  │ (StatsD /  │  │ (Prom      │  │ (OTel      │  │ Services     │  │
-│  │  OTel)     │  │  Exporter) │  │  sidecar)  │  │ (CloudWatch) │  │
-│  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘  └──────┬───────┘  │
-└────────┼────────────────┼────────────────┼───────────────┼──────────┘
-         │  Push           │  Pull          │  Push         │  Pull
-         ▼                 ▼                ▼               ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                    Distributor / Ingestion Gateway                    │
-│  (Stateless, horizontally scaled)                                    │
-│                                                                       │
-│  1. Validate: reject malformed metrics, enforce label limits          │
-│  2. Rate limit: per-tenant quota (max series, max samples/sec)       │
-│  3. Hash: consistent hash(metric_labels) → select target Ingester   │
-│  4. Replicate: write to N ingesters (RF=3) for durability            │
-│  5. HA dedup: if two distributors write same sample → dedup at query │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-┌────────▼────────┐ ┌───────▼───────┐ ┌───────▼───────┐
-│  Ingester 1     │ │  Ingester 2   │ │  Ingester N   │
-│                 │ │               │ │               │
-│  In-memory:     │ │               │ │               │
-│  ┌────────────┐ │ │               │ │               │
-│  │ Active     │ │ │  Same         │ │  Same         │
-│  │ Series Map │ │ │  structure    │ │  structure    │
-│  │ (hash →    │ │ │               │ │               │
-│  │  time-ser.)│ │ │               │ │               │
-│  ├────────────┤ │ │               │ │               │
-│  │ WAL        │ │ │               │ │               │
-│  │ (Write-    │ │ │               │ │               │
-│  │  Ahead Log)│ │ │               │ │               │
-│  ├────────────┤ │ │               │ │               │
-│  │ 2-hour     │ │ │               │ │               │
-│  │ chunks     │ │ │               │ │               │
-│  │ (in-mem)   │ │ │               │ │               │
-│  └─────┬──────┘ │ │               │ │               │
-│        │ flush  │ │               │ │               │
-│        │ every  │ │               │ │               │
-│        │ 2 hours│ │               │ │               │
-└────────┼────────┘ └───────┬───────┘ └───────┬───────┘
-         │                  │                  │
-         ▼                  ▼                  ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                  Object Store (S3 / GCS)                             │
-│                                                                       │
-│  Block format (Prometheus TSDB):                                     │
-│  ┌────────────────────┐                                              │
-│  │ Block: 2h window   │  Each block:                                 │
-│  │ ├── chunks/        │  • chunks: compressed time-series data       │
-│  │ │   ├── 000001     │  • index: inverted index (label → series)    │
-│  │ │   └── 000002     │  • meta.json: block metadata                 │
-│  │ ├── index          │                                              │
-│  │ └── meta.json      │  Stored as immutable objects in S3           │
-│  └────────────────────┘                                              │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-              ┌─────────────┼─────────────┐
-              │             │             │
-     ┌────────▼───────┐ ┌──▼──────────┐  │
-     │  Compactor     │ │  Querier    │  │
-     │                │ │             │  │
-     │  Merges small  │ │  Receives   │  │
-     │  blocks into   │ │  PromQL     │  │
-     │  larger ones   │ │  query      │  │
-     │                │ │             │  │
-     │  Downsamples:  │ │  Fan-out:   │  │
-     │  raw → 5m avg  │ │  query ALL  │  │
-     │  5m → 1h avg   │ │  ingesters  │  │
-     │  1h → 1d avg   │ │  (in-mem)   │  │
-     │                │ │  + S3 blocks│  │
-     │  Dedup:        │ │             │  │
-     │  remove HA     │ │  Merge &    │  │
-     │  duplicates    │ │  dedup      │  │
-     └────────────────┘ │  results    │  │
-                        └──────┬──────┘  │
-                        ┌──────▼──────┐  │
-                        │  Query      │  │
-                        │  Frontend   │  │
-                        │ (Caching)   │  │
-                        └──────┬──────┘  │
-                        ┌──────▼──────┐  │
-                        │  Grafana    │  │
-                        └─────────────┘  │
-                                         │
-                        ┌────────────────▼┐
-                        │  Store Gateway  │ ← Serves older blocks from S3
-                        │  (caches block  │   without loading into Ingesters
-                        │   index in mem) │
-                        └─────────────────┘
-```
+![38-distributed-metrics-aggregation HLD](/diagrams/38-distributed-metrics-aggregation-hld.svg)
 
 This architecture follows the **Mimir / Cortex / Thanos** pattern — the industry standard for scalable Prometheus-compatible metrics.
 
-### Component Deep Dive
 
-#### Push vs Pull Ingestion
+## 5. Component Deep Dives
+
+
+### Push vs Pull Ingestion
 
 | Model | How | Pros | Cons |
 |---|---|---|---|
@@ -152,7 +58,7 @@ This architecture follows the **Mimir / Cortex / Thanos** pattern — the indust
 
 **Recommendation**: Push for large-scale (>100K hosts). Pull for smaller deployments or Kubernetes-native (Prometheus + federation).
 
-#### Time-Series Database — Why Specialized?
+### Time-Series Database — Why Specialized?
 
 ```
 Regular DB (PostgreSQL):
@@ -170,7 +76,7 @@ Time-Series DB (VictoriaMetrics / InfluxDB / Mimir):
   Result: 10M inserts/sec, sub-second queries on billions of data points
 ```
 
-#### Downsampling Strategy
+### Downsampling Strategy
 
 ```
 Resolution tiers:
@@ -191,7 +97,7 @@ Background downsampler:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Write Metrics (Prometheus Remote Write)
 ```http
@@ -208,7 +114,7 @@ GET /api/v1/query_range?query=rate(http_requests_total[5m])&start=1710316400&end
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Time-Series Storage Format
 
@@ -237,7 +143,7 @@ Query: cpu_usage{region="us-east", host="h1"}
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -353,7 +259,7 @@ But the last data point is still in storage: cpu_usage{pod="pod-abc"} = 0.85
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### VictoriaMetrics vs Prometheus vs InfluxDB vs Mimir
 

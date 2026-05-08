@@ -48,71 +48,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│                    Recommendation System                      │
-│                                                                │
-│   ┌─────────────────────────────────────────────────────┐     │
-│   │              Online Serving Layer                    │     │
-│   │                                                       │     │
-│   │  ┌───────────────┐    ┌───────────────┐              │     │
-│   │  │  Candidate    │    │  Ranking      │              │     │
-│   │  │  Generation   │───▶│  Model        │──▶ Results   │     │
-│   │  │  (1000 → 100) │    │  (100 → 20)   │              │     │
-│   │  └───────┬───────┘    └───────┬───────┘              │     │
-│   │          │                     │                      │     │
-│   │  ┌───────▼───────┐    ┌───────▼───────┐              │     │
-│   │  │  Feature      │    │  Post-Rank    │              │     │
-│   │  │  Store        │    │  Filters      │              │     │
-│   │  │  (Redis)      │    │  (diversity,  │              │     │
-│   │  │               │    │   freshness,  │              │     │
-│   │  │  User + Video │    │   dedup)      │              │     │
-│   │  │  features     │    │               │              │     │
-│   │  └───────────────┘    └───────────────┘              │     │
-│   └─────────────────────────────────────────────────────┘     │
-│                                                                │
-│   ┌─────────────────────────────────────────────────────┐     │
-│   │              Offline Training Pipeline               │     │
-│   │                                                       │     │
-│   │  ┌──────────┐  ┌──────────┐  ┌──────────┐           │     │
-│   │  │  Watch   │  │  Feature │  │  Model   │           │     │
-│   │  │  Events  │→ │  Engin-  │→ │  Training│           │     │
-│   │  │  (Kafka  │  │  eering  │  │  (Spark +│           │     │
-│   │  │   → S3)  │  │  (Spark) │  │   PyTorch│           │     │
-│   │  │          │  │          │  │   / TF)  │           │     │
-│   │  └──────────┘  └──────────┘  └──────────┘           │     │
-│   │                                                       │     │
-│   │  ┌──────────┐  ┌──────────┐                          │     │
-│   │  │ Embedding│  │ ANN      │                          │     │
-│   │  │ Genera-  │→ │ Index    │                          │     │
-│   │  │ tion     │  │ (Faiss/  │                          │     │
-│   │  │ (user +  │  │  Milvus) │                          │     │
-│   │  │  video)  │  │          │                          │     │
-│   │  └──────────┘  └──────────┘                          │     │
-│   └─────────────────────────────────────────────────────┘     │
-│                                                                │
-│   ┌─────────────────────────────────────────────────────┐     │
-│   │              Near-Real-Time Update Pipeline          │     │
-│   │                                                       │     │
-│   │  User watches video → Kafka → Flink →                │     │
-│   │  Update user features in Redis (< 5 min latency)     │     │
-│   │                                                       │     │
-│   └─────────────────────────────────────────────────────┘     │
-└──────────────────────────────────────────────────────────────┘
+![64-video-recommendation-engine HLD](/diagrams/64-video-recommendation-engine-hld.svg)
 
-External Services:
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│  Redis       │  │  Faiss/      │  │  ClickHouse  │  │  S3          │
-│ (Feature     │  │  Milvus      │  │ (Training    │  │ (Model       │
-│  Store,      │  │ (ANN Index   │  │  data,       │  │  artifacts,  │
-│  Cached      │  │  for embed-  │  │  metrics)    │  │  embeddings) │
-│  recs)       │  │  ding search)│  │              │  │              │
-└──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Two-Stage Architecture: Candidate Generation → Ranking
+
+### Two-Stage Architecture: Candidate Generation → Ranking
 
 ```
 Why two stages? Because scoring ALL 500M videos for every user is impossible.
@@ -189,7 +131,7 @@ Stage 2: Ranking Model (1000 → 20 videos, < 30 ms)
       score = Σ(expected_watch_time_per_video × P(watching_that_video))
 ```
 
-#### Embedding-Based Retrieval — How ANN Search Works
+### Embedding-Based Retrieval — How ANN Search Works
 
 ```
 User embeddings and video embeddings live in the same vector space (256-dim).
@@ -254,7 +196,7 @@ ANN (Approximate Nearest Neighbor) Index:
       Deploy 10 replicas for availability and load distribution
 ```
 
-#### Near-Real-Time Feature Updates
+### Near-Real-Time Feature Updates
 
 ```
 User watches a video at 3:00 PM. By 3:05 PM, recommendations reflect this.
@@ -298,7 +240,7 @@ Full model retraining (daily):
     Both are needed: real-time for responsiveness, daily retrain for accuracy
 ```
 
-#### Post-Ranking Filters — Ensuring Quality and Diversity
+### Post-Ranking Filters — Ensuring Quality and Diversity
 
 ```
 After ranking model outputs top 100 scored candidates:
@@ -347,7 +289,7 @@ After ranking model outputs top 100 scored candidates:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Get Home Feed Recommendations
 ```http
@@ -411,7 +353,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Feature Store + Cached Recommendations
 
@@ -516,7 +458,7 @@ Topic: model-events          (model deployed, A/B test started/ended)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -603,7 +545,7 @@ Video uploaded 5 minutes ago. No watch data. How to recommend it?
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Two-Tower vs Cross-Network: Model Architecture Choice
 

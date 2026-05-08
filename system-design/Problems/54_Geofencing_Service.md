@@ -46,61 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Mobile App  │    │  IoT Devices │    │ Fleet GPS    │
-│  (SDK)       │    │  (Trackers)  │    │  Trackers    │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
-       │                    │                    │
-       └────────────────────┼────────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │  API Gateway │
-                     │  / LB        │
-                     └──────┬───────┘
-                            │
-              ┌─────────────┼─────────────┐
-              │             │             │
-       ┌──────▼──────┐ ┌───▼───────┐ ┌───▼──────────┐
-       │  Location   │ │ Geofence  │ │ Geofence     │
-       │  Ingestion  │ │ Mgmt      │ │ Query        │
-       │  Service    │ │ Service   │ │ Service      │
-       │  (Kafka     │ │ (CRUD)    │ │ (Point-in-   │
-       │   producer) │ │           │ │  fence check)│
-       └──────┬──────┘ └───┬───────┘ └───┬──────────┘
-              │             │             │
-       ┌──────▼──────┐     │      ┌──────▼───────┐
-       │    Kafka    │     │      │  Geofence    │
-       │  (location  │     │      │  Spatial     │
-       │   updates)  │     │      │  Index       │
-       └──────┬──────┘     │      │  (In-memory  │
-              │             │      │   R-tree/    │
-       ┌──────▼──────┐     │      │   Quadtree)  │
-       │  Geofence   │     │      └──────────────┘
-       │  Evaluation │     │
-       │  Engine     │─────┘
-       │  (Flink /   │
-       │   Workers)  │
-       └──────┬──────┘
-              │
-       ┌──────▼──────┐    ┌──────────────┐
-       │    Kafka    │    │  Trigger     │
-       │  (trigger   │───▶│  Delivery    │
-       │   events)   │    │  Service     │
-       └─────────────┘    │ (Webhooks,   │
-                          │  Push, SMS)  │
-                          └──────┬───────┘
-                                 │
-                          ┌──────▼───────┐
-                          │  Event       │
-                          │  Store       │
-                          │  (ClickHouse)│
-                          └──────────────┘
-```
+![54-geofencing-service HLD](/diagrams/54-geofencing-service-hld.svg)
 
-### Component Deep Dive
 
-#### Geofence Spatial Index — How to Check Millions of Fences Efficiently
+## 5. Component Deep Dives
+
+
+### Geofence Spatial Index — How to Check Millions of Fences Efficiently
 
 ```
 Problem: Device sends location (lat, lng). Which of 100M geofences contain this point?
@@ -147,7 +99,7 @@ Quadtree:
   - Dynamic: adapts to geofence density
 ```
 
-#### Device State Machine — Tracking Enter/Exit/Dwell
+### Device State Machine — Tracking Enter/Exit/Dwell
 
 ```
 Each (device, geofence) pair has a state machine:
@@ -189,7 +141,7 @@ Optimization: Only track state for fences the device is near
   Redis memory: 50M × 200 bytes = 10 GB → feasible
 ```
 
-#### Geofence Evaluation Engine — Processing 5M Updates/Sec
+### Geofence Evaluation Engine — Processing 5M Updates/Sec
 
 ```
 Architecture: Flink streaming application
@@ -222,7 +174,7 @@ Scaling strategy:
   Region 3 (Rural): 100K fences, 50K devices → shared task manager
 ```
 
-#### Dwell Detection — Preventing False Triggers
+### Dwell Detection — Preventing False Triggers
 
 ```
 Problem: User drives through a geofence at highway speed. Should NOT trigger "entered" event.
@@ -258,7 +210,7 @@ GPS Jitter Handling:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Geofence
 ```http
@@ -327,7 +279,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL + PostGIS — Geofence Definitions
 
@@ -427,7 +379,7 @@ ORDER BY (app_id, fence_id, timestamp);
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -483,7 +435,7 @@ Solution:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Client-Side vs Server-Side Geofencing
 

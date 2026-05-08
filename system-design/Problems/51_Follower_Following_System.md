@@ -43,73 +43,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────┘
-│                          API Layer                                  |
-│  POST /follow    DELETE /unfollow    GET /followers    GET /following|
-│  GET /mutual-friends    GET /suggestions                            |
-└────────────────────────────┬───────────────────────────────────────┘
-                             │
-                      ┌──────v──────┐
-                      │ Follow      │
-                      │ Service     │
-                      │ (Stateless) │
-                      └──────┬──────┘
-                             │
-        ┌────────────────────┼────────────────────┐
-        │                    │                    │
-  ┌─────v──────┐     ┌──────v───────┐    ┌───────v──────┐
-  │  Write     │     │  Read Path   │    │ Count        │
-  │  Path      │     │              │    │ Service      │
-  │            │     │ Redis cache  │    │              │
-  │ 1.Validate │     │ for hot users│    │ Redis INCR/  │
-  │ 2.Write to │     │              │    │ DECR atomic  │
-  |  Cassandra |     | Cassandra    |    |              |
-  |  (both     |     | for cold     |    | Hourly       |
-  |   tables)  |     | users        |    | reconcile    |
-  | 3.Update   |     |              |    | with DB      |
-  │  Redis     │     │              │    │              │
-  │ 4.INCR/DECR│     │              │    │              │
-  │  count     │     │              │    │              │
-  │ 5.Kafka    │     │              │    │              │
-  │  event     │     │              │    │              │
-  └─────┬──────┘     └──────────────┘    └──────────────┘
-        │
-   ┌────v──────────────────────────────────────────────┘
-   │              Kafka (follow-events)                 │
-   │                                                    │
-   │  Consumers:                                        │
-   │  1. Feed Fan-Out: deliver new posts to followers   │
-   │  2. Notification: "Alice followed you"             │
-   │  3. Follow Suggestion: update mutual friend graphs │
-   │  4. Analytics: follow/unfollow trends              │
-   └────────────────────────────────────────────────────┘
+![51-follower-following-system HLD](/diagrams/51-follower-following-system-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────┘
-│                    Storage Architecture                              |
-│                                                                      |
-│  ┌──────────────────┘  └──────────────────┘  └────────────────────┘ │
-│  │    Cassandra      │  │     Redis         │  │    MySQL (counts)  │ |
-│  │                   │  │                   │  │                    │ |
-│  │  following table  │  │  following:{uid}  │  │  user_counts table │ |
-│  │  PK: (user_id,    │  │  = Sorted Set     │  │  follower_count    │ |
-│  │      follows)     │  │  (hot users only) │  │  following_count   │ |
-|  |                   |  |                   |  |                    | |
-|  |  followers table  |  |  followers:{uid}  |  |  Source of truth   | |
-|  |  PK: (user_id,    |  |  = Sorted Set     |  |  for counts        | |
-|  |      bucket,      |  |  (hot users only) |  |                    | |
-│  │      follower)    │  │                   │  │                    │ |
-│  │                   │  │  is_following:     │  │                    │ |
-│  │  is_following     │  │  {uid}:{target}   │  │                    │ |
-│  │  PK: (follower,   │  │  = "1" (TTL 24h)  │  │                    │ |
-│  │      followee)    │  │                   │  │                    │ |
-│  └──────────────────┘  └──────────────────┘  └────────────────────┘ │
-└────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Write Path — Follow Action
+
+### Write Path — Follow Action
 
 ```
 Alice follows Bob:
@@ -135,7 +75,7 @@ Alice follows Bob:
    { "type": "follow", "follower": "alice", "followee": "bob", "ts": ... }
 ```
 
-#### Celebrity Hot Partition — 100M Followers
+### Celebrity Hot Partition — 100M Followers
 
 ```
 Taylor Swift has 100M followers.
@@ -166,7 +106,7 @@ Solutions:
      For "does Alice follow Taylor Swift": is_following key (O(1))
 ```
 
-#### Follow Suggestions — "People You May Know"
+### Follow Suggestions — "People You May Know"
 
 ```
 Algorithm: Mutual friends / friends-of-friends
@@ -189,7 +129,7 @@ At scale (offline computation):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/users/{uid}/follow
@@ -216,7 +156,7 @@ GET /api/v1/users/{uid}/suggestions?limit=20
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Cassandra — Source of Truth
 
@@ -266,7 +206,7 @@ suggestions:{uid}     -> List of user_ids (pre-computed, TTL: 24h)
 
 ---
 
-## 7. Fault Tolerance & Race Conditions
+## 8. Fault Tolerance & Race Conditions
 
 | Concern | Solution |
 |---|---|
@@ -316,7 +256,7 @@ Count: Two concurrent INCR on follower_count:bob
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Feed Fan-Out — The Critical Integration
 

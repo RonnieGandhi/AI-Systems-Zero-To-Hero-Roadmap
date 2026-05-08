@@ -46,58 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Vehicle GPS │    │  OBD-II      │    │  Mobile      │
-│  Tracker     │    │  Device      │    │  Driver App  │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
-       │                    │                    │
-       │  MQTT/TCP          │  MQTT              │  WebSocket
-       └────────────────────┼────────────────────┘
-                            │
-                     ┌──────▼───────────────────┐
-                     │   Connection Gateway      │
-                     │   (MQTT Broker / WS       │
-                     │    Server Cluster)         │
-                     │   - Protocol translation  │
-                     │   - Auth + device registry│
-                     └──────┬───────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │    Kafka     │ ← Core message bus
-                     │  (location   │   Partitioned by vehicle_id
-                     │   updates)   │
-                     └──────┬───────┘
-                            │
-          ┌─────────────────┼─────────────────────────┐
-          │                 │                          │
-   ┌──────▼──────┐   ┌─────▼──────┐   ┌──────────────▼───────┐
-   │ Location    │   │ Alert      │   │ Trail Writer         │
-   │ Processor   │   │ Engine     │   │ (Location History)   │
-   │ (Flink)     │   │ (Flink)    │   │                      │
-   │             │   │            │   │ Batch write to       │
-   │ Updates     │   │ Speed,     │   │ TimescaleDB /        │
-   │ Redis with  │   │ geofence,  │   │ Cassandra            │
-   │ latest loc  │   │ idle       │   │                      │
-   └──────┬──────┘   └─────┬──────┘   └──────────────────────┘
-          │                 │
-   ┌──────▼──────┐   ┌─────▼──────┐
-   │   Redis     │   │ Notification│
-   │ (Latest     │   │ Service    │
-   │  vehicle    │   │ (Push,     │
-   │  positions) │   │  Webhook)  │
-   └──────┬──────┘   └────────────┘
-          │
-   ┌──────▼──────────────────────────┐
-   │   Dashboard WebSocket Server    │
-   │   (Push latest positions to     │
-   │    connected dashboard clients) │
-   └─────────────────────────────────┘
-```
+![57-realtime-vehicle-tracking HLD](/diagrams/57-realtime-vehicle-tracking-hld.svg)
 
-### Component Deep Dive
 
-#### Connection Gateway — Handling 10M Persistent Connections
+## 5. Component Deep Dives
+
+
+### Connection Gateway — Handling 10M Persistent Connections
 
 ```
 Vehicle devices connect via MQTT (lightweight IoT protocol) or raw TCP.
@@ -137,7 +92,7 @@ MQTT Broker Cluster:
     Key: vehicle_id → ensures ordering per vehicle
 ```
 
-#### Location Processor — Updating Latest Position in Redis
+### Location Processor — Updating Latest Position in Redis
 
 ```
 Flink streaming job consuming from Kafka "vehicle-locations":
@@ -171,7 +126,7 @@ Optimization — Location Compression:
   But: for real-time display, always update Redis (even if not persisting to DB)
 ```
 
-#### Trail Writer — Persisting Location History
+### Trail Writer — Persisting Location History
 
 ```
 Storage requirements:
@@ -214,7 +169,7 @@ Batch writing:
   TimescaleDB handles 2.5M bulk insert in < 1 second per shard
 ```
 
-#### Dashboard — Real-Time Fleet View
+### Dashboard — Real-Time Fleet View
 
 ```
 Fleet manager opens dashboard → sees all 5,000 vehicles on a map
@@ -253,7 +208,7 @@ Clustering at low zoom:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Send Location Update (Vehicle → Server)
 ```
@@ -335,7 +290,7 @@ WS: wss://tracking.example.com/ws/fleet/{fleet_id}
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Latest Vehicle State
 
@@ -457,7 +412,7 @@ ORDER BY (fleet_id, vehicle_id, date);
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -533,7 +488,7 @@ For speed alerts:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### MQTT vs WebSocket vs gRPC for Vehicle Communication
 

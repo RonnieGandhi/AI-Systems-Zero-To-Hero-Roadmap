@@ -47,66 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│  Service A  │     │  Service B  │     │  Scheduler  │
-│  (e.g., SN) │     │  (e.g., Order)│    │  (Cron/     │
-└──────┬──────┘     └──────┬──────┘     │  Campaigns) │
-       │                    │            └──────┬──────┘
-       └────────────────────┼───────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │ Notification │
-                     │   Service   │   ← Validates, enriches, fans out
-                     │   (API)     │
-                     └──────┬──────┘
-                            │
-                     ┌──────▼───────┐
-                     │ User Pref &  │   ← Check: does user want this channel?
-                     │ Template Svc │
-                     └──────┬──────┘
-                            │
-                     ┌──────▼───────┐
-                     │    Kafka     │   ← Durable message queue
-                     │  (by channel)│
-                     │              │
-                     │ Topics:      │
-                     │  push_notif  │
-                     │  email_notif │
-                     │  sms_notif   │
-                     └──┬──────┬──┬─┘
-                        │      │  │
-          ┌─────────────┘      │  └─────────────┐
-          │                    │                 │
-   ┌──────▼──────┐     ┌──────▼──────┐   ┌──────▼──────┐
-   │ Push Worker │     │ Email Worker│   │ SMS Worker  │
-   │ Pool        │     │ Pool        │   │ Pool        │
-   └──────┬──────┘     └──────┬──────┘   └──────┬──────┘
-          │                    │                 │
-   ┌──────▼──────┐     ┌──────▼──────┐   ┌──────▼──────┐
-   │   APNs     │     │  SendGrid   │   │  Twilio     │
-   │   FCM      │     │  SES        │   │  Nexmo      │
-   │  (Push)    │     │  (Email)    │   │  (SMS)      │
-   └─────────────┘     └─────────────┘   └─────────────┘
-          │                    │                 │
-          └────────────────────┼─────────────────┘
-                               │
-                     ┌─────────▼─────────┐
-                     │ Delivery Tracker  │  ← Callback/webhook from providers
-                     │ (Status Updates)  │
-                     └─────────┬─────────┘
-                               │
-                ┌──────────────┼──────────────┐
-                │              │              │
-         ┌──────▼──────┐ ┌────▼────┐  ┌──────▼──────┐
-         │ Cassandra   │ │  Redis  │  │ ClickHouse  │
-         │ (Notif Log) │ │ (Dedup) │  │ (Analytics) │
-         └─────────────┘ └─────────┘  └─────────────┘
-```
+![05-notification-system HLD](/diagrams/05-notification-system-hld.svg)
 
-### Component Deep Dive
 
-#### Notification Service (API Layer)
+## 5. Component Deep Dives
+
+
+### Notification Service (API Layer)
 - **Purpose**: Entry point for all notification requests from internal services
 - **Responsibilities**:
   1. Validate request (required fields, valid user IDs)
@@ -118,7 +65,7 @@
 - **Idempotency**: Each notification has a `request_id`. Check Redis dedup cache before processing
 - **Why separate service**: Decouples notification logic from business services. Any service just sends a notification request; this service handles all complexity
 
-#### User Preferences & Template Service
+### User Preferences & Template Service
 - **User Preferences**: Stored in a user preferences DB (PostgreSQL)
   - Per notification type (e.g., "marketing", "order_update", "social")
   - Per channel (push: yes, email: yes, SMS: no)
@@ -129,7 +76,7 @@
   - Templates per channel (push is short, email is HTML, SMS is 160 chars)
   - A/B testing support for template variants
 
-#### Kafka (Message Queue)
+### Kafka (Message Queue)
 - **Why Kafka over RabbitMQ/SQS**:
   - Massive throughput (millions of messages/sec)
   - Durable — messages persisted to disk with replication
@@ -141,7 +88,7 @@
 - **Partitioning**: By `user_id` → ensures notifications for the same user are processed in order
 - **Config**: RF=3, `min.insync.replicas=2`, retention = 7 days
 
-#### Push Worker Pool
+### Push Worker Pool
 - **APNs (Apple Push Notification Service)**: For iOS devices. HTTP/2 persistent connections. Must handle token invalidation (user uninstalled app)
 - **FCM (Firebase Cloud Messaging)**: For Android and web. REST API. Supports topic messaging for broadcast
 - **Flow**:
@@ -151,7 +98,7 @@
   4. Handle response: success → update status; invalid token → remove token; rate limited → retry with backoff
 - **Connection pooling**: Maintain persistent HTTP/2 connections to APNs/FCM (connection setup is expensive)
 
-#### Email Worker Pool
+### Email Worker Pool
 - **Providers**: SendGrid, AWS SES, Mailgun (use multiple for redundancy)
 - **Flow**:
   1. Consume from `email_notifications` topic
@@ -161,25 +108,25 @@
   5. Track bounce/complaint callbacks via webhooks
 - **Considerations**: SPF, DKIM, DMARC for deliverability. Warm up IPs for bulk sends
 
-#### SMS Worker Pool
+### SMS Worker Pool
 - **Providers**: Twilio, Nexmo/Vonage (use multiple; some are better in certain regions)
 - **Flow**: Similar to email worker
 - **Considerations**: SMS costs money ($0.01-0.05 per SMS). Apply strict rate limiting. Support country-specific routing (cheapest provider per country)
 
-#### Delivery Tracker
+### Delivery Tracker
 - **Purpose**: Receive delivery receipts from providers (webhooks/callbacks)
 - **Tracks**: `QUEUED → SENT → DELIVERED → READ → FAILED → BOUNCED`
 - **Webhooks**: Providers call back with delivery status updates
 - **Stores**: Status updates in Cassandra notification log
 
-#### Redis (Deduplication Cache)
+### Redis (Deduplication Cache)
 - **Purpose**: Prevent duplicate notifications
 - **How**: `SET notification:{request_id} 1 EX 86400 NX` — if key exists, it's a duplicate
 - **Also used for**: Rate limiting counters per user per channel
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Send Notification
 ```http
@@ -271,7 +218,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — User Preferences
 
@@ -383,7 +330,7 @@ CREATE TABLE notification_templates (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General
 | Technique | Application |
@@ -427,7 +374,7 @@ CREATE TABLE notification_templates (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Notification Grouping / Bundling
 - Instead of "User A liked your photo", "User B liked your photo" × 50 times
@@ -463,7 +410,7 @@ Kafka topics by priority:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Push vs Pull for Notification Delivery
 

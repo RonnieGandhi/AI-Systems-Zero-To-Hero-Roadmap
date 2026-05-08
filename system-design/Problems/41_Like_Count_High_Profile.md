@@ -40,72 +40,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                          Client Layer                                │
-│  User taps ❤️ → optimistic UI update (instant) → send to server     │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                │
-                         ┌──────▼──────┐
-                         │ API Gateway │
-                         │ Rate limit: │
-                         │ 10 likes/sec│
-                         │ per user    │
-                         └──────┬──────┘
-                                │
-┌───────────────────────────────▼──────────────────────────────────────┐
-│                         Like Service                                 │
-│  (Stateless, horizontally scaled)                                    │
-│                                                                       │
-│  POST /like:                                                         │
-│  1. Validate: user exists, post exists                               │
-│  2. Dedup check (Redis): SISMEMBER liked:{post_id} {user_id}        │
-│     → If already liked → return current count (idempotent)           │
-│  3. For NORMAL posts (< 10K likes):                                  │
-│     → Direct DB write + Redis INCR                                   │
-│  4. For HOT posts (celebrity, trending):                             │
-│     → Buffer in Redis only → async batch write to DB                 │
-│  5. Publish event to Kafka: {user_id, post_id, action: "like"}      │
-│  6. Return updated count                                             │
-└──────┬────────────────────────┬──────────────────────────────────────┘
-       │                        │
-  ┌────▼──────────┐      ┌──────▼──────┐
-  │    Redis      │      │   Kafka     │
-  │   Cluster     │      │ (like-events│
-  │               │      │  topic)     │
-  │ Data:         │      └──────┬──────┘
-  │ ┌───────────┐ │             │
-  │ │like_count:│ │      ┌──────▼──────────────────────┐
-  │ │{post_id}  │ │      │  Like Event Consumers        │
-  │ │= integer  │ │      │                              │
-  │ ├───────────┤ │      │  Consumer 1: DB Writer        │
-  │ │liked:     │ │      │  → Batch INSERT into          │
-  │ │{post_id}  │ │      │    Cassandra every 5 seconds  │
-  │ │= SET of   │ │      │                              │
-  │ │ user_ids  │ │      │  Consumer 2: Count Syncer     │
-  │ │(or Bloom) │ │      │  → Periodic reconcile Redis   │
-  │ ├───────────┤ │      │    count with Cassandra count  │
-  │ │hot_posts  │ │      │                              │
-  │ │= SET of   │ │      │  Consumer 3: Notification     │
-  │ │ post_ids  │ │      │  → Batch: "Alice and 1,523    │
-  │ │ currently │ │      │    others liked your post"    │
-  │ │ viral     │ │      │                              │
-  │ └───────────┘ │      │  Consumer 4: Analytics        │
-  └───────────────┘      │  → ClickHouse for reporting   │
-                         └──────────────────────────────┘
-       │
-  ┌────▼──────────┐
-  │  Cassandra    │  ← Source of truth for individual likes
-  │               │
-  │  likes_by_post│  ← "Who liked post X?"
-  │  likes_by_user│  ← "What did user Y like?"
-  │  like_counts  │  ← Materialized count per post
-  └───────────────┘
-```
+![41-like-count-high-profile HLD](/diagrams/41-like-count-high-profile-hld.svg)
 
-### Component Deep Dive
 
-#### The Hot Counter Problem — Why Normal DBs Fail
+## 5. Component Deep Dives
+
+
+### The Hot Counter Problem — Why Normal DBs Fail
 
 ```
 Celebrity posts "Ronaldo scores goal" → 1M likes in 60 seconds
@@ -121,7 +62,7 @@ Naive approach:
   internally, and at 1M/sec on one partition → hot partition → node overwhelmed
 ```
 
-#### Solution: Tiered Architecture for Normal vs Hot Posts
+### Solution: Tiered Architecture for Normal vs Hot Posts
 
 ```
 Tier 1 — Normal Posts (< 10K likes):
@@ -146,7 +87,7 @@ Why this works:
   Display shows Redis count (instant) → nobody notices 5-second lag
 ```
 
-#### "Liked by" Deduplication — One Like Per User
+### "Liked by" Deduplication — One Like Per User
 
 ```
 Challenge: At 1M likes/sec, how to ensure user can't like twice?
@@ -173,7 +114,7 @@ Hybrid ⭐⭐:
   Cassandra is always the source of truth for exact dedup
 ```
 
-#### Sharded Counters — The Alternative Approach
+### Sharded Counters — The Alternative Approach
 
 ```
 Instead of one counter, split into N sub-counters:
@@ -199,7 +140,7 @@ Instead of one counter, split into N sub-counters:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Like / Unlike
 ```http
@@ -233,7 +174,7 @@ GET /api/v1/likes/recent?post_id=post-uuid&limit=5
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Real-Time (Primary Read Path)
 ```
@@ -293,7 +234,7 @@ CREATE TABLE like_counts (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -342,7 +283,7 @@ Solution: Reconciliation should only fix LARGE discrepancies (> 100)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Count Display Formatting
 ```
@@ -371,7 +312,7 @@ Batching strategy:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Redis SET vs Bloom Filter vs Cassandra-Only Dedup
 

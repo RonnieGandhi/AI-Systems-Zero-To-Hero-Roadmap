@@ -42,68 +42,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    WRITE PATH (new review)                             │
-│                                                                        │
-│  Client ──> API Gateway ──> Review Service                              │
-│                                  |                                     │
-│         ┌────────────────────────┼───────────────────────────┐         │
-│         |                        |                           |         │
-│  ┌──────v───────┐         ┌──────v───────┐           ┌───────v──────┐  │
-│  | Review       |         | Purchase     |           | Photo/Video  |  │
-│  | Validator    |         | Verification |           | Upload       |  │
-│  | (rate limit, |         | Service      |           | Service      |  │
-│  |  text check, |         | (check if    |           | (S3 ┼ CDN,   |  │
-│  |  duplicate   |         |  user bought |           |  resize,     |  │
-│  |  detection)  |         |  product)    |           |  moderate)   |  │
-│  └──────┬───────┘         └──────┬───────┘           └───────┬──────┘  │
-│         |                        |                           |         │
-│  ┌──────v────────────────────────────────────────────────v──v──────┘  │
-│  |                    PostgreSQL                                    |  │
-│  | reviews (UNIQUE product_id ┼ user_id)                            |  │
-│  | product_ratings (pre-computed aggregates)                        |  │
-│  | review_votes, seller_responses                                   |  │
-│  └──────┬───────────────────────────┬───────────────────────────────┘  │
-│         |                           |                                  │
-│  ┌──────v───────┐           ┌───────v───────┐                         │
-│  |    Kafka     |           |    Redis      |                         │
-│  | (review      |           | - rating:{id} |                         │
-│  |  events)     |           |   aggregate   |                         │
-│  └──────┬───────┘           |   cache       |                         │
-│         |                   | - vote dedup  |                         │
-│         |                   └───────────────┘                         │
-│    ┌────┼──────────┬──────────┬──────────┐                            │
-│    |    |          |          |          |                            │
-│ ┌──v──┐ ├v──────┐ ┌v───────┐ ┌v────────┐ ├v─────────┐               │
-│ |Aggr-| |Fraud  | |Elastic | |AI       | |Notif     |               │
-│ |egate| |Detect | |search  | |Summary  | |Service   |               │
-│ |Worker| |Service| |Index   | |Generator| |(notify   |               │
-│ |(incr | |(ML:   | |(full-  | |(weekly  | | seller   |               │
-│ | avg, | | XGB,  | | text   | | batch,  | | of new   |               │
-│ | hist)| | NLP)  | | review | | LLM per | | reviews) |               │
-│ └──────┘ └───────┘ | search)| | product)| └─────────┘               │
-│                     ┌────────┘ ┌─────────┘                            │
-└────────────────────────────────────────────────────────────────────────┘
+![69-review-rating-system HLD](/diagrams/69-review-rating-system-hld.svg)
 
-READ PATH (product page):
-  Client ──> CDN ──> API Gateway ──> Review Service
-                                         │
-                              ┌──────────┴──────────┐
-                              │                     │
-                        ┌─────v──────┐        ┌─────v──────┐
-                        │   Redis    │        │ PostgreSQL │
-                        │ (aggregate │        │ (paginated │
-                        │  cache,    │        │  reviews,  │
-                        │  99% hit   │        │  sorted by │
-                        │  rate)     │        │  Wilson    │
-                        └────────────┘        │  score)    │
-                                              └────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Aggregate Rating — Pre-Computed, Not Calculated
+
+### Aggregate Rating — Pre-Computed, Not Calculated
 
 ```
 Problem: Product has 50,000 reviews. Computing AVG on every request kills the DB.
@@ -131,7 +76,7 @@ Why not COUNT/AVG on reviews table?
   Pre-computed: O(1) lookup, < 1 ms.
 ```
 
-#### Bayesian Average — Not Simple Average
+### Bayesian Average — Not Simple Average
 
 ```
 Product A: 1 review, 5.0 avg. Product B: 10K reviews, 4.5 avg.
@@ -150,7 +95,7 @@ Bayesian Average (what Amazon/IMDB actually use):
   bayesian_avg converges to true average.
 ```
 
-#### Fake Review Detection
+### Fake Review Detection
 
 ```
 Signals for ML fraud detection:
@@ -189,7 +134,7 @@ ML Model (XGBoost):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Write Review
 ```http
@@ -232,7 +177,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Reviews
 
@@ -314,7 +259,7 @@ TTL: 86400
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -343,7 +288,7 @@ Also corrects for reviews suppressed/deleted since last recomputation.
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Review Ordering: Wilson Score Interval
 

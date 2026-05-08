@@ -45,60 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│  Seed URLs   │
-└──────┬───────┘
-       │
-┌──────▼───────────────────────────────────────────┐
-│                 URL Frontier                      │
-│  (Priority Queue + Politeness Queue per domain)   │
-└──────┬───────────────────────────────────────────┘
-       │
-┌──────▼───────┐
-│  DNS Resolver│  ← Local DNS cache
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Fetcher     │  ← HTTP downloader (with timeout, redirect handling)
-│  (Workers)   │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Content     │  ← Duplicate? Already seen? (content fingerprint check)
-│  Dedup       │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Content     │  ← Store raw HTML in distributed file system
-│  Store       │
-│  (S3 / GFS)  │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Parser /    │  ← Extract text, links, metadata
-│  Extractor   │
-└──────┬───────┘
-       │
-       ├─────────────────────┐
-       │                     │
-┌──────▼───────┐     ┌──────▼───────┐
-│  URL Filter  │     │  Index       │
-│  + Dedup     │     │  Pipeline    │  ← Send to search engine indexer
-│  (Bloom      │     └──────────────┘
-│   Filter)    │
-└──────┬───────┘
-       │
-       │ (new URLs discovered)
-       │
-┌──────▼───────┐
-│  URL Frontier│  ← Back to the beginning (cycle)
-└──────────────┘
-```
+![13-web-crawler HLD](/diagrams/13-web-crawler-hld.svg)
 
-### Component Deep Dive
 
-#### URL Frontier — The Most Complex Component
+## 5. Component Deep Dives
+
+
+### URL Frontier — The Most Complex Component
 
 The URL frontier is NOT a simple queue. It has two sub-systems:
 
@@ -132,7 +85,7 @@ Front (Priority) Queues:        Back (Politeness) Queues:
 └─────────┘                     └──────────────────────┘
 ```
 
-#### Fetcher (HTTP Downloader)
+### Fetcher (HTTP Downloader)
 - **Connection pooling**: Reuse HTTP connections to the same host
 - **Timeouts**: Connect timeout = 5s, read timeout = 30s
 - **Redirect handling**: Follow up to 5 redirects (301, 302)
@@ -143,7 +96,7 @@ Front (Priority) Queues:        Back (Politeness) Queues:
 - **User-Agent**: Identify as `Googlebot/2.1` (or custom bot name)
 - **Content types**: Accept HTML, PDF, DOC (reject binary, video, etc.)
 
-#### Content Deduplication
+### Content Deduplication
 - **Problem**: Many pages have identical or near-identical content (mirrors, syndication, plagiarism)
 - **Exact dedup**: MD5/SHA-256 hash of page content → check against seen hashes
 - **Near-dedup**: **SimHash** or **MinHash** algorithm
@@ -157,7 +110,7 @@ Front (Priority) Queues:        Back (Politeness) Queues:
 
 - **Storage**: Bloom filter for exact hashes (set membership), SimHash table for near-dupes
 
-#### URL Deduplication (Seen URLs)
+### URL Deduplication (Seen URLs)
 - **Problem**: The same URL can be discovered from multiple pages
 - **Solution**: Bloom filter with 100 billion entries
   - Size: ~10 GB for 1% false positive rate (10 bits per element)
@@ -171,13 +124,13 @@ Front (Priority) Queues:        Back (Politeness) Queues:
   - Resolve relative paths (`/a/b/../c` → `/a/c`)
   - Remove tracking parameters (`utm_source`, `fbclid`)
 
-#### DNS Resolver
+### DNS Resolver
 - DNS lookups are slow (50-200ms) and become a bottleneck at scale
 - **Solution**: Local DNS cache + custom DNS resolver
 - Pre-resolve DNS for URLs in the frontier (batch DNS lookups)
 - Cache DNS results with TTL
 
-#### Parser / Link Extractor
+### Parser / Link Extractor
 - Parse HTML using robust parser (handles malformed HTML)
 - Extract:
   - Links (`<a href>`, `<link>`, `<script src>`)
@@ -190,7 +143,7 @@ Front (Priority) Queues:        Back (Politeness) Queues:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 A web crawler is primarily a batch system, but has operational APIs:
 
@@ -227,7 +180,7 @@ POST /api/v1/crawler/block
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### URL Frontier Entry
 
@@ -291,7 +244,7 @@ Hash functions: 7
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -313,7 +266,7 @@ Hash functions: 7
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Recrawl Strategy
 Not all pages need the same recrawl frequency:
@@ -350,7 +303,7 @@ else:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### URL Frontier: Priority + Politeness Architecture
 

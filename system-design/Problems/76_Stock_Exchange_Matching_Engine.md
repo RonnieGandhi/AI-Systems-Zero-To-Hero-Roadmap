@@ -48,133 +48,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                        ORDER ENTRY LAYER                                   │
-│                                                                            │
-│  Broker/Algo ──► FIX Gateway          Retail App ──► REST/WS Gateway      │
-│                    │                                     │                  │
-│                    └──────────────┬───────────────────────┘                  │
-│                                  │                                          │
-│                           +──────v──────+                                   │
-│                           │   Order     │                                   │
-│                           │   Router    │                                   │
-│                           │  (validate  │                                   │
-│                           │   format,   │                                   │
-│                           │   auth,     │                                   │
-│                           │   normalize │                                   │
-│                           │   to internal│                                  │
-│                           │   format)   │                                   │
-│                           +──────+──────+                                   │
-│                                  │                                          │
-│                           +──────v──────+                                   │
-│                           │  Pre-Trade  │                                   │
-│                           │  Risk       │                                   │
-│                           │  Engine     │                                   │
-│                           │             │                                   │
-│                           │  - Fat-finger│ (qty > 100K or price > 2x last) │
-│                           │  - Position  │ (net exposure < limit per firm) │
-│                           │    limits    │                                  │
-│                           │  - Order rate│ (< 5K orders/sec per firm)      │
-│                           │    throttle  │                                  │
-│                           │  - Self-trade│ (prevent same firm buy+sell)    │
-│                           │    prevention│                                  │
-│                           │  - Kill      │                                  │
-│                           │    switch    │ (emergency halt per firm)        │
-│                           +──────+──────+                                   │
-│                                  │                                          │
-│                           REJECT │ (if risk check fails → immediate NAK)   │
-│                                  │                                          │
-└──────────────────────────────────│──────────────────────────────────────────┘
-                                   │
-┌──────────────────────────────────│──────────────────────────────────────────┐
-│                    CORE MATCHING LAYER                                      │
-│                                  │                                          │
-│                           +──────v──────+                                   │
-│                           │  Sequencer  │ (single-threaded per partition)   │
-│                           │             │                                   │
-│                           │  Assign     │                                   │
-│                           │  seq_num    │                                   │
-│                           │  (monotonic │                                   │
-│                           │   counter)  │                                   │
-│                           │             │                                   │
-│                           │  Write to   │                                   │
-│                           │  WAL (NVMe) │                                   │
-│                           │  + replicate│                                   │
-│                           │  to standby │                                   │
-│                           +──────+──────+                                   │
-│                                  │                                          │
-│            ┌─────────────────────┼─────────────────────┐                    │
-│            │                     │                     │                    │
-│     +──────v──────+       +──────v──────+       +──────v──────+            │
-│     │  Matching   │       │  Matching   │       │  Matching   │            │
-│     │  Engine     │       │  Engine     │       │  Engine     │            │
-│     │  Partition 1│       │  Partition 2│       │  Partition N│            │
-│     │             │       │             │       │             │            │
-│     │  AAPL, MSFT │       │  GOOGL,AMZN │       │  SPY, QQQ  │            │
-│     │  TSLA, META │       │  NVDA, NFLX │       │  IWM, ...  │            │
-│     │             │       │             │       │             │            │
-│     │  Single-    │       │  Single-    │       │  Single-    │            │
-│     │  threaded   │       │  threaded   │       │  threaded   │            │
-│     │  per        │       │  per        │       │  per        │            │
-│     │  instrument │       │  instrument │       │  instrument │            │
-│     │             │       │             │       │             │            │
-│     │  Ring Buffer│       │  Ring Buffer│       │  Ring Buffer│            │
-│     │  (LMAX      │       │  (LMAX      │       │   Disruptor)│            │
-│     │   Disruptor)│       │   Disruptor)│       │   Disruptor)│            │
-│     +──────+──────+       +──────+──────+       +──────+──────+            │
-│            │                     │                     │                    │
-│            └─────────────────────┼─────────────────────┘                    │
-│                                  │                                          │
-│                    Outputs per matched event:                               │
-│                    1. Execution Report (ACK/fill/cancel confirm)            │
-│                    2. Trade Record (buyer, seller, price, qty)              │
-│                    3. Order Book Delta (price level change)                 │
-│                                  │                                          │
-└──────────────────────────────────│──────────────────────────────────────────┘
-                                   │
-┌──────────────────────────────────│──────────────────────────────────────────┐
-│                    OUTPUT / DOWNSTREAM LAYER                                │
-│                                  │                                          │
-│         ┌────────────────────────┼────────────────────┐                     │
-│         │                        │                    │                     │
-│  +──────v──────+          +──────v──────+      +──────v──────+             │
-│  │  Execution  │          │  Market     │      │  Trade      │             │
-│  │  Report     │          │  Data       │      │  Store      │             │
-│  │  Publisher  │          │  Publisher  │      │  (Write-    │             │
-│  │             │          │             │      │   Behind)   │             │
-│  │  FIX/WS    │          │  Multicast  │      │             │             │
-│  │  back to   │          │  UDP to all │      │  Batch WAL  │             │
-│  │  client    │          │  subscribers│      │  entries to │             │
-│  │  (< 1μs)   │          │             │      │  PostgreSQL │             │
-│  +─────────────+          │  L1: BBO    │      │  every 1s   │             │
-│                           │  L2: 10-deep│      │             │             │
-│                           │  L3: Full   │      │  Async:     │             │
-│                           │    book     │      │  non-critical│            │
-│                           │  Trades tape│      │  path       │             │
-│                           +──────+──────+      +──────+──────+             │
-│                                  │                    │                     │
-│                           +──────v──────+      +──────v──────+             │
-│                           │  Kafka      │      │  PostgreSQL │             │
-│                           │  (market-   │      │  (orders,   │             │
-│                           │   data for  │      │   trades,   │             │
-│                           │   analytics,│      │   audit log)│             │
-│                           │   compliance│      │             │             │
-│                           │   tape)     │      │             │             │
-│                           +─────────────+      +─────────────+             │
-│                                                                            │
-│  +─────────────+          +─────────────+      +─────────────+             │
-│  │  Clearing   │          │  Surveillance│     │  Drop Copy  │             │
-│  │  Service    │          │  Engine     │      │  Service    │             │
-│  │  (net       │          │  (detect    │      │  (real-time │             │
-│  │   positions,│          │   wash      │      │   trade copy│             │
-│  │   margin    │          │   trading,  │      │   to brokers│             │
-│  │   calc,     │          │   spoofing, │      │   for their │             │
-│  │   settlement│          │   layering) │      │   records)  │             │
-│  │   T+1)      │          │             │      │             │             │
-│  +─────────────+          +─────────────+      +─────────────+             │
-└────────────────────────────────────────────────────────────────────────────┘
-```
+![76-stock-exchange-matching-engine HLD](/diagrams/76-stock-exchange-matching-engine-hld.svg)
 
 ### Complete Order-to-Trade Flow — Step-by-Step Sequence
 
@@ -248,9 +122,11 @@ Broker           FIX GW         Order Router     Risk Engine      Sequencer     
 | FIX response serialize + send | ~1-2 μs |
 | **Total** | **~5-9 μs** |
 
-### Component Deep Dive
 
-#### Matching Algorithm — Price-Time Priority
+## 5. Component Deep Dives
+
+
+### Matching Algorithm — Price-Time Priority
 
 ```
 Order Book for stock AAPL:
@@ -301,7 +177,7 @@ Data structure for order book:
     All exchanges use integer price internally. Display layer converts back.
 ```
 
-#### Sequencer — Total Ordering of Events
+### Sequencer — Total Ordering of Events
 
 ```
 Why total ordering? Fairness. The order that arrives first MUST be processed first.
@@ -342,7 +218,7 @@ Fault tolerance:
   Gap detection: if client sees seq_num jump, it replays from WAL
 ```
 
-#### Why Single-Threaded Matching (Not Multi-Threaded)
+### Why Single-Threaded Matching (Not Multi-Threaded)
 
 ```
 Counter-intuitive: the most performance-critical financial system runs SINGLE-THREADED.
@@ -376,7 +252,7 @@ Why?
     NUMA-aware: each partition's memory allocated on same NUMA node as its core.
 ```
 
-#### Pre-Trade Risk Engine — Sub-Microsecond Checks
+### Pre-Trade Risk Engine — Sub-Microsecond Checks
 
 ```
 Every order passes through risk checks BEFORE reaching the sequencer.
@@ -417,7 +293,7 @@ Check 5: Kill Switch
 All checks combined: < 500 ns total (shared memory lookups, no network).
 ```
 
-#### Opening and Closing Auctions
+### Opening and Closing Auctions
 
 ```
 Regular trading (continuous matching): orders matched immediately as they arrive.
@@ -452,7 +328,7 @@ Why auctions?
   3. Liquidity concentration: everyone trades at one price → better fills for large orders
 ```
 
-#### Stop Order Triggering — Event-Driven
+### Stop Order Triggering — Event-Driven
 
 ```
 Stop orders are NOT in the order book. They are conditional orders stored separately.
@@ -481,7 +357,7 @@ Implementation:
     This breaks the cascade and allows human intervention.
 ```
 
-#### IOC, FOK, and GTC — Time-in-Force Handling
+### IOC, FOK, and GTC — Time-in-Force Handling
 
 ```
 Time-in-Force determines what happens to the UNFILLED portion of an order:
@@ -539,7 +415,7 @@ FOK (Fill-or-Kill):
           insert_into_book(order)  // rest unfilled portion
 ```
 
-#### Cancel-on-Disconnect (CoD) — Algo Safety Mechanism
+### Cancel-on-Disconnect (CoD) — Algo Safety Mechanism
 
 ```
 Problem: An algo trading firm's network connection drops.
@@ -571,7 +447,7 @@ Solution: Cancel-on-Disconnect (CoD)
     Matching engine provides "mass order status" query for this purpose.
 ```
 
-#### Surveillance Engine — Market Abuse Detection
+### Surveillance Engine — Market Abuse Detection
 
 ```
 Consumes ALL order and trade events from Kafka (audit-trail topic).
@@ -625,7 +501,7 @@ Technology: Apache Flink or Spark Streaming consuming from Kafka.
   Alerts → compliance team dashboard + regulatory reporting (FINRA, SEC).
 ```
 
-#### Drop Copy Service — Real-Time Trade Reporting
+### Drop Copy Service — Real-Time Trade Reporting
 
 ```
 Every broker connected to the exchange needs a real-time copy of their trades 
@@ -658,7 +534,7 @@ Regulatory requirement: exchanges MUST provide drop copy capability.
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### FIX Protocol (Institutional / Algo)
 ```
@@ -716,7 +592,7 @@ WS: /ws/market-data/AAPL
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### In-Memory — Order Book (per instrument, hot path)
 
@@ -831,7 +707,7 @@ FirmRiskState {
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -883,7 +759,7 @@ Why deterministic replay is non-negotiable:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Regulatory Compliance
 - **SEC Rule 613 (Consolidated Audit Trail)**: Must reconstruct any historical order book state from audit trail. Every order event (new, amend, cancel, fill) logged with nanosecond timestamp, participant ID, and sequence number
@@ -935,7 +811,7 @@ Why deterministic replay is non-negotiable:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### LMAX Disruptor Pattern
 

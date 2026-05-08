@@ -43,28 +43,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                         ┌──────────────┐
-                         │    Clients   │
-                         └──────┬───────┘
-                                │
-                         ┌──────▼───────┐
-                         │     DNS      │  ← Returns VIP (Virtual IP)
-                         └──────┬───────┘
-                                │
-                  ┌─────────────┼─────────────┐
-                  │             │             │
-           ┌──────▼──────┐     │      ┌──────▼──────┐
-           │    LB 1     │◄───VRRP───▶│    LB 2     │
-           │  (Active)   │  Keepalived │  (Passive)  │
-           └──────┬──────┘             └─────────────┘
-                  │
-         ┌────────┼────────┬────────┐
-         │        │        │        │
-   ┌─────▼──┐ ┌───▼───┐ ┌──▼───┐ ┌──▼───┐
-   │Server 1│ │Server 2│ │Srvr 3│ │Srvr N│
-   └────────┘ └───────┘ └──────┘ └──────┘
-```
+![30-load-balancer HLD](/diagrams/30-load-balancer-hld.svg)
 
 ### Layer 4 vs. Layer 7 Load Balancing
 
@@ -109,9 +88,11 @@ Rule 4: /admin/*           → Admin Service (servers 11-12)
 Default:                    → Frontend Service
 ```
 
-### Component Deep Dive
 
-#### Load Balancing Algorithms — Deep Dive
+## 5. Component Deep Dives
+
+
+### Load Balancing Algorithms — Deep Dive
 
 **1. Round Robin**
 - Each request goes to the next server in rotation: S1 → S2 → S3 → S1 → ...
@@ -156,7 +137,7 @@ Server 3: 90 connections, weight 2 → effective = 45  ← route here
 - If the target server is overloaded → spill to the next server on the ring
 - Google's approach for their internal LB
 
-#### Health Checks
+### Health Checks
 
 **Active Health Checks**:
 ```
@@ -175,7 +156,7 @@ Every 5 seconds:
 
 **Combination**: Use both active (guaranteed detection) and passive (faster detection)
 
-#### High Availability for the Load Balancer Itself
+### High Availability for the Load Balancer Itself
 
 **VRRP (Virtual Router Redundancy Protocol)**:
 ```
@@ -197,7 +178,7 @@ If LB 1 fails:
 - If one fails, DNS health check removes it (slow: DNS TTL)
 - Better: Anycast — both LBs announce same IP via BGP
 
-#### Connection Draining (Graceful Shutdown)
+### Connection Draining (Graceful Shutdown)
 
 When removing a server from the pool:
 1. Stop sending NEW connections to the server
@@ -207,7 +188,7 @@ When removing a server from the pool:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Backend Management
 ```http
@@ -266,7 +247,7 @@ PUT /api/v1/config
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### LB Configuration State (in-memory + persisted)
 
@@ -310,7 +291,7 @@ Or in Redis (for LB cluster):
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -337,7 +318,7 @@ Timeline:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Global Server Load Balancing (GSLB)
 
@@ -412,7 +393,7 @@ Each service has a sidecar proxy that handles:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### L4 vs L7: Packet Path Walkthrough
 

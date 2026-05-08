@@ -45,71 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                     Application Servers                                │
-│                                                                        │
-│  ┌───────────────────────────────────────────────────────────────────┐ │
-│  │  L1: In-Process Cache (Caffeine / Guava)                         │ │
-│  │  ~100 MB per server, < 0.1 ms, hottest keys only                 │ │
-│  │  TTL: 30s (short, to limit staleness)                            │ │
-│  └────────────────────────────┬──────────────────────────────────────┘ │
-│                               │ L1 miss                               │
-│  ┌────────────────────────────▼──────────────────────────────────────┐ │
-│  │  Cache Client Library (embedded in each app server)              │ │
-│  │  • Consistent hashing: CRC16(key) % 16384 → hash slot → node    │ │
-│  │  • Connection pooling: persistent TCP to each cache node         │ │
-│  │  • Retry + circuit breaker per node                              │ │
-│  │  • Compression for values > 1 KB                                 │ │
-│  └────────────────────────────┬──────────────────────────────────────┘ │
-└───────────────────────────────┼────────────────────────────────────────┘
-                                │ direct connection to responsible node
-                                │
-┌───────────────────────────────▼────────────────────────────────────────┐
-│            L2: Distributed Cache Cluster (Redis Cluster)              │
-│                                                                        │
-│  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │  16,384 Hash Slots distributed across masters                   │  │
-│  │                                                                  │  │
-│  │  slot = CRC16(key) % 16384                                      │  │
-│  │                                                                  │  │
-│  │  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐     │  │
-│  │  │  Master A      │  │  Master B      │  │  Master C      │     │  │
-│  │  │  Slots 0-5460  │  │  Slots 5461-   │  │  Slots 10923-  │     │  │
-│  │  │                │  │  10922          │  │  16383         │     │  │
-│  │  │ ┌────────────┐ │  │ ┌────────────┐ │  │ ┌────────────┐ │     │  │
-│  │  │ │ Hash Map   │ │  │ │ Hash Map   │ │  │ │ Hash Map   │ │     │  │
-│  │  │ │ (in-memory)│ │  │ │            │ │  │ │            │ │     │  │
-│  │  │ ├────────────┤ │  │ ├────────────┤ │  │ ├────────────┤ │     │  │
-│  │  │ │ Eviction   │ │  │ │ Eviction   │ │  │ │ Eviction   │ │     │  │
-│  │  │ │ (LRU/LFU)  │ │  │ │ (LRU/LFU)  │ │  │ │ (LRU/LFU)  │ │     │  │
-│  │  │ └────────────┘ │  │ └────────────┘ │  │ └────────────┘ │     │  │
-│  │  │       │        │  │       │        │  │       │        │     │  │
-│  │  │  async repl.   │  │  async repl.   │  │  async repl.   │     │  │
-│  │  │       │        │  │       │        │  │       │        │     │  │
-│  │  │ ┌─────▼──────┐ │  │ ┌─────▼──────┐ │  │ ┌─────▼──────┐ │     │  │
-│  │  │ │ Replica A' │ │  │ │ Replica B' │ │  │ │ Replica C' │ │     │  │
-│  │  │ │ (failover) │ │  │ │ (failover) │ │  │ │ (failover) │ │     │  │
-│  │  │ └────────────┘ │  │ └────────────┘ │  │ └────────────┘ │     │  │
-│  │  └────────────────┘  └────────────────┘  └────────────────┘     │  │
-│  │                                                                  │  │
-│  │  MOVED redirect: if client hits wrong node, node responds with  │  │
-│  │  MOVED {slot} {correct_host}:{port} → client updates slot map   │  │
-│  └──────────────────────────────────────────────────────────────────┘  │
-│                                                                        │
-│  On cache miss → App reads from Primary DB → writes back to cache     │
-└────────────────────────────────────────────────────────────────────────┘
-                                │
-                         ┌──────▼──────┐
-                         │ Primary DB  │  ← Source of truth
-                         │ (PostgreSQL │     Cache is a read-through
-                         │  / MySQL)   │     acceleration layer
-                         └─────────────┘
-```
+![27-distributed-cache HLD](/diagrams/27-distributed-cache-hld.svg)
 
-### Component Deep Dive
 
-#### L1: In-Process Cache (Caffeine / Guava)
+## 5. Component Deep Dives
+
+
+### L1: In-Process Cache (Caffeine / Guava)
 - Local cache within each application server's JVM — no network hop, < 0.1ms latency
 - **Size**: ~100 MB per server (limited by JVM heap — don't starve the application)
 - **TTL**: Short (30 seconds) to limit staleness — L1 has no cache invalidation from Redis
@@ -124,7 +66,7 @@ Request flow:
   3. L2 miss → Read from Primary DB → populate L2 + L1 (5-50ms)
 ```
 
-#### Cache Client Library
+### Cache Client Library
 Embedded in each application server — handles routing, connections, and resilience:
 
 - **Hash slot routing**: Compute `CRC16(key) % 16384` → look up slot-to-node mapping → send directly to the responsible master node. No proxy overhead.
@@ -135,7 +77,7 @@ Embedded in each application server — handles routing, connections, and resili
 - **Circuit breaker**: Per-node circuit breaker — if a node fails 5 consecutive health checks, stop sending requests to it for 30 seconds (fallback to DB or return stale L1 data). Prevents cascading failures when a cache node is slow/down.
 - **Retry with timeout**: 2ms timeout per request + 1 retry on failure. Don't let a slow cache node block the application thread (cache miss to DB is better than hanging).
 
-#### Consistent Hashing — Data Distribution
+### Consistent Hashing — Data Distribution
 
 **Why not simple modulo hashing?**
 - `node = hash(key) % N` → when N changes (node added/removed), almost ALL keys are remapped → massive cache miss storm
@@ -159,7 +101,7 @@ Ring positions:
 Key "user:123" hashes to 3000 → assigned to vnode_A2 (position 5000)
 ```
 
-#### In-Memory Data Structure — Hash Map
+### In-Memory Data Structure — Hash Map
 
 **Core storage**: Hash table (like Java HashMap or C++ unordered_map)
 - **Hash function**: MurmurHash3 or xxHash (fast, low collision)
@@ -171,7 +113,7 @@ Key "user:123" hashes to 3000 → assigned to vnode_A2 (position 5000)
 - Use **slab allocator** (Memcached approach): Pre-allocate slabs of fixed sizes (64B, 128B, 256B, 512B, 1KB, ...). Each value stored in the smallest slab that fits
 - **Jemalloc** (Redis approach): Advanced memory allocator that reduces fragmentation
 
-#### Eviction Policies — Deep Dive
+### Eviction Policies — Deep Dive
 
 **LRU (Least Recently Used)** ⭐:
 - Evict the entry that hasn't been accessed for the longest time
@@ -201,7 +143,7 @@ Most Recent ←→ ... ←→ ... ←→ Least Recent (evict this)
 - **Active expiration**: Background thread periodically samples keys → deletes expired ones
 - Redis uses both: lazy + periodic sampling (10 times/sec, sample 20 keys)
 
-#### Replication
+### Replication
 
 **Redis Cluster Replication**:
 - Each master node has 1+ replica nodes
@@ -214,7 +156,7 @@ Most Recent ←→ ... ←→ ... ←→ Least Recent (evict this)
 
 **Trade-off**: Async replication means a write ACKed by master might be lost if master crashes before replicating. Acceptable for cache (data can be re-fetched from source of truth).
 
-#### Cluster Architecture (Redis Cluster Style)
+### Cluster Architecture (Redis Cluster Style)
 
 - **Hash slots**: 16,384 hash slots distributed across masters
 - `slot = CRC16(key) % 16384`
@@ -224,7 +166,7 @@ Most Recent ←→ ... ←→ ... ←→ Least Recent (evict this)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Core Operations
 ```
@@ -263,7 +205,7 @@ ZRANGEBYSCORE(key, min, max) → [members]
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### In-Memory Entry Structure
 
@@ -308,7 +250,7 @@ Slot Range    Master Node    Replica Node
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -331,7 +273,7 @@ Slot Range    Master Node    Replica Node
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Cache Warming Strategies
 - **On deploy**: Pre-populate cache with top 1000 most accessed keys from access logs
@@ -376,7 +318,7 @@ L4: Database                              → ~10-100 ms
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Write-Through vs Write-Behind vs Cache-Aside: The Critical Pattern Choice
 

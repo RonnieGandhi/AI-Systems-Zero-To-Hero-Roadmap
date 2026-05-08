@@ -44,18 +44,7 @@ Distributed locks are lightweight — the challenge is **correctness**, not scal
 
 ### Approach 1: Redis-Based Lock (Single Instance — Simple)
 
-```
-Client A                    Redis                     Client B
-   │                          │                          │
-   │── SET lock:X A NX EX 30 ─▶│                          │
-   │◀── OK ────────────────────│                          │
-   │                          │                          │
-   │   (Client A holds lock)  │── SET lock:X B NX EX 30 ─▶│
-   │                          │◀── nil (lock busy) ───────│
-   │                          │                          │
-   │── DEL lock:X ────────────▶│                          │
-   │                          │                          │
-```
+![29-distributed-lock-manager HLD](/diagrams/29-distributed-lock-manager-hld.svg)
 
 **Redis SET NX EX (The Simplest Lock)**:
 ```

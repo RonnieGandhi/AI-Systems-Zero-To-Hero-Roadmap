@@ -49,60 +49,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐                              ┌──────────────┐
-│  Streamer    │                              │  Viewer      │
-│  (OBS/App)   │                              │  (Browser/   │
-│              │                              │   App)       │
-└──────┬───────┘                              └──────┬───────┘
-       │ RTMP/SRT                                    │ HLS/LL-HLS
-       │                                             │
-┌──────▼───────────┐                    ┌────────────▼────────┐
-│  Ingest Edge     │                    │        CDN          │
-│  Servers         │                    │   (Edge Servers     │
-│  (Regional PoPs) │                    │    200+ PoPs)       │
-│                  │                    │                     │
-│  RTMP → Decode   │                    │  LL-HLS segments    │
-│  → Re-encode     │                    │  cached at edge     │
-└──────┬───────────┘                    └────────────┬────────┘
-       │                                             │ (cache miss)
-       │ Internal transport                          │
-       │ (SRT / RIST)                                │
-┌──────▼───────────────────────────────────────┐     │
-│            Transcoding Cluster               │     │
-│                                              │     │
-│  ┌────────┐ ┌────────┐ ┌────────┐ ┌───────┐│     │
-│  │ 1080p  │ │  720p  │ │  480p  │ │ Audio ││     │
-│  │ 60fps  │ │ 30fps  │ │ 30fps  │ │ only  ││     │
-│  └────┬───┘ └────┬───┘ └────┬───┘ └───┬───┘│     │
-│       │          │          │          │     │     │
-│  ┌────▼──────────▼──────────▼──────────▼───┐│     │
-│  │  HLS Packager (generate .ts segments    ││     │
-│  │  + .m3u8 playlists every 2 seconds)     ││     │
-│  └─────────────────────┬───────────────────┘│     │
-└────────────────────────┼────────────────────┘     │
-                         │                           │
-                  ┌──────▼───────┐                   │
-                  │  Origin      │◀──────────────────┘
-                  │  Storage     │
-                  │  (S3 + Origin│
-                  │   Shield)    │
-                  └──────┬───────┘
-                         │
-          ┌──────────────┼──────────────┐
-          │              │              │
-   ┌──────▼──────┐ ┌────▼──────┐ ┌────▼──────┐
-   │ Chat        │ │ Stream    │ │ VOD       │
-   │ Service     │ │ Metadata  │ │ Service   │
-   │ (WebSocket  │ │ Service   │ │ (Archive  │
-   │  cluster)   │ │ (MySQL)   │ │  past     │
-   │             │ │           │ │  streams) │
-   └─────────────┘ └───────────┘ └───────────┘
-```
+![60-live-streaming-platform HLD](/diagrams/60-live-streaming-platform-hld.svg)
 
-### Component Deep Dive
 
-#### Ingest — Receiving the Live Stream
+## 5. Component Deep Dives
+
+
+### Ingest — Receiving the Live Stream
 
 ```
 Streamer uses OBS Studio to broadcast:
@@ -144,7 +97,7 @@ Twitch uses: RTMP for ingest (compatibility) + internal SRT transport
 Future: migrating to SRT or QUIC-based protocols for better latency
 ```
 
-#### Real-Time Transcoding — The Hardest Part
+### Real-Time Transcoding — The Hardest Part
 
 ```
 Unlike VOD transcoding (can take minutes), live transcoding must be REAL-TIME.
@@ -203,7 +156,7 @@ HLS Segment Generation:
   Client polls playlist every 1-2 seconds → discovers new segments → downloads
 ```
 
-#### Low-Latency HLS (LL-HLS) — Getting Below 3 Seconds
+### Low-Latency HLS (LL-HLS) — Getting Below 3 Seconds
 
 ```
 Standard HLS latency breakdown:
@@ -251,7 +204,7 @@ Twitch uses: Custom low-latency protocol based on CMAF with chunked transfer
   Achieves ~2-3 seconds glass-to-glass for most streams
 ```
 
-#### Chat System — 50K Messages/Second Per Channel
+### Chat System — 50K Messages/Second Per Channel
 
 ```
 Popular streamer with 200K viewers. Chat moves FAST.
@@ -308,7 +261,7 @@ Solution: Sampling + batching
      Prevents one viral stream from affecting all chat
 ```
 
-#### VOD — Automatic Stream Archive
+### VOD — Automatic Stream Archive
 
 ```
 While streaming, simultaneously save the stream for VOD:
@@ -348,7 +301,7 @@ Clips:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Start Stream
 ```http
@@ -445,7 +398,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Stream & Channel Metadata
 
@@ -557,7 +510,7 @@ Bucket: clips (permanent)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -642,7 +595,7 @@ Trade-off: Latency vs Reliability
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### HLS vs DASH vs WebRTC for Live Delivery
 

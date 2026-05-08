@@ -41,83 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    ASSIGNMENT PATH (< 5 ms)                            │
-│                                                                        │
-│  Client / Server ──> Experiment SDK (embedded library)                  │
-│                          |                                             │
-│                   ┌──────v──────┐                                      │
-│                   | Assignment  |                                      │
-│                   | Engine      |                                      │
-│                   | (in-process |                                      │
-│                   |  hash-based |                                      │
-│                   |  assignment)|                                      │
-│                   └──────┬──────┘                                      │
-│                          |                                             │
-│               ┌──────────┴──────────┐                                  │
-│               |                     |                                  │
-│        ┌──────v──────┐       ┌──────v──────┐                           │
-│        | Local Cache |       | Redis       |                           │
-│        | (experiment |       | (experiment |                           │
-│        |  configs,   |       |  configs,   |                           │
-│        |  refreshed  |       |  layer      |                           │
-│        |  every 60s) |       |  assignments)|                          │
-│        └─────────────┘       └──────┬──────┘                           │
-│                                     |                                  │
-│                              ┌──────v──────┐                           │
-│                              | PostgreSQL  |                           │
-│                              | (experiment |                           │
-│                              |  definitions|                           │
-│                              |  variants,  |                           │
-│                              |  layers,    |                           │
-│                              |  lifecycle) |                           │
-│                              └─────────────┘                           │
-└────────────────────────────────────────────────────────────────────────┘
+![79-ab-testing-platform HLD](/diagrams/79-ab-testing-platform-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                    EVENT PIPELINE                                      │
-│                                                                        │
-│  SDK (client/server) ──> event { experiment_id, variant, user_id,      │
-│                                  event_type, value, timestamp }        │
-│          |                                                             │
-│   ┌──────v───────┐                                                     │
-│   |    Kafka     |  (experiment-events topic,                          │
-│   |              |   partitioned by experiment_id)                      │
-│   └──────┬───────┘                                                     │
-│          |                                                             │
-│   ┌──────v────────────────────────────────────────────────────┘       │
-│   |                 Flink Pipeline                             |       │
-│   |                                                            |       │
-│   |  1. Real-time metric aggregation per (experiment, variant) |       │
-│   |     - impressions, conversions, revenue (tumbling 1-min)   |       │
-│   |  2. Guardrail metric monitoring                            |       │
-│   |     - crash_rate, p99_latency, error_rate per variant      |       │
-│   |     - If degradation > 2 stddev -> auto-pause experiment   |       │
-│   |  3. Sample Ratio Mismatch (SRM) detection                  |       │
-│   |     - Expected: 50/50 split. Actual: 48/52 -> alert        |       │
-│   |     - Chi-squared test on assignment counts                |       │
-│   └──────┬────────────────────────────────────────────────────┘       │
-│          |                                                             │
-│   ┌──────v───────┐     ┌───────────────────┐     ┌─────────────────┐  │
-│   | ClickHouse   |     | Statistics Engine |     | Experiment      |  │
-│   | (raw events, |────>| (batch, hourly)   |────>| Dashboard       |  │
-│   |  aggregated  |     |                   |     | (React UI)      |  │
-│   |  metrics per |     | - p-value         |     |                 |  │
-│   |  experiment/ |     | - confidence      |     | - lift per      |  │
-│   |  variant/    |     |   interval        |     |   variant       |  │
-│   |  day)        |     | - power analysis  |     | - significance  |  │
-│   |              |     | - Bayesian        |     | - guardrails    |  │
-│   |              |     |   posterior       |     | - SRM warnings  |  │
-│   └──────────────┘     | - sequential      |     | - recommended   |  │
-│                        |   testing bounds  |     |   action        |  │
-│                        └───────────────────┘     └─────────────────┘  │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Deterministic User Assignment
+
+### Deterministic User Assignment
 
 ```
 User must ALWAYS see the same variant. No randomness per request.
@@ -156,7 +86,7 @@ Why NOT random assignment?
   Hash-based: user ALWAYS in same group. Clean data.
 ```
 
-#### Mutual Exclusion (Experiment Layers)
+### Mutual Exclusion (Experiment Layers)
 
 ```
 Problem: Experiment A tests checkout button color. Experiment B tests checkout page layout.
@@ -187,7 +117,7 @@ Implementation:
     Unallocated: buckets 6000-9999 (40% available for new experiments)
 ```
 
-#### Statistical Analysis Engine
+### Statistical Analysis Engine
 
 ```
 For each experiment, compute:
@@ -231,7 +161,7 @@ Guardrail metrics:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/experiments
@@ -269,7 +199,7 @@ GET /api/v1/experiments/{experiment_id}/results
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Experiment Configuration
 
@@ -310,7 +240,7 @@ CREATE TABLE experiment_events (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -322,7 +252,7 @@ CREATE TABLE experiment_events (
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Peeking Problem
 

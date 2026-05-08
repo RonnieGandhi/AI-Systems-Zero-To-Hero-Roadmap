@@ -50,62 +50,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│   Upload     │
-│   Client     │
-└──────┬───────┘
-       │ (Pre-signed S3 URL)
-┌──────▼───────┐
-│   Object     │
-│   Store (S3) │ ← Original files stored here (NEVER deleted)
-│   /originals │
-└──────┬───────┘
-       │ S3 Event Notification
-┌──────▼───────────────────────────────────────────────────┐
-│                    Pipeline Orchestrator                   │
-│              (Step Functions / Temporal / Airflow)         │
-│                                                           │
-│   ┌─────────┐    ┌──────────┐    ┌─────────┐    ┌──────┐│
-│   │  Pre-   │    │ Transcode│    │ Package │    │ Post ││
-│   │ process │───▶│ (Parallel│───▶│ HLS/    │───▶│ proc ││
-│   │         │    │  per     │    │ DASH    │    │      ││
-│   │ Probe,  │    │  reso-   │    │         │    │ DRM, ││
-│   │ Split   │    │  lution) │    │         │    │ thumb││
-│   └─────────┘    └──────────┘    └─────────┘    └──────┘│
-│                                                           │
-│   DAG Execution Engine                                    │
-└──────┬───────────────────────────────────────────────────┘
-       │
-       │ Parallel tasks distributed to:
-       │
-┌──────▼───────────────────────────────────┐
-│         Worker Pool (Auto-scaling)        │
-│                                           │
-│  ┌─────────────┐  ┌─────────────────────┐│
-│  │ CPU Workers │  │  GPU Workers        ││
-│  │ (H.264,    │  │  (H.265, AV1,      ││
-│  │  audio,    │  │   ML tasks)         ││
-│  │  thumbnail)│  │                     ││
-│  │            │  │  EC2 g5 / p4d       ││
-│  │ EC2 c6i   │  │  (GPU instances)     ││
-│  │ (compute   │  │                     ││
-│  │  optimized)│  │                     ││
-│  └─────────────┘  └─────────────────────┘│
-└──────────────────────────────────────────┘
-       │
-┌──────▼───────┐    ┌──────────────┐    ┌──────────────┐
-│   Object     │    │  Metadata    │    │  CDN Origin  │
-│   Store (S3) │    │  DB (MySQL)  │    │  (serve      │
-│   /transcoded│    │  (video      │    │   completed  │
-│              │    │   status,    │    │   videos)    │
-│              │    │   manifests) │    │              │
-└──────────────┘    └──────────────┘    └──────────────┘
-```
+![59-video-transcoding-pipeline HLD](/diagrams/59-video-transcoding-pipeline-hld.svg)
 
-### Component Deep Dive
 
-#### Pipeline DAG — Task Dependencies
+## 5. Component Deep Dives
+
+
+### Pipeline DAG — Task Dependencies
 
 ```
 For each uploaded video, the pipeline executes this DAG:
@@ -173,7 +124,7 @@ Key insight: Transcoding to different resolutions is EMBARRASSINGLY PARALLEL.
   Instead of 2 CPU-hours sequential → ~3 minutes wall-clock with 40 workers!
 ```
 
-#### Segment-Based Parallel Transcoding — The Core Optimization
+### Segment-Based Parallel Transcoding — The Core Optimization
 
 ```
 Why split into segments before transcoding?
@@ -214,7 +165,7 @@ Reassembly after transcoding:
     Just generate the .m3u8 playlist pointing to all segments
 ```
 
-#### FFmpeg Command Breakdown — What Actually Runs
+### FFmpeg Command Breakdown — What Actually Runs
 
 ```
 H.264 encoding (CPU, c6i instance):
@@ -259,7 +210,7 @@ AV1 encoding (GPU with SVT-AV1 or AOM):
   Or use hardware AV1 encoders (NVIDIA Ada Lovelace GPUs)
 ```
 
-#### Pipeline Orchestrator — Temporal/Step Functions
+### Pipeline Orchestrator — Temporal/Step Functions
 
 ```
 Why a workflow orchestrator (not just Kafka consumers)?
@@ -329,7 +280,7 @@ Each step has retry policy:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Initiate Upload
 ```http
@@ -395,7 +346,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Video and Job Metadata
 
@@ -515,7 +466,7 @@ Topic: video-ready           (consumed by CDN pre-warming, notification service)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -590,7 +541,7 @@ that would otherwise reach viewers.
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### CRF vs CBR vs VBR: Bitrate Control Strategies
 

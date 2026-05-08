@@ -51,135 +51,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────────────┐
-│                           DATA SOURCES                                         │
-│                                                                                │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐       │
-│  │  Kafka       │  │  Kinesis     │  │  Files (S3)  │  │  CDC         │       │
-│  │  Topics      │  │  Streams     │  │  (bounded)   │  │  (Debezium)  │       │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘       │
-│         └──────────────────┴─────────────────┴─────────────────┘               │
-│                                      │                                         │
-└──────────────────────────────────────│─────────────────────────────────────────┘
-                                       │
-┌──────────────────────────────────────│─────────────────────────────────────────┐
-│              FLINK CLUSTER            │                                        │
-│                                       │                                        │
-│  ┌────────────────────────────────────▼──────────────────────────────────────┐  │
-│  │                    JOBMANAGER (Master)                                    │  │
-│  │                                                                          │  │
-│  │  ┌─────────────────────────────────────────────────────────────────┐      │  │
-│  │  │  Active JobManager (Leader — elected via ZK or K8s HA)         │      │  │
-│  │  │                                                                 │      │  │
-│  │  │  Responsibilities:                                              │      │  │
-│  │  │  ┌──────────────────┐  ┌───────────────────┐  ┌─────────────┐ │      │  │
-│  │  │  │ Job Graph        │  │ Checkpoint        │  │ Resource    │ │      │  │
-│  │  │  │ Compiler         │  │ Coordinator       │  │ Manager     │ │      │  │
-│  │  │  │                  │  │                   │  │             │ │      │  │
-│  │  │  │ - Parse user job │  │ - Trigger barrier │  │ - Request   │ │      │  │
-│  │  │  │ - Optimize DAG   │  │   injection       │  │   slots from│ │      │  │
-│  │  │  │ - Assign operator│  │ - Collect acks    │  │   TaskMgrs  │ │      │  │
-│  │  │  │   parallelism    │  │ - Commit to S3    │  │ - Track slot│ │      │  │
-│  │  │  │ - Schedule tasks │  │ - Trigger restore │  │   allocation│ │      │  │
-│  │  │  │   to task slots  │  │   on failure      │  │ - Auto-scale│ │      │  │
-│  │  │  └──────────────────┘  └───────────────────┘  └─────────────┘ │      │  │
-│  │  │                                                                 │      │  │
-│  │  │  ┌──────────────────┐  ┌───────────────────┐                   │      │  │
-│  │  │  │ Dispatcher       │  │ REST API          │                   │      │  │
-│  │  │  │ - Accept job     │  │ - Submit/cancel   │                   │      │  │
-│  │  │  │   submissions    │  │   jobs            │                   │      │  │
-│  │  │  │ - Maintain job   │  │ - View metrics    │                   │      │  │
-│  │  │  │   history        │  │ - Trigger         │                   │      │  │
-│  │  │  │                  │  │   savepoints      │                   │      │  │
-│  │  │  └──────────────────┘  └───────────────────┘                   │      │  │
-│  │  └─────────────────────────────────────────────────────────────────┘      │  │
-│  │                                                                          │  │
-│  │  Standby JobManagers: JM-2, JM-3 (ZK leader election for HA)           │  │
-│  └──────────────────────────────────────────────────────────────────────────┘  │
-│                                                                                │
-│  ┌──────────────────────────────────────────────────────────────────────────┐  │
-│  │                    TASKMANAGERS (Workers)                                │  │
-│  │                                                                          │  │
-│  │  ┌─────────────────────────────────────┐  ┌──────────────────────────┐  │  │
-│  │  │  TaskManager 1 (4 task slots)       │  │  TaskManager 2           │  │  │
-│  │  │                                     │  │  (4 task slots)          │  │  │
-│  │  │  ┌──────────┐  ┌──────────┐         │  │                          │  │  │
-│  │  │  │ Slot 1   │  │ Slot 2   │         │  │  ┌──────────┐           │  │  │
-│  │  │  │ ┌──────┐ │  │ ┌──────┐ │         │  │  │ Slot 1   │           │  │  │
-│  │  │  │ │Source│ │  │ │Source│ │         │  │  │ ┌──────┐ │           │  │  │
-│  │  │  │ │ (P0) │ │  │ │ (P1) │ │         │  │  │ │Source│ │           │  │  │
-│  │  │  │ └──┬───┘ │  │ └──┬───┘ │         │  │  │ │ (P2) │ │           │  │  │
-│  │  │  │    │     │  │    │     │         │  │  │ └──┬───┘ │           │  │  │
-│  │  │  │ ┌──▼───┐ │  │ ┌──▼───┐ │         │  │  │    │     │           │  │  │
-│  │  │  │ │Map   │ │  │ │Map   │ │         │  │  │ ┌──▼───┐ │           │  │  │
-│  │  │  │ │Filter│ │  │ │Filter│ │         │  │  │ │Map   │ │           │  │  │
-│  │  │  │ └──┬───┘ │  │ └──┬───┘ │         │  │  │ │Filter│ │           │  │  │
-│  │  │  │    │     │  │    │     │         │  │  │ └──┬───┘ │           │  │  │
-│  │  │  │ ┌──▼───┐ │  │ ┌──▼───┐ │         │  │  │ ┌──▼───┐ │           │  │  │
-│  │  │  │ │KeyBy │ │  │ │KeyBy │ │         │  │  │ │KeyBy │ │           │  │  │
-│  │  │  │ │Window│ │  │ │Window│ │         │  │  │ │Window│ │           │  │  │
-│  │  │  │ │Agg   │ │  │ │Agg   │ │         │  │  │ │Agg   │ │           │  │  │
-│  │  │  │ └──┬───┘ │  │ └──┬───┘ │         │  │  │ └──┬───┘ │           │  │  │
-│  │  │  │    │     │  │    │     │         │  │  │    │     │           │  │  │
-│  │  │  │ ┌──▼───┐ │  │ ┌──▼───┐ │         │  │  │ ┌──▼───┐ │           │  │  │
-│  │  │  │ │ Sink │ │  │ │ Sink │ │         │  │  │ │ Sink │ │           │  │  │
-│  │  │  │ │(Kafka│ │  │ │(ES)  │ │         │  │  │ │(PG)  │ │           │  │  │
-│  │  │  │ └──────┘ │  │ └──────┘ │         │  │  │ └──────┘ │           │  │  │
-│  │  │  └──────────┘  └──────────┘         │  │  └──────────┘           │  │  │
-│  │  │                                     │  │                          │  │  │
-│  │  │  ┌──────────────────────────────┐   │  │  ┌──────────────┐       │  │  │
-│  │  │  │  State Backend (RocksDB)    │   │  │  │ State Backend│       │  │  │
-│  │  │  │  - Keyed state per operator │   │  │  │ (RocksDB)    │       │  │  │
-│  │  │  │  - Spills to local SSD      │   │  │  │              │       │  │  │
-│  │  │  │  - Incremental checkpoints  │   │  │  │              │       │  │  │
-│  │  │  └──────────────────────────────┘   │  │  └──────────────┘       │  │  │
-│  │  │                                     │  │                          │  │  │
-│  │  │  Network: credit-based flow ctrl    │  │  Network buffers        │  │  │
-│  │  │  Managed memory: off-heap for sort  │  │                          │  │  │
-│  │  └─────────────────────────────────────┘  └──────────────────────────┘  │  │
-│  │                                                                          │  │
-│  │  ... TaskManager 3 ... TaskManager N (2000 total) ...                   │  │
-│  └──────────────────────────────────────────────────────────────────────────┘  │
-│                                                                                │
-│  ┌──────────────────────────────────────────────────────────────────────────┐  │
-│  │                    CHECKPOINT STORAGE (S3 / HDFS)                        │  │
-│  │                                                                          │  │
-│  │  /checkpoints/job-abc123/                                                │  │
-│  │    chk-42/                                                               │  │
-│  │      _metadata           (checkpoint metadata — which operators, offsets) │  │
-│  │      taskmanager-1/      (state handle files — RocksDB SST files)        │  │
-│  │      taskmanager-2/                                                      │  │
-│  │    chk-43/                                                               │  │
-│  │      _metadata                                                           │  │
-│  │      taskmanager-1/  (incremental: only NEW SST files since chk-42)      │  │
-│  │                                                                          │  │
-│  │  Retained checkpoints: last 3 (configurable)                             │  │
-│  │  Savepoints: /savepoints/job-abc123/sp-2026-03-14/                       │  │
-│  │    (manually triggered, portable across job versions)                     │  │
-│  └──────────────────────────────────────────────────────────────────────────┘  │
-│                                                                                │
-└────────────────────────────────────────────────────────────────────────────────┘
-                                       │
-┌──────────────────────────────────────│─────────────────────────────────────────┐
-│                           DATA SINKS  │                                        │
-│                                       │                                        │
-│  ┌──────────────┐  ┌──────────────┐  ┌▼─────────────┐  ┌──────────────┐       │
-│  │  Kafka       │  │ Elasticsearch│  │  PostgreSQL  │  │  ClickHouse  │       │
-│  │  (results)   │  │  (search)    │  │  (serving DB)│  │  (analytics) │       │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘       │
-│                                                                                │
-│  ┌──────────────┐  ┌──────────────┐                                            │
-│  │  S3 / Parquet│  │  Redis       │                                            │
-│  │  (data lake) │  │  (cache)     │                                            │
-│  └──────────────┘  └──────────────┘                                            │
-│                                                                                │
-└────────────────────────────────────────────────────────────────────────────────┘
-```
+![16-distributed-stream-processing HLD](/diagrams/16-distributed-stream-processing-hld.svg)
 
-### Component Deep Dive
 
-#### JobManager — The Brain
+## 5. Component Deep Dives
+
+
+### JobManager — The Brain
 
 ```
 The JobManager is the control plane for a Flink cluster.
@@ -204,7 +82,7 @@ HA mode:
   Job metadata persisted in ZK/ConfigMap → not lost on JM crash
 ```
 
-#### TaskManager — The Muscle
+### TaskManager — The Muscle
 
 ```
 Each TaskManager is a JVM process with:
@@ -221,7 +99,7 @@ Task slot isolation:
   - Operators from DIFFERENT jobs → different slots (resource isolation)
 ```
 
-#### Operator Chaining (Key Optimization)
+### Operator Chaining (Key Optimization)
 
 ```
 Without chaining:
@@ -243,7 +121,7 @@ Chaining broken at:
 
 ### Core Concepts Deep Dive
 
-#### Windowing (The Heart of Stream Processing)
+### Windowing (The Heart of Stream Processing)
 
 ```
 TUMBLING WINDOW (fixed-size, non-overlapping):
@@ -275,7 +153,7 @@ GLOBAL WINDOW (no time boundary):
   Use case: "Emit result after every 100 events" (count-based trigger)
 ```
 
-#### Event Time vs Processing Time vs Ingestion Time
+### Event Time vs Processing Time vs Ingestion Time
 
 ```
 PROCESSING TIME: wall clock of the machine processing the event
@@ -296,7 +174,7 @@ RECOMMENDATION: Always use EVENT TIME for production systems
   Processing time only for debugging or when event timestamps are unavailable
 ```
 
-#### Watermarks & Late Data (The Hardest Concept)
+### Watermarks & Late Data (The Hardest Concept)
 
 ```
 Problem:
@@ -334,7 +212,7 @@ The trade-off:
   Typically 5-30 seconds for real-time; minutes for batch-like jobs
 ```
 
-#### State Management (What Makes Flink Special)
+### State Management (What Makes Flink Special)
 
 ```
 KEYED STATE (per-key, per-operator):
@@ -371,7 +249,7 @@ STATE BACKENDS:
     - Tune: state.backend.rocksdb.block.cache-size = 256MB (per slot)
 ```
 
-#### Checkpointing — Exactly-Once Guarantee (Deep Dive)
+### Checkpointing — Exactly-Once Guarantee (Deep Dive)
 
 ```
 Flink's core innovation: Chandy-Lamport distributed snapshot algorithm (adapted)
@@ -419,7 +297,7 @@ Checkpoint vs Savepoint:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### DataStream API (Java)
 
@@ -486,7 +364,7 @@ GET  /taskmanagers                      → List TaskManagers + resources
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### State Backend — RocksDB Internal Structure
 
@@ -554,7 +432,7 @@ Instead:
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -622,7 +500,7 @@ Solution depends on sink type:
 
 ---
 
-## 8. Additional Considerations & Deep Dives
+## 9. Additional Considerations & Deep Dives
 
 ### Flink vs Spark Structured Streaming vs Kafka Streams
 
@@ -760,7 +638,7 @@ Alert rules:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### 9.1 Flink vs Kafka Streams vs Spark Streaming
 

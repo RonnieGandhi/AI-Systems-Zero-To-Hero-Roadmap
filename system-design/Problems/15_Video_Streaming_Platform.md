@@ -48,98 +48,20 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Upload Client                 Viewer Client      │
-│                     ┌──────────┐                  ┌──────────┐       │
-│                     │ pre-signed│                  │ HLS/DASH │       │
-│                     │ S3 upload │                  │ player   │       │
-│                     └─────┬────┘                  └─────┬────┘       │
-└───────────────────────────┼──────────────────────────────┼───────────┘
-                            │                              │
-                     ┌──────▼───────┐               ┌──────▼───────┐
-                     │  Upload      │               │     CDN      │
-                     │  Service     │               │ (Edge Servers│
-                     │              │               │  worldwide)  │
-                     │ • Pre-signed │               └──────┬───────┘
-                     │   URL gen    │                      │ cache miss
-                     │ • Metadata   │               ┌──────▼───────┐
-                     │   insert     │               │  Origin      │
-                     │ • Publish    │               │  Storage (S3)│
-                     │   event      │               │ (Transcoded  │
-                     └──────┬───────┘               │  HLS/DASH)   │
-                            │                       └──────────────┘
-                     ┌──────▼───────┐                      ▲
-                     │ Object Store │                      │
-                     │ (S3 — Raw)   │                      │
-                     └──────┬───────┘                      │
-                            │ S3 event                     │
-                     ┌──────▼───────┐                      │
-                     │    Kafka     │                      │
-                     │ (video-      │                      │
-                     │  uploaded)   │                      │
-                     └──────┬───────┘                      │
-                            │                              │
-┌───────────────────────────▼──────────────────────────────┤───────────┐
-│          Video Processing Pipeline (DAG Scheduler)       │           │
-│                                                          │           │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐ │           │
-│  │ Split    │  │Transcode │  │Transcode │  │Transcode │ │           │
-│  │ into     │─▶│ 240p     │  │ 720p     │  │ 4K       │ │           │
-│  │ segments │  │ 360p     │  │ 1080p    │  │ (if src  │ │           │
-│  │ (10s)    │  │ 480p     │  │          │  │  is 4K)  │ │           │
-│  └────┬─────┘  └──────────┘  └──────────┘  └──────────┘ │           │
-│       │                                                  │           │
-│       ├───▶ Thumbnail Gen ───┐                           │           │
-│       ├───▶ Content Moderation (ML: NSFW, violence) ─┐   │           │
-│       ├───▶ Audio Extraction → Audio Transcode ──┐   │   │           │
-│       └───▶ Subtitle (speech-to-text) ──┐        │   │   │           │
-│                                         │        │   │   │           │
-│  ┌──────────────────────────────────────▼────────▼───▼───▼┐          │
-│  │ Merge + HLS/DASH Packaging + DRM Encryption            │          │
-│  │ (.m3u8 manifest + .ts segments + Widevine/FairPlay)     │──upload─▶│
-│  └─────────────────────────────────────────────────────────┘          │
-│                                                                       │
-│  DAG Scheduler: Temporal / Airflow / Step Functions                   │
-│  Orchestrates task dependencies, retries, parallel fanout             │
-└───────────────────────────────────────────────────────────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │    Kafka     │
-                     │ (video-ready,│
-                     │  view-events)│
-                     └──────┬───────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-  ┌──────▼───────┐   ┌─────▼──────┐    ┌──────▼───────┐
-  │  Video       │   │ Search     │    │ View Count   │
-  │  Metadata DB │   │ Service    │    │ Aggregation  │
-  │  (MySQL)     │   │(Elasticsearch)  │ (Kafka→Flink │
-  │              │   │            │    │  →Redis INCR │
-  │  title, desc,│   │ full-text  │    │  →ClickHouse)│
-  │  tags, status│   │ + filters  │    │              │
-  └──────────────┘   └────────────┘    └──────────────┘
-                                       
-  ┌──────────────┐
-  │ Recommend.   │
-  │ Service (ML) │
-  │ collab filter│
-  │ + content    │
-  │ embeddings   │
-  └──────────────┘
-```
+![15-video-streaming-platform HLD](/diagrams/15-video-streaming-platform-hld.svg)
 
-### Component Deep Dive
 
-#### Upload Flow
+## 5. Component Deep Dives
+
+
+### Upload Flow
 1. Client requests a pre-signed upload URL from Upload Service
 2. Client uploads video directly to S3 (chunked upload for large files)
 3. Upload Service creates a metadata record (status = "processing")
 4. Publishes `video-uploaded` event to Kafka
 5. Video Processing Pipeline picks up the event
 
-#### Video Processing Pipeline — The Most Complex Part
+### Video Processing Pipeline — The Most Complex Part
 
 **Step 1: Transcoding (Most Expensive)**
 - Convert original video to multiple resolutions and bitrates:
@@ -194,7 +116,7 @@ Quality Playlist (720p/playlist.m3u8):
 - Each segment encrypted with AES-128
 - License server provides decryption keys to authenticated clients
 
-#### CDN (Content Delivery Network)
+### CDN (Content Delivery Network)
 - **Purpose**: Serve video segments from edge servers closest to the user
 - **Cache strategy**: 
   - Popular videos (top 20%) cached at edge → serve 80% of traffic
@@ -206,14 +128,14 @@ Quality Playlist (720p/playlist.m3u8):
   - Popular content: Push to edge servers proactively
   - Long tail: Pull on first request
 
-#### Recommendation Service
+### Recommendation Service
 - **Collaborative filtering**: "Users who watched X also watched Y"
 - **Content-based**: Similar genre, director, actors, tags
 - **Deep learning**: Video embeddings (analyze visual/audio content)
 - **Features**: Watch history, watch duration (did they finish?), likes, search history
 - **Serving**: Pre-compute recommendations offline (Spark) → cache in Redis → serve in < 50 ms
 
-#### View Count Aggregation Pipeline
+### View Count Aggregation Pipeline
 Real-time view counting at scale (millions of concurrent viewers per popular video):
 
 1. **Client** sends "view" event → buffered on API server for 5 seconds
@@ -225,7 +147,7 @@ Real-time view counting at scale (millions of concurrent viewers per popular vid
 
 Why not `UPDATE videos SET view_count = view_count + 1`? At 1M concurrent viewers → 1M write transactions/sec on a single row → database lock contention → crush the DB. The pipeline reduces this to a few hundred writes/sec.
 
-#### DAG Scheduler (Pipeline Orchestrator)
+### DAG Scheduler (Pipeline Orchestrator)
 The video processing pipeline has task dependencies that form a DAG:
 
 ```
@@ -250,7 +172,7 @@ Split video into segments
 - **Retries**: Each task retries independently — if 720p transcode fails, only that task retries (not the entire pipeline)
 - **Monitoring**: Per-task status, overall pipeline progress, SLA tracking (99% of videos processing < 30 minutes)
 
-#### Search Service (Elasticsearch)
+### Search Service (Elasticsearch)
 - **Indexed fields**: Video title, description, tags, channel name, transcript (from speech-to-text)
 - **Features**: Full-text search with BM25 ranking, fuzzy matching ("spidermn" → "Spider-Man"), autocomplete
 - **Sync**: Video metadata changes in MySQL → Kafka CDC → Elasticsearch consumer updates index (< 2 second lag)
@@ -258,7 +180,7 @@ Split video into segments
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Upload Video
 ```http
@@ -301,7 +223,7 @@ GET /api/v1/recommendations?limit=20
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Video Metadata (Sharded by video_id)
 
@@ -372,7 +294,7 @@ TTL:    3600
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -391,7 +313,7 @@ TTL:    3600
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Video Segment Prefetching
 - Client prefetches next 2-3 segments while playing current segment
@@ -422,7 +344,7 @@ TTL:    3600
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### HLS vs DASH vs WebRTC: Choosing the Streaming Protocol
 

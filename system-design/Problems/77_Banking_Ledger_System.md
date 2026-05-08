@@ -42,69 +42,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         REAL-TIME POSTING                              │
-│                                                                        │
-│  Client ──> API Gateway ──> Ledger Service (stateless)                  │
-│                                  |                                     │
-│         ┌────────────────────────┼────────────────────────┐            │
-│         |                        |                        |            │
-│  ┌──────v───────┐        ┌───────v───────┐        ┌───────v──────┐    │
-│  | Transaction  |        | Balance       |        | Statement    |    │
-│  | Posting      |        | Service       |        | Service      |    │
-│  | Engine       |        |               |        |              |    │
-│  | - validate   |        | - real-time   |        | - date range |    │
-│  |   entries    |        |   balance     |        |   query      |    │
-│  |   sum = 0    |        |   from cache  |        | - PDF/CSV    |    │
-│  | - check      |        |   or PG       |        |   generation |    │
-│  |   idempotency|        |               |        | - async via  |    │
-│  | - execute in |        |               |        |   S3         |    │
-│  |   ACID txn   |        |               |        |              |    │
-│  └──────┬───────┘        └───────┬───────┘        └───────┬──────┘    │
-│         |                        |                        |            │
-│  ┌──────v────────────────────────────────────────────────v──────┘    │
-│  |                    PostgreSQL (Primary)                        |    │
-│  | ledger_entries (partitioned monthly)                           |    │
-│  | account_balances (running balance)                             |    │
-│  | transactions (idempotency key UNIQUE)                          |    │
-│  | accounts (checking, savings, loan, revenue, expense)           |    │
-│  └──────┬───────────────────────────┬────────────────────────────┘    │
-│         |                           |                                  │
-│  ┌──────v───────┐           ┌───────v───────┐                         │
-│  | PostgreSQL   |           |    Redis      |                         │
-│  | (Sync        |           | - balance     |                         │
-│  |  Replica     |           |   cache       |                         │
-│  |  for reads   |           | - idempotency |                         │
-│  |  ┼ standby)  |           |   keys        |                         │
-│  └──────────────┘           | - rate limits |                         │
-│                             └───────────────┘                         │
-│                                                                        │
-│  ┌──────v───────┐     ┌────────────────┐     ┌───────────────────┐    │
-│  |    Kafka     |     | Notification   |     | ClickHouse        |    │
-│  | (ledger-     |────>| Service        |     | (analytics:       |    │
-│  |  events)     |     | (txn receipts, |     |  daily volumes,   |    │
-│  |              |────>|  low balance   |     |  account trends,  |    │
-│  |              |     |  alerts)       |     |  anomaly detect)  |    │
-│  └──────────────┘     └────────────────┘     └───────────────────┘    │
-│                                                                        │
-│  BATCH PROCESSING (nightly):                                           │
-│  ┌──────────────────┐     ┌────────────────────┐     ┌──────────────┐ │
-│  | Reconciliation   |     | Interest           |     | Archival     | │
-│  | Service          |     | Accrual Engine     |     | Service      | │
-│  | (recompute all   |     | (compute daily     |     | (move old    | │
-│  |  balances from   |     |  interest for      |     |  partitions  | │
-│  |  entries;        |     |  savings accounts; |     |  to S3       | │
-│  |  compare with    |     |  post interest     |     |  Glacier)    | │
-│  |  running balance;|     |  entries to ledger)|     |              | │
-│  |  alert on diff)  |     |                    |     |              | │
-│  └──────────────────┘     └────────────────────┘     └──────────────┘ │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![77-banking-ledger-system HLD](/diagrams/77-banking-ledger-system-hld.svg)
 
-### Component Deep Dive
 
-#### Double-Entry Transaction Posting
+## 5. Component Deep Dives
+
+
+### Double-Entry Transaction Posting
 
 ```
 Every financial event creates balanced entries:
@@ -148,7 +92,7 @@ Key invariants:
   3. No entry is ever modified or deleted (append-only)
 ```
 
-#### Balance Computation — Running Balance vs Calculated
+### Balance Computation — Running Balance vs Calculated
 
 ```
 Approach 1: Calculated balance (sum all entries):
@@ -179,7 +123,7 @@ Approach 3: Periodic checkpoint ┼ delta:
 We use Approach 2 (running balance) for real-time ┼ Approach 3 for reconciliation.
 ```
 
-#### Immutability — How to "Fix" Errors
+### Immutability — How to "Fix" Errors
 
 ```
 Entry is wrong. Cannot UPDATE or DELETE. How to correct?
@@ -204,7 +148,7 @@ Regulators can see: original error, reversal, and correction.
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/ledger/post
@@ -228,7 +172,7 @@ GET /api/v1/accounts/{account_id}/statement?from=2026-03-01&to=2026-03-14
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Ledger (Partitioned by Month)
 
@@ -267,7 +211,7 @@ CREATE TABLE account_balances (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -280,7 +224,7 @@ CREATE TABLE account_balances (
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Why PostgreSQL (Not Blockchain/DynamoDB)
 
@@ -387,7 +331,7 @@ Validation before posting:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Cross-Shard Transfers — When Debit and Credit Are on Different Shards
 

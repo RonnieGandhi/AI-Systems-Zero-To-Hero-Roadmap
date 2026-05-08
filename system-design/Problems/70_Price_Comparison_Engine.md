@@ -40,95 +40,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        DATA COLLECTION LAYER                            │
-│                                                                         │
-│  ┌───────────┐    ┌───────────┐    ┌───────────┐    ┌───────────┐       │
-│  | Retailer  |    | Retailer  |    | Retailer  |    | RSS/Atom  |       │
-│  | API       |    | Scraper   |    | Affiliate |    | Price     |       │
-│  | Connector |    | (Playwright|   | Feed      |    | Feeds     |       │
-│  | Service   |    |  ┼ Proxy  |    | Processor |    | Parser    |       │
-│  └─────┬─────┘    |  rotation)|    └─────┬─────┘    └─────┬─────┘       │
-│        |           ┌─────┼─────┘         |                |             │
-│        └────────────────┬────────────────┴────────────────┘             │
-│                         |                                               │
-│                  ┌──────v──────┐                                        │
-│                  |    Kafka    |  (raw-price-events topic)              │
-│                  └──────┬──────┘                                        │
-└─────────────────────────|───────────────────────────────────────────────┘
-                          |
-┌─────────────────────────|───────────────────────────────────────────────┐
-│                  PROCESSING LAYER                                       │
-│                         |                                               │
-│                  ┌──────v──────┐                                        │
-│                  | Flink       |                                        │
-│                  | Pipeline    |                                        │
-│                  |             |                                        │
-│                  | 1. Dedup    | (same retailer, same product, < 5 min) │
-│                  | 2. Validate | (price > 0, currency correct,         │
-│                  |             |  < 50% change from last known)         │
-│                  | 3. Enrich   | (add product_id via matching engine)   │
-│                  | 4. Publish  |                                        │
-│                  └──────┬──────┘                                        │
-│                         |                                               │
-│          ┌──────────────┼──────────────┐                                │
-│          |              |              |                                │
-│   ┌──────v──────┐ ┌────v─────┐ ┌──────v──────┐                         │
-│   | Product     | | Price    | | Anomaly     |                         │
-│   | Matching    | | Alert    | | Detector    |                         │
-│   | Engine      | | Checker  | | (spike/drop |                         │
-│   | (UPC, NLP,  | | (Flink   | |  > 50% from |                        │
-│   |  Siamese    | |  joined  | |  rolling    |                         │
-│   |  Network)   | |  with    | |  median)    |                         │
-│   |             | |  alert   | |             |                         │
-│   |             | |  rules)  | |             |                         │
-│   └──────┬──────┘ └────┼─────┘ └──────┼──────┘                         │
-│          |              |              |                                │
-└──────────|──────────────|──────────────|────────────────────────────────┘
-           |              |              |
-┌──────────|──────────────|──────────────|────────────────────────────────┐
-│                    DATA LAYER                                           │
-│          |              |              |                                │
-│   ┌──────v──────┐ ┌────v─────┐ ┌──────v──────┐                         │
-│   | PostgreSQL  | | Notif    | | ClickHouse  |                         │
-│   | (Products,  | | Service  | | (Price      |                         │
-│   |  Current    | | (Email,  | |  History,   |                         │
-│   |  Prices,    | |  Push)   | |  Anomaly    |                         │
-│   |  Alerts)    | └──────────┘ |  Log)       |                         │
-│   └──────┬──────┘              └──────┬──────┘                         │
-│          |                            |                                 │
-│   ┌──────v──────┐              ┌──────v──────┐                         │
-│   |   Redis     |              | S3          |                         │
-│   | (price      |              | (scraped    |                         │
-│   |  cache per  |              |  page HTML  |                         │
-│   |  product,   |              |  snapshots  |                         │
-│   |  search     |              |  for audit) |                         │
-│   |  cache)     |              └─────────────┘                         │
-│   └──────┬──────┘                                                      │
-│          |                                                              │
-│   ┌──────v──────┐                                                      │
-│   |Elasticsearch|                                                      │
-│   | (product    |                                                      │
-│   |  search ┼   |                                                      │
-│   |  faceted    |                                                      │
-│   |  filtering) |                                                      │
-│   └─────────────┘                                                      │
-└────────────────────────────────────────────────────────────────────────┘
+![70-price-comparison-engine HLD](/diagrams/70-price-comparison-engine-hld.svg)
 
-SERVING LAYER:
-  Client ──> CDN (product pages) ──> API Gateway ──> Comparison Service
-                                                        │
-                                        ┌───────────────┼───────────────┐
-                                        │               │               │
-                                     Redis           PostgreSQL    Elasticsearch
-                                   (price cache)    (current       (search ┼ 
-                                                     prices)        filters)
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Product Matching — The Hardest Problem
+
+### Product Matching — The Hardest Problem
 
 ```
 Same product, different retailers:
@@ -161,7 +79,7 @@ Scaling: 100M products x 50 retailers = 5B potential pairs -> impossible to comp
   Reduces to ~1M comparisons -> tractable
 ```
 
-#### Price Ingestion Pipeline
+### Price Ingestion Pipeline
 
 ```
 Three data sources:
@@ -194,7 +112,7 @@ Pipeline:
   - Price change < 50% from previous (flag for review if larger)
 ```
 
-#### Price Alert System
+### Price Alert System
 
 ```
 User sets alert: "Notify me when AirPods Pro drops below $180"
@@ -223,7 +141,7 @@ Implementation:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 GET /api/v1/products/{product_id}/prices
@@ -243,7 +161,7 @@ POST /api/v1/alerts
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Products & Current Prices
 
@@ -277,7 +195,7 @@ CREATE TABLE price_history (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -289,7 +207,7 @@ CREATE TABLE price_history (
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Total Cost Comparison (Not Just Price)
 

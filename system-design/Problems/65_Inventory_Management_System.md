@@ -47,52 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  E-Commerce  │    │  Marketplace │    │  POS / Store │
-│  Website     │    │  Channels    │    │  System      │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
-       │                    │                    │
-       └────────────────────┼────────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │  API Gateway │
-                     └──────┬───────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                   │
-  ┌──────▼──────┐   ┌──────▼──────┐   ┌────────▼────────┐
-  │  Stock      │   │ Reservation │   │  Channel Sync   │
-  │  Query      │   │ Service     │   │  Service        │
-  │  Service    │   │ (Reserve /  │   │  (Publish avail │
-  │  (Read)     │   │  Confirm /  │   │   to all        │
-  │             │   │  Release)   │   │   channels)     │
-  └──────┬──────┘   └──────┬──────┘   └────────┬────────┘
-         │                  │                    │
-    ┌────▼────┐      ┌─────▼─────┐              │
-    │  Redis  │      │ PostgreSQL│◀─────────────┘
-    │ (Stock  │◀────▶│ (Source   │
-    │  Cache) │      │  of Truth)│
-    └─────────┘      └─────┬─────┘
-                           │
-                    ┌──────▼───────┐
-                    │    Kafka     │
-                    │ (Stock change│
-                    │  events)     │
-                    └──────┬───────┘
-                           │
-         ┌─────────────────┼─────────────────┐
-         │                 │                  │
-  ┌──────▼──────┐  ┌──────▼──────┐  ┌────────▼────────┐
-  │ Replenish-  │  │  Audit Log  │  │  Analytics /    │
-  │ ment Alert  │  │  Writer     │  │  Forecasting    │
-  │ Service     │  │ (ClickHouse)│  │  Service        │
-  └─────────────┘  └─────────────┘  └─────────────────┘
-```
+![65-inventory-management-system HLD](/diagrams/65-inventory-management-system-hld.svg)
 
-### Component Deep Dive
 
-#### Stock Reservation Flow — The Two-Phase Pattern
+## 5. Component Deep Dives
+
+
+### Stock Reservation Flow — The Two-Phase Pattern
 
 ```
 Why two phases? Because payment takes time (30 sec – 5 min).
@@ -147,7 +108,7 @@ Expired reservation cleanup:
     On expiry → Keyspace notification → trigger release
 ```
 
-#### Flash Sale Concurrency — Redis-Based Stock Counter
+### Flash Sale Concurrency — Redis-Based Stock Counter
 
 ```
 Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
@@ -191,7 +152,7 @@ Consistency between Redis and PostgreSQL:
   If mismatch → alert + auto-correct Redis from PostgreSQL
 ```
 
-#### Multi-Warehouse Stock Allocation
+### Multi-Warehouse Stock Allocation
 
 ```
 User orders SKU-123. It's available in 3 warehouses:
@@ -229,7 +190,7 @@ Split shipment:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Check Stock
 ```http
@@ -293,7 +254,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Source of Truth (Sharded by sku_id)
 
@@ -372,7 +333,7 @@ Topic: low-stock-alerts      (sku dropped below reorder point → notify procure
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -413,7 +374,7 @@ Redis is a performance optimization that may drift.
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### PostgreSQL vs DynamoDB for Inventory
 

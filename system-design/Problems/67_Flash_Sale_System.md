@@ -41,100 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    PRE-SALE (T-24h to T-0)                             │
-│                                                                        │
-│  Admin Console ──> Flash Sale Config Service ──> PostgreSQL (sale defs) │
-│                                                     |                  │
-│                                              ┌──────v──────┘          │
-│                                              | Pre-warm     |          │
-│                                              | Service      |          │
-│                                              | - Pre-render |          │
-│                                              |   static HTML|          │
-│                                              | - Push to CDN|          │
-│                                              | - Load stock |          │
-│                                              |   into Redis |          │
-│                                              | - Pre-scale  |          │
-│                                              |   API servers|          │
-│                                              └─────────────┘          │
-└────────────────────────────────────────────────────────────────────────┘
+![67-flash-sale-system HLD](/diagrams/67-flash-sale-system-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                    SALE ACTIVE (T=0 onwards)                           │
-│                                                                        │
-│  User Browser                                                          │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | CDN (sale     | <── Pre-rendered static HTML                        │
-│  | page ┼ JS     |     Countdown JS (client-side, no origin call)      │
-│  | countdown)    |     Buy button revealed at T=0 by JS                │
-│  └────┬──────────┘     1M page loads -> zero origin traffic            │
-│       |                                                                │
-│       | (user clicks "Buy" at T=0)                                     │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | WAF/CDN Edge  | <── Bot detection layer                            │
-│  | (Cloudflare)  |     Rate limit: 10 req/sec/IP                      │
-│  |               |     JS challenge, JA3 fingerprint                   │
-│  └────┬──────────┘     Block known bot signatures                      │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | Virtual Queue | <── Controlled admission                            │
-│  | Service       |     INCR queue_position -> show position            │
-│  |               |     ZPOPMIN: admit 10K users/sec FIFO               │
-│  | Redis:        |     Issue admission JWT (TTL 60s)                   │
-│  |  sorted set   |     If stock gone -> broadcast SOLD_OUT             │
-│  └────┬──────────┘                                                     │
-│       |                                                                │
-│       | (admitted users with JWT)                                      │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | Flash Sale    | <── Purchase decision service                       │
-│  | Service       |     Validate admission JWT                          │
-│  | (stateless    |     Validate idempotency key                        │
-│  |  API servers, |     Execute Redis Lua script (atomic):              │
-│  |  pre-scaled)  |       - check user limit                            │
-│  └────┬──────────┘       - DECRBY stock (undo if < 0)                  │
-│       |                  - INCRBY user count                           │
-│       |                  Result: reserved | sold_out | limit_exceeded  │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | Redis         | <── Single source of truth during sale              │
-│  | (flash_stock, |     All reads/writes via Lua script                 │
-│  |  user_limits, |     WAIT 1 for replica sync (durability)            │
-│  |  reservations)|     TTL 600 on reservations (10-min payment window) │
-│  └────┬──────────┘                                                     │
-│       |                                                                │
-│       | (on successful reservation)                                    │
-│       |                                                                │
-│  ┌────v──────────┐                                                     │
-│  | Kafka         | <── Decouple purchase from order creation           │
-│  | (flash-order  |     Guaranteed delivery (at-least-once)             │
-│  |  events)      |     Partitioned by sale_id                          │
-│  └────┬──────────┘                                                     │
-│       |                                                                │
-│  ┌────v──────────┐     ┌───────────────┐     ┌───────────────────┐     │
-│  | Order Service |────>| Payment       |────>| Notification      |     │
-│  | (create order,|     | Service       |     | Service           |     │
-│  |  consume Kafka|     | (charge within|     | (confirmation     |     │
-│  |  event,       |     |  10-min       |     |  email/push)      |     │
-│  |  idempotent)  |     |  window)      |     |                   |     │
-│  └────┬──────────┘     └───────┬───────┘     └───────────────────┘     │
-│       |                        |                                       │
-│  ┌────v──────────┐     ┌───────v───────┐                               │
-│  | PostgreSQL    |     | On payment    |                               │
-│  | (flash_sale_  |     | failure/      |                               │
-│  |  orders,      |     | timeout:      |                               │
-│  |  durable      |     | INCR stock    |                               │
-│  |  records)     |     | back in Redis |                               │
-│  └───────────────┘     └───────────────┘                               │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### The Critical Purchase Path — Redis Lua Script
+
+### The Critical Purchase Path — Redis Lua Script
 
 The entire purchase decision must be atomic and < 1 ms:
 
@@ -164,7 +77,7 @@ return {1, remaining}
 
 **Why Lua script and not separate commands?** Entire script executes atomically in Redis. Separate DECR + check has a race window. 500K attempts/sec handled by single Redis node (single-threaded serialization).
 
-#### Virtual Queue — Handling 1M Concurrent Users
+### Virtual Queue — Handling 1M Concurrent Users
 
 Problem: 1M users hit Buy at T=0. Even if Redis can handle it, API servers and load balancers collapse under 500K concurrent TCP connections.
 
@@ -196,7 +109,7 @@ Queue implementation:
   Processing: ZPOPMIN queue:{sale_id} 10000  (pop 10K per second)
 ```
 
-#### Anti-Bot Measures
+### Anti-Bot Measures
 
 ```
 Layer 1: CDN/WAF (Cloudflare, AWS WAF)
@@ -222,7 +135,7 @@ Layer 4: Post-Purchase Fraud Detection
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Enter Queue
 ```http
@@ -275,7 +188,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Flash Sale State
 
@@ -327,7 +240,7 @@ CREATE TABLE flash_sale_orders (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -350,7 +263,7 @@ Mitigations:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Pre-Rendered Static Pages — Surviving the Traffic Spike
 

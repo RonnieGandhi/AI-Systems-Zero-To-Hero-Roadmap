@@ -43,127 +43,19 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                            CLIENTS                                     │
-│                                                                        │
-│  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐           │
-│  │ Customer App │     │ Restaurant   │     │  Dasher App  │           │
-│  │              │     │ Tablet       │     │              │           │
-│  │ • Browse /   │     │              │     │ • GPS stream │           │
-│  │   search     │     │ • Accept /   │     │   (every 4s) │           │
-│  │ • Place order│     │   reject     │     │ • Accept     │           │
-│  │ • Track      │     │ • Update     │     │   dispatch   │           │
-│  │   dasher     │     │   prep time  │     │ • Navigate   │           │
-│  │ • Rate + tip │     │ • Mark ready │     │ • Confirm    │           │
-│  └──────┬───────┘     └──────┬───────┘     └──────┬───────┘           │
-│         │ REST + WS          │ REST                │ WS (location)    │
-└─────────│────────────────────│─────────────────────│───────────────────┘
-          │                    │                     │
-┌─────────▼────────────────────▼─────────────────────▼───────────────────┐
-│                         API Gateway                                    │
-│  Auth (JWT), rate limiting, geo-routing to nearest DC                 │
-└─────────┬────────────────────┬─────────────────────┬───────────────────┘
-          │                    │                     │
-┌─────────▼───────┐   ┌───────▼───────┐    ┌────────▼────────┐
-│ Restaurant &    │   │ Order Service │    │ Dasher Service  │
-│ Menu Service    │   │ (Saga Orch.)  │    │                 │
-│                 │   │               │    │ • Ingest GPS    │
-│ • Menu CRUD    │   │ States:       │    │ • Update geo    │
-│ • Dynamic      │   │ PLACED →      │    │   index         │
-│   availability │   │ CONFIRMED →   │    │ • Publish to    │
-│ • Search via   │   │ PREPARING →   │    │   Kafka for     │
-│   Elasticsearch│   │ READY →       │    │   tracking      │
-│ • Restaurant   │   │ PICKED_UP →   │    │                 │
-│   rating cache │   │ DELIVERED     │    │ Geospatial      │
-│                │   │               │    │ Index:          │
-│                │   │ Each step →   │    │ Redis GEOADD    │
-│                │   │ Kafka event   │    │ or QuadTree     │
-└────────┬────────┘   │ + compensate │    │ (in-memory)     │
-         │           │ on failure   │    └────────┬────────┘
-    ┌────▼────┐      └───────┬───────┘             │
-    │Elastic  │              │                     │
-    │Search   │              │                     │
-    │(menus,  │     ┌────────▼─────────────────────▼───────────────┐
-    │cuisine, │     │            Kafka (Event Bus)                  │
-    │location)│     │  order-events, dasher-location, dispatch-    │
-    └─────────┘     │  events, tracking-events, payment-events     │
-                    └────────┬──────────┬──────────┬───────────────┘
-                             │          │          │
-                    ┌────────▼────┐ ┌───▼───────┐  │
-                    │ Dispatch /  │ │ Real-Time │  │
-                    │ Assignment  │ │ Tracking  │  │
-                    │ Service     │ │ Service   │  │
-                    │             │ │           │  │
-                    │ • Find      │ │ • Consume │  │
-                    │   nearby    │ │   dasher  │  │
-                    │   dashers   │ │   location│  │
-                    │ • Score:    │ │   from    │  │
-                    │   ETA +     │ │   Kafka   │  │
-                    │   load +    │ │ • Push to │  │
-                    │   rating    │ │   customer│  │
-                    │ • Batch:    │ │   via     │  │
-                    │   same-     │ │   WebSocket│ │
-                    │   restaurant│ │ • Store   │  │
-                    │   orders →  │ │   trail   │  │
-                    │   1 dasher  │ │   in      │  │
-                    │ • Proactive:│ │   Cassandra│ │
-                    │   dispatch  │ │           │  │
-                    │   when      │ └───────────┘  │
-                    │   prep_time │                 │
-                    │   ≈ travel  │                 │
-                    └─────────────┘                 │
-                                                    │
-                    ┌───────────────────────────────▼──────────┐
-                    │         DOWNSTREAM CONSUMERS             │
-                    │                                          │
-                    │  ┌──────────┐ ┌─────────┐ ┌───────────┐ │
-                    │  │ Payment  │ │ ETA     │ │ Notif     │ │
-                    │  │ Service  │ │ Service │ │ Service   │ │
-                    │  │          │ │         │ │           │ │
-                    │  │ Auth on  │ │ ML prep │ │ Push:     │ │
-                    │  │ place →  │ │ time +  │ │ "Order    │ │
-                    │  │ capture  │ │ route   │ │  confirmed│ │
-                    │  │ on       │ │ time +  │ │ ", "Dasher│ │
-                    │  │ delivery │ │ traffic │ │  arriving"│ │
-                    │  │          │ │ buffer  │ │ , receipt │ │
-                    │  │ Split:   │ │         │ │           │ │
-                    │  │ platform │ │         │ │ APNs/FCM  │ │
-                    │  │ + rest.  │ │         │ │ + SMS     │ │
-                    │  │ + dasher │ │         │ │           │ │
-                    │  └──────────┘ └─────────┘ └───────────┘ │
-                    └──────────────────────────────────────────┘
+![21-food-delivery HLD](/diagrams/21-food-delivery-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                     │
-│                                                                        │
-│  ┌──────────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐          │
-│  │ PostgreSQL   │  │  Redis   │  │Cassandra │  │  S3      │          │
-│  │              │  │          │  │          │  │          │          │
-│  │ • Orders     │  │ • Dasher │  │ • Delivery│ │ • Menu   │          │
-│  │ • Payments   │  │   geo    │  │   location│ │   images │          │
-│  │ • Restaurants│  │   (GEOADD│  │   trail   │ │ • Receipt│          │
-│  │ • Users      │  │   )      │  │   (per    │ │   PDFs   │          │
-│  │ • Addresses  │  │ • Cart   │  │   order,  │ │          │          │
-│  │              │  │ • Session│  │   TTL 30d)│ │          │          │
-│  │ ACID for     │  │ • ETA    │  │          │ │          │          │
-│  │ order state  │  │   cache  │  │ Write-    │ │          │          │
-│  │ transitions  │  │ • Surge  │  │ optimized │ │          │          │
-│  │              │  │   zones  │  │ time-     │ │          │          │
-│  │              │  │          │  │ series    │ │          │          │
-│  └──────────────┘  └──────────┘  └──────────┘  └──────────┘          │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Restaurant & Menu Service
+
+### Restaurant & Menu Service
 - **Menu hierarchy**: Restaurant → Menu Categories → Menu Items → Modifiers/Add-ons
 - **Dynamic menus**: Items can be available/unavailable based on time of day, stock
 - **Search**: Elasticsearch indexes restaurant name, cuisine type, menu items, tags
 - **Recommendation**: "Popular near you", "Based on your past orders"
 
-#### Order Service — The Core State Machine
+### Order Service — The Core State Machine
 
 ```
                 ┌──────────┐
@@ -198,7 +90,7 @@
 - **Idempotent transitions**: Each state change has a unique event_id → replay-safe
 - **Saga pattern**: Order placement involves multiple services (inventory, payment, restaurant, dasher). Use saga with compensating actions on failure
 
-#### Dispatch / Assignment Service — Complex Optimization
+### Dispatch / Assignment Service — Complex Optimization
 
 Unlike Uber (1 rider → 1 driver), food delivery has a **batching opportunity**: one dasher can pick up orders from the same restaurant or nearby restaurants.
 
@@ -217,7 +109,7 @@ Unlike Uber (1 rider → 1 driver), food delivery has a **batching opportunity**
 **Proactive dispatching**: Start finding a dasher BEFORE the food is ready → dasher arrives at restaurant just as food is ready (reduces total delivery time)
 - **ETA model**: `prep_time_estimate + travel_to_restaurant` → dispatch when `prep_time_remaining ≈ travel_to_restaurant`
 
-#### ETA Service
+### ETA Service
 - **Components of delivery ETA**:
   ```
   total_eta = prep_time + dasher_to_restaurant_time + restaurant_to_customer_time + buffer
@@ -227,19 +119,19 @@ Unlike Uber (1 rider → 1 driver), food delivery has a **batching opportunity**
 - **Travel time**: Routing engine (OSRM/Google Maps) with real-time traffic
 - **Buffer**: 5-minute padding for pickup logistics
 
-#### Payment Service
+### Payment Service
 - **Payment flow**: Authorization on order placement → Capture on delivery confirmation
 - **Split payment**: Customer pays → platform takes commission → restaurant gets food amount → dasher gets delivery fee + tip
 - **Refunds**: For missing items, late delivery, quality issues → automated rules + manual review
 
-#### Dasher Service (Location + Geospatial Index)
+### Dasher Service (Location + Geospatial Index)
 - **GPS ingestion**: Dasher app sends location every 4 seconds via WebSocket → Dasher Service updates the geospatial index
 - **Geospatial index**: Redis `GEOADD dashers:available {lng} {lat} {dasher_id}` for finding nearby dashers → `GEORADIUS` queries during dispatch
 - **Dasher state**: Redis hash `dasher:{id}` → `{status: available|picking_up|delivering, active_orders: [order_ids], lat, lng, last_updated}`
 - **Kafka publishing**: Every location update → Kafka `dasher-location` topic → consumed by Real-Time Tracking Service and Analytics
 - **Dasher availability management**: When dasher goes online/offline, update availability index. When dispatched, set status to `picking_up` → remove from available pool
 
-#### Real-Time Tracking Service
+### Real-Time Tracking Service
 - **Purpose**: Stream live dasher location to the customer who is waiting for their order
 - **How**: 
   1. Consume dasher location events from Kafka `dasher-location` topic
@@ -249,7 +141,7 @@ Unlike Uber (1 rider → 1 driver), food delivery has a **batching opportunity**
 - **Customer UX**: Map shows dasher's live position, estimated time of arrival, and distance
 - **Location trail storage**: Write dasher route to Cassandra `delivery_trail` table (partition key = order_id, clustering key = timestamp) — used for dispute resolution and analytics (TTL 30 days)
 
-#### Notification Service
+### Notification Service
 - Consumes order events from Kafka and triggers notifications to all parties:
   - **Customer**: "Order confirmed", "Restaurant is preparing your food", "Dasher is on the way", "Arriving in 2 minutes", "Delivered! Rate your experience"
   - **Restaurant**: "New order received" (with sound alert on tablet), "Dasher arriving for pickup"
@@ -259,7 +151,7 @@ Unlike Uber (1 rider → 1 driver), food delivery has a **batching opportunity**
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Search Restaurants
 ```http
@@ -306,7 +198,7 @@ WebSocket: /ws/v1/orders/{order_id}/track
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Orders (ACID required)
 
@@ -404,7 +296,7 @@ Topic: dispatch-requests    (matching assignments)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -427,7 +319,7 @@ If step 3 fails → execute compensations for steps 2, 1 (reverse order)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Dynamic Delivery Fees
 ```python
@@ -480,7 +372,7 @@ Real-time constraints:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Race Conditions in Dispatch
 

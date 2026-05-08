@@ -43,59 +43,27 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                         ┌──────────────┐
-                         │    User      │
-                         └──────┬───────┘
-                                │
-                         ┌──────▼───────┐
-                         │   DNS        │  ← GeoDNS / Anycast routing
-                         │   Resolver   │
-                         └──────┬───────┘
-                                │ (resolves to nearest PoP IP)
-                                │
-          ┌─────────────────────┼─────────────────────┐
-          │                     │                     │
-   ┌──────▼──────┐      ┌──────▼──────┐      ┌──────▼──────┐
-   │  PoP: NYC   │      │  PoP: LDN   │      │  PoP: TKY   │
-   │             │      │             │      │             │
-   │ ┌─────────┐ │      │ ┌─────────┐ │      │ ┌─────────┐ │
-   │ │  Edge   │ │      │ │  Edge   │ │      │ │  Edge   │ │
-   │ │ Servers │ │      │ │ Servers │ │      │ │ Servers │ │
-   │ │ (Cache) │ │      │ │ (Cache) │ │      │ │ (Cache) │ │
-   │ └─────────┘ │      │ └─────────┘ │      │ └─────────┘ │
-   └──────┬──────┘      └──────┬──────┘      └──────┬──────┘
-          │                     │                     │
-          └─────────────────────┼─────────────────────┘
-                                │ (cache miss)
-                         ┌──────▼───────┐
-                         │ Origin Shield│  ← Mid-tier cache (reduces origin load)
-                         │  (Regional)  │
-                         └──────┬───────┘
-                                │ (still a miss)
-                         ┌──────▼───────┐
-                         │   Origin     │  ← Customer's server or S3
-                         │   Server     │
-                         └──────────────┘
-```
+![17-cdn HLD](/diagrams/17-cdn-hld.svg)
 
-### Component Deep Dive
 
-#### DNS-Based Routing (GeoDNS)
+## 5. Component Deep Dives
+
+
+### DNS-Based Routing (GeoDNS)
 - **How**: User's DNS resolver sends query for `cdn.example.com`
 - CDN's authoritative DNS server looks up the resolver's IP location
 - Returns the IP address of the closest/fastest PoP
 - **Pros**: Simple, widely supported
 - **Cons**: DNS TTL caching means slow failover; resolver IP ≠ user IP (shared resolvers)
 
-#### Anycast Routing (Alternative/Complementary)
+### Anycast Routing (Alternative/Complementary)
 - **How**: Multiple PoPs announce the **same IP address** via BGP
 - Network routing (BGP) naturally sends packets to the closest PoP
 - **Pros**: Instant failover (BGP reconverges in seconds), immune to DNS TTL issues
 - **Cons**: No per-user control, relies on ISP routing tables
 - **Real-world**: Cloudflare uses Anycast; AWS CloudFront uses GeoDNS
 
-#### Edge Server (Cache Node)
+### Edge Server (Cache Node)
 - **Reverse proxy** (NGINX / custom): Handles TLS, request routing, caching
 - **Cache storage**: 
   - **Memory** (RAM): Hot content, 64 GB per server
@@ -105,13 +73,13 @@
 - **LRU eviction**: Least Recently Used items evicted when cache is full
 - **Consistent hashing**: Within a PoP, requests are routed to specific servers based on content hash → avoids duplicate caching of the same content across servers
 
-#### Origin Shield (Mid-Tier Cache)
+### Origin Shield (Mid-Tier Cache)
 - **Why**: Without it, 300 PoPs each cache-miss independently → origin gets hammered with 300 requests for the same content
 - **How**: Intermediate cache between PoPs and origin. All PoPs in a region route cache misses through the shield
 - **Benefit**: Origin sees 3-5 cache-miss requests instead of 300
 - **Placement**: 3-5 regional shields (US-East, US-West, Europe, Asia)
 
-#### Cache Key
+### Cache Key
 ```
 Default cache key:  scheme + host + path + query_string
   https://cdn.example.com/images/logo.png?v=2
@@ -123,7 +91,7 @@ Customizable:
   - Include device type (mobile vs desktop)
 ```
 
-#### Cache Control Headers
+### Cache Control Headers
 ```http
 Cache-Control: public, max-age=86400, s-maxage=604800
   public:    CDN can cache
@@ -139,7 +107,7 @@ Vary: Accept-Encoding
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Cache Purge
 ```http
@@ -181,7 +149,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Edge Server Cache Entry
 
@@ -225,7 +193,7 @@ Kafka Topic: cache-purge
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -244,7 +212,7 @@ When a popular cached item expires, hundreds of concurrent requests trigger simu
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Push vs Pull CDN
 
@@ -281,7 +249,7 @@ When a popular cached item expires, hundreds of concurrent requests trigger simu
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Detailed Cache Miss Flow (Edge → Shield → Origin)
 

@@ -46,68 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Mobile App  │    │  Kiosk       │    │  RFID Card   │
-│  (User)      │    │  (Station)   │    │  Tap         │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
-       │                    │                    │
-       └────────────────────┼────────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │  API Gateway │
-                     └──────┬───────┘
-                            │
-        ┌───────────────────┼───────────────────┐
-        │                   │                    │
- ┌──────▼──────┐    ┌──────▼──────┐    ┌────────▼────────┐
- │  Trip       │    │  Station    │    │  User/Member     │
- │  Service    │    │  Service    │    │  Service         │
- │  (Rent,     │    │  (Avail-    │    │  (Auth, billing, │
- │  Return,    │    │  ability,   │    │   membership)    │
- │  Pricing)   │    │  Status)    │    │                  │
- └──────┬──────┘    └──────┬──────┘    └─────────────────┘
-        │                   │
- ┌──────▼──────┐    ┌──────▼──────┐
- │  Bike       │    │  Dock       │
- │  Service    │    │  Controller │ ← Communication with physical docks
- │  (Lock/     │    │  Service    │   (unlock command, dock sensor)
- │  Unlock,    │    │             │
- │  GPS, E-    │    │             │
- │  bike)      │    │             │
- └──────┬──────┘    └──────┬──────┘
-        │                   │
-        └───────────┬───────┘
-                    │
-             ┌──────▼───────┐
-             │    Kafka     │
-             │  (Trip events│
-             │   station    │
-             │   changes)   │
-             └──────┬───────┘
-                    │
-     ┌──────────────┼──────────────┐
-     │              │              │
-┌────▼────┐  ┌─────▼─────┐  ┌────▼──────┐
-│Rebalance│  │ Billing   │  │ Analytics │
-│ Service │  │ Service   │  │ (Click-   │
-│ (Fleet  │  │ (Charge   │  │  House)   │
-│  ops)   │  │  user)    │  │           │
-└─────────┘  └───────────┘  └───────────┘
+![58-bike-sharing-system HLD](/diagrams/58-bike-sharing-system-hld.svg)
 
-Data Stores:
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│  PostgreSQL  │  │    Redis     │  │  ClickHouse  │
-│ (Trips, Users│  │ (Station     │  │ (Analytics,  │
-│  Bikes, Stn) │  │  avail.,     │  │  demand      │
-│              │  │  bike locks, │  │  forecasting)│
-│              │  │  reservations│  │              │
-└──────────────┘  └──────────────┘  └──────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Bike Checkout (Rent) Flow — The Critical Path
+
+### Bike Checkout (Rent) Flow — The Critical Path
 
 ```
 User taps "Unlock Bike" at Station 42, Dock 7:
@@ -161,7 +106,7 @@ Step 5: Update station availability
 Total latency: 2-3 seconds (auth + lock + IoT unlock + DB write)
 ```
 
-#### Bike Return (Dock) Flow
+### Bike Return (Dock) Flow
 
 ```
 User docks bike at Station 55, Dock 12:
@@ -204,7 +149,7 @@ Step 6: (E-bikes) Start charging
   Report battery level to Bike Service
 ```
 
-#### Pricing Engine
+### Pricing Engine
 
 ```
 Pricing tiers:
@@ -253,7 +198,7 @@ Surge pricing (optional):
   "Bike angels" program: reward users who return bikes to empty stations
 ```
 
-#### Station Rebalancing — The Operational Challenge
+### Station Rebalancing — The Operational Challenge
 
 ```
 Problem: Commuters ride from residential areas to business districts in the morning.
@@ -299,7 +244,7 @@ Rebalancing Service:
     Push plan to Operations Dashboard
 ```
 
-#### Handling Full / Empty Stations — "Station Full" Problem
+### Handling Full / Empty Stations — "Station Full" Problem
 
 ```
 User arrives at destination station: ALL DOCKS FULL. Can't return bike!
@@ -327,7 +272,7 @@ Similar for empty stations:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Rent a Bike
 ```http
@@ -413,7 +358,7 @@ WS: wss://bikeshare.example.com/ws/stations/{station_id}
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Core Entities
 
@@ -562,7 +507,7 @@ ORDER BY (start_station, started_at);
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -620,7 +565,7 @@ Risk: If both PostgreSQL and Redis lose data:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Reservation System: Should You Allow Reservations?
 

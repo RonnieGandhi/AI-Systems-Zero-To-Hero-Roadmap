@@ -47,50 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐
-│  Video       │    │  Image       │
-│  Upload      │    │  Upload      │
-│  Service     │    │  Service     │
-└──────┬───────┘    └──────┬───────┘
-       │                    │
-       └─────────┬──────────┘
-                 │
-          ┌──────▼───────┐
-          │    Kafka     │
-          │ (thumbnail   │
-          │  requests)   │
-          └──────┬───────┘
-                 │
-    ┌────────────┼────────────┐
-    │            │            │
-┌───▼────┐  ┌───▼────┐  ┌───▼────┐
-│ Video  │  │ Image  │  │ Doc    │
-│ Thumb  │  │ Thumb  │  │ Thumb  │
-│ Worker │  │ Worker │  │ Worker │
-│        │  │        │  │ (PDF,  │
-│ FFmpeg │  │ libvips│  │ PPTX)  │
-│ + ML   │  │        │  │        │
-└───┬────┘  └───┬────┘  └───┬────┘
-    │            │            │
-    └────────────┼────────────┘
-                 │
-          ┌──────▼───────┐
-          │   S3         │
-          │  /thumbnails │
-          └──────┬───────┘
-                 │
-          ┌──────▼───────┐    ┌──────────────┐
-          │  Metadata    │    │     CDN      │
-          │  DB (MySQL)  │    │  (serve      │
-          │  + Redis     │    │   thumbnails │
-          │              │    │   at edge)   │
-          └──────────────┘    └──────────────┘
-```
+![62-thumbnail-generation-service HLD](/diagrams/62-thumbnail-generation-service-hld.svg)
 
-### Component Deep Dive
 
-#### Video Thumbnail Selection — Finding the "Best" Frame
+## 5. Component Deep Dives
+
+
+### Video Thumbnail Selection — Finding the "Best" Frame
 
 ```
 Problem: A 10-minute video has 18,000 frames (at 30fps). Which ONE becomes the thumbnail?
@@ -151,7 +114,7 @@ FFmpeg for candidate extraction:
   ffmpeg -i input.mp4 -vf "select='gt(scene,0.4)'" -vsync vfn candidates/scene_%04d.jpg
 ```
 
-#### Sprite Sheet Generation — Video Seek Preview
+### Sprite Sheet Generation — Video Seek Preview
 
 ```
 When user hovers over video timeline → show thumbnail of that moment
@@ -195,7 +158,7 @@ FFmpeg command:
   montage frames/f_*.jpg -tile 10x -geometry 160x90+0+0 sprite.jpg
 ```
 
-#### Animated Thumbnail (Hover Preview) — YouTube-Style
+### Animated Thumbnail (Hover Preview) — YouTube-Style
 
 ```
 User hovers over video thumbnail → shows 6-second animated preview
@@ -234,7 +197,7 @@ Bandwidth consideration:
   - Quality tiers: 180p for mobile, 320p for desktop
 ```
 
-#### A/B Testing Thumbnails — Measuring CTR
+### A/B Testing Thumbnails — Measuring CTR
 
 ```
 YouTube's thumbnail A/B testing system:
@@ -278,7 +241,7 @@ Storage:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Generate Thumbnails for Video
 ```http
@@ -348,7 +311,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Thumbnail Metadata
 
@@ -435,7 +398,7 @@ TTL: 3600
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -472,7 +435,7 @@ Solution: Content-addressable URLs
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### FFmpeg Seek: Input Seeking vs Output Seeking
 

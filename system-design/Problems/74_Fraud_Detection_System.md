@@ -43,87 +43,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    REAL-TIME SCORING PATH (< 100 ms)                   │
-│                                                                        │
-│  Transaction ──> API Gateway ──> Fraud Scoring Service                  │
-│                                       |                                │
-│           ┌───────────────────────────┼───────────────────────────┐    │
-│           |                           |                           |    │
-│    ┌──────v──────┐            ┌───────v───────┐           ┌───────v──┐ │
-│    | Feature     |            | Rule Engine   |           | ML Model | │
-│    | Service     |            | (in-memory,   |           | Service  | │
-│    | (compute    |            |  configurable |           | (in-proc | │
-│    |  200 feat-  |            |  JSON rules)  |           |  XGBoost | │
-│    |  ures in    |            |               |           |  ┼ Auto- | │
-│    |  < 30 ms)   |            | - impossible  |           |  encoder)| │
-│    └──────┬──────┘            |   travel      |           └───────┬──┘ │
-│           |                   | - velocity    |                   |    │
-│    ┌──────v──────┐            |   breach      |                   |    │
-│    | Redis       |            | - amount      |                   |    │
-│    | (real-time  |            |   threshold   |                   |    │
-│    |  features:  |            └───────┬───────┘                   |    │
-│    |  velocity,  |                    |                           |    │
-│    |  device     |            ┌───────v───────────────────────────v──┐ │
-│    |  history,   |            | Decision Aggregator                  | │
-│    |  geo)       |            | final = 0.5*xgb ┼ 0.3*ae ┼ 0.2*rules| │
-│    |             |            |                                      | │
-│    | ClickHouse  |            | < 0.3: ALLOW   0.3-0.7: REVIEW      | │
-│    | (historical |            | > 0.7: BLOCK                        | │
-│    |  features:  |            └──────┬──────┬──────┬─────────┼───────┘ │
-│    |  30d avg,   |                   |      |      |                  │
-│    |  patterns)  |                   |      |      |                  │
-│    └─────────────┘                   v      v      v                  │
-│                               ALLOW  REVIEW  BLOCK                    │
-└────────────────────────────────────|──────|──────|─────────────────────┘
-                                     |      |      |
-┌────────────────────────────────────|──────|──────|─────────────────────┐
-│                          ASYNC LAYER      |      |                    │
-│                                     |     |      |                    │
-│                              ┌──────v─────v──────v──────┐             │
-│                              |         Kafka            |             │
-│                              | (fraud-scoring-events)   |             │
-│                              └──────┬──────┬──────┬─────┘             │
-│                                     |      |      |                   │
-│                 ┌───────────────────┘      |      └────────┐          │
-│                 |                          |               |          │
-│          ┌──────v──────┐           ┌──────v──────┐  ┌──────v──────┐   │
-│          | Case Mgmt   |           | Feature     |  | Analytics   |   │
-│          | Service     |           | Updater     |  | (ClickHouse |   │
-│          | (analyst    |           | (Flink:     |  |  model perf,|   │
-│          |  dashboard, |           |  update     |  |  precision/ |   │
-│          |  review     |           |  real-time  |  |  recall per |   │
-│          |  queue,     |           |  features   |  |  category)  |   │
-│          |  decisions) |           |  in Redis)  |  └─────────────┘   │
-│          └──────┬──────┘           └─────────────┘                    │
-│                 |                                                      │
-│          ┌──────v──────┐           ┌────────────────────┐             │
-│          | Feedback    |           | Model Training     |             │
-│          | Pipeline    |──────────>| Pipeline (weekly)  |             │
-│          | (analyst    |           | - Spark feature    |             │
-│          |  decisions  |           |   engineering      |             │
-│          |  -> labeled |           | - XGBoost retrain  |             │
-│          |  training   |           | - A/B test new vs  |             │
-│          |  data)      |           |   old model        |             │
-│          └─────────────┘           | - Auto-deploy if   |             │
-│                                    |   metrics improve  |             │
-│                                    └────────────────────┘             │
-│                                                                       │
-│  DATA STORES:                                                         │
-│  ┌──────────┐ ┌────────┐ ┌───────┐ ┌───────────┐ ┌────────┐          │
-│  |PostgreSQL| | Redis  | | Kafka | | ClickHouse| | S3     |          │
-│  |(rules,   | |(real-  | |(all   | |(historical| |(model  |          │
-│  | cases,   | | time   | |events)| | events,   | | artif- |          │
-│  | decisions| | feat-  | |       | | features) | | acts)  |          │
-│  | feedback)| | ures)  | |       | |           | |        |          │
-│  └──────────┘ └────────┘ └───────┘ └───────────┘ └────────┘          │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![74-fraud-detection-system HLD](/diagrams/74-fraud-detection-system-hld.svg)
 
-### Component Deep Dive
 
-#### Feature Computation — Real-Time + Historical
+## 5. Component Deep Dives
+
+
+### Feature Computation — Real-Time + Historical
 
 ```
 200 features per transaction, computed in < 30 ms:
@@ -158,7 +84,7 @@ Feature store architecture:
   Scoring time: Feature Service reads from Redis -> constructs 200-dim feature vector
 ```
 
-#### ML Model Architecture
+### ML Model Architecture
 
 ```
 Ensemble of multiple models:
@@ -194,7 +120,7 @@ Model serving:
   XGBoost inference: < 1 ms. Autoencoder: < 5 ms. Total: < 10 ms.
 ```
 
-#### Rule Engine — Fast, Configurable
+### Rule Engine — Fast, Configurable
 
 ```
 Rules run IN ADDITION to ML model. Rules catch known patterns immediately.
@@ -229,7 +155,7 @@ Rules override ML when action = "block" (safety net for known fraud patterns)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/fraud/score
@@ -258,7 +184,7 @@ POST /api/v1/fraud/feedback  (analyst decision)
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Real-Time Features
 ```
@@ -298,7 +224,7 @@ CREATE TABLE fraud_events (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -310,7 +236,7 @@ CREATE TABLE fraud_events (
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Fail-Open vs Fail-Close
 
@@ -349,7 +275,7 @@ Together: Rules catch known fraud immediately. ML catches new fraud patterns.
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Feature Freshness & Staleness Handling
 

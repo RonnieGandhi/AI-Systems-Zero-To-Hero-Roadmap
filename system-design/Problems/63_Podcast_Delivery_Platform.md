@@ -51,63 +51,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐
-│  Podcast     │    │  Listener    │
-│  Creator     │    │  App         │
-│  Dashboard   │    │              │
-└──────┬───────┘    └──────┬───────┘
-       │                    │
-┌──────▼───────┐    ┌──────▼───────┐
-│  Creator     │    │   CDN        │ ← Audio served from edge
-│  Service     │    │  (CloudFront │
-│  (Upload,    │    │   / Akamai)  │
-│   Manage)    │    └──────┬───────┘
-└──────┬───────┘           │ (cache miss)
-       │            ┌──────▼───────┐
-       │            │  Audio       │
-       │            │  Origin      │
-       │            │  (S3)        │
-       │            └──────────────┘
-       │
-┌──────▼─────────────────────────────────────────┐
-│                Core Services                    │
-│                                                 │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────┐ │
-│  │ Catalog  │  │ Feed     │  │ Subscription │ │
-│  │ Service  │  │ Service  │  │ Service      │ │
-│  │ (Shows,  │  │ (RSS     │  │ (User subs,  │ │
-│  │ Episodes)│  │  gen +   │  │  new episode │ │
-│  │          │  │  serve)  │  │  delivery)   │ │
-│  └──────────┘  └──────────┘  └──────────────┘ │
-│                                                 │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────┐ │
-│  │ Playback │  │ Search   │  │ Analytics    │ │
-│  │ Sync     │  │ Service  │  │ Service      │ │
-│  │ Service  │  │ (Elastic │  │ (ClickHouse) │ │
-│  │ (position│  │  search) │  │              │ │
-│  │  sync)   │  │          │  │              │ │
-│  └──────────┘  └──────────┘  └──────────────┘ │
-│                                                 │
-│  ┌──────────────────────────────────────────┐  │
-│  │  Ad Insertion Service (VAST/VMAP)        │  │
-│  │  Dynamic ad stitching per listener       │  │
-│  └──────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────┘
+![63-podcast-delivery-platform HLD](/diagrams/63-podcast-delivery-platform-hld.svg)
 
-Data Stores:
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│  PostgreSQL  │  │    Redis     │  │ Elasticsearch│  │  ClickHouse  │
-│ (Shows, Eps, │  │ (Playback   │  │ (Search)     │  │ (Analytics)  │
-│  Users, Subs)│  │  state,     │  │              │  │              │
-│              │  │  feed cache, │  │              │  │              │
-│              │  │  charts)    │  │              │  │              │
-└──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Audio Processing Pipeline
+
+### Audio Processing Pipeline
 
 ```
 Creator uploads raw audio file (WAV, FLAC, MP3, M4A, OGG):
@@ -167,7 +117,7 @@ Step 6: Speech-to-Text Transcription
   Optimization: Only transcribe for shows with > 100 subscribers (covers 90% of listeners)
 ```
 
-#### RSS Feed Service — The Core Distribution Mechanism
+### RSS Feed Service — The Core Distribution Mechanism
 
 ```
 Podcasts are distributed via RSS. Every podcast app (Apple Podcasts, Spotify,
@@ -213,7 +163,7 @@ RSS feed URL:
   Stable URL — never changes (aggregators subscribe to this URL permanently)
 ```
 
-#### Playback Sync — Resume Across Devices
+### Playback Sync — Resume Across Devices
 
 ```
 User listens on phone during commute → switches to laptop at desk → resumes from same point
@@ -248,7 +198,7 @@ Queue state:
   Sync on app open → update queue from server
 ```
 
-#### Dynamic Ad Insertion (DAI) — The Revenue Engine
+### Dynamic Ad Insertion (DAI) — The Revenue Engine
 
 ```
 Instead of baking ads into audio (static), insert ads at playback time (dynamic):
@@ -304,7 +254,7 @@ Ad Tracking:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Upload Episode
 ```http
@@ -388,7 +338,7 @@ Content-Type: application/rss+xml
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Core Data
 
@@ -532,7 +482,7 @@ ORDER BY (show_id, episode_id, timestamp);
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -614,7 +564,7 @@ Implementation:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Audio Codec Choice: MP3 vs AAC vs Opus
 

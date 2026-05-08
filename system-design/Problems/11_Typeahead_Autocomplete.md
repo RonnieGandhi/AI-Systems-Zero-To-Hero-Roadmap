@@ -41,61 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │  ← Debounce: only send request after 100ms of no typing
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│    CDN       │  ← Cache popular prefixes at edge
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │
-└──────┬───────┘
-       │
-┌──────▼───────────────┐
-│  Autocomplete        │
-│  Service             │  ← In-memory Trie lookup
-│  (Stateless Servers) │
-└──────┬───────────────┘
-       │
-┌──────▼──────┐
-│  Trie       │  ← Pre-built, periodically refreshed
-│  (In-Memory)│
-└─────────────┘
+![11-typeahead-autocomplete HLD](/diagrams/11-typeahead-autocomplete-hld.svg)
 
-════════════════════ Offline Data Pipeline ════════════════════
 
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Search Logs │     │   Kafka      │     │  Flink /     │
-│  (raw query  │────▶│ (search-     │────▶│  Spark       │
-│   events)    │     │  events)     │     │ (Aggregate)  │
-└──────────────┘     └──────────────┘     └──────┬───────┘
-                                                  │
-                                          ┌───────▼───────┐
-                                          │  Aggregated   │
-                                          │  Query DB     │
-                                          │ (query→count) │
-                                          └───────┬───────┘
-                                                  │
-                                          ┌───────▼───────┐
-                                          │  Trie Builder │
-                                          │  (Offline)    │
-                                          └───────┬───────┘
-                                                  │
-                                          ┌───────▼───────┐
-                                          │  Trie Blob    │
-                                          │  (S3 / HDFS)  │  ← Serialized trie
-                                          └───────────────┘
-                                                  │
-                                         (pulled by autocomplete
-                                          servers on refresh)
-```
+## 5. Component Deep Dives
 
-### Component Deep Dive
 
-#### Trie Data Structure — The Core Algorithm
+### Trie Data Structure — The Core Algorithm
 
 **Standard Trie**:
 ```
@@ -133,7 +85,7 @@ Node 'sys':
 - Serialize trie as a flat byte array for compact storage and fast loading
 - Use memory-mapped files for instant startup
 
-#### Offline Data Pipeline
+### Offline Data Pipeline
 - **Search Logs**: Every search query logged with timestamp, user_id (anonymized), location
 - **Kafka**: Buffers search events
 - **Flink/Spark Aggregation**:
@@ -149,27 +101,27 @@ Node 'sys':
   4. Serialize to binary blob → upload to S3
   5. **Frequency**: Rebuild every 15 minutes (trending) or hourly (stable)
 
-#### Autocomplete Service
+### Autocomplete Service
 - **Stateless**: Each server loads the trie blob into memory on startup
 - **Trie refresh**: New trie blob published to S3 → servers poll every N minutes → atomically swap old trie with new trie (double-buffering)
 - **Lookup**: `trie.search(prefix)` → returns pre-cached top 10 suggestions in O(prefix_length)
 - **Scaling**: Horizontally scale by adding servers (each holds a full copy of the trie)
   - For very large tries: shard by first character(s) of the query
 
-#### CDN Caching
+### CDN Caching
 - Popular prefixes ("how to", "what is", "why") are cached at CDN edge
 - TTL: 1 hour (popularity is relatively stable for common prefixes)
 - Cache key: `autocomplete:{prefix}`
 - **Impact**: 30-50% of autocomplete requests served from CDN
 
-#### Client-Side Optimizations
+### Client-Side Optimizations
 - **Debouncing**: Only send request after 100-200 ms of no typing (reduces 70% of requests)
 - **Local cache**: Cache previous responses. "syst" → "syste" → reuse results from "syst" client-side
 - **Prefetch**: After showing suggestions for "sys", prefetch "syst", "sysa", etc. in background
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Autocomplete
 ```http
@@ -199,7 +151,7 @@ POST /api/v1/search-log (internal)
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### In-Memory Trie Node
 
@@ -250,7 +202,7 @@ Strings: [ offset → query_string ]
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -269,7 +221,7 @@ Strings: [ offset → query_string ]
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Handling Trending / Breaking News
 - Standard trie rebuild (hourly) is too slow for breaking news
@@ -305,7 +257,7 @@ Strings: [ offset → query_string ]
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Flink Streaming Aggregation for Trending Detection
 

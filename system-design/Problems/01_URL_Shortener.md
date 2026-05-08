@@ -48,7 +48,7 @@
 
 ## 4. High-Level Design (HLD)
 
-![URL Shortener HLD](/diagrams/url-shortener-hld.svg)
+![01-url-shortener HLD](/diagrams/01-url-shortener-hld.svg)
 
 ---
 

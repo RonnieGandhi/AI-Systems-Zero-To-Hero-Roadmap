@@ -39,75 +39,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    TOKEN VALIDATION (HOT PATH)                         │
-│                                                                        │
-│  Every API Call:                                                       │
-│  Client ──> API Gateway ──> JWT Validation (stateless, < 1ms)          │
-│                |               |                                       │
-│                |    ┌──────────v───────────┐                           │
-│                |    | JWKS Cache           |                           │
-│                |    | (public keys for     |                           │
-│                |    |  signature verify)   |                           │
-│                |    | Refreshed every 1h   |                           │
-│                |    └──────────┬───────────┘                           │
-│                |               |                                       │
-│                |    ┌──────────v───────────┐                           │
-│                |    | Redis (optional      |                           │
-│                |    |  revocation check:   |                           │
-│                |    |  revoked_token:{jti})|                           │
-│                |    └──────────────────────┘                           │
-│                |                                                       │
-│                v (if valid)                                             │
-│         Downstream Service (with user_id, roles from JWT)              │
-└────────────────────────────────────────────────────────────────────────┘
+![75-auth-system-oauth-sso HLD](/diagrams/75-auth-system-oauth-sso-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                   AUTH SERVICE (LOGIN/SIGNUP PATH)                      │
-│                                                                        │
-│  Client ──> API Gateway ──> Auth Service                                │
-│                                  |                                     │
-│        ┌─────────────────────────┼───────────────────────────┐         │
-│        |            |            |            |              |         │
-│  ┌─────v─────┐ ┌───v──────┐ ┌───v──────┐ ┌───v──────┐ ┌────v──────┐  │
-│  | User      | | Token    | | MFA      | | Social   | | Session   |  │
-│  | Service   | | Service  | | Service  | | Login    | | Manager   |  │
-│  |           | |          | |          | | Service  | |           |  │
-│  | - register| | - issue  | | - TOTP   | |          | | - track   |  │
-│  | - login   | |   JWT    | |   verify | | - Google | |   active  |  │
-│  | - password| | - refresh| | - SMS OTP| | - GitHub | |   sessions|  │
-│  |   reset   | |   tokens | | - WebAuthn| | - Apple | | - device  |  │
-│  | - profile | | - revoke | |   /passkey| | - SAML  | |   tracking|  │
-│  |   mgmt    | |          | |          | |   IdPs   | | - revoke  |  │
-│  └─────┬─────┘ └───┼──────┘ └───┼──────┘ └───┼──────┘ └────┼──────┘  │
-│        |            |            |            |              |         │
-│  ┌─────v─────────────────────────────────────────────────────────┘    │
-│  |                    PostgreSQL                                  |    │
-│  | users, refresh_tokens, user_roles, role_permissions,           |    │
-│  | oauth_clients, social_accounts, sessions, login_audit_log      |    │
-│  └────────────────────────────────────────────────────────────────┘   │
-│                                                                        │
-│  ┌─────v───────────┘     ┌───────────────┘     ┌───────────────────┘   │
-│  |    Redis         |     | Kafka          |     | Threat Detection |   │
-│  | - sessions       |     | (auth-events)  |     | Service          |   │
-│  | - revoked tokens |     |                |     | - credential     |   │
-│  | - login attempts |     └───────┬────────┘     |   stuffing detect|   │
-│  | - auth codes     |             |              | - impossible     |   │
-│  | - permissions    |     ┌───────v────────┐     |   travel (geo)   |   │
-│  |   cache          |     | Audit Log      |     | - brute force    |   │
-│  └──────────────────┘     | Service        |     |   detection      |   │
-│                           | (ClickHouse —  |     | - compromised    |   │
-│                           |  login history,|     |   credential     |   │
-│                           |  geo analysis, |     |   check (HIBP)   |   │
-│                           |  anomalies)    |     └───────────────────┘  │
-│                           └────────────────┘                           │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### OAuth 2.0 Authorization Code Flow with PKCE
+
+### OAuth 2.0 Authorization Code Flow with PKCE
 
 ```
 For web/mobile apps authenticating users:
@@ -143,7 +81,7 @@ Without PKCE: intercepted code can be exchanged for tokens.
 With PKCE: code exchange requires code_verifier that only original client has.
 ```
 
-#### JWT Token Structure and Validation
+### JWT Token Structure and Validation
 
 ```
 Access token (JWT):
@@ -185,7 +123,7 @@ Token revocation challenge:
      On revocation: increment DB version.
 ```
 
-#### RBAC — Role-Based Access Control
+### RBAC — Role-Based Access Control
 
 ```
 Hierarchy:
@@ -216,7 +154,7 @@ Storage:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/auth/register
@@ -246,7 +184,7 @@ GET /api/v1/auth/sessions
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL
 
@@ -297,7 +235,7 @@ auth_code:{code}             -> Hash { client_id, user_id, scope, code_challenge
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -310,7 +248,7 @@ auth_code:{code}             -> Hash { client_id, user_id, scope, code_challenge
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Password Storage: Why Argon2id
 

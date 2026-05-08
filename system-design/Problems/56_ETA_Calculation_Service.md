@@ -44,52 +44,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Rider App   │    │ Matching Svc │    │ Delivery Svc │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
-       │                    │                    │
-       └────────────────────┼────────────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │  ETA Service │ ← Unified API
-                     │  (API layer) │
-                     └──────┬───────┘
-                            │
-              ┌─────────────┼─────────────┐
-              │             │             │
-       ┌──────▼──────┐ ┌───▼───────┐ ┌───▼──────────┐
-       │  Route      │ │ Traffic   │ │ ML ETA       │
-       │  Engine     │ │ Service   │ │ Prediction   │
-       │  (OSRM/     │ │ (Live     │ │ Model        │
-       │   Valhalla) │ │  segment  │ │ (Correction  │
-       │             │ │  speeds)  │ │  layer)      │
-       └──────┬──────┘ └───┬───────┘ └───┬──────────┘
-              │             │             │
-       ┌──────▼──────┐ ┌───▼───────┐ ┌───▼──────────┐
-       │  Road Graph │ │ Redis     │ │ Feature      │
-       │  (In-memory │ │ (Live     │ │ Store        │
-       │   CH graph) │ │  traffic  │ │ (Redis/      │
-       │             │ │  per seg) │ │  ClickHouse) │
-       └─────────────┘ └───┬───────┘ └──────────────┘
-                            │
-                     ┌──────▼───────┐
-                     │   Kafka      │
-                     │ (GPS traces, │
-                     │  traffic     │
-                     │  aggregation)│
-                     └──────┬───────┘
-                            │
-                     ┌──────▼───────┐
-                     │  Traffic     │
-                     │  Aggregation │
-                     │  (Flink)     │
-                     └──────────────┘
-```
+![56-eta-calculation-service HLD](/diagrams/56-eta-calculation-service-hld.svg)
 
-### Component Deep Dive
 
-#### ETA Calculation Pipeline — Three-Layer Architecture
+## 5. Component Deep Dives
+
+
+### ETA Calculation Pipeline — Three-Layer Architecture
 
 ```
 Layer 1: Route Engine ETA (physics-based)
@@ -149,7 +110,7 @@ Layer 3: ML Correction Model ⭐ (the secret sauce)
   Result: "ML-corrected ETA = 32 minutes" (route engine was optimistic by 15%)
 ```
 
-#### Traffic Aggregation — Converting GPS Traces to Segment Speeds
+### Traffic Aggregation — Converting GPS Traces to Segment Speeds
 
 ```
 Pipeline:
@@ -194,7 +155,7 @@ Problem: Sparse coverage
   Updated weekly via Spark batch job processing all GPS traces
 ```
 
-#### Batch ETA — Matching System Integration
+### Batch ETA — Matching System Integration
 
 ```
 The matching system (ride-hailing) needs ETAs for 20 candidate drivers to 1 rider.
@@ -232,7 +193,7 @@ Batch optimization:
    cell_eta = haversine_distance(cell_A, cell_B) / avg_speed_in_path_cells
 ```
 
-#### Live ETA Updates During Navigation
+### Live ETA Updates During Navigation
 
 ```
 User is in a ride. ETA was 32 minutes. 15 minutes in, how to update?
@@ -264,7 +225,7 @@ Update calculation:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Single ETA
 ```http
@@ -338,7 +299,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Live Traffic + ETA Cache
 
@@ -419,7 +380,7 @@ Feature Store (Redis):
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -485,7 +446,7 @@ Solution: Time-dependent routing
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Haversine Distance vs Road Distance vs Routing ETA
 

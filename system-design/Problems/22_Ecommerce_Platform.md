@@ -47,102 +47,24 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │
-│ (Web/Mobile) │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│    CDN       │  ← Product images, static assets, cached pages
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth, rate limiting, routing
-└──────┬───────┘
-       │
-       ├───────────┬───────────┬───────────┬───────────┬──────────┐
-       │           │           │           │           │          │
-┌──────▼──┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐ ┌────▼───┐ ┌───▼──────┐
-│Product  │ │ Search   │ │ Cart   │ │ User   │ │Recommend│ │Notif     │
-│Catalog  │ │ Service  │ │ Service│ │Service │ │ation   │ │Service   │
-│Service  │ │          │ │        │ │        │ │Service │ │(email,   │
-│         │ │          │ │        │ │        │ │(collab │ │ push,    │
-│         │ │          │ │        │ │        │ │filter, │ │ SMS)     │
-│         │ │          │ │        │ │        │ │content)│ │          │
-└────┬────┘ └────┬─────┘ └───┬────┘ └────┬───┘ └───┬────┘ └──────────┘
-     │           │           │           │         │
-┌────▼────┐ ┌────▼────┐ ┌───▼───┐  ┌────▼────┐ ┌──▼──────┐
-│MongoDB/ │ │Elastic  │ │ Redis │  │PostgreSQL│ │ ML      │
-│DynamoDB │ │Search   │ │(cart  │  │(Users,   │ │Pipeline │
-│(Catalog)│ │(full-   │ │ data, │  │ Addresses│ │(Spark)  │
-│         │ │text +   │ │ TTL   │  │ Prefs)   │ │         │
-│         │ │facets)  │ │ 30d)  │  └──────────┘ └─────────┘
-└─────────┘ └─────────┘ └───────┘
+![22-ecommerce-platform HLD](/diagrams/22-ecommerce-platform-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────┐
-│              CHECKOUT / ORDER FLOW (Saga Orchestrator)             │
-│                                                                    │
-│  Client places order → Order Service (orchestrator)                │
-│                              │                                     │
-│     Step 1                   │              Step 2                  │
-│  ┌──────────────────┐        │        ┌──────────────────┐         │
-│  │ Inventory Service│◄───────┼───────▶│ Payment Service  │         │
-│  │ (reserve stock:  │        │        │ (authorize charge│         │
-│  │  SELECT...FOR    │        │        │  via PSP:        │         │
-│  │  UPDATE, atomic  │        │        │  Stripe/Adyen)   │         │
-│  │  decrement)      │        │        │                  │         │
-│  │  Compensate:     │        │        │  Compensate:     │         │
-│  │   release stock  │        │        │   void auth      │         │
-│  └────────┬─────────┘        │        └────────┬─────────┘         │
-│           │                  │                 │                    │
-│           │            ┌─────▼─────┐           │                   │
-│           │            │ Order     │           │                   │
-│           └───────────▶│ Service   │◄──────────┘                   │
-│                        │ (PostgreSQL│                               │
-│                        │  orders,   │     Step 3                    │
-│                        │  state     │  ┌──────────────────┐        │
-│                        │  machine)  │─▶│ Notification     │        │
-│                        └─────┬──────┘  │ (order confirm,  │        │
-│                              │         │  shipping update) │        │
-│                              ▼         └──────────────────┘        │
-│                        ┌────────────┐                              │
-│                        │ Inventory  │                              │
-│                        │ (confirm:  │                              │
-│                        │  reserved→ │                              │
-│                        │  committed)│                              │
-│                        └────────────┘                              │
-└────────────────────────────────────────────────────────────────────┘
 
-┌────────────────────────────────────────────────────────────────────┐
-│                  ASYNC EVENT PIPELINE                               │
-│                                                                    │
-│  ┌──────────┐     ┌──────────────┐     ┌──────────────┐           │
-│  │  Kafka   │────▶│ Consumers:   │────▶│ Downstream:  │           │
-│  │(order-   │     │ • ES indexer │     │ • ClickHouse │           │
-│  │ events,  │     │ • Analytics  │     │   (analytics)│           │
-│  │ product- │     │ • Recommend  │     │ • Data Lake  │           │
-│  │ events,  │     │   pipeline   │     │   (S3)       │           │
-│  │ inventory│     │ • Fraud check│     │              │           │
-│  │ -events) │     │ • Notify     │     │              │           │
-│  └──────────┘     └──────────────┘     └──────────────┘           │
-└────────────────────────────────────────────────────────────────────┘
-```
+## 5. Component Deep Dives
 
-### Component Deep Dive
 
-#### Product Catalog Service
+### Product Catalog Service
 - **Why MongoDB/DynamoDB**: Products have highly variable schemas (clothing has size/color; electronics has specs; books have ISBN). Document DB handles schema flexibility well
 - **Caching**: Hot products in Redis (product pages accessed 1000s of times per minute)
 - **Product data**: title, description, images (CDN URLs), price, seller, attributes, category tree
 
-#### Search Service (Elasticsearch)
+### Search Service (Elasticsearch)
 - **Index**: Product title, description, brand, category, tags
 - **Filters** (aggregations): category facets, price range, rating, availability, brand, seller
 - **Ranking**: BM25 text relevance × sales velocity × rating × sponsored boost
 - **Autocomplete**: Prefix matching on product names and brands
 
-#### Cart Service
+### Cart Service
 - **Logged-in users**: Cart stored in **Redis** (fast, persistent with AOF)
   - Key: `cart:{user_id}`, Value: Hash of `{item_id → {quantity, price, seller_id}}`
   - TTL: 30 days
@@ -150,7 +72,7 @@
 - **Price consistency**: Cart stores the price at add-time; on checkout, re-validate current prices
 - **Stock validation**: On checkout, verify items are still in stock
 
-#### Inventory Service — Critical for Correctness
+### Inventory Service — Critical for Correctness
 
 **Problem**: 100 users buy the last item simultaneously → overselling
 
@@ -169,7 +91,7 @@ COMMIT;
 - If DECR result < 0 → sold out (INCR to restore)
 - Async: Kafka event to reconcile Redis with PostgreSQL
 
-#### Order Service — Saga-Based Orchestration
+### Order Service — Saga-Based Orchestration
 
 Order placement involves multiple services:
 ```
@@ -187,20 +109,20 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory
 
 **Saga Orchestrator** (Order Service is the orchestrator): coordinates steps, handles failures with compensating transactions.
 
-#### Payment Service
+### Payment Service
 - Integrates with payment gateways (Stripe, PayPal, RazorPay)
 - **Idempotency**: Every payment attempt has a unique `idempotency_key` → retry-safe
 - **Two-phase**: Authorize on order placement → Capture on shipment confirmation
 - **Refunds**: Automated for cancellations; manual review for disputes
 
-#### User Service
+### User Service
 - Manages user accounts, addresses, preferences, payment methods
 - **PostgreSQL** (relational data with ACID — address linked to user, payment methods linked to user)
 - **APIs**: Register, login, manage addresses (add/edit/delete), manage saved payment methods
 - On checkout: validate shipping address, select default payment method
 - **Guest checkout**: Creates a temporary user record; prompts to create full account after order
 
-#### Recommendation Service
+### Recommendation Service
 - Powers "Customers who bought this also bought...", "Frequently bought together", "Based on your browsing"
 - **Collaborative filtering** (batch Spark job): Mine co-purchase patterns from order history → store item-to-item associations
 - **Content-based**: Similar products by attributes (brand, category, price range, product embedding similarity)
@@ -208,7 +130,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory
 - **Serving**: Pre-computed recommendations stored in Redis → served in < 50ms
 - **ML Pipeline (Spark)**: Runs daily, processes order data and clickstream → updates recommendation models → materializes top-50 recommendations per product and per user into Redis
 
-#### Notification Service
+### Notification Service
 - Sends transactional notifications triggered by order events (via Kafka consumer)
 - **Channels**: Email (SES/SendGrid), push notifications (FCM/APNs), SMS (Twilio)
 - **Events handled**:
@@ -220,7 +142,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory
 - **Template engine**: Per-channel templates with dynamic variables (order details, tracking URL, customer name)
 - **Preference management**: Users can opt in/out of marketing notifications; transactional notifications always sent
 
-#### Async Event Pipeline (Kafka)
+### Async Event Pipeline (Kafka)
 The backbone connecting all services asynchronously:
 
 - **Topics**: `order-events`, `product-events`, `inventory-events`, `user-events`, `click-events`
@@ -235,7 +157,7 @@ The backbone connecting all services asynchronously:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Search Products
 ```http
@@ -294,7 +216,7 @@ Response: 201 Created
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MongoDB — Product Catalog
 
@@ -387,7 +309,7 @@ Value:  integer (remaining stock)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -407,7 +329,7 @@ Value:  integer (remaining stock)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Multi-Seller / Marketplace Model
 - One order can contain items from multiple sellers
@@ -441,7 +363,7 @@ Value:  integer (remaining stock)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why MongoDB/DynamoDB for Product Catalog (Not MySQL)?
 

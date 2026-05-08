@@ -46,62 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│  Merchant    │
-│  Application │
-└──────┬───────┘
-       │ HTTPS (TLS 1.3)
-┌──────▼───────┐
-│ API Gateway  │  ��� Rate limiting, API key auth, idempotency check
-└──────┬───────┘
-       │
-┌──────▼───────────────────────────────────┐
-│            Payment Service               │
-│  ┌──────────┐  ┌──────────┐  ┌─────────┐│
-│  │ Payment  │  │  Fraud   │  │ Routing │││
-│  │ Orchestr.│  │  Engine  │  │ Engine  │││
-│  └────┬─────┘  └────┬─────┘  └────┬────┘│
-│       │              │              │     │
-└───────┼──────────────┼──────────────┼─────┘
-        │              │              │
-┌───────▼──────┐       │       ┌──────▼──────┐
-│  Tokenization│       │       │  Payment    │
-│  Service     │       │       │  Processor  │
-│  (Vault)     │       │       │  Connector  │
-└──────────────┘       │       └──────┬──────┘
-                       │              │
-                ┌──────▼──────┐       │
-                │  Risk &     │  ┌────▼──────────────┐
-                │  Fraud DB   │  │ External PSPs     │
-                └─────────────┘  │ (Visa, MC, Stripe │
-                                 │  Adyen, PayPal)   │
-                                 └───────────────────┘
-        │
-┌───────▼──────────────────────────────┐
-│         Ledger & Settlement          │
-│  ┌──────────┐  ┌──────────────────┐  │
-│  │  Ledger  │  │  Settlement      │  │
-│  │  Service │  │  Service (T+1/T+2│  │
-│  └────┬─────┘  └────┬─────────────┘  │
-│       │              │               │
-│  ┌────▼─────┐  ┌─────▼────┐         │
-│  │PostgreSQL│  │ Batch    │         │
-│  │(Ledger DB│  │ Payout   │         │
-│  │ Immutable│  │ System   │         │
-│  └──────────┘  └──────────┘         │
-└──────────────────────────────────────┘
+![24-payment-gateway HLD](/diagrams/24-payment-gateway-hld.svg)
 
-┌──────────────┐  ┌──────────────┐
-│    Kafka     │  │  Webhook     │
-│ (Payment     │  │  Delivery    │
-│  Events)     │  │  Service     │
-└──────────────┘  └──────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Payment Orchestrator — The Core State Machine
+
+### Payment Orchestrator — The Core State Machine
 
 A payment goes through a well-defined state machine:
 
@@ -134,7 +85,7 @@ A payment goes through a well-defined state machine:
 - Each state transition is a **database transaction** with an audit log entry
 - **Idempotency**: Every API call includes an `idempotency_key`. Before processing, check if this key was already processed → return cached result
 
-#### Idempotency — The Most Critical Design Decision
+### Idempotency — The Most Critical Design Decision
 
 ```
 Payment Request Flow:
@@ -150,7 +101,7 @@ Payment Request Flow:
 
 **Why this matters**: If a merchant's server crashes after sending the payment request but before receiving the response, it will retry. Without idempotency, the customer gets double-charged.
 
-#### Tokenization Service (Card Vault)
+### Tokenization Service (Card Vault)
 
 - **Purpose**: Store sensitive card data (PAN, CVV) in an isolated, PCI-compliant vault
 - **How**: 
@@ -161,7 +112,7 @@ Payment Request Flow:
 - **PCI DSS**: Only the vault touches raw card data. All other services only see tokens
 - **HSM (Hardware Security Module)**: Physical device that stores encryption keys — keys never leave the HSM
 
-#### Fraud Detection Engine
+### Fraud Detection Engine
 
 - **Real-time checks** (< 100 ms):
   - Velocity checks: > 5 transactions in 1 minute from same card → flag
@@ -173,7 +124,7 @@ Payment Request Flow:
   - Output: fraud probability (0-1). If > threshold → reject or 3D Secure challenge
 - **Rules engine**: Configurable rules per merchant (e.g., "block transactions > $10,000 without 3DS")
 
-#### Payment Processor Connector (PSP Router)
+### Payment Processor Connector (PSP Router)
 
 - **Smart routing**: Choose the optimal PSP (Payment Service Provider) for each transaction
   - Route by: card network (Visa → PSP A, Mastercard → PSP B), geography, cost, success rate
@@ -183,7 +134,7 @@ Payment Request Flow:
   - Hard decline (stolen card, invalid number) → do not retry
 - **Connectors**: Standardized interface; each PSP has an adapter implementing it
 
-#### Ledger Service — Double-Entry Bookkeeping
+### Ledger Service — Double-Entry Bookkeeping
 
 Every financial transaction creates TWO ledger entries (debits and credits must balance):
 
@@ -202,7 +153,7 @@ Refund of $100:
 - **Immutable**: Ledger entries are append-only (never updated or deleted)
 - **Reconciliation**: Daily batch job verifies: sum of all debits = sum of all credits (if not → alert)
 
-#### Settlement Service
+### Settlement Service
 
 - **T+1 or T+2 settlement**: Aggregate captured payments per merchant → batch payout
 - **Net settlement**: `payout = sum(captures) - sum(refunds) - sum(fees)`
@@ -210,7 +161,7 @@ Refund of $100:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Payment
 ```http
@@ -266,7 +217,7 @@ POST https://merchant.com/webhooks/payment
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Payments (ACID, the most critical table)
 
@@ -351,7 +302,7 @@ Topic: settlement-events     (captured payments for settlement processing)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General ACID Guarantees
 | Property | How Ensured |
@@ -390,7 +341,7 @@ Topic: settlement-events     (captured payments for settlement processing)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### PCI DSS Compliance
 - Cardholder data (PAN, CVV) only in the tokenization vault
@@ -425,7 +376,7 @@ Topic: settlement-events     (captured payments for settlement processing)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why PostgreSQL (Not Cassandra/DynamoDB) for Payments?
 

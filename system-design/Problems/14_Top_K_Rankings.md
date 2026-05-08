@@ -40,48 +40,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐     ┌──────────────┐
-│  Purchase    │     │  Download    │
-│  Service     │     │  Service     │
-└──────┬───────┘     └──────┬───────┘
-       │                     │
-       └─────────┬───────────┘
-                 │
-          ┌──────▼───────┐
-          │    Kafka      │  ← ranking-events topic
-          │               │
-          └──────┬────────┘
-                 │
-       ┌─────────┤
-       │         │
-┌──────▼──────┐  │
-│ Apache Flink│  │  ← Real-time aggregation
-│ (Stream     │  │
-│ Processing) │  │
-└──────┬──────┘  │
-       │         │
-┌──────▼──────┐  │
-│   Redis     │  │  ← Sorted Sets for top K
-│  (Ranking   │  │
-│   Cache)    │  │
-└──────┬──────┘  │
-       │         │
-┌──────▼──────┐  │  ┌──────────────┐
-│  Ranking    │  │  │  Batch       │
-│  Service    │  │  │  Pipeline    │  ← Hourly Spark job for recalibration
-│  (API)      │  │  │  (Spark)     │
-└─────────────┘  │  └──────┬───────┘
-                 │         │
-                 │  ┌──────▼──────┐
-                 └──▶  Cassandra  │  ← Historical rankings + raw events
-                    │  / ClickHouse│
-                    └─────────────┘
-```
+![14-top-k-rankings HLD](/diagrams/14-top-k-rankings-hld.svg)
 
-### Component Deep Dive
 
-#### Stream Processing (Apache Flink) — The Core Engine
+## 5. Component Deep Dives
+
+
+### Stream Processing (Apache Flink) — The Core Engine
 
 **Approach 1: Exact Count (for small-medium scale)**
 ```
@@ -125,7 +90,7 @@ elif item.count > heap.peek().count:
    - If yes → add/update in heap
 4. Periodically flush heap to Redis
 
-#### Time-Windowed Rankings
+### Time-Windowed Rankings
 
 ```
 Rankings needed:
@@ -143,7 +108,7 @@ score = Σ (event_value × e^(-λ × age_in_hours))
 # Recent events contribute more than old events
 ```
 
-#### Redis (Ranking Cache)
+### Redis (Ranking Cache)
 
 - **Sorted Set** per ranking list:
   ```
@@ -156,7 +121,7 @@ score = Σ (event_value × e^(-λ × age_in_hours))
 - `ZREVRANK ranking:overall:weekly item123` → What's item123's rank this week?
 - Update atomically: `ZADD ranking:games:daily item123 15432`
 
-#### Batch Pipeline (Spark) — Reconciliation
+### Batch Pipeline (Spark) — Reconciliation
 - Hourly/daily Spark job reads raw events from Cassandra/S3
 - Computes exact rankings (no approximation)
 - Reconciles with real-time rankings in Redis (corrects Count-Min Sketch drift)
@@ -164,7 +129,7 @@ score = Σ (event_value × e^(-λ × age_in_hours))
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Get Top K
 ```http
@@ -204,7 +169,7 @@ GET /api/v1/rankings/history?category=games&date=2026-03-01&limit=10
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Kafka Topic: `ranking-events`
 
@@ -265,7 +230,7 @@ CREATE TABLE ranking_events (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -285,7 +250,7 @@ CREATE TABLE ranking_events (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Lambda Architecture (Real-time + Batch)
 ```
@@ -317,7 +282,7 @@ For system design interviews, **Count-Min Sketch + Min-Heap** is the most common
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Exact vs Approximate Counting — When Approximate Is Good Enough
 

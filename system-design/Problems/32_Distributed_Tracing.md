@@ -45,114 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                    Instrumented Services (Data Plane)                  │
-│                                                                        │
-│  ┌──────────────┐         ┌──────────────┐       ┌──────────────┐    │
-│  │  Service A   │  HTTP   │  Service B   │ gRPC  │  Service C   │    │
-│  │  (API GW)    │────────▶│  (User Svc)  │──────▶│  (DB Proxy)  │    │
-│  │              │         │              │       │              │    │
-│  │ ┌──────────┐ │         │ ┌──────────┐ │       │ ┌──────────┐ │    │
-│  │ │OTel SDK  │ │         │ │OTel SDK  │ │       │ │OTel SDK  │ │    │
-│  │ │          │ │         │ │          │ │       │ │          │ │    │
-│  │ │• Create  │ │         │ │• Extract │ │       │ │• Extract │ │    │
-│  │ │  root    │ │         │ │  context │ │       │ │  context │ │    │
-│  │ │  span    │ │         │ │• Create  │ │       │ │• Create  │ │    │
-│  │ │• Inject  │ │         │ │  child   │ │       │ │  child   │ │    │
-│  │ │  context │ │         │ │  span    │ │       │ │  span    │ │    │
-│  │ │• Export  │ │         │ │• Add tags│ │       │ │• Add db  │ │    │
-│  │ │  to agent│ │         │ │• Export  │ │       │ │  tags    │ │    │
-│  │ └────┬─────┘ │         │ └────┬─────┘ │       │ └────┬─────┘ │    │
-│  └──────┼───────┘         └──────┼───────┘       └──────┼───────┘    │
-│         │  UDP/gRPC              │                       │           │
-└─────────┼────────────────────────┼───────────────────────┼───────────┘
-          │                        │                       │
-          ▼                        ▼                       ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                   Agent Layer (per-host sidecar)                     │
-│                                                                      │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐              │
-│  │ OTel Agent   │  │ OTel Agent   │  │ OTel Agent   │              │
-│  │ (Host 1)     │  │ (Host 2)     │  │ (Host 3)     │              │
-│  │              │  │              │  │              │              │
-│  │ • Batch spans│  │ • Batch spans│  │ • Batch spans│              │
-│  │   (5s / 500) │  │   (5s / 500) │  │   (5s / 500) │              │
-│  │ • Head-based │  │ • Head-based │  │ • Head-based │              │
-│  │   sampling   │  │   sampling   │  │   sampling   │              │
-│  │ • Compress   │  │ • Compress   │  │ • Compress   │              │
-│  │ • Retry queue│  │ • Retry queue│  │ • Retry queue│              │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘              │
-└─────────┼──────────────────┼──────────────────┼─────────────────────┘
-          │   gRPC/OTLP      │                  │
-          ▼                  ▼                  ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│              Collector Tier (Centralized, Auto-scaled)               │
-│                                                                      │
-│  ┌─────────���────────────────────────────────────────────┐           │
-│  │          OTel Collector Pool (stateless)              │           │
-│  │                                                       │           │
-│  │  Receive → Tail-Based Sampling → Export               │           │
-│  │           ┌─────────────────┐                         │           │
-│  │           │ Sampling Buffer │ ← Hold spans 30s        │           │
-│  │           │ (in-memory or   │   waiting for trace     │           │
-│  │           │  Redis-backed)  │   completion            │           │
-│  │           └─────────┬───────┘                         │           │
-│  │                     │ Decision:                       │           │
-│  │                     │ • Any span has error? → KEEP    │           │
-│  │                     │ • Duration > p99? → KEEP        │           │
-│  │                     │ • Random 10%? → KEEP            │           │
-│  │                     │ • Otherwise → DROP              │           │
-│  └─────────────────────┼────────────────────────────────┘           │
-└─────────────────────────┼────────────────────────────────────────────┘
-                          │
-                   ┌──────▼──────┐
-                   │    Kafka    │  ← Durable buffer between collection and storage
-                   │ Topics:     │
-                   │ • spans-raw │
-                   │ • spans-    │
-                   │   sampled   │
-                   └──────┬──────┘
-                          │
-         ┌────────────────┼────────────────┐
-         │                │                │
-  ┌──────▼──────┐  ┌──────▼──────┐  ┌─────▼──────┐
-  │  Span       │  │ Dependency  │  │  Metrics   │
-  │  Ingester   │  │ Graph       │  │  Aggregator│
-  │             │  │ Builder     │  │  (Flink)   │
-  │ Batch writes│  │             │  │            │
-  │ to storage  │  │ Extracts    │  │ • p50/p99  │
-  │ (bulk index)│  │ parent→child│  │   latency  │
-  │             │  │ relationships│ │ • Error    │
-  │             │  │             │  │   rates    │
-  └──────┬──────┘  └──────┬──────┘  └─────┬──────┘
-         │                │                │
-  ┌──────▼──────┐  ┌──────▼──────┐  ┌─────▼──────┐
-  │             │  │   Redis     │  │ ClickHouse │
-  │ Hot Store   │  │ (Adj. List) │  │ (Metrics   │
-  │(Elasticsearch│ │             │  │  OLAP)     │
-  │ last 48h)   │  │ Neo4j (deep │  │            │
-  │             │  │  analysis)  │  │            │
-  │ Cold Store  │  │             │  │            │
-  │ (S3 Parquet │  │             │  │            │
-  │  + Bloom    │  │             │  │            │
-  │  filter idx)│  │             │  │            │
-  └──────┬──────┘  └─────────────┘  └────────────┘
-         │
-  ┌──────▼──────┐
-  │  Query API  │  ← Federates across hot + cold storage
-  │  Service    │     Uses Bloom filter to check if trace_id is in cold
-  └──────┬──────┘
-         │
-  ┌──────▼──────┐
-  │  Trace UI   │  ← Jaeger UI / Grafana Tempo
-  │             │     Waterfall view, dependency graph, service map
-  └─────────────┘
-```
+![32-distributed-tracing HLD](/diagrams/32-distributed-tracing-hld.svg)
 
-### Component Deep Dive
 
-#### Trace Context Propagation
+## 5. Component Deep Dives
+
+
+### Trace Context Propagation
 
 The foundation of distributed tracing: passing context across service boundaries.
 
@@ -180,7 +79,7 @@ traceparent: {version}-{trace-id}-{parent-span-id}-{trace-flags}
 Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
 ```
 
-#### Sampling Strategies
+### Sampling Strategies
 
 At 5M spans/sec, storing everything is too expensive. Sampling reduces volume:
 
@@ -193,7 +92,7 @@ At 5M spans/sec, storing everything is too expensive. Sampling reduces volume:
 
 **Recommended**: Head-based 10% + always-on for errors + tail-based for slow traces (p99 > 2×median).
 
-#### Span Ingester → Storage
+### Span Ingester → Storage
 
 ```
 Span received → validate → enrich (add service name, env, version) → write to storage
@@ -227,7 +126,7 @@ Object Store + Index (Grafana Tempo approach) ⭐:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Ingest Span (Collector)
 ```http
@@ -264,7 +163,7 @@ Response: [{"parent": "api-gateway", "child": "user-service", "call_count": 1500
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Span Schema (Elasticsearch / Cassandra)
 
@@ -326,7 +225,7 @@ CREATE TABLE service_operations (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -454,7 +353,7 @@ Tracing adds overhead to every instrumented service:
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Why Kafka Between Collector and Storage?
 

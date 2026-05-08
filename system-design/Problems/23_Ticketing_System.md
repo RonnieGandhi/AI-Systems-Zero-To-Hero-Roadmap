@@ -43,62 +43,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────┐
-│      Client      │
-│ (Browser / App)  │
-└────────┬─────────┘
-         │
-┌────────▼─────────┐
-│   CDN (Static)   │  ← Seat map SVGs, event posters, JS/CSS
-└────────┬─────────┘
-         │
-┌────────▼─────────┐
-│   API Gateway    │  ← Rate limiting, JWT auth, bot detection, virtual queue gate
-└────────┬─────────┘
-         │
-         ├───────────────┬──────────────────┬──────────────────┬───────────────────┐
-         │               │                  │                  │                   │
-┌────────▼────────┐ ┌────▼──────────┐ ┌─────▼──────────┐ ┌────▼──────────┐ ┌──────▼──────┐
-│ Event / Search  │ │   Booking     │ │   Payment      │ │   Virtual     │ │ Notification│
-│ Service         │ │   Service     │ │   Service      │ │   Queue Svc   │ │ Service     │
-│                 │ │ (Hold + Book) │ │                │ │               │ │(Email/SMS/  │
-│                 │ │               │ │                │ │               │ │ Push)       │
-└────────┬────────┘ └────┬──┬──────┘ └────┬───────────┘ └────┬──────────┘ └─────────────┘
-         │               │  │              │                  │
-┌────────▼────────┐ ┌────▼──▼──────┐ ┌────▼───────────┐ ┌────▼──────────┐
-│ Elasticsearch   │ │   Redis      │ │   Payment      │ │   Redis       │
-│ (Event search   │ │ Cluster      │ │   Gateway      │ │ (Queue ZSET)  │
-│  index)         │ │ (Seat locks, │ │ (Stripe/       │ └───────────────┘
-└─────────────────┘ │  avail cache,│ │  RazorPay)     │
-                    │  hold timers)│ └────────────────┘
-┌─────────────────┐ └──────┬──────┘
-│ MySQL           │        │
-│ (Events, Venues,│ ┌──────▼──────┐
-│  Show Catalog)  │ │ PostgreSQL  │  ← Source of truth for bookings & seat status
-└─────────────────┘ │ (Bookings,  │
-                    │  Seats,     │
-                    │  Payments,  │
-                    │  Audit Log) │
-                    └──────┬──────┘
-                           │
-                    ┌──────▼──────┐
-                    │    Kafka    │  ← booking-events, payment-events, notification-events
-                    └──────┬──────┘
-                           │
-           ┌───────────────┼────────────────┐
-           │               │                │
-    ┌──────▼──────┐ ┌──────▼──────┐  ┌──────▼──────┐
-    │ Hold Expiry │ │ Analytics   │  │ Waitlist    ��
-    │ Worker      │ │ Consumer    │  │ Consumer    │
-    │ (cleanup)   │ │(ClickHouse) │  │             │
-    └─────────────┘ └─────────────┘  └─────────────┘
-
-┌─────────────────────┐
-│ Seat Map Service    │  ← WebSocket / SSE for real-time seat status push
-│ (Real-time updates) │
-└─────────────────────┘
-```
+![23-ticketing-system HLD](/diagrams/23-ticketing-system-hld.svg)
 
 ### Complete Booking Flow — Step-by-Step Sequence
 
@@ -139,16 +84,18 @@ User                 API GW           VirtualQ         BookingSvc       Redis   
  │◀──── e-ticket email ───────────────────────────────────────────────────────────────────────────────────────────────────────│
 ```
 
-### Component Deep Dive
 
-#### API Gateway — First Line of Defense
+## 5. Component Deep Dives
+
+
+### API Gateway — First Line of Defense
 - **Bot detection**: Fingerprint client (TLS fingerprint, JS challenge, device fingerprint). Block known headless browsers (Puppeteer, Selenium)
 - **Rate limiting**: Token bucket per IP (100 req/min), per user (50 req/min for booking endpoints)
 - **Virtual queue gate**: For hot events, redirect all booking attempts through Virtual Queue Service instead of directly to Booking Service
 - **JWT validation**: Verify booking token issued by Virtual Queue (contains event_id, user_id, expiry)
 - **Technology**: Kong / AWS API Gateway / Envoy
 
-#### Event / Search Service
+### Event / Search Service
 - **Catalog management**: CRUD for events, venues, shows, pricing tiers
 - **Search**: Elasticsearch index on event title, category, city, venue, artist name, tags
   - Filters: category, city, date range, price range, availability
@@ -157,7 +104,7 @@ User                 API GW           VirtualQ         BookingSvc       Redis   
 - **Caching**: Redis caches hot event metadata (poster, description, show times) with TTL=5min
 - **Why MySQL for catalog**: Relational data with clear schema (event → shows → venue → sections → seats). Strong consistency for admin operations. Read replicas for search traffic
 
-#### Booking Service — The Heart of the System
+### Booking Service — The Heart of the System
 
 The booking service manages the **complete seat lifecycle**:
 
@@ -235,7 +182,7 @@ COMMIT;
 -- 8. Post-commit: Delete Redis hold keys, publish Kafka event
 ```
 
-#### The Core Challenge: Seat Booking Without Double-Booking
+### The Core Challenge: Seat Booking Without Double-Booking
 
 **Approach 1: Pessimistic Locking (Database Lock)** ⭐
 
@@ -294,7 +241,7 @@ If SET returns nil → seat already held by someone else
 2. On checkout completion, write booking to **PostgreSQL** (source of truth)
 3. If hold expires (user didn't pay), Redis key auto-expires → seat becomes available
 
-#### Virtual Queue Service — Handling 1M Simultaneous Users (For Hot Events)
+### Virtual Queue Service — Handling 1M Simultaneous Users (For Hot Events)
 
 The virtual queue is the **most critical component for hot events**. Without it, 1M users simultaneously hitting the Booking Service would crash it.
 
@@ -366,7 +313,7 @@ The virtual queue is the **most critical component for hot events**. Without it,
 - **Abandonment**: If user doesn't act within 10-min window, token expires, slot wasted (acceptable)
 - **Scaling**: Queue is in Redis (single sorted set per event) — handles millions of entries easily. Queue Drainer is a simple stateless worker (can have hot standby)
 
-#### Seat Map Service — Real-Time Availability Push
+### Seat Map Service — Real-Time Availability Push
 
 **Problem**: 10,000 users viewing the same show's seat map. As seats get held/booked, all users need live updates.
 
@@ -404,7 +351,7 @@ Booking Service ──(seat status changed)──▶ Kafka ──▶ Seat Map Co
 
 **Fallback**: For clients that don't support WebSocket, use SSE (Server-Sent Events) or short polling (every 3 seconds)
 
-#### Payment Service — Two-Phase Payment with Idempotency
+### Payment Service — Two-Phase Payment with Idempotency
 
 **Why two-phase?** Hold the funds first (authorize), confirm the charge after booking is persisted (capture). If booking fails, release the authorization — no money moves.
 
@@ -435,7 +382,7 @@ Booking Service ──(seat status changed)──▶ Kafka ──▶ Seat Map Co
 
 **Idempotency**: If step 2 is retried (network timeout), same `idempotency_key` returns the same authorization — no double-charge.
 
-#### Hold Expiry Worker — Background Cleanup
+### Hold Expiry Worker — Background Cleanup
 
 Holds that expire (user abandoned checkout) must be cleaned up:
 
@@ -485,7 +432,7 @@ def cleanup_expired_holds():
 - Redis TTL ensures the lock key disappears instantly (fast re-availability for new users)
 - DB cleanup ensures the source of truth is consistent (handles edge cases where Redis and DB diverge)
 
-#### Waitlist Consumer
+### Waitlist Consumer
 
 Listens on Kafka for `seat-status-changes` where `reason = 'hold_expired'` or `reason = 'booking_cancelled'`:
 
@@ -518,7 +465,7 @@ def on_seats_available(event):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Search Events
 ```http
@@ -782,7 +729,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Why PostgreSQL as Source of Truth?
 - **ACID transactions** are mandatory: seat hold, booking, and payment MUST be atomic
@@ -1141,7 +1088,7 @@ Topic: notification-events         (partitioned by user_id)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General Techniques
 
@@ -1287,7 +1234,7 @@ Solution:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Contiguous Seat Selection Algorithm — Complete Implementation
 
@@ -1533,7 +1480,7 @@ For a global concert (e.g., Taylor Swift world tour):
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### 9.1 Seat Reservation Race Conditions: Optimistic vs Pessimistic Locking
 

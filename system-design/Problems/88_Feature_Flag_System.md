@@ -44,100 +44,18 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                   MANAGEMENT PLANE                                     │
-│                                                                        │
-│  ┌─────────────────────────────────────────────────────────────┐       │
-│  │  Admin Dashboard (React UI)                                  │       │
-│  │  - Create/edit/delete flags                                  │       │
-│  │  - Configure targeting rules + percentage rollout            │       │
-│  │  - View flag status across environments                      │       │
-│  │  - Audit log viewer (who changed what, when)                 │       │
-│  │  - Kill switch button (one click → globally off)             │       │
-│  └──────────────────────┬──────────────────────────────────────┘       │
-│                         │                                              │
-│  ┌──────────────────────▼──────────────────────────────────────┐       │
-│  │  Flag Management API Service (Stateless, behind LB)          │       │
-│  │  - CRUD for flags and targeting rules                       │       │
-│  │  - Validate rules (no circular dependencies)                │       │
-│  │  - Write to PostgreSQL (source of truth)                    │       │
-│  │  - Invalidate Redis cache                                   │       │
-│  │  - Publish change event to Kafka                            │       │
-│  │  - Write audit log entry                                    │       │
-│  └──────────────────────┬──────────────────────────────────────┘       │
-│                         │                                              │
-└─────────────────────────│──────────────────────────────────────────────┘
-                          │
-         ┌────────────────┼────────────────────┐
-         │                │                    │
-┌────────▼───────┐ ┌──────▼──────┐  ┌──────────▼───────────┐
-│  PostgreSQL    │ │  Redis      │  │  Kafka               │
-│  (Truth)       │ │  (Cache)    │  │  (Change Stream)     │
-│                │ │             │  │                      │
-│  - Flag defs   │ │  - Full flag│  │  Topic: flag-changes │
-│  - Environments│ │    snapshot │  │  - Consumed by relay │
-│  - Rules       │ │  - TTL: 5m  │  │    service           │
-│  - Audit log   │ │             │  │                      │
-└────────────────┘ └─────────────┘  └──────────┬───────────┘
-                                               │
-                          ┌────────────────────▼────────────────────────┐
-                          │  FLAG RELAY SERVICE (Edge-deployed)          │
-                          │                                              │
-                          │  - SSE/WebSocket connections to all SDKs    │
-                          │  - On flag change → push update instantly   │
-                          │  - Full flag set on initial SDK connect     │
-                          │  - Horizontally scaled (one per region)     │
-                          │  - If SDK disconnects → SDK polls every 30s │
-                          └────────────────────┬───────────────────────┘
-                                               │
-┌──────────────────────────────────────────────▼───────────────────────┐
-│               APPLICATION SERVICES (SDK in-process)                   │
-│                                                                       │
-│  ┌─────────────────────────────────────────────────────────────┐      │
-│  │  Feature Flag SDK (in-process library)                      │      │
-│  │                                                              │      │
-│  │  ┌───────────────────────────────────────────────┐           │      │
-│  │  │  In-Memory Flag Store                          │           │      │
-│  │  │  - ConcurrentHashMap of all flag definitions   │           │      │
-│  │  │  - Updated atomically via pointer swap         │           │      │
-│  │  │  - Evaluation: ZERO I/O, pure memory           │           │      │
-│  │  └──────────────────────┬────────────────────────┘           │      │
-│  │                         │                                    │      │
-│  │  ┌──────────────────────▼────────────────────────┐           │      │
-│  │  │  Evaluation Engine                             │           │      │
-│  │  │                                                │           │      │
-│  │  │  evaluate("new_checkout", userCtx):            │           │      │
-│  │  │    1. Kill switch OFF? → return default        │           │      │
-│  │  │    2. User in allowlist? → return variant      │           │      │
-│  │  │    3. Attribute rules match?                   │           │      │
-│  │  │       country=US AND plan=premium → true       │           │      │
-│  │  │    4. Percentage rollout:                      │           │      │
-│  │  │       hash(flag_key + user_id) % 100           │           │      │
-│  │  │       < rollout_pct? → true                    │           │      │
-│  │  │    5. Return fallthrough variant                │           │      │
-│  │  └────────────────────────────────────────────────┘           │      │
-│  │                                                              │      │
-│  │  ┌────────────────────────────────────────────────┐           │      │
-│  │  │  Persistent Disk Cache                          │           │      │
-│  │  │  - Survives restart; fallback when relay down  │           │      │
-│  │  └────────────────────────────────────────────────┘           │      │
-│  └──────────────────────────────────────────────────────────────┘      │
-│                                                                       │
-│  if (featureFlags.isEnabled("new_checkout", userCtx)) {               │
-│      showNewCheckout();                                                │
-│  } else { showLegacyCheckout(); }                                     │
-└───────────────────────────────────────────────────────────────────────┘
-```
+![88-feature-flag-system HLD](/diagrams/88-feature-flag-system-hld.svg)
 
-### Component Deep Dive
 
-#### Flag Relay Service
+## 5. Component Deep Dives
+
+
+### Flag Relay Service
 - **Why a dedicated relay?** Direct DB polling from 100K SDKs = 100K queries/sec → DB dies. Relay multiplexes: 1 Kafka consumer → 100K SSE pushes
 - **Scaling**: 1 relay handles ~10K SSE connections. 10 relays per region
 - **Regional deployment**: us-east, eu-west, ap-south → low latency push
 
-#### Deterministic Percentage Rollout (Key Algorithm)
+### Deterministic Percentage Rollout (Key Algorithm)
 
 ```
 bucket = murmurhash3(flag_key + ":" + user_id) % 100
@@ -151,7 +69,7 @@ Monotonic increase:
 Why MurmurHash3: fast (~5ns), uniform distribution, deterministic
 ```
 
-#### Multi-Variant Experiments
+### Multi-Variant Experiments
 
 ```
 Flag: "checkout_layout"
@@ -165,7 +83,7 @@ Mutual exclusion via experiment layers:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```
 POST   /api/flags              → Create flag with targeting rules
@@ -185,7 +103,7 @@ POST   /api/sdk/evaluate         → Server-side evaluation for client SDKs
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### PostgreSQL (Source of Truth)
 
@@ -249,7 +167,7 @@ class FlagStore {
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Technique | Application |
 |---|---|
@@ -272,7 +190,7 @@ class FlagStore {
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Client-Side vs Server-Side SDKs
 - **Server-side**: Gets ALL flags, evaluates locally, secure (rules not exposed)
@@ -290,7 +208,7 @@ Kill switch alone justifies the system for any org with >100 engineers
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Race Condition Analysis
 

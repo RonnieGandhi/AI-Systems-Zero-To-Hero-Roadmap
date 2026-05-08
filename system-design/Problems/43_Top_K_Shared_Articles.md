@@ -38,68 +38,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                        Share Event Sources                           │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐    │
-│  │ Social   │  │ Messaging│  │ Email    │  │ Copy-Link        │    │
-│  │ Share    │  │ Share    │  │ Share    │  │ (in-app)         │    │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────────┬─────────┘    │
-└───────┼──────────────┼──────────────┼─────────────────┼─────────────┘
-        │              │              │                  │
-        ▼              ▼              ▼                  ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                    Kafka (share-events topic)                        │
-│  Key: article_id    Value: {user_id, platform, region, timestamp}   │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-              ┌─────────────┼─────────────┐
-              │             │             │
-     ┌────────▼────────┐ ┌──▼──────────┐ ┌▼──────────────┐
-     │  Window Counter │ │  Top-K      │ │ Persistence   │
-     │  (Flink)        │ │  Aggregator │ │ Writer        │
-     │                 │ │  (Flink)    │ │               │
-     │  Maintains:     │ │             │ │ Batch write   │
-     │  per (article,  │ │ Uses Space- │ │ to ClickHouse │
-     │   region,       │ │ Saving algo │ │ every 10s     │
-     │   category):    │ │ to maintain │ │               │
-     │                 │ │ top 1000    │ │               │
-     │  count_1h       │ │ per window  │ │               │
-     │  count_24h      │ │ per region  │ │               │
-     │  count_7d       │ │             │ │               │
-     │                 │ │ Outputs to  │ │               │
-     │  Using sliding  │ │ Redis every │ │               │
-     │  windows with   │ │ 60 seconds  │ │               │
-     │  panes          │ │             │ │               │
-     └────────┬────────┘ └──────┬──────┘ └───────┬───────┘
-              │                 │                 │
-              └────────┬────────┘                 │
-                       │                          │
-              ┌────────▼────────┐        ┌───────▼───────┐
-              │     Redis       │        │  ClickHouse   │
-              │                 │        │               │
-              │ Sorted Sets:    │        │ Share events  │
-              │ topk:1h:US      │        │ for ad-hoc    │
-              │ topk:24h:global │        │ queries and   │
-              │ topk:7d:sports  │        │ backfill      │
-              │                 │        │               │
-              │ Score = count   │        │               │
-              │ Member = article│        │               │
-              └────────┬────────┘        └───────────────┘
-                       │
-              ┌────────▼────────┐
-              │   Top-K API     │
-              │                 │
-              │ ZREVRANGE       │
-              │  topk:24h:US   │
-              │  0 99           │
-              │  WITHSCORES     │
-              └─────────────────┘
-```
+![43-top-k-shared-articles HLD](/diagrams/43-top-k-shared-articles-hld.svg)
 
-### Component Deep Dive
 
-#### Multi-Window Counting with Panes
+## 5. Component Deep Dives
+
+
+### Multi-Window Counting with Panes
 
 ```
 Problem: Maintaining exact counts for 1h, 24h, 7d windows simultaneously
@@ -125,7 +70,7 @@ Pane-based approach ⭐:
     Articles with < 10 shares can't be in top-K anyway
 ```
 
-#### Approximate Top-K — Space-Saving Algorithm
+### Approximate Top-K — Space-Saving Algorithm
 
 ```
 Maintain a fixed-size map of K=1000 entries: {article_id → count}
@@ -148,7 +93,7 @@ Memory: O(K) = O(1000) regardless of how many articles exist
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 GET /api/v1/top-articles?window=24h&region=US&category=tech&limit=50
@@ -166,7 +111,7 @@ GET /api/v1/top-articles?window=24h&region=US&category=tech&limit=50
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis
 ```
@@ -209,7 +154,7 @@ GROUP BY article_id, region, category, hour;
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -273,7 +218,7 @@ Flagged articles go to human review queue.
 
 ---
 
-## 8. Additional: URL Deduplication for Articles
+## 9. Additional: URL Deduplication for Articles
 
 ```
 Same article shared from different URLs:
@@ -415,7 +360,7 @@ Attribution chain:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### 9.1 Exact Count vs Approximate Count at Scale
 

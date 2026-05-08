@@ -47,57 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│  Mobile App  │
-└──────┬───────┘
-       │
-┌──────▼───────────────────────────────┐
-│            API Gateway               │
-└──────┬───────┬───────┬───────┬───────┘
-       │       │       │       │
-┌──────▼──┐ ┌──▼─────┐ ┌▼──────┐ ┌▼───────────┐
-│ Check-in│ │ Venue  │ │Search │ │Recommend.  │
-│ Service │ │ Service│ │Service│ │Service     │
-│         │ │ (CRUD) │ │(Nearby│ │(Personal-  │
-│         │ │        │ │ + text│ │ ized venue │
-│         │ │        │ │search)│ │ discovery) │
-└────┬────┘ └───┬────┘ └──┬───┘ └─────┬──────┘
-     │          │          │           │
-     │     ┌────▼────┐  ┌──▼────────┐  │
-     │     │PostgreSQL│  │Elastic-   │  │
-     │     │+ PostGIS │  │search     │  │
-     │     │(Venues,  │  │(Full-text │  │
-     │     │ Users)   │  │+ geo)     │  │
-     │     └─────────┘  └───────────┘  │
-     │                                  │
-┌────▼────────────────────────────────┐ │
-│              Kafka                   │ │
-│  (check-in events, venue updates)   │ │
-└────┬───────────┬────────────────────┘ │
-     │           │                      │
-┌────▼────┐ ┌───▼──────┐ ┌────────────▼┐
-│ Feed    │ │ Mayor-   │ │  ML Feature │
-│ Service │ │ ship     │ │  Pipeline   │
-│ (Friend │ │ Service  │ │  (Spark →   │
-│  check- │ │ (Track   │ │   Redis for │
-│  ins)   │ │  counts) │ │   rec model)│
-└────┬────┘ └──────────┘ └─────────────┘
-     │
-┌────▼────┐
-│ Redis   │
-│ (Feed   │
-│  cache, │
-│  mayor, │
-│  trending│
-│  venue   │
-│  scores) │
-└─────────┘
-```
+![55-foursquare-checkins HLD](/diagrams/55-foursquare-checkins-hld.svg)
 
-### Component Deep Dive
 
-#### Venue Discovery — Nearby Search
+## 5. Component Deep Dives
+
+
+### Venue Discovery — Nearby Search
 
 ```
 User opens app at (37.7749, -122.4194) and wants "Italian restaurants within 2 km"
@@ -144,7 +100,7 @@ Approach 2: Elasticsearch geo query ⭐ (recommended for search)
 Recommended: Elasticsearch for user-facing search; PostGIS for admin/analytics queries
 ```
 
-#### Check-in Flow
+### Check-in Flow
 
 ```
 User checks in at "Tartine Bakery":
@@ -177,7 +133,7 @@ Anti-fraud: Location validation
   - Pattern detection: checking into 50 venues in one day is suspicious
 ```
 
-#### Recommendation Service — Personalized Venue Discovery
+### Recommendation Service — Personalized Venue Discovery
 
 ```
 "Explore" feature: "Places you might like near you right now"
@@ -232,7 +188,7 @@ ML Model Architecture:
     Total: ~100 ms (well within budget)
 ```
 
-#### Mayorship — Gamification Logic
+### Mayorship — Gamification Logic
 
 ```
 "Mayor" = user with most check-ins at a venue in the last 60 days
@@ -271,7 +227,7 @@ Expiry of old check-ins (sliding window):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Check In
 ```http
@@ -348,7 +304,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL + PostGIS — Core Data
 
@@ -469,7 +425,7 @@ Topic: trending-updates      (aggregated venue popularity snapshots)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -510,7 +466,7 @@ Solution: PostgreSQL handles this correctly with row-level locking.
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Venue Deduplication — The Hardest Problem
 

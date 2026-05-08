@@ -40,66 +40,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         REAL-TIME SERVING                              │
-│                                                                        │
-│  Buyer (EUR) ──> API Gateway ──> Payment Service                       │
-│                                       |                                │
-│            ┌──────────────────────────┴───────────────────────────┐    │
-│            |                |                |                    |    │
-│    ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────────v──┐ │
-│    | FX Service   | | Ledger       | | Payment     | | Compliance   | │
-│    | (quote, lock,| | Service      | | Processor   | | Service      | │
-│    |  convert)    | | (multi-ccy   | | (charge     | | (sanctions   | │
-│    |              | |  double-     | |  buyer's    | |  check,      | │
-│    |              | |  entry       | |  card in    | |  capital     | │
-│    |              | |  posting)    | |  local ccy) | |  controls,   | │
-│    └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ |  country     | │
-│           |                |                |         |  restrictions| │
-│    ┌──────v───────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────────┬──┘ │
-│    | Redis        | | PostgreSQL   | | PSP Gateway |             |    │
-│    | (live FX     | | (ledger      | | (Stripe,    |             |    │
-│    |  rates,      | |  entries,    | |  Adyen —    |             |    │
-│    |  rate locks, | |  balances,   | |  supports   |             |    │
-│    |  conversion  | |  fx_locks,   | |  multi-ccy  |             |    │
-│    |  cache)      | |  conversions)| |  natively)  |             |    │
-│    └──────────────┘ └──────────────┘ └─────────────┘             |    │
-│                                                                  |    │
-│                                                           ┌──────v──┐ │
-│                                                           | Kafka   | │
-│                                                           | (payment| │
-│                                                           |  events)| │
-│                                                           └────┬────┘ │
-│                                                                |      │
-│                          ┌─────────────────────────────────────┴───┘  │
-│                          |                    |                     |  │
-│                   ┌──────v──────┐      ┌──────v──────┐      ┌──────v┼ │
-│                   | Notification|      | FX Risk     |      | Settle│ │
-│                   | Service     |      | Engine      |      | ment  │ │
-│                   | (receipt,   |      | (monitor net|      | Service│
-│                   |  FX details)|      |  exposure   |      | (daily│ │
-│                   └─────────────┘      |  per ccy,   |      |  batch│ │
-│                                        |  auto-hedge |      |  pay- │ │
-│                                        |  if > $1M)  |      |  outs)│ │
-│                                        └─────────────┘      └───────┘ │
-│                                                                       │
-│  FX RATE INGESTION (background):                                      │
-│  ┌────────────────┐    ┌───────────┐    ┌───────────┐                  │
-│  | Reuters API    |───>|           |───>|           |                  │
-│  ├────────────────┤    | Rate      |    |   Redis   |                  │
-│  | ECB API        |───>| Ingestion |    | fx_rate:  |                  │
-│  ├────────────────┤    | Service   |───>| {base}:   |                  │
-│  | Open Exchange  |───>| (poll 30s,|    | {quote}   |                  │
-│  | Rates API      |    |  validate,|    |           |                  │
-│  └────────────────┘    |  best bid)|    └───────────┘                  │
-│                        └───────────┘                                   │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![78-multi-currency-payment HLD](/diagrams/78-multi-currency-payment-hld.svg)
 
-### Component Deep Dive
 
-#### FX Rate Management
+## 5. Component Deep Dives
+
+
+### FX Rate Management
 
 ```
 Rate ingestion:
@@ -126,7 +73,7 @@ Rate triangulation:
   rate = ngn_usd_rate * usd_brl_rate
 ```
 
-#### FX Rate Locking
+### FX Rate Locking
 
 ```
 Checkout flow with rate lock:
@@ -157,7 +104,7 @@ Why lock rates?
   average FX movement in 15 min is < 0.05%. Risk is manageable.
 ```
 
-#### Multi-Currency Ledger
+### Multi-Currency Ledger
 
 ```
 Transaction: Buyer pays €92.17, Merchant receives $100.00
@@ -186,7 +133,7 @@ Per-currency balancing:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 GET /api/v1/fx/quote?from=EUR&to=USD&amount=100
@@ -210,7 +157,7 @@ POST /api/v1/payments/cross-currency
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Live Rates
 ```
@@ -238,7 +185,7 @@ CREATE TABLE fx_conversions (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -250,7 +197,7 @@ CREATE TABLE fx_conversions (
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Settlement and Treasury
 

@@ -25,70 +25,7 @@
 
 ## 3. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│  MULTI-STAGE RANKING PIPELINE                                     │
-│                                                                   │
-│  Query: "best noise cancelling headphones"                       │
-│                                                                   │
-│  ┌─────────────────────────────────────────────────────┐         │
-│  │  Stage 1: RETRIEVAL (< 50ms)                        │         │
-│  │  Candidates: 10M → 10,000                           │         │
-│  │                                                      │         │
-│  │  Methods (combined):                                  │         │
-│  │  - Inverted index (BM25): keyword match              │         │
-│  │  - Embedding retrieval (ANN): semantic match          │         │
-│  │    Query embedding → FAISS/ScaNN → top-K similar docs│         │
-│  │  - Boolean filters: in-stock, price range, category  │         │
-│  │                                                      │         │
-│  │  Key insight: SPEED over ACCURACY                    │         │
-│  │  Use simple, fast models to cast a wide net          │         │
-│  └──────────────────────┬──────────────────────────────┘         │
-│                         │ 10,000 candidates                       │
-│  ┌──────────────────────▼──────────────────────────────┐         │
-│  │  Stage 2: COARSE RANKING (< 50ms)                    │         │
-│  │  Candidates: 10,000 → 500                            │         │
-│  │                                                      │         │
-│  │  Model: Lightweight (logistic regression or small    │         │
-│  │         gradient boosted tree)                       │         │
-│  │  Features (~20): BM25 score, query-doc embedding     │         │
-│  │    similarity, document popularity, freshness         │         │
-│  │  Inference: batched, < 5µs per document              │         │
-│  └──────────────────────┬──────────────────────────────┘         │
-│                         │ 500 candidates                          │
-│  ┌──────────────────────▼──────────────────────────────┐         │
-│  │  Stage 3: FINE RANKING (< 100ms)                     │         │
-│  │  Candidates: 500 → 50                                │         │
-│  │                                                      │         │
-│  │  Model: Heavy (deep neural network, BERT-based)     │         │
-│  │  Features (~200):                                    │         │
-│  │    Query: intent, entity recognition, query length   │         │
-│  │    Document: title quality, content depth, authority  │         │
-│  │    Interaction: BERT(query, doc_title) cross-encoder │         │
-│  │    User: personalization (search history, location)  │         │
-│  │    Context: time of day, device, locale              │         │
-│  │                                                      │         │
-│  │  LTR Models:                                         │         │
-│  │  - Pointwise: predict relevance score per doc       │         │
-│  │  - Pairwise: predict which doc is better (RankNet)  │         │
-│  │  - Listwise: optimize NDCG directly (LambdaMART,    │         │
-│  │    LambdaRank) ← BEST for search ranking            │         │
-│  └──────────────────────┬──────────────────────────────┘         │
-│                         │ 50 candidates                           │
-│  ┌──────────────────────▼──────────────────────────────┐         │
-│  │  Stage 4: RE-RANKING & BLENDING (< 20ms)             │         │
-│  │  Final: 50 → 10 (page 1 results)                    │         │
-│  │                                                      │         │
-│  │  - Diversity: MMR (Maximal Marginal Relevance)       │         │
-│  │    Don't show 10 results from same domain            │         │
-│  │  - Freshness boost: recent news/articles ranked up   │         │
-│  │  - Business rules: sponsored results, legal removal  │         │
-│  │  - De-duplication: near-duplicate detection (SimHash)│         │
-│  │  - NSFW/safety filtering                             │         │
-│  └─────────────────────────────────────────────────────┘         │
-│                                                                   │
-└──────────────────────────────────────────────────────────────────┘
-```
+![100-search-ranking-learning-to-rank HLD](/diagrams/100-search-ranking-learning-to-rank-hld.svg)
 
 ### Learning to Rank (LTR) Deep Dive
 

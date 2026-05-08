@@ -49,92 +49,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│                                                                        │
-│  ┌────────────────────────────────────────────────────────────┐        │
-│  │  Desktop / Mobile Sync Agent                               │        │
-│  │                                                            │        │
-│  │  • File watcher: detects local file changes (OS events)   │        │
-│  │  • Chunker: CDC (content-defined chunking) with Rabin hash │        │
-│  │  • Sync engine: compare local chunk list vs server metadata│        │
-│  │  • Delta upload: only send new/changed chunks             │        │
-│  │  • Dedup: skip chunks already in cloud (by SHA-256 hash)  │        │
-│  │  • Offline queue: queue changes when disconnected          │        │
-│  └──────────────────────┬─────────────────────────────────────┘        │
-│                         │                                              │
-└─────────────────────────│──────────────────────────────────────────────┘
-                          │
-           ┌──────────────┼──────────────────────────────┐
-           │              │                              │
-    Upload │       Metadata│changes               Receive│notifications
-    chunks │              │                              │
-           │              │                              │
-┌──────────▼──┐   ┌──────▼───────┐          ┌───────────▼──────────────┐
-│ Block Server│   │ API Gateway  │          │ Notification Service     │
-│             │   └──────┬───────┘          │                          │
-│ • Receive   │          │                  │ • WebSocket / Long Poll  │
-│   chunk +   │   ┌──────▼───────┐          │   per connected client   │
-│   SHA-256   │   │ Metadata     │          │ • Consume file-changed   │
-│ • Verify    │   │ Service      │          │   events from Kafka      │
-│   integrity │   │              │          │ • Push to all devices    │
-│ • Compress  │   │ • File tree  │          │   + shared users         │
-│   (LZ4)     │   │ • Chunk refs │          │ • Offline → query on     │
-│ • Encrypt   │   │ • Versions   │          │   reconnect (since=ts)   │
-│   (AES-256) │   │ • Sharing    │          └──────────────────────────┘
-│ • Upload    │   │   permissions│
-│   to S3     │   │ • On update: │
-│             │   │   publish    │
-│ • Dedup:    │   │   file-changed│
-│   check     │   │   to Kafka   │
-│   hash      │   │              │
-│   first     │   └──────┬───────┘
-└──────┬──────┘          │
-       │          ┌──────▼───────────────────────────────────┐
-┌──────▼──────┐   │  DATA LAYER                              │
-│ Object Store│   │                                          │
-│ (S3 / GCS)  │   │  ┌──────────────┐    ┌──────────────┐   │
-│             │   │  │ PostgreSQL   │    │ Redis        │   │
-│ /chunks/    │   │  │              │    │              │   │
-│  {sha256}/  │   │  │ • files      │    │ • file meta  │   │
-│  data       │   │  │ • versions   │    │ • user       │   │
-│             │   │  │ • chunk_refs │    │   session    │   │
-│ Content-    │   │  │ • shares     │    │ • dedup      │   │
-│ addressed:  │   │  │ • namespaces │    │   bloom      │   │
-│ same hash = │   │  │              │    │   filter     │   │
-│ same chunk  │   │  │ Source of    │    │              │   │
-│ (global     │   │  │ truth for    │    │              │   │
-│  dedup)     │   │  │ all metadata │    │              │   │
-└─────────────┘   │  └──────────────┘    └──────────────┘   │
-                  │                                          │
-                  │  ┌──────────────┐                        │
-                  │  │ Kafka        │                        │
-                  │  │              │                        │
-                  │  │ file-changed │ → Notification Service │
-                  │  │ events       │ → Sync workers         │
-                  │  │              │ → Search index (ES)    │
-                  │  └──────────────┘                        │
-                  │                                          │
-                  └──────────────────────────────────────────┘
+![25-dropbox-google-drive HLD](/diagrams/25-dropbox-google-drive-hld.svg)
 
-CONFLICT RESOLUTION:
-  Device A (offline edit)    Device B (online edit)
-       │                          │
-       │   both edit same file    │
-       │                          │
-       └───────────┬──────────────┘
-                   │
-            Server detects conflict
-            (version mismatch on metadata update)
-                   │
-            Save both: report.pdf + report (Alice's conflicted copy).pdf
-            User manually resolves
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Chunking — The Key Innovation
+
+### Chunking — The Key Innovation
 
 **Why chunk files?**
 1. **Delta sync**: If a 1 GB file changes slightly, only upload the changed chunks (not the entire file)
@@ -179,7 +100,7 @@ def chunk_file(data):
 - Hash each chunk with SHA-256 → content-addressable storage
 - **Dedup**: Before uploading, check if chunk hash already exists in storage → skip upload
 
-#### Desktop Sync Agent (Client-Side)
+### Desktop Sync Agent (Client-Side)
 - **File system watcher**: Monitors local folder for changes (inotify on Linux, FSEvents on macOS, ReadDirectoryChangesW on Windows)
 - **On file change**:
   1. Chunk the file using CDC
@@ -193,7 +114,7 @@ def chunk_file(data):
   3. Compare chunk lists → download only missing/changed chunks
   4. Reconstruct file from chunks locally
 
-#### Block Server
+### Block Server
 - **Purpose**: Handles chunk upload/download
 - **Upload flow**:
   1. Receive chunk data + SHA-256 hash
@@ -204,7 +125,7 @@ def chunk_file(data):
   6. Return chunk reference (hash + storage location)
 - **Download flow**: Reverse — fetch from S3, decrypt, decompress, verify hash, return to client
 
-#### Metadata Service
+### Metadata Service
 - **Manages**: File/folder tree, chunk references, sharing permissions, version history
 - **Database**: PostgreSQL (ACID transactions for file operations)
 - **Cache**: Redis (frequently accessed file metadata)
@@ -215,13 +136,13 @@ def chunk_file(data):
   4. Commit transaction
   5. Publish `file-changed` event to Kafka
 
-#### Notification Service
+### Notification Service
 - **Purpose**: Notify other devices and shared users when a file changes
 - **WebSocket/Long Polling**: Each connected client maintains a persistent connection
 - **Flow**: Kafka consumer receives `file-changed` event → look up all devices/users that should be notified → push notification via WebSocket
 - **Offline devices**: When device reconnects, it queries Metadata Service for all changes since `last_sync_timestamp`
 
-#### Conflict Resolution
+### Conflict Resolution
 **Scenario**: User A edits file on laptop (offline) while User B edits same file on desktop.
 
 **Strategies**:
@@ -233,7 +154,7 @@ def chunk_file(data):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Upload File
 ```http
@@ -315,7 +236,7 @@ GET /api/v1/sync/changes?since=1710320000&cursor=abc123
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — File Metadata
 
@@ -397,7 +318,7 @@ Topic: sync-events      (per-user sync notifications)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -418,7 +339,7 @@ Topic: sync-events      (per-user sync notifications)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Bandwidth Optimization
 - **Delta sync**: Only upload changed chunks (CDC ensures minimal chunks change)
@@ -454,7 +375,7 @@ Topic: sync-events      (per-user sync notifications)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Fixed-Size Chunking vs Content-Defined Chunking (CDC)
 

@@ -43,66 +43,24 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│  Web / Mobile / Desktop / External CalDAV Clients (Outlook, Apple)    │
-└───────────────────────────┬────────────────────────────────────────────┘
-                            │  REST + WebSocket push + CalDAV sync
-┌───────────────────────────▼────────────────────────────────────────────┐
-│                    API GATEWAY                                         │
-│  Auth (OAuth), rate limiting, CalDAV protocol translation             │
-└───────────────────────────┬────────────────────────────────────────────┘
-                            │
-         ┌──────────────────┼──────────────────┬────────────────┐
-         │                  │                  │                │
-┌────────▼──────┐  ┌────────▼──────┐  ┌────────▼──────┐ ┌──────▼───────┐
-│ Event Service │  │ Free/Busy     │  │ Notification  │ │ Room Booking │
-│               │  │ Service       │  │ Service       │ │ Service      │
-│ - CRUD events │  │               │  │               │ │              │
-│ - RRULE       │  │ - Aggregate   │  │ - Reminders   │ │ - Available  │
-│   expansion   │  │   across      │  │   (15m/1h/1d) │ │   room query │
-│ - Attendee    │  │   calendars   │  │ - Invite RSVP │ │ - Capacity   │
-│   management  │  │ - Bitmask     │  │ - Push/Email  │ │   check      │
-│ - TZ / DST    │  │   free/busy   │  │ - iCal attach │ │ - Conflict   │
-│   handling    │  │ - Slot suggest │  │               │ │   prevention │
-└───────┬───────┘  └───────┬───────┘  └───────┬───────┘ └──────┬───────┘
-        │                  │                  │                │
-   ┌────▼──────────────────▼──────────────────▼────────────────▼────────┐
-   │                        DATA LAYER                                  │
-   │                                                                    │
-   │ ┌──────────────┐  ┌──────────────┐  ┌──────────────┐              │
-   │ │ PostgreSQL   │  │ Redis        │  │ Kafka        │              │
-   │ │              │  │              │  │              │              │
-   │ │ - events     │  │ - Free/busy  │  │ - Event      │              │
-   │ │ - attendees  │  │   bitmask    │  │   change     │              │
-   │ │ - recurrence │  │   per user   │  │   stream     │              │
-   │ │   exceptions │  │   per day    │  │ - Notif      │              │
-   │ │ - calendars  │  │ - Room avail │  │   delivery   │              │
-   │ │ - rooms      │  │   cache      │  │ - CalDAV     │              │
-   │ │              │  │ - Expanded   │  │   sync push  │              │
-   │ │ EXCLUDE      │  │   events     │  │              │              │
-   │ │ constraint   │  │   cache (30d)│  │              │              │
-   │ │ for rooms    │  │              │  │              │              │
-   │ └──────────────┘  └──────────────┘  └──────────────┘              │
-   │                                                                    │
-   └────────────────────────────────────────────────────────────────────┘
-```
+![99-shared-calendar-system HLD](/diagrams/99-shared-calendar-system-hld.svg)
 
-### Component Deep Dive
 
-#### Event Service — RRULE Expansion
+## 5. Component Deep Dives
+
+
+### Event Service — RRULE Expansion
 - **Why expand at query time?** "Daily standup for 2 years" = 730 rows if stored. Store ONE row with RRULE, expand when rendering calendar view
 - **Expansion cache**: Redis caches expanded events for next 30 days per user. Invalidated on event change
 - **Exception handling**: "Edit this occurrence" stores override; "Edit this and following" splits RRULE into two series
 
-#### Free/Busy Service — Bitmask Algorithm
+### Free/Busy Service — Bitmask Algorithm
 - **Why bitmask?** O(1) availability check via bitwise AND for any group of users
 - **Pre-compute daily bitmask** per user: 8 hours × 4 slots/15min = 32 bits. Bit=1 means busy
 - **Group query**: AND all bitmasks → 0 bits = everyone free → O(1) per time slot
 - **Invalidation**: On event create/update → recompute bitmask for affected user+day
 
-#### Room Booking — PostgreSQL Exclusion Constraint
+### Room Booking — PostgreSQL Exclusion Constraint
 - **Why exclusion constraint?** Database-level prevention of overlapping time ranges for same room — impossible to bypass from application code
 - **How**: `EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)` — GiST index on time ranges
 
@@ -167,7 +125,7 @@ COMMIT;
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```
 POST   /api/events              → Create event (with recurrence, attendees)
@@ -183,7 +141,7 @@ POST   /api/calendars/{id}/share → Share calendar with user/group
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### PostgreSQL
 
@@ -227,7 +185,7 @@ CREATE TABLE recurrence_exceptions (
 
 ---
 
-## 7. Fault Tolerance & Deep Dives
+## 8. Fault Tolerance & Deep Dives
 
 ### Room Double-Booking Prevention
 ```
@@ -279,7 +237,7 @@ Kafka topic: calendar-notifications
 
 ---
 
-## 8. Key Differences from Other Systems
+## 9. Key Differences from Other Systems
 
 ```
 vs Ticketing (#23): Calendar manages TIME SLOTS not seats; recurring events are unique
@@ -295,7 +253,7 @@ Unique challenges:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Scalability: Sharding Calendar Data
 

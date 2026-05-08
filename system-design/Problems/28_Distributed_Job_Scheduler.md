@@ -44,147 +44,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                    CLIENTS (Services / Admin UI)                      │
-│                                                                       │
-│  POST /jobs (one-time)      POST /jobs/recurring (cron)              │
-│  GET /jobs/{id} (status)    DELETE /jobs/{id} (cancel)               │
-└───────────────────────────────┬───────────────────────────────────────┘
-                                │
-                         ┌──────▼──────┐
-                         │ API Gateway │
-                         └──────┬──────┘
-                                │
-┌───────────────────────────────▼───────────────────────────────────────┐
-│                      JOB SCHEDULER SERVICE                            │
-│                                                                       │
-│  ┌─────────────────┐  ┌────────────────────────────────────────────┐  │
-│  │ Job Store       │  │  Schedule Manager (Leader-elected)         │  │
-│  │ (CRUD API)      │  │                                            │  │
-│  │                 │  │  ┌──────────────────────────────────────┐  │  │
-│  │ • Validate job  │  │  │  Timer Bucket Scanner (every 1 sec) │  │  │
-│  │ • Write to PG   │  │  │                                      │  │  │
-│  │ • Insert into   │  │  │  1. Scan current + previous bucket: │  │  │
-│  │   timer bucket  │  │  │     ZRANGEBYSCORE timer:bucket:      │  │  │
-│  │ • Compute next  │  │  │       {minute} 0 {now}              │  │  │
-│  │   bucket for    │  │  │  2. For each due job:                │  │  │
-│  │   cron jobs     │  │  │     ZREM (atomic claim) →            │  │  │
-│  │ • Return job_id │  │  │     if success → dispatch            │  │  │
-│  │                 │  │  │  3. Acquire dispatch lock:            │  │  │
-│  │                 │  │  │     SET job:dispatch:{id} NX EX 60   │  │  │
-│  │                 │  │  │  4. Update PG: status=dispatched     │  │  │
-│  │                 │  │  │  5. Publish to priority Kafka topic  │  │  │
-│  │                 │  │  └──────────────────────────────────────┘  │  │
-│  │                 │  │                                            │  │
-│  │                 │  │  ┌──────────────────────────────────────┐  │  │
-│  │                 │  │  │  Recurring Job Scheduler             │  │  │
-│  │                 │  │  │                                      │  │  │
-│  │                 │  │  │  On job completion:                  │  │  │
-│  │                 │  │  │  1. Parse cron_expression            │  │  │
-│  │                 │  │  │  2. Compute next_execute_at          │  │  │
-│  │                 │  │  │  3. Insert new job into PG           │  │  │
-│  │                 │  │  │  4. ZADD into future timer bucket    │  │  │
-│  │                 │  │  └──────────────────────────────────────┘  │  │
-│  │                 │  │                                            │  │
-│  │                 │  │  ┌──────────────────────────────────────┐  │  │
-│  │                 │  │  │  DAG Dependency Resolver             │  │  │
-│  │                 │  │  │                                      │  │  │
-│  │                 │  │  │  On job completion:                  │  │  │
-│  │                 │  │  │  1. Find dependent jobs              │  │  │
-│  │                 │  │  │  2. DECR deps:{child_job_id}         │  │  │
-│  │                 │  │  │  3. If counter = 0 → all deps met   │  │  │
-│  │                 │  │  │     → dispatch child job             │  │  │
-│  └─────────────────┘  └────────────────────────────────────────────┘  │
-│                                                                       │
-└──────┬──────────────────────┬───────────────────────┬─────────────────┘
-       │                      │                       │
-┌──────▼──────┐        ┌──────▼──────┐         ┌──────▼──────┐
-│ PostgreSQL  │        │   Redis     │         │  ZooKeeper  │
-│             │        │   Cluster   │         │  / etcd     │
-│ • jobs table│        │             │         │             │
-│ • recurring │        │ Timer       │         │ Leader      │
-│   _jobs     │        │ Buckets:    │         │ election    │
-│ • job_      │        │  ZSET per   │         │ for Schedule│
-│   history   │        │  minute     │         │ Manager     │
-│ • job_deps  │        │             │         │             │
-│   (DAG      │        │ Exec Locks: │         │ Partition   │
-│    edges)   │        │  SET NX EX  │         │ assignment  │
-│             │        │             │         │ for multi-  │
-│ Cold store: │        │ Dep Counters│         │ scheduler   │
-│ jobs > 24h  │        │  deps:{id}  │         │             │
-│ away        │        │             │         │             │
-│             │        │ Rate Limits:│         │             │
-│             │        │  rate_limit:│         │             │
-│             │        │  {job_type} │         │             │
-└─────────────┘        └─────────────┘         └─────────────┘
-                              │
-                              │ Hot/Cold migration:
-                              │ Daily job moves tomorrow's
-                              │ jobs from PG → Redis buckets
-                              │
-┌─────────────────────────────▼─────────────────────────────────────────┐
-│                    KAFKA (Priority-Based Dispatch)                     │
-│                                                                       │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌─────────────┐ │
-│  │jobs.critical │ │jobs.high     │ │jobs.normal   │ │jobs.low     │ │
-│  │(priority 1)  │ │(priority 2)  │ │(priority 3)  │ │(priority 4) │ │
-│  └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ │
-│         │                │                │                │        │
-│  Dedicated          Shared pool      Shared pool      Idle-only    │
-│  workers            workers          workers          workers      │
-└─────────┼────────────────┼────────────────┼────────────────┼────────┘
-          │                │                │                │
-┌─────────▼────────────────▼────────────────▼────────────────▼────────┐
-│                      WORKER POOL (Executors)                         │
-│                                                                       │
-│  ┌────────────────────────────────────────────────────────────────┐   │
-│  │  Worker Execution Lifecycle (per job):                         │   │
-│  │                                                                │   │
-│  │  1. Consume job from Kafka                                    │   │
-│  │  2. Acquire execution lock:                                   │   │
-│  │     SET job:exec:{id} {worker_id} NX EX {timeout×2}          │   │
-│  │     → if fail → skip (another worker has it)                  │   │
-│  │  3. Idempotency check: SELECT status FROM jobs WHERE id = ?   │   │
-│  │     → if 'completed' → skip (already done)                    │   │
-│  │  4. UPDATE jobs SET status='running', started_at=NOW()        │   │
-│  │  5. EXECUTE: call target service with job payload             │   │
-│  │  6. On SUCCESS:                                               │   │
-│  │     → UPDATE status='completed', result={...}                 │   │
-│  │     → Release lock: DEL job:exec:{id}                        │   │
-│  │     → If callback_url: POST result to callback                │   │
-│  │     → Trigger: recurring scheduler + dependency resolver      │   │
-│  │  7. On FAILURE:                                               │   │
-│  │     → retries < max_retries?                                  │   │
-│  │       YES → compute next_retry (exponential backoff + jitter) │   │
-│  │            → ZADD retry into future timer bucket              │   │
-│  │            → UPDATE status='retry_pending'                    │   │
-│  │       NO  → UPDATE status='failed'                            │   │
-│  │            → Publish to jobs.dead-letter (DLQ)                │   │
-│  │            → Alert if critical job                            │   │
-│  └────────────────────────────────────────────────────────────────┘   │
-│                                                                       │
-│  ┌─────────────────┐   ┌──────────────────────────────────────────┐   │
-│  │ Worker Pool 1   │   │  Dead Letter Queue Consumer             │   │
-│  │ (critical jobs) │   │  • Log failed jobs for investigation    │   │
-│  ├─────────────────┤   │  • Alert on-call if critical            │   │
-│  │ Worker Pool 2   │   │  • Admin can manually retry from DLQ   │   │
-│  │ (normal + high) │   │  • Metrics: DLQ depth, failure reasons  │   │
-│  ├─────────────────┤   └──────────────────────────────────────────┘   │
-│  │ Worker Pool 3   │                                                  │
-│  │ (low priority,  │   ┌──────────────────────────────────────────┐   │
-│  │  idle-only)     │   │  Callback Service (async)                │   │
-│  └─────────────────┘   │  • POST job result to callback_url      │   │
-│                        │  • Retry 3× with exponential backoff    │   │
-│                        │  • If callback fails → log, don't retry │   │
-│                        │    the job itself                        │   │
-│                        └──────────────────────────────────────────┘   │
-└───────────────────────────────────────────────────────────────────────┘
-```
+![28-distributed-job-scheduler HLD](/diagrams/28-distributed-job-scheduler-hld.svg)
 
-### Component Deep Dive
 
-#### Job Store (CRUD API)
+## 5. Component Deep Dives
+
+
+### Job Store (CRUD API)
 - Entry point for all job submissions and status queries
 - **On job submission**:
   1. Validate payload: job_type registered, execute_at in the future, payload matches schema
@@ -199,7 +65,7 @@
   2. Remove from Redis timer bucket: `ZREM timer:bucket:{bucket_key} {job_id}`
   3. If job is already `dispatched` or `running` → cancellation is best-effort (worker checks status before execution)
 
-#### Schedule Manager — The Core Scheduling Engine
+### Schedule Manager — The Core Scheduling Engine
 
 **Leader Election**: Only ONE schedule manager is active at a time (via ZooKeeper/etcd). Standby instances watch the leader node — if leader dies, a standby is promoted within ~5 seconds.
 
@@ -241,7 +107,7 @@ Bucket: 2026-03-13T10:02  → [job_6, job_7, job_8, job_9]
 - O(1) insert and O(1) expiration (amortized)
 - Handles millions of timers with minimal memory
 
-#### Timer Bucket Scanner (inside Schedule Manager)
+### Timer Bucket Scanner (inside Schedule Manager)
 The core loop that fires due jobs — runs every 1 second on the leader:
 
 ```
@@ -276,7 +142,7 @@ while leader:
 
 **Why scan previous bucket too?** A job scheduled at 15:00:59.9 lands in the 15:00 bucket. If the scanner finishes the 15:00 bucket at 15:00:59.5 (before the job is due), it moves to the 15:01 bucket. Without scanning the previous bucket, this job is never fired.
 
-#### Job Dispatcher (Priority-Based Routing)
+### Job Dispatcher (Priority-Based Routing)
 - Receives due jobs from the Timer Bucket Scanner
 - Publishes job execution request to Kafka, routing to the correct priority topic
 - **Priority handling**: Separate Kafka topics per priority level
@@ -286,7 +152,7 @@ while leader:
   - `jobs.low` → low-priority pool (only processed when higher-priority topics are empty)
 - **Partition key**: `job_type` or `job_id` — ensures ordering within a job type if needed
 
-#### Worker Pool (Executors)
+### Worker Pool (Executors)
 Kafka consumer groups that execute jobs. The full worker execution lifecycle:
 
 1. **Consume** job message from Kafka priority topic
@@ -306,7 +172,7 @@ Kafka consumer groups that execute jobs. The full worker execution lifecycle:
    - If `retry_count < max_retries` → compute next retry time (exponential backoff + jitter) → `ZADD` into a future timer bucket → `UPDATE status='retry_pending', next_retry_at=?`
    - If `retry_count >= max_retries` → `UPDATE status='failed'` → publish to `jobs.dead-letter` → alert if job is critical priority
 
-#### Recurring Job Scheduler
+### Recurring Job Scheduler
 Triggered after a recurring job completes (success or permanent failure):
 
 1. Look up `recurring_jobs` table by `recurring_id`
@@ -325,7 +191,7 @@ Before scheduling next: check if previous instance is still 'running'
 If running → skip this occurrence, log warning, alert if consecutive skips > 3
 ```
 
-#### DAG Dependency Resolver
+### DAG Dependency Resolver
 Manages job dependency graphs (Job C depends on Job A and Job B):
 
 ```
@@ -361,7 +227,7 @@ Cycle detection: On submission, run topological sort on the DAG
   Cycle check: O(V + E) DFS — only at submission time, not on hot path
 ```
 
-#### Dead Letter Queue (DLQ) Consumer
+### Dead Letter Queue (DLQ) Consumer
 Handles jobs that exhausted all retries:
 
 - Consumes from `jobs.dead-letter` Kafka topic
@@ -376,7 +242,7 @@ Handles jobs that exhausted all retries:
   - Discard: acknowledge and remove from DLQ
 - **Metrics**: DLQ depth, DLQ growth rate, top failing job_types, mean time in DLQ
 
-#### Callback Service
+### Callback Service
 Delivers job results to the submitting service asynchronously:
 
 - Triggered by worker on job completion → publishes callback request to internal Kafka topic
@@ -394,7 +260,7 @@ Delivers job results to the submitting service asynchronously:
 - **Idempotency**: Callback includes `X-Job-Id` header → receiving service can deduplicate
 - **Timeout**: 10 second HTTP timeout per callback attempt
 
-#### Hot/Cold Job Migration
+### Hot/Cold Job Migration
 Manages the split between Redis (hot, fast) and PostgreSQL (cold, durable):
 
 ```
@@ -422,7 +288,7 @@ Benefit: 100M total jobs but only ~2M in Redis at any time (24-hour window)
   vs 100M in Redis = 20 GB (expensive, wasteful)
 ```
 
-#### Exactly-Once Execution
+### Exactly-Once Execution
 - **Challenge**: If scheduler crashes after dispatching but before marking job as dispatched, it might dispatch again on recovery
 - **Solution — Three Layers of Protection**:
   1. **Atomic claim (ZREM)**: Only one scanner claims a job from the timer bucket — Redis single-threaded guarantees this
@@ -432,7 +298,7 @@ Benefit: 100M total jobs but only ~2M in Redis at any time (24-hour window)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Submit One-Time Job
 ```http
@@ -497,7 +363,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Jobs
 
@@ -614,7 +480,7 @@ Topic: jobs.dead-letter (failed after all retries)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -642,7 +508,7 @@ Backoff types:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Job Dependencies (DAG Execution)
 See **DAG Dependency Resolver** in Component Deep Dive above for full implementation. Summary:
@@ -683,7 +549,7 @@ Cycle detection via topological sort at submission time
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### End-to-End Job Execution Flow
 

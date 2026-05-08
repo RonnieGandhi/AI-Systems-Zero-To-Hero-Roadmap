@@ -46,108 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                         GAME CLIENTS                                  │
-│  PC / Console / Mobile                                                │
-│  ┌──────────────────────────────────────────┐                         │
-│  │  Client Game Engine                       │                         │
-│  │  - Render game world                      │                         │
-│  │  - Capture player input                   │                         │
-│  │  - Client-side prediction                 │                         │
-│  │  - Interpolation for remote players       │                         │
-│  │  - Send inputs via UDP                    │                         │
-│  │  - Receive state via UDP                  │                         │
-│  └──────────────────────┬────────────────────┘                         │
-│                         │ UDP (game) + TCP/WS (meta)                  │
-└─────────────────────────│──────────────────────────────────────────────┘
-                          │
-┌─────────────────────────│──────────────────────────────────────────────┐
-│                PLATFORM SERVICES LAYER                                 │
-│                         │                                              │
-│  ┌──────────────────────▼──────────────────────────────┐               │
-│  │  Gateway / Router                                    │               │
-│  │  - JWT auth, request routing, DDoS protection        │               │
-│  └──────────────────────┬──────────────────────────────┘               │
-│                         │                                              │
-│  ┌──────────┐  ┌────────▼───┐  ┌────────────┐  ┌──────────────┐      │
-│  │Matchmaker│  │ Lobby      │  │ Profile &  │  │ Leaderboard  │      │
-│  │ Service  │  │ Service    │  │ Inventory  │  │ Service      │      │
-│  │          │  │            │  │ Service    │  │              │      │
-│  │- Glicko-2│  │- Room CRUD │  │            │  │- Redis Sorted│      │
-│  │  rating  │  │- Ready up  │  │- PostgreSQL│  │  Sets        │      │
-│  │- Queue   │  │- Invite    │  │  player DB │  │- ZREVRANK    │      │
-│  │  by skill│  │  friends   │  │- Redis     │  │  for rank    │      │
-│  │- Widen   │  │- Transfer  │  │  session   │  │- Per-season  │      │
-│  │  search  │  │  to game   │  │  cache     │  │  leaderboard │      │
-│  │  over    │  │  server    │  │            │  │              │      │
-│  │  time    │  │            │  │            │  │              │      │
-│  └────┬─────┘  └────────────┘  └────────────┘  └──────────────┘      │
-│       │                                                                │
-│       │  Matched → allocate game server                               │
-│       │                                                                │
-└───────│────────────────────────────────────────────────────────────────┘
-        │
-┌───────▼────────────────────────────────────────────────────────────────┐
-│              GAME SERVER LAYER (Stateful, Per-Session)                  │
-│                                                                        │
-│  ┌──────────────────────────────────────────────────────────────┐      │
-│  │  Dedicated Game Server (one per game session)                │      │
-│  │                                                              │      │
-│  │  Game Loop (30 ticks/sec = every 33ms):                      │      │
-│  │  ┌───────────────────────────────────────────────────────┐   │      │
-│  │  │  tick() {                                             │   │      │
-│  │  │    1. Receive all player inputs since last tick        │   │      │
-│  │  │    2. Validate inputs (anti-cheat):                    │   │      │
-│  │  │       - Speed hack? (moved too far in one tick)       │   │      │
-│  │  │       - Wall hack? (shot through solid wall)          │   │      │
-│  │  │       - Aimbot? (statistical accuracy analysis)       │   │      │
-│  │  │    3. Simulate game physics (movement, collisions)    │   │      │
-│  │  │    4. Resolve actions (damage, pickups, scores)       │   │      │
-│  │  │    5. Update authoritative game state                 │   │      │
-│  │  │    6. Send delta-compressed state to all clients      │   │      │
-│  │  │    7. Record tick for replay system                   │   │      │
-│  │  │  }                                                    │   │      │
-│  │  └─��─────────────────────────────────────────────────────┘   │      │
-│  │                                                              │      │
-│  │  Networking:                                                  │      │
-│  │  - Input: UDP from clients (unreliable, fast)                │      │
-│  │  - State: UDP to clients (delta compressed)                  │      │
-│  │  - Reliable events: TCP/WS (kills, scores, chat)            │      │
-│  │                                                              │      │
-│  │  Anti-Cheat (server-authoritative):                           │      │
-│  │  - Client sends "I pressed W" NOT "I'm at position X"       │      │
-│  │  - Server simulates what pressing W does                     │      │
-│  │  - Mismatch → reject and correct client                     │      │
-│  │  - ✅ Prevents: speed hacks, teleporting, infinite health   │      │
-│  │  - ❌ Harder: wallhack (only send visible player positions) │      │
-│  └──────────────────────────────────────────────────────────────┘      │
-│                                                                        │
-│  Orchestration: Agones (K8s-native game server orchestrator)          │
-│  - Pool of "ready" servers (pre-warmed)                               │
-│  - Matchmaker requests → Agones allocates → returns address          │
-│  - Game ends → recycle server (terminate pod, start fresh)            │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+![90-multiplayer-game-backend HLD](/diagrams/90-multiplayer-game-backend-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│              DATA & ASYNC LAYER                                        │
-│                                                                        │
-│  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────┐  │
-│  │ Kafka        │  │ PostgreSQL   │  │ Redis        │  │ S3        │  │
-│  │ - Match      │  │ - Players    │  │ - Sessions   │  │ - Replays │  │
-│  │   results    │  │ - Match      │  │ - Matchmaking│  │ - ~5 MB   │  │
-│  │ - Events     │  │   history    │  │   queues     │  │   per 20  │  │
-│  │ - Anti-cheat │  │ - Inventory  │  │ - Leaderboard│  │   min game│  │
-│  │   reports    │  │ - Purchases  │  │ - Presence   │  │           │  │
-│  └─────────────┘  └──────────────┘  └──────────────┘  └───────────┘  │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Netcode: Client-Side Prediction
+
+### Netcode: Client-Side Prediction
 
 ```
 Problem: 50ms round-trip → 50ms delay between pressing "move" and seeing movement
@@ -165,7 +70,7 @@ Solution: Client-Side Prediction + Server Reconciliation
   This is why multiplayer games feel responsive despite network latency
 ```
 
-#### Netcode: Interpolation (for other players)
+### Netcode: Interpolation (for other players)
 
 ```
 Problem: Server sends state at tick 100 and 101 (33ms apart at 30 ticks/sec)
@@ -178,7 +83,7 @@ Solution: Render other players ~50ms in the past (one tick behind)
   Cost: other players are always ~50ms "in the past"
 ```
 
-#### Netcode: Lag Compensation (for shooting)
+### Netcode: Lag Compensation (for shooting)
 
 ```
 Problem: Player aims and shoots at an enemy on their screen
@@ -195,7 +100,7 @@ Solution: Server-side rewind ("favor the shooter")
   (enemy peeked, saw you, shot — but you saw them duck behind wall)
 ```
 
-#### Matchmaking: Glicko-2 Algorithm
+### Matchmaking: Glicko-2 Algorithm
 
 ```
 Rating system (improvement over Elo):
@@ -216,7 +121,7 @@ Party matching:
   - Prefer party vs party (avoid party vs solo players)
 ```
 
-#### State Compression (Bandwidth Optimization)
+### State Compression (Bandwidth Optimization)
 
 ```
 Full state snapshot: 20 players × 100 bytes = 2 KB per tick × 30 ticks = 60 KB/sec
@@ -235,7 +140,7 @@ Priority-based updates:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```
 # Matchmaking
@@ -265,7 +170,7 @@ GET /api/leaderboard/rank?player_id=123   → My rank + neighbors
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### PostgreSQL (Persistent Player Data)
 
@@ -328,7 +233,7 @@ Indexed by: match_id in PostgreSQL match_history.replay_url
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Technique | Application |
 |---|---|
@@ -391,7 +296,7 @@ Client-side cheats (harder to prevent):
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Game Server Orchestration with Agones
 ```
@@ -429,7 +334,7 @@ Use UDP for: position updates, state snapshots (real-time, loss-tolerant)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### The Game Loop — One Tick End-to-End (33ms Budget)
 

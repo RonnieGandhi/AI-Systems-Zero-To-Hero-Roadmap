@@ -41,74 +41,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                           Clients                                     │
-│                                                                       │
-│  ┌─────────────────┐              ┌─────────────────┐                │
-│  │ Search Nearby   │              │ Nearby Friends  │                │
-│  │ Businesses      │              │ (Real-Time)     │                │
-│  │ (REST)          │              │ (WebSocket)     │                │
-│  └────────┬────────┘              └────────┬────────┘                │
-└───────────┼────────────────────────────────┼─────────────────────────┘
-            │                                │
-┌───────────▼────────────────────────────────▼─────────────────────────┐
-│                         API Gateway                                   │
-│  Auth, rate limiting, geo-routing                                     │
-└───────────┬────────────────────────────────┬─────────────────────────┘
-            │                                │
-┌───────────▼──────────┐          ┌──────────▼───────────────┐
-│  Proximity Search    │          │  Nearby Friends          │
-│  Service             │          │  Service (Real-Time)     │
-│                      │          │                          │
-│  1. Parse lat/lng    │          │  • WebSocket per user    │
-│  2. Compute GeoHash  │          │  • Receive location      │
-│  3. Query QuadTree   │          │    updates every 4s      │
-│     or Redis Geo     │          │  • Query friends' locs   │
-│  4. Filter by radius │          │  • Push nearby list      │
-│  5. Enrich from cache│          │                          │
-└───────┬──────┬───────┘          └──────┬─────┬─────────────┘
-        │      │                         │     │
-        │      │                    ┌────▼─────▼────┐
-        │      │                    │  Redis Geo    │
-        │      │                    │  (User Locs)  │
-        │      │                    │               │
-        │      │                    │  GEOADD       │
-        │      │                    │  user_locations│
-        │      │                    │  {lng} {lat}  │
-        │      │                    │  {user_id}    │
-        │      │                    └───────────────┘
-        │      │
-┌───────▼──────┴───────┐
-│  Geospatial Index    │
-│                      │
-│  Option A: In-Memory │       ┌───────────────────┐
-│  QuadTree Servers    │       │  Redis            │
-│  (replicated, each   │       │  (Business Cache) │
-│   holds full tree:   │       │                   │
-│   200M biz × 32B     │       │  biz:{id} → Hash  │
-│   = 6.4 GB per node) │       │  { name, category,│
-│                      │       │    lat, lng,       │
-│  Option B: Redis     │       │    rating, ... }   │
-│  GeoIndex            │       │  TTL: 3600        │
-│  GEOADD businesses:  │       └───────────────────┘
-│  {category}          │
-│  {lng} {lat} {biz_id}│
-│  GEORADIUS 5km       │
-└──────────┬───────────┘
-           │
-┌──────────▼───────────┐
-│  MySQL               │
-│  (Business Listings) │
-│                      │
-│  Source of truth for  │
-│  all business data.  │
-│  QuadTree rebuilt     │
-│  from MySQL nightly.  │
-│  Incremental updates │
-│  via Kafka CDC.      │
-└──────────────────────┘
-```
+![20-proximity-server HLD](/diagrams/20-proximity-server-hld.svg)
 
 ### Core Algorithm: Geospatial Indexing — Deep Dive
 
@@ -185,9 +118,11 @@ Root (World)
 - **Pros**: More uniform cell sizes than GeoHash, efficient coverings
 - **Used by**: Google Maps, Foursquare
 
-### Component Deep Dive
 
-#### Proximity Search Service
+## 5. Component Deep Dives
+
+
+### Proximity Search Service
 1. Receive query: `{lat, lng, radius, category, sort_by}`
 2. Query geospatial index for businesses in radius
 3. Filter by category
@@ -195,13 +130,13 @@ Root (World)
 5. Enrich with business details from MySQL cache
 6. Return paginated results
 
-#### Business Service
+### Business Service
 - CRUD operations for business listings
 - On create/update → update MySQL → async update geospatial index
 - Index rebuild is periodic (nightly) for full consistency
 - Hot businesses cached in Redis
 
-#### Kafka CDC — Incremental QuadTree Updates
+### Kafka CDC — Incremental QuadTree Updates
 - Full QuadTree rebuild from MySQL runs nightly (~5 minutes for 200M businesses)
 - During the day, new/updated businesses can't wait until the nightly rebuild
 - **Debezium CDC** on MySQL captures row-level changes → publishes to Kafka topic `business-changes`
@@ -215,7 +150,7 @@ Root (World)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Search Nearby
 ```http
@@ -273,7 +208,7 @@ Server Push:
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Business Listings
 
@@ -350,7 +285,7 @@ for friend_id in user.friends:
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -366,7 +301,7 @@ for friend_id in user.friends:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Scaling the QuadTree
 - 200M businesses × 32 bytes ≈ 6.4 GB → fits on a single server
@@ -394,7 +329,7 @@ for friend_id in user.friends:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### GeoHash vs QuadTree vs Redis GeoSet vs S2 — Which to Use?
 

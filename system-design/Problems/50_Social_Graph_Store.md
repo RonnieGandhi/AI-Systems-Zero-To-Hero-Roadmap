@@ -41,39 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                          API Layer                                   │
-│  POST /follow    DELETE /unfollow    GET /followers    GET /following│
-│  GET /mutual-friends    GET /friend-suggestions                      │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-                     ┌──────▼──────┐
-                     │ Social Graph│
-                     │ Service     │
-                     └──────┬──────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-  ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
-  │  Primary    │   │  Graph      │   │  Cache      │
-  │  Store      │   │  Index      │   │  Layer      │
-  │             │   │             │   │             │
-  │  MySQL      │   │  TAO /      │   │  Redis      │
-  │  (Vitess)   │   │  Neo4j /    │   │             │
-  │  or         │   │  Custom     │   │ followers:  │
-  │  Cassandra  │   │  adjacency  │   │  {uid} =    │
-  │             │   │  list store │   │  sorted set │
-  │  Source of  │   │             │   │             │
-  │  truth for  │   │  Optimized  │   │ following:  │
-  │  edges      │   │  for graph  │   │  {uid} =    │
-  │             │   │  traversals │   │  sorted set │
-  └─────────────┘   └─────────────┘   └─────────────┘
-```
+![50-social-graph-store HLD](/diagrams/50-social-graph-store-hld.svg)
 
-### Component Deep Dive
 
-#### Storage: Adjacency List vs Edge Table
+## 5. Component Deep Dives
+
+
+### Storage: Adjacency List vs Edge Table
 
 ```
 Approach 1: Edge Table (relational) ⭐
@@ -126,7 +100,7 @@ Approach 3: Graph DB (Neo4j, Neptune)
   ✗ Not as fast for simple lookups as key-value
 ```
 
-#### Facebook TAO — The Industry Standard
+### Facebook TAO — The Industry Standard
 
 ```
 TAO (The Associations and Objects) — Facebook's custom graph store
@@ -157,7 +131,7 @@ Core abstraction:
     Only friend suggestions need multi-hop → done offline in Spark
 ```
 
-#### Mutual Friends — The Interview Favorite
+### Mutual Friends — The Interview Favorite
 
 ```
 "Alice and Bob have 12 mutual friends" — how to compute?
@@ -184,7 +158,7 @@ For celebrities (100M followers):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/follow
@@ -207,7 +181,7 @@ GET /api/v1/users/{uid}/mutual-friends?with=bob
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL/Cassandra — Source of Truth
 ```sql
@@ -235,7 +209,7 @@ follow_count:{uid} → Hash {followers: 1523, following: 342}
 
 ---
 
-## 7. Fault Tolerance & Race Conditions
+## 8. Fault Tolerance & Race Conditions
 
 | Concern | Solution |
 |---|---|
@@ -260,7 +234,7 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins):
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Graph DB vs Relational + Cache
 

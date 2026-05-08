@@ -47,86 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                     Client (Mobile / Desktop / Web)                    │
-│                                                                        │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │
-│  │ Audio Player │  │ Browse /    │  │ Playlist    │  │ Spotify     │  │
-│  │              │  │ Search      │  │ Manager     │  │ Connect     │  │
-│  │ • Prefetch   │  │             │  │             │  │ (Device     │  │
-│  │   next track │  │ • Autocmplt │  │ • Collab    │  │  Switch)    │  │
-│  │ • Adaptive   │  │ • Fuzzy     │  │   playlists │  │             │  │
-│  │   bitrate    │  │   search    │  │ • Offline   │  │             │  │
-│  │ • Gapless    │  │             │  │   downloads │  │             │  │
-│  │   playback   │  │             │  │             │  │             │  │
-│  └──────┬───────┘  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘  │
-└─────────┼──────────────────┼──────────────────┼──────────────┼─────────┘
-          │ HTTP Range       │ HTTPS            │ HTTPS        │ WS/MQTT
-          │ Requests         │                  │              │
-   ┌──────▼───────┐   ┌─────▼──────────────────▼──────────────▼────────┐
-   │     CDN      │   │              API Gateway                        │
-   │ (Audio Edge  │   │  Auth (JWT), rate limiting, geo-routing         │
-   │  Servers)    │   └──────┬───────────┬──────────┬──────────┬───────┘
-   └──────┬───────┘          │           │          │          │
-          │                  │           │          │          │
-   ┌──────▼───────┐   ┌──────▼───┐ ┌────▼────┐ ┌──▼──────┐ ┌─▼──────────┐
-   │ Object Store │   │ Music    │ │ Search  │ │Playlist │ │ Device     │
-   │ (S3)        │   │ Catalog  │ │ Service │ │ Service │ │ Session    │
-   │              │   │ Service  │ │         │ │         │ │ Service    │
-   │ /track_id/   │   └────┬─────┘ └────┬────┘ └───┬─────┘ │(Spotify   │
-   │  24.ogg     │        │           │          │       │ Connect)   │
-   │  96.ogg     │   ┌────▼─────┐ ┌───▼────┐    │       └────┬───────┘
-   │  160.ogg    │   │ MySQL    │ │Elastic │    │            │
-   │  320.ogg    │   │(Metadata)│ │Search  │    │       ┌────▼───────┐
-   └──────────────┘   └──────────┘ └────────┘    │       │ Redis      │
-                                                 │       │(Session +  │
-                                            ┌────▼────┐  │ Device Map)│
-                                            │Cassandra│  └────────────┘
-                                            │(Playlist│
-                                            │ + Listen│
-                                            │ History)│
-                                            └─────────┘
-┌────────────────────────────────────────────────────────────────────────┐
-│                   RECOMMENDATION PIPELINE                              │
-│                                                                        │
-│  ┌──────────┐     ┌───────────┐     ┌──────────┐     ┌─────────────┐  │
-│  │ Spark    │────▶│ Model     │────▶│ Redis    │────▶│ Recommend   │  │
-│  │(Batch ML:│     │ Serving   │     │(Reco     │     │ Service     │  │
-│  │ Collab   │     │(embed-    │     │ Cache:   │     │ (serves     │  │
-│  │ Filter + │     │ ding ANN) │     │ discover │     │  /recommend │  │
-│  │ Audio    │     │           │     │ _weekly,  │     │  endpoint)  │  │
-│  │ Embed)   │     │           │     │ daily_mix)│     │             │  │
-│  └──────────┘     └───────────┘     └──────────┘     └─────────────┘  │
-└────────────────────────────────────────────────────────────────────────┘
+![18-music-streaming HLD](/diagrams/18-music-streaming-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                   PLAYBACK & ROYALTY PIPELINE                          │
-│                                                                        │
-│  Client ──playback report──▶ API ──▶ Kafka (playback-events)          │
-│                                          │                             │
-│                                    ┌─────▼──────┐                      │
-│                                    │ Flink      │                      │
-│                                    │(Dedup,     │                      │
-│                                    │ validate   │                      │
-│                                    │ ≥30s,      │                      │
-│                                    │ fraud      │                      │
-│                                    │ filter)    │                      │
-│                                    └─────┬──────┘                      │
-│                                          │                             │
-│                              ┌───────────┼───────────┐                 │
-│                              │           │           │                 │
-│                        ┌─────▼───┐ ┌─────▼───┐ ┌────▼──────┐         │
-│                        │ PostgreSQL│ │ClickHouse│ │ Royalty   │         │
-│                        │(Stream   │ │(Listening│ │ Ledger DB │         │
-│                        │ Counts)  │ │Analytics)│ │(Payments) │         │
-│                        └──────────┘ └──────────┘ └───────────┘         │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Audio Streaming Architecture
+
+### Audio Streaming Architecture
 1. Client requests song → API returns song metadata + CDN URL
 2. Client downloads audio from CDN in chunks (HTTP range requests)
 3. **Gapless playback**: Client prefetches next song's first 5 seconds while current song plays
@@ -138,19 +65,19 @@
    - 320 kbps (Very High — premium only)
 6. **Normalization**: ReplayGain / loudness normalization so songs play at consistent volume
 
-#### Music Catalog Service
+### Music Catalog Service
 - Master database of all songs, albums, artists, metadata
 - **Data source**: Record labels provide metadata via ingestion pipelines
 - **Relationships**: Song → Album → Artist, Song → Genre, Song ↔ Song (features/remixes)
 - **MySQL** sharded by artist_id or song_id
 
-#### Search Service (Elasticsearch)
+### Search Service (Elasticsearch)
 - Full-text search across songs, artists, albums, playlists, podcasts
 - **Features**: Fuzzy matching ("bettles" → "Beatles"), autocomplete, did-you-mean
 - **Index fields**: title, artist_name, album_name, genre, lyrics (if available), popularity_score
 - **Ranking**: BM25 text relevance × popularity × recency
 
-#### Playlist Service
+### Playlist Service
 - **Personal playlists**: User-created, stored in Cassandra
 - **Collaborative playlists**: Multiple users can add/remove songs
 - **Algorithmic playlists**: Generated by recommendation engine
@@ -158,7 +85,7 @@
   - **Daily Mix**: 6 mixes based on listening clusters
   - **Release Radar**: New releases from followed artists + algorithmic picks
 
-#### Recommendation Engine — Deep Dive
+### Recommendation Engine — Deep Dive
 
 **Collaborative Filtering**:
 - User-user: "Users with similar listening habits liked song X"
@@ -177,13 +104,13 @@
 
 **Serving**: Pre-compute top 100 recommendations per user (Spark batch job → Redis cache)
 
-#### Spotify Connect (Cross-Device)
+### Spotify Connect (Cross-Device)
 - Each device registers with the Device Session Service
 - User can see all active devices and transfer playback
 - **How**: Current device sends "transfer" command to server → server notifies target device → target device starts streaming from the same position
 - Uses MQTT or WebSocket for real-time device communication
 
-#### Device Session Service
+### Device Session Service
 - Tracks which devices a user has and which one is currently active
 - **Redis storage**:
   - `session:{user_id}:active` → `{device_id}` (currently playing device)
@@ -192,7 +119,7 @@
 - On device disconnect (no heartbeat for 60s): remove from devices set
 - Ensures only ONE device plays at a time (free tier restriction): check `active` device before allowing playback start
 
-#### Playback & Royalty Pipeline
+### Playback & Royalty Pipeline
 Tracks every stream for analytics, billing, and royalty payments to rights holders:
 
 1. **Client reports playback**: `POST /api/v1/playback/report` with track_id, duration_listened_ms, completed, quality, device_id
@@ -214,7 +141,7 @@ Tracks every stream for analytics, billing, and royalty payments to rights holde
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Get Song / Stream
 ```http
@@ -266,7 +193,7 @@ POST /api/v1/playback/report
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Song Metadata
 
@@ -376,7 +303,7 @@ TTL:    604800 (7 days, until next Monday)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -394,7 +321,7 @@ TTL:    604800 (7 days, until next Monday)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Audio Fingerprinting (Content ID)
 - When labels upload new music, generate audio fingerprint (Chromaprint / Shazam-like)
@@ -425,7 +352,7 @@ TTL:    604800 (7 days, until next Monday)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Audio Streaming — How Chunks Are Delivered
 

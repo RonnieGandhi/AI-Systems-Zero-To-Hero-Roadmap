@@ -41,51 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                    │
-│  Game Client / Web Dashboard / Mobile App                         │
-└───────────────────────────┬───────────────────────────────────────┘
-                            │
-┌───────────────────────────▼───────────────────────────────────────┐
-│                    API GATEWAY                                     │
-│  Rate limiting, auth, request routing                             │
-└───────────────────────────┬───────────────────────────────────────┘
-                            │
-┌───────────────────────────▼───────────────────────────────────────┐
-│                 LEADERBOARD SERVICE                                │
-│  ┌──────────────────┐  ┌─────────────────┐  ┌─────────────────┐  │
-│  │  Score Writer     │  │  Rank Reader     │  │  History        │  │
-│  │  - Validate score │  │  - Top K          │  │  Service        │  │
-│  │  - Update Redis   │  │  - User rank      │  │  - Snapshot     │  │
-│  │  - Publish event  │  │  - Around user    │  │    daily top-K  │  │
-│  │    to Kafka       │  │  - Friends LB     │  │  - Store to PG  │  │
-│  └────────┬─────────┘  └────────┬──────────┘  └────────┬────────┘  │
-│           │                     │                       │          │
-└───────────│─────────────────────│───────────────────────│──────────┘
-            │                     │                       │
-   ┌────────▼─────────────────────▼───────┐    ┌──────────▼──────────┐
-   │  Redis Cluster                        │    │  PostgreSQL         │
-   │  (Primary Data Store)                 │    │  (Historical)       │
-   │                                       │    │                     │
-   │  Sorted Set per leaderboard:          │    │  - Daily snapshots  │
-   │  ZADD lb:weekly:game1 {score} {uid}   │    │    of top 10K       │
-   │  ZREVRANK lb:weekly:game1 {uid}       │    │  - Season archives  │
-   │  ZREVRANGE lb:weekly:game1 0 99       │    │  - Player history   │
-   │  ZINCRBY lb:weekly:game1 {delta} {uid}│    │                     │
-   │                                       │    └─────────────────────┘
-   │  All ops: O(log N), N = 10M           │
-   │  Memory: ~1.5 GB per 10M-entry LB    │    ┌─────────────────────┐
-   │  Total: 1000 LBs × 1.5 GB = 1.5 TB   │    │  Kafka              │
-   │  (Redis Cluster across nodes)         │    │  - Score events     │
-   │                                       │    │  - For analytics    │
-   └───────────────────────────────────────┘    │  - Rebuild trigger  │
-                                                └─────────────────────┘
-```
+![94-leaderboard-system HLD](/diagrams/94-leaderboard-system-hld.svg)
 
-### Component Deep Dive
 
-#### Redis Sorted Set (Core Data Structure)
+## 5. Component Deep Dives
+
+
+### Redis Sorted Set (Core Data Structure)
 
 **Why Redis Sorted Set is THE answer for leaderboards:**
 
@@ -102,7 +64,7 @@ Internal: Skip List — balanced probabilistic data structure
   Memory: ~1.5 GB for 10M entries (key + score + overhead)
 ```
 
-#### Tie-Breaking
+### Tie-Breaking
 
 ```
 Problem: Two users have score=1000 → who ranks higher?
@@ -122,7 +84,7 @@ Redis: ZADD lb:weekly 10009999999899 "userA"
   Sorted by score descending → correct ranking with tie-break
 ```
 
-#### Scaling Beyond 100M Members
+### Scaling Beyond 100M Members
 
 ```
 Approach 1: Single Redis Sorted Set (recommended up to ~100M)
@@ -147,7 +109,7 @@ Approach 3: Fenwick Tree / Binary Indexed Tree (for percentile rank)
   Best for: "what percentile am I in?" at billion scale
 ```
 
-#### Friends Leaderboard
+### Friends Leaderboard
 
 ```
 Problem: Show user's rank among their friends (not global)
@@ -168,7 +130,7 @@ Recommendation: Solution 2 (simpler, no temp keys, pipeline makes it fast)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```
 # Score updates
@@ -192,7 +154,7 @@ GET /api/leaderboard/{lb_id}/history?date=2026-03-01  → Archived standings
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### Redis (Active Leaderboard)
 
@@ -238,7 +200,7 @@ Used for: analytics, anti-cheat detection, rebuild leaderboard if Redis lost
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Technique | Application |
 |---|---|
@@ -273,7 +235,7 @@ Solution: Use key with time bucket
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Percentile Rank at Scale
 
@@ -330,7 +292,7 @@ Only consider Fenwick Tree when:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Leaderboard Reset and Archival: The Critical Operational Challenge
 

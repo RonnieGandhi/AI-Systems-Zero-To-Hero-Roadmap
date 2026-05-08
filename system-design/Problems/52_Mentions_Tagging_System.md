@@ -42,66 +42,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────┘
-│                        Content Creation Flow                        |
-│                                                                      |
-│  User types: "Great photo with @alice and @bob! #sunset"            |
-│                                                                      |
-│  Client-side:                                                        |
-│  1. Detect "@" character -> trigger autocomplete                    |
-│  2. Show dropdown: alice_smith, alice_wonder, alice_in_chains       |
-│  3. User selects "alice_smith" -> store mention metadata            |
-│  4. On post submit: send content + mention list to server           |
-└────────────────────────────┬───────────────────────────────────────┘
-                             │
-                      ┌──────v──────┐
-                      │   Post /    │
-                      │   Comment   │
-                      │   Service   │
-                      └──────┬──────┘
-                             │
-         ┌───────────────────┼───────────────────┐
-         │                   │                   │
-  ┌──────v──────┐    ┌───────v───────┐   ┌───────v───────┐
-  │  Content    │    │  Mention      │   │ Autocomplete  │
-  │  Store      │    │  Service      │   │ Service       │
-  │             │    │               │   │               │
-  │  MySQL:     │    │  1. Validate  │   │ Trie / ES     │
-  │  posts,     │    │     mentioned │   │ index for     │
-  |  comments   |    |     users     |   | username      |
-  |  with       |    |     exist     |   | prefix search |
-  |  rendered   |    |  2. Check     |   |               |
-  |  mention    |    |     permissions|  |               |
-  │  links      │    │  3. Store     │   │               │
-  │             │    │     mention   │   │               │
-  │             │    │     records   │   │               │
-  │             │    │  4. Kafka     │   │               │
-  │             │    │     event     │   │               │
-  └─────────────┘    └───────┬───────┘   └───────────────┘
-                             │
-                      ┌──────v──────┐
-                      │    Kafka    │
-                      │ (mentions   │
-                      │  topic)     │
-                      └──────┬──────┘
-                             │
-              ┌──────────────┼──────────────┐
-              │              │              │
-       ┌──────v──────┐ ┌────v──────┐ ┌─────v──────┐
-       │ Notification│ │ Mention   │ │ Analytics  │
-       │ Service     │ │ Feed      │ │ (mention   │
-       │             │ │ Builder   │ │  tracking) │
-       │ Push/email  │ │           │ │            │
-       │ to mentioned│ │ Build     │ │            │
-       │ users       │ │ "tagged   │ │            │
-       │             │ │ in" feed  │ │            │
-       └─────────────┘ └───────────┘ └────────────┘
-```
+![52-mentions-tagging-system HLD](/diagrams/52-mentions-tagging-system-hld.svg)
 
-### Component Deep Dive
 
-#### Mention Extraction and Validation
+## 5. Component Deep Dives
+
+
+### Mention Extraction and Validation
 
 ```
 Input text: "Amazing trip with @alice.smith and @bob_jones! cc @charlie"
@@ -137,7 +84,7 @@ Step 4: Rate limit: max 20 mentions per post, max 50 mentions per hour
   Prevents mass-mention spam attacks
 ```
 
-#### Autocomplete — "@al" -> Suggestions
+### Autocomplete — "@al" -> Suggestions
 
 ```
 User types "@al" in the compose box:
@@ -181,7 +128,7 @@ Implementation:
       w4 * recency_of_interaction
 ```
 
-#### Photo/Video Tagging (Position-Based)
+### Photo/Video Tagging (Position-Based)
 
 ```
 Instagram-style: Tap on a photo to tag a user at a specific (x, y) position
@@ -208,7 +155,7 @@ Data model for photo tags:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Post with Mentions
 ```http
@@ -266,7 +213,7 @@ PUT /api/v1/settings/mentions
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Mention Records
 ```sql
@@ -314,7 +261,7 @@ Message: { content_type, content_id, mentioned_user, mentioned_by, timestamp }
 
 ---
 
-## 7. Fault Tolerance & Race Conditions
+## 8. Fault Tolerance & Race Conditions
 
 | Concern | Solution |
 |---|---|
@@ -364,7 +311,7 @@ Recommended: Client sends both username AND user_id in mention metadata.
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Text Mention Storage: Inline vs Separate Table
 

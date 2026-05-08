@@ -44,112 +44,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │
-│ (Web/Mobile) │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth (JWT), rate limit, routing
-└──────┬───────┘
-       │
-       ├──────────────────────────────────────────────────────┐
-       │ WRITE PATH (post tweet)              READ PATH      │
-       │                                      (get timeline) │
-┌──────▼──────┐                         ┌────────────────────▼──┐
-│ Tweet       │                         │  Timeline Service     │
-│ Service     │                         │                       │
-│             │                         │  1. Fetch pre-computed│
-│ • Validate  │                         │     feed from Redis   │
-│   (280 char,│                         │     (fan-out-on-write)│
-│   content   │                         │  2. Fetch celebrity   │
-│   mod)      │                         │     tweets on-the-fly │
-│ • Store in  │                         │     (fan-out-on-read) │
-│   MySQL     │                         │  3. Merge + Rank via  │
-│ • Media →   │                         │     ML scoring        │
-│   S3 + CDN  │                         │  4. Hydrate tweet IDs │
-│ • Publish   │                         │     with full objects  │
-│   event     │                         └──────┬──────┬─────────┘
-└──────┬──────┘                                │      │
-       │                                 ┌─────▼───┐  │
-┌──────▼──────┐                          │  Redis  │  │
-│    Kafka    │                          │(Timeline│  │
-│(tweet-events│                          │ Cache   │  │
-│ topic)      │                          │ ZSET per│  │
-└──────┬──────┘                          │ user)   │  │
-       │                                 └─────────┘  │
-       ├──────────────────────────┐                   │
-       │                         │              ┌─────▼──────┐
-┌──────▼──────┐           ┌──────▼──────┐       │ ML Ranking │
-│ Fan-Out     │           │ Social Graph│       │ Service    │
-│ Service     │           │ Service     │       │            │
-│             │           │             │       │ Score =    │
-│ For each    │◄─────────▶│ Redis:      │       │ recency +  │
-│ tweet:      │ get        │ followers:  │       │ engagement+│
-│             │ followers  │ {uid} → SET │       │ affinity + │
-│ If < 10K:   │           │             │       │ content    │
-│  → ZADD to  │           │ MySQL:      │       │ relevance  │
-│    each      │           │ durable     │       └────────────┘
-│    follower's│           │ follow      │
-│    Redis feed│           │ graph       │
-│             │           └─────────────┘
-│ If ≥ 10K:   │
-│  → skip     │
-│  (celebrity, │
-│   pull on   │
-│   read)     │
-└──────┬──────┘
-       │
-       │     ┌──────────────────────────────────────────────────┐
-       │     │           ASYNC CONSUMERS (Kafka)                │
-       │     │                                                  │
-       ├────▶│  ┌──────────────┐  ┌──────────────┐             │
-       │     │  │ Search       │  │ Trending     │             │
-       │     │  │ Indexer      │  │ Service      │             │
-       │     │  │              │  │              │             │
-       │     │  │ → Elastic    │  │ Flink:       │             │
-       │     │  │   Search     │  │ • Extract    │             │
-       │     │  │ (full-text,  │  │   hashtags   │             │
-       │     │  │  hashtags,   │  │ • 5-min      │             │
-       │     │  │  mentions)   │  │   sliding    │             │
-       │     │  │              │  │   window     │             │
-       │     │  │              │  │ • Velocity   │             │
-       │     │  │              │  │   scoring    │             │
-       │     │  │              │  │ • Top-K →    │             │
-       │     │  │              │  │   Redis      │             │
-       │     │  └──────────────┘  └──────────────┘             │
-       │     │                                                  │
-       │     │  ┌──────────────┐  ┌──────────────┐             │
-       │     │  │ Notification │  │ Analytics    │             │
-       │     │  │ Service      │  │ Pipeline     │             │
-       │     │  │              │  │              │             │
-       │     │  │ • "@mention" │  │ Flink →      │             │
-       │     │  │   push notif │  │ ClickHouse   │             │
-       │     │  │ • "X liked"  │  │              │             │
-       │     │  │ • "X retweeted"│ │ Engagement  │             │
-       │     │  │ • APNs/FCM   │  │ metrics,    │             │
-       │     │  │              │  │ creator dash │             │
-       │     │  └──────────────┘  └──────────────┘             │
-       │     └──────────────────────────────────────────────────┘
-       │
-┌──────▼──────────────────────────────────────────────────────────┐
-│                       DATA LAYER                                 │
-│                                                                   │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐   │
-│  │ MySQL /      │  │    Redis     │  │   Cassandra          │   │
-│  │ PostgreSQL   │  │              │  │   (User Timelines)   │   │
-│  │              │  │ • Home       │  │                      │   │
-│  │ • Tweets     │  │   timeline   │  │ PK: user_id          │   │
-│  │ • Users      │  │   per user   │  │ CK: tweet_id (desc)  │   │
-│  │ • Follows    │  │   (ZSET)     │  │                      │   │
-│  │              │  │ • Follower   │  │ For user profile      │   │
-│  │ Sharded by   │  │   SETs       │  │ "show me my tweets"  │   │
-│  │ user_id      │  │ • Trending   │  │                      │   │
-│  │              │  │   (ZSET)     │  │                      │   │
-│  └──────────────┘  └──────────────┘  └──────────────────────┘   │
-└──────────────────────────────────────────────────────────────────┘
-```
+![08-twitter-timeline HLD](/diagrams/08-twitter-timeline-hld.svg)
 
 ### Hybrid Fan-Out Strategy (Same as News Feed — Critical for Twitter)
 
@@ -170,33 +65,35 @@ Twitter's core architectural challenge:
    - Separately fetch latest tweets from any celebrities User B follows (fan-out-on-read)
    - Merge and rank
 
-### Component Deep Dive
 
-#### Tweet Service
+## 5. Component Deep Dives
+
+
+### Tweet Service
 - Validates tweet (280 char limit, content moderation)
 - Stores tweet in MySQL/Cassandra
 - Uploads media to S3 + CDN
 - Publishes to Kafka `tweet-events` topic
 
-#### Timeline Service
+### Timeline Service
 - Serves home timeline and user timeline requests
 - **Home timeline**: Reads from Redis Sorted Set (pre-computed) + celebrity merge
 - **User timeline**: Direct Cassandra query `WHERE user_id = X ORDER BY created_at DESC`
 - Enriches tweet IDs with full tweet data (from Tweet Cache or DB)
 
-#### Fan-Out Service
+### Fan-Out Service
 - Kafka consumer group processing `tweet-events`
 - For each tweet: queries Social Graph for follower list → writes tweet_id to each follower's Redis timeline
 - **Performance**: With Kafka parallelism, can process 100B fan-out writes/day
 - **Handles**: New tweet, delete tweet (remove from timelines), retweet
 
-#### Search Service + Elasticsearch
+### Search Service + Elasticsearch
 - **Indexing**: Consumes from Kafka → indexes tweets in Elasticsearch in near real-time
 - **Schema**: `{tweet_id, user_id, content, hashtags[], mentions[], created_at, engagement_score}`
 - **Query**: Full-text search + filters (hashtag, user, date range)
 - **Relevance**: BM25 text relevance + recency boost + engagement boost
 
-#### Trending Service + Apache Flink
+### Trending Service + Apache Flink
 - **Purpose**: Identify trending hashtags and topics in real-time
 - **How Flink processes trends**:
   1. Consume tweet events from Kafka
@@ -207,12 +104,12 @@ Twitter's core architectural challenge:
   6. Output to Redis sorted set for serving
 - **Heavy Hitters / Count-Min Sketch**: For approximate counting of very high-cardinality hashtags with bounded memory
 
-#### Social Graph Service
+### Social Graph Service
 - Stores follow/following relationships
 - **Redis**: For fast lookups during fan-out (`followers:{user_id}` → SET)
 - **MySQL**: Durable storage for relationships
 
-#### Notification Service
+### Notification Service
 - Consumes events from Kafka (`tweet-events`, `like-events`, `retweet-events`, `follow-events`)
 - **Triggers**:
   - `@mention` in a tweet → push notification to mentioned user
@@ -222,7 +119,7 @@ Twitter's core architectural challenge:
 - **Channels**: APNs (iOS), FCM (Android), in-app notification tab, email digest (daily/weekly)
 - **Batching**: Collapse multiple similar events to avoid notification spam (e.g., 50 likes → 1 push)
 
-#### ML Ranking Service
+### ML Ranking Service
 - Timeline is NOT purely reverse-chronological — it's ranked by relevance
 - **Features**: tweet recency, engagement velocity (likes/retweets per minute), user affinity (how often you interact with author), content type (image/video/text), author verification status
 - **Model**: Lightweight gradient boosted tree for online scoring (< 10ms per candidate set)
@@ -230,7 +127,7 @@ Twitter's core architectural challenge:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Post Tweet
 ```http
@@ -287,7 +184,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL (Sharded by tweet_id) — Tweets
 
@@ -369,7 +266,7 @@ CREATE TABLE follows (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -391,7 +288,7 @@ CREATE TABLE follows (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Trending Algorithm Deep Dive
 - **Not just "most tweets"** — that would always show popular permanent hashtags
@@ -424,7 +321,7 @@ CREATE TABLE follows (
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Home Timeline Assembly — The Merge Walkthrough
 

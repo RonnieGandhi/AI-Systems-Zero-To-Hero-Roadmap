@@ -44,50 +44,13 @@ Rate limiting metadata is tiny — the main concern is **throughput** (ops/sec),
 
 ## 4. High-Level Design (HLD)
 
-```
-                              ┌──────────────┐
-                              │   Clients    │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │    L7 Load   │
-                              │   Balancer   │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │ Rate Limiter │  ← Middleware / Sidecar
-                              │  Middleware  │
-                              └──────┬───────┘
-                                     │
-                    ┌────────────────┼────────────────┐
-                    │                │                 │
-             ┌──────▼──────┐ ┌──────▼──────┐  ┌──────▼──────┐
-             │ API Server  │ │ API Server  │  │ API Server  │
-             │  Instance 1 │ │  Instance 2 │  │  Instance N │
-             └─────────────┘ └─────────────┘  └─────────────┘
-                    │                │                 │
-                    └────────────────┼─────────────────┘
-                                     │
-                              ┌──────▼───────┐
-                              │    Redis     │
-                              │   Cluster    │  ← Centralized counters
-                              │ (Rate State) │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │  Rules DB    │  ← Rate limit configurations
-                              │ (MySQL/Cfg)  │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │  Rules       │
-                              │  Config Svc  │  ← Admin dashboard to manage rules
-                              └──────────────┘
-```
+![02-api-rate-limiter HLD](/diagrams/02-api-rate-limiter-hld.svg)
 
-### Component Deep Dive
 
-#### Rate Limiter Middleware
+## 5. Component Deep Dives
+
+
+### Rate Limiter Middleware
 - **Where it runs**: As a middleware in the API Gateway or as a sidecar proxy (e.g., Envoy filter)
 - **Why middleware**: Every request passes through it before reaching the API server. Centralized enforcement
 - **Flow**:
@@ -97,7 +60,7 @@ Rate limiting metadata is tiny — the main concern is **throughput** (ops/sec),
   4. If under limit → allow, pass `X-RateLimit-Remaining` header
   5. If over limit → reject with `429 Too Many Requests` + `Retry-After` header
 
-#### Redis Cluster (Rate State Store)
+### Redis Cluster (Rate State Store)
 - **Why Redis**:
   - In-memory → sub-millisecond latency
   - Atomic operations (`INCR`, `EXPIRE`) → no race conditions
@@ -106,7 +69,7 @@ Rate limiting metadata is tiny — the main concern is **throughput** (ops/sec),
 - **Deployment**: Redis Cluster with 6 nodes (3 masters + 3 replicas) for HA
 - **Data Model**: Key = `ratelimit:{client_id}:{endpoint}:{window}`, Value = counter
 
-#### Rules Configuration Service
+### Rules Configuration Service
 - **Purpose**: Admin UI/API to create, update, delete rate limiting rules
 - **Rules stored in**: MySQL (persistent) + cached in-memory on each API Gateway instance
 - **Rule format**: YAML/JSON defining limits per client tier, per endpoint
@@ -114,7 +77,7 @@ Rate limiting metadata is tiny — the main concern is **throughput** (ops/sec),
 
 ---
 
-## 5. Rate Limiting Algorithms — Deep Dive
+## 6. Rate Limiting Algorithms — Deep Dive
 
 ### Algorithm 1: Token Bucket ⭐ (Most Common)
 **How it works**:
@@ -202,7 +165,7 @@ Redis:
 
 ---
 
-## 6. APIs
+## 7. APIs
 
 ### Check Rate Limit (Internal)
 ```
@@ -265,7 +228,7 @@ POST /api/v1/admin/rate-rules
 
 ---
 
-## 7. Data Model
+## 8. Data Model
 
 ### Redis — Rate Counters (Sliding Window Counter)
 
@@ -319,7 +282,7 @@ CREATE TABLE client_tiers (
 
 ---
 
-## 8. Fault Tolerance
+## 9. Fault Tolerance
 
 ### General
 | Technique | Details |
@@ -359,7 +322,7 @@ CREATE TABLE client_tiers (
 
 ---
 
-## 9. Additional Considerations
+## 10. Additional Considerations
 
 ### Rate Limiting at Multiple Levels
 ```
@@ -406,7 +369,7 @@ end
 
 ---
 
-## 10. Deep Dive: Engineering Trade-offs
+## 11. Deep Dive: Engineering Trade-offs
 
 ### Where Should the Rate Limiter Live?
 

@@ -47,114 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                      CLIENT (Mobile / Web)                           │
-│                                                                       │
-│  ┌────────────────┐  ┌────────────────┐  ┌────────────────────────┐  │
-│  │ Map Renderer   │  │ Navigation    │  │ Search Bar             │  │
-│  │ (WebGL/OpenGL) │  │ (Turn-by-turn)│  │ (autocomplete,         │  │
-│  │                │  │               │  │  geocode)              │  │
-│  │ • Vector tile  │  │ • Route poly- │  │                        │  │
-│  │   rendering    │  │   line render │  │                        │  │
-│  │ • Style sheets │  │ • Voice prompts│ │                        │  │
-│  │ • Traffic      │  │ • Re-route on │  │                        │  │
-│  │   overlay      │  │   deviation   │  │                        │  │
-│  └───────┬────────┘  └───────┬────────┘  └────────┬───────────────┘  │
-└──────────│───────────────────│─────────────────────│─────────────────┘
-           │                   │                     │
-           │ tile requests     │ route requests      │ search/geocode
-           │ /{z}/{x}/{y}.mvt  │                     │
-           │                   │                     │
-┌──────────▼──────────┐        │                     │
-│   CDN (Edge Cache)  │        │                     │
-│                     │        │                     │
-│ Cache: vector tiles │        │                     │
-│ Hit rate: ~95%      │        │                     │
-│ (most tiles rarely  │        │                     │
-│  change)            │        │                     │
-└──────────┬──────────┘        │                     │
-           │ miss              │                     │
-           │                   │                     │
-┌──────────▼──────────────────▼─────────────────────▼──────────────────┐
-│                         API Gateway                                   │
-└──────────┬──────────────────┬─────────────────────┬──────────────────┘
-           │                  │                     │
-┌──────────▼────────┐ ┌──────▼───────┐    ┌────────▼────────┐
-│ Tile Service      │ │ Routing      │    │ Search / POI    │
-│                   │ │ Service      │    │ Service         │
-│ • Pre-rendered    │ │              │    │                 │
-│   tiles (z0-14)   │ │ • Contraction│    │ Elasticsearch:  │
-│   from S3         │ │   Hierarchies│    │ • POI name,     │
-│ • On-demand       │ │   (< 1ms     │    │   category,     │
-│   render (z15+)   │ │   continental│    │   address       │
-│   for sparse areas│ │   routes)    │    │ • Autocomplete  │
-│ • Traffic overlay │ │ • K-shortest │    │   prefix match  │
-│   tiles regen     │ │   paths      │    │                 │
-│   every 60s       │ │ • Real-time  │    ├─────────────────┤
-│                   │ │   traffic    │    │ Geocoding       │
-│ Vector tiles:     │ │   overlay on │    │ Service         │
-│ MVT (protobuf)    │ │   edge       │    │                 │
-│ 5-15 KB/tile      │ │   weights    │    │ • Address →     │
-│                   │ │              │    │   lat/lng       │
-└────────┬──────────┘ └──────┬───────┘    │ • lat/lng →     │
-         │                   │            │   address       │
-         │                   │            │   (reverse)     │
-         │            ┌──────▼───────┐    └─────────────────┘
-         │            │ Navigation   │
-         │            │ Service      │
-         │            │              │
-         │            │ • Turn-by-   │
-         │            │   turn       │
-         │            │   maneuvers  │
-         │            │ • Live re-   │
-         │            │   routing on │
-         │            │   deviation  │
-         │            │   or traffic │
-         │            │   change     │
-         │            └──────┬───────┘
-         │                   │
-         │            ┌──────▼───────────────────────────────────────┐
-         │            │  Traffic Service (Real-Time Pipeline)        │
-         │            │                                              │
-         │            │  Phone GPS (speed, lat, lng, heading)        │
-         │            │    → Kafka topic: traffic-telemetry          │
-         │            │    → Flink:                                  │
-         │            │      1. HMM map-match GPS → road segment    │
-         │            │      2. Aggregate speed per segment (60s)    │
-         │            │      3. Compare to free-flow → congestion    │
-         │            │    → Redis: traffic:{segment_id} → speed     │
-         │            │    → Trigger traffic tile regeneration        │
-         │            │                                              │
-         │            │  Also: incident reports, construction alerts │
-         │            └──────────────────────────────────────────────┘
-         │
-┌────────▼────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                   │
-│                                                                       │
-│ ┌──────────────┐  ┌──────────────┐  ┌─────────────┐  ┌────────────┐ │
-│ │ PostgreSQL   │  │ S3 (Tile     │  │    Redis    │  │   Kafka    │ │
-│ │ + PostGIS    │  │  Storage)    │  │             │  │            │ │
-│ │              │  │              │  │ • Tile cache│  │ • traffic- │ │
-│ │ • Road graph │  │ • Pre-       │  │   (hot zoom │  │   telemetry│ │
-│ │   (2B nodes, │  │   rendered   │  │   levels)   │  │ • incident │ │
-│ │   5B edges)  │  │   vector     │  │ • Traffic   │  │   reports  │ │
-│ │ • POIs       │  │   tiles      │  │   per road  │  │ • route    │ │
-│ │ • Geospatial │  │ • Tile       │  │   segment   │  │   events   │ │
-│ │   indexes    │  │   pyramid    │  │ • Route     │  │            │ │
-│ │ • Road       │  │   (z0-z18)   │  │   cache     │  │            │ │
-│ │   attributes │  │              │  │   (popular  │  │            │ │
-│ │   (speed     │  │              │  │   A→B pairs)│  │            │ │
-│ │   limit,     │  │              │  │             │  │            │ │
-│ │   one-way,   │  │              │  │             │  │            │ │
-│ │   toll)      │  │              │  │             │  │            │ │
-│ └──────────────┘  └──────────────┘  └─────────────┘  └────────────┘ │
-└──────────────────────────────────────────────────────────────────────┘
-```
+![53-map-rendering-navigation HLD](/diagrams/53-map-rendering-navigation-hld.svg)
 
-### Component Deep Dive
 
-#### Map Tile System — How Maps Are Rendered
+## 5. Component Deep Dives
+
+
+### Map Tile System — How Maps Are Rendered
 
 ```
 The world map is divided into a tile pyramid:
@@ -219,7 +118,7 @@ Why Google moved to vector:
   4. Offline maps become feasible (vector data is compact)
 ```
 
-#### Routing Engine — How Route Calculation Works
+### Routing Engine — How Route Calculation Works
 
 ```
 The road network is a weighted directed graph:
@@ -270,7 +169,7 @@ Google's actual approach: Multi-modal + traffic-aware CRP variant
   - Alternative routes: compute K-shortest paths, rank by different criteria
 ```
 
-#### Traffic Service — Real-Time Traffic Aggregation
+### Traffic Service — Real-Time Traffic Aggregation
 
 ```
 Data Sources:
@@ -309,7 +208,7 @@ Map Matching (GPS → Road Segment):
     HMM considers the sequence of points → picks the coherent path
 ```
 
-#### Navigation Service — Turn-by-Turn Guidance
+### Navigation Service — Turn-by-Turn Guidance
 
 ```
 Once route is computed (list of road segments):
@@ -343,7 +242,7 @@ Once route is computed (list of road segments):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Get Map Tiles
 ```http
@@ -431,7 +330,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL + PostGIS — Road Network Graph
 
@@ -554,7 +453,7 @@ Queries:
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -590,7 +489,7 @@ Key design decision: Navigation must be primarily client-side
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Tile Rendering: Pre-Render All vs On-Demand vs Hybrid
 

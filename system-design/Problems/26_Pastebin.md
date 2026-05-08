@@ -45,79 +45,26 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                              ┌─────────────┐
-                              │   Clients   │
-                              │(Browser/API)│
-                              └──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │    CDN      │  ← Cache read-only paste pages at edge
-                              │(CloudFront) │    (static pastes served without origin hit)
-                              └──────┬──────┘
-                                     │ (on miss / write)
-                              ┌──────▼──────┐
-                              │  DNS +      │
-                              │  Global LB  │  ← GeoDNS routes to nearest region
-                              └──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │ API Gateway │  ← Rate limiting, CAPTCHA, auth, SSL
-                              └──────┬──────┘
-                                     │
-                  ┌──────────────────┼──────────────────┐
-                  │                  │                  │
-           ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
-           │ Write       │   │ Read        │   │ Delete/     │
-           │ Service     │   │ Service     │   │ Expiry Svc  │
-           └──────┬──────┘   └──────┬──────┘   └──────┬──────┘
-                  │                  │                  │
-           ┌──────▼──────┐   ┌──────▼──────┐          │
-           │  Key Gen    │   │   Redis     │          │
-           │  Service    │   │   Cluster   │  ← Cache hot pastes; TTL aligned to expiry
-           │  (KGS)      │   │   (Cache)   │
-           └──────┬──────┘   └──────┬──────┘
-                  │                  │ (cache miss)
-                  │           ┌──────▼──────┐
-                  │           │  MySQL      │  ← Paste metadata (key, expiry, user, lang)
-                  │           │  (Vitess /  │
-                  │           │  RDS)       │
-                  └───────────┴──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │   S3        │  ← Paste content (up to 10 MB each)
-                              │ (Object     │    Prefixed: pastes/{2chars}/{key}
-                              │  Store)     │
-                              └─────────────┘
+![26-pastebin HLD](/diagrams/26-pastebin-hld.svg)
 
-           ┌─────────────────────────────────────────┐
-           │            Background Workers            │
-           │  ┌──────────────┐   ┌──────────────┐    │
-           │  │ Cleanup      │   │ Analytics    │    │
-           │  │ Worker       │   │ Worker       │    │
-           │  │ (hourly scan │   │ (Kafka →     │    │
-           │  │  for expired │   │  ClickHouse) │    │
-           │  │  pastes)     │   │              │    │
-           │  └──────────────┘   └──────────────┘    │
-           └─────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### CDN (CloudFront / Fastly)
+
+### CDN (CloudFront / Fastly)
 - **Why CDN**: Paste reads are globally distributed and content is immutable once created → ideal CDN candidate
 - **Caching strategy**: Cache rendered paste pages at edge; cache key = paste URL path
 - **Cache TTL**: For pastes with expiry set → TTL = min(expiry_remaining, 24h). For never-expiring pastes → TTL = 7 days
 - **Invalidation**: On paste deletion → CloudFront invalidation API call (max 15 paths/request; batched)
 - **Limitation**: Raw content endpoints (`/raw/{key}`) served through CDN too; cache-control headers set by Read Service
 
-#### API Gateway
+### API Gateway
 - **Rate limiting**: Token bucket per IP — anonymous: 10 pastes/hour, authenticated: 100/hour
 - **CAPTCHA**: Invisible reCAPTCHA for anonymous writes; score < 0.5 → block
 - **SSL termination**: TLS handled at gateway; services communicate over mTLS internally
 - **Routing**: POST `/api/v1/pastes` → Write Service; GET `/{key}`, GET `/raw/{key}` → Read Service
 
-#### Key Generation — Same as URL Shortener
+### Key Generation — Same as URL Shortener
 
 **Option 1: Base62 Encoding of Auto-Increment ID**
 - MySQL auto-increment → Base62 encode → 6-8 char string
@@ -138,14 +85,14 @@
 
 **Recommendation**: KGS for unique, non-predictable keys. 8 characters of Base62 gives 218 trillion keys — more than enough.
 
-#### Write Service
+### Write Service
 1. Receive paste content + expiration + language
 2. Get a unique key from KGS
 3. Store paste content in S3: `s3://pastes/{key_prefix}/{key}`
 4. Store metadata in MySQL: key, user_id, expiry, language, size, created_at
 5. Return URL: `https://pastebin.com/{key}`
 
-#### Read Service
+### Read Service
 1. Receive `GET /{key}`
 2. Check Redis cache → if hit, return
 3. If miss → check MySQL for metadata (exists? expired?)
@@ -153,14 +100,14 @@
 5. Populate Redis cache (TTL = min(paste expiry, 1 hour))
 6. Return content with syntax highlighting
 
-#### Content Storage: S3 vs Database
+### Content Storage: S3 vs Database
 - **Why S3 and not DB**: 
   - Paste content can be up to 10 MB — too large for relational DB rows
   - S3 is optimized for object storage, 11-nines durability, cheap
   - DB stores only metadata (small, indexed, queryable)
 - **Compression**: Compress text content with zstd before storing in S3 (3-10× savings for code/text)
 
-#### Cleanup Worker
+### Cleanup Worker
 - Runs every hour
 - Query MySQL: `SELECT key FROM pastes WHERE expires_at < NOW()`
 - Delete content from S3
@@ -170,7 +117,7 @@
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Paste
 ```http
@@ -223,7 +170,7 @@ Response: 204 No Content
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Paste Metadata
 
@@ -278,7 +225,7 @@ CREATE TABLE used_keys (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -291,7 +238,7 @@ CREATE TABLE used_keys (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Abuse Prevention
 - **Rate limiting**: Anonymous users: 10 pastes/hour; registered: 100/hour
@@ -322,7 +269,7 @@ CREATE TABLE used_keys (
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Storage Architecture: MySQL + S3 vs Pure NoSQL
 

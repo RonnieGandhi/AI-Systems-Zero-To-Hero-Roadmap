@@ -38,53 +38,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        SERVING PATH                                  │
-│                                                                      │
-│  Client (Checkout) ──> API Gateway ──> Coupon Service (stateless)    │
-│                                            |                         │
-│           ┌────────────────────────────────┴──────────────────┐      │
-│           |                |                |                 |      │
-│   ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────v────┐ │
-│   | Rule Engine  | | Redis        | | PostgreSQL  | | User       | │
-│   | (in-process, | | (usage       | | (coupon     | | Segment    | │
-│   |  evaluate    | |  counters,   | |  definitions| | Service    | │
-│   |  conditions  | |  per-user    | |  redemption | | (check     | │
-│   |  against     | |  limits,     | |  history)   | |  membership| │
-│   |  cart JSON)  | |  coupon      | |             | |  first-time| │
-│   |              | |  cache)      | |             | |  buyer)    | │
-│   └──────────────┘ └──────────────┘ └──────┬──────┘ └────────────┘ │
-│                                            |                         │
-│                                     ┌──────v──────┐                  │
-│                                     |    Kafka    |                  │
-│                                     | (coupon-    |                  │
-│                                     |  events)    |                  │
-│                                     └──────┬──────┘                  │
-│                                            |                         │
-│                          ┌─────────────────┼──────────────────┐      │
-│                          |                 |                  |      │
-│                   ┌──────v──────┐   ┌──────v──────┐   ┌──────v────┐ │
-│                   | Analytics   |   | Fraud       |   | Auto-Apply| │
-│                   | Pipeline    |   | Detection   |   | Service   | │
-│                   | (ClickHouse:|   | (multi-acct |   | (evaluate | │
-│                   |  redemption |   |  same IP,   |   |  all auto-| │
-│                   |  rates,     |   |  velocity,  |   |  promos   | │
-│                   |  revenue    |   |  coupon     |   |  against  | │
-│                   |  impact,    |   |  aggregator |   |  cart at  | │
-│                   |  A/B test)  |   |  detection) |   |  page load| │
-│                   └─────────────┘   └─────────────┘   └───────────┘ │
-└──────────────────────────────────────────────────────────────────────┘
+![71-coupon-discount-engine HLD](/diagrams/71-coupon-discount-engine-hld.svg)
 
-ADMIN PATH:
-  Admin Dashboard ──> Coupon Admin Service ──> PostgreSQL (CRUD coupons)
-                                           ──> Bulk Code Generator (async, Kafka)
-                                           ──> Campaign Analytics (ClickHouse)
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Coupon Rule Engine
+
+### Coupon Rule Engine
 
 ```
 A coupon has complex eligibility rules. Use a rule engine pattern:
@@ -128,7 +88,7 @@ Discount calculation:
   free_shipping: discount = shipping_cost
 ```
 
-#### Stacking Rules — Which Coupons Combine?
+### Stacking Rules — Which Coupons Combine?
 
 ```
 User applies two coupons: "SUMMER25" (25% off) ┼ "FREESHIP" (free shipping)
@@ -151,7 +111,7 @@ Implementation:
     Standard: apply most beneficial order for the customer (or fixed order per policy)
 ```
 
-#### Race Condition: Coupon Usage Limit
+### Race Condition: Coupon Usage Limit
 
 ```
 Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
@@ -173,7 +133,7 @@ Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/coupons/validate
@@ -195,7 +155,7 @@ POST /api/v1/admin/coupons/bulk-generate
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL
 
@@ -228,7 +188,7 @@ user_coupon:{user_id}:{coupon_id} --> "1", TTL 86400
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -240,7 +200,7 @@ user_coupon:{user_id}:{coupon_id} --> "1", TTL 86400
 
 ---
 
-## 8. Deep Dive
+## 9. Deep Dive
 
 ### Personalized Coupons vs Universal Codes
 

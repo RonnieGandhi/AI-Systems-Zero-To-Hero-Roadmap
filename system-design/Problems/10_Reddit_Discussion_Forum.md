@@ -46,106 +46,25 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │
-│ (Web/Mobile) │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth, rate limiting, bot detection
-└──────┬───────┘
-       │
-       ├───────────┬───────────┬───────────┬──────────┬──────────┐
-       │           │           │           │          │          │
-┌──────▼──┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐ ┌───▼────┐ ┌──▼───────┐
-│ Post    │ │ Comment  │ │  Vote   │ │ Feed   │ │Search  │ │Subreddit │
-│ Service │ │ Service  │ │ Service │ │ Service│ │Service │ │ Service  │
-│         │ │          │ │         │ │        │ │        │ │          │
-│ • CRUD  │ │ • Nested │ │ • Dedup │ │ • Home │ │ • Full │ │ • Create │
-│ • Media │ │   tree   │ │   check │ │   feed │ │   text │ │ • Join / │
-│   upload│ │   (mat.  │ │   Redis │ │   merge│ │   posts│ │   leave  │
-│ → S3    │ │   path)  │ │ • Kafka │ │   from │ │ • Sub  │ │ • Rules  │
-│ • Flair │ │ • Sort:  │ │   buffer│ │   subs │ │   name │ │ • Mods   │
-│ • Publish│ │  best,   │ │ • Async │ │ • Rank │ │   search│ │ • Ban   │
-│   event │ │  top,    │ │   DB    │ │   by   │ │        │ │   users  │
-│         │ │  new,    │ │   write │ │   hot / │ │        │ │          │
-│         │ │  controv.│ │         │ │   top   │ │        │ │          │
-└────┬────┘ └────┬─────┘ └────┬────┘ └────┬───┘ └───┬────┘ └──────────┘
-     │           │            │            │         │
-     │           │            │            │    ┌────▼────┐
-     │           │            │            │    │Elastic  │
-     │           │            │       ┌────▼──┐ │Search   │
-     │           │            │       │Redis  │ └─────────┘
-     │           │            │       │(Ranked│
-     │           │        ┌───▼────┐  │ Feeds │
-     │           │        │ Redis  │  │per sub│
-     │           │        │(Vote   │  │+ home)│
-     │           │        │ Counts │  └───────┘
-     │           │        │+ User  │
-     │           │        │ Vote   │
-     │           │        │ State) │
-     │           │        └────────┘
-     │           │            │
-┌────▼───────────▼────────────▼────────────────────────────┐
-│                        Kafka                              │
-│  (post-events, comment-events, vote-events)              │
-└────┬───────────────────────┬─────────────────────────────┘
-     │                       │
-┌────▼────┐           ┌──────▼──────┐
-│ Ranking │           │  Moderation │
-│ Worker  │           │  Pipeline   │
-│         │           │             │
-│ Consume │           │ • Spam ML   │
-│ vote +  │           │ • Toxicity  │
-│ post    │           │ • Report    │
-│ events  │           │   queue     │
-│ → re-   │           │ • Auto-     │
-│ compute │           │   remove    │
-│ hot/top │           └─────────────┘
-│ scores  │
-│ → update│
-│ Redis   │
-│ sorted  │
-│ sets    │
-└────┬────┘
-     │
-┌────▼────────────────────────────────────────────────────┐
-│                     DATA LAYER                           │
-│                                                           │
-│ ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│ │ PostgreSQL   │  │    Redis     │  │ Elasticsearch│    │
-│ │              │  │              │  │              │    │
-│ │ • posts      │  │ • vote counts│  │ • Post full  │    │
-│ │ • comments   │  │   per post/  │  │   text index │    │
-│ │   (mat. path)│  │   comment    │  │ • Subreddit  │    │
-│ │ • votes      │  │ • user vote  │  │   name index │    │
-│ │ • subreddits │  │   state per  │  │              │    │
-│ │ • users      │  │   post       │  │              │    │
-│ │ • memberships│  │ • ranked     │  │              │    │
-│ │              │  │   feeds (ZSET│  │              │    │
-│ │ Source of    │  │   per sub    │  │              │    │
-│ │ truth        │  │   by hot/top/│  │              │    │
-│ │              │  │   new)       │  │              │    │
-│ └──────────────┘  └──────────────┘  └──────────────┘    │
-└──────────────────────────────────────────────────────────┘
-```
+![10-reddit-discussion-forum HLD](/diagrams/10-reddit-discussion-forum-hld.svg)
 
-### Component Deep Dive
 
-#### Post Service
+## 5. Component Deep Dives
+
+
+### Post Service
 - **Create post**: Validate content (size limits, flair required for some subs), upload media to S3 if present, write to PostgreSQL, publish `post-created` event to Kafka
 - **Post types**: Text, link, image, video, poll — each stored with type-specific metadata
 - **Flair**: Per-subreddit flair system (tags like "Discussion", "Meme", "Question") — enforced by Post Service
 - **Soft delete**: Deleted posts keep the entry (for comment tree integrity) but content is replaced with "[deleted]"
 
-#### Subreddit Service
+### Subreddit Service
 - **Manages**: Subreddit creation, membership (join/leave), rules, moderator assignments, banned users
 - **Membership**: `user_subreddits` table (user_id, subreddit_id) — used by Feed Service to build home feed
 - **Access control**: Public, restricted (anyone can view, only approved can post), private (invite-only)
 - **Moderator actions**: Remove posts/comments, ban users, pin posts, configure automod rules
 
-#### Comment Tree Service — The Key Challenge
+### Comment Tree Service — The Key Challenge
 Reddit's nested comment tree is the most complex data model:
 
 **Approach 1: Adjacency List** (simple but slow for deep nesting)
@@ -178,7 +97,7 @@ comment_tree (ancestor_id, descendant_id, depth)
 
 **Recommendation**: **Materialized Path** for Reddit-like system. Efficient reads, reasonable writes, and supports sorting.
 
-#### Vote Service
+### Vote Service
 - **Challenge**: 500M votes/day = high write throughput on potentially hot rows
 - **Architecture**:
   1. Vote request → check Redis if user already voted on this post/comment
@@ -188,7 +107,7 @@ comment_tree (ancestor_id, descendant_id, depth)
   5. Redis stores: `user_votes:{user_id}:{post_id}` → direction (up/down/none)
 - **Why not direct DB write**: Hot posts get thousands of concurrent votes → DB contention. Kafka buffers and Redis absorbs reads
 
-#### Ranking Algorithms — Deep Dive
+### Ranking Algorithms — Deep Dive
 
 **Hot Ranking (Reddit's actual algorithm)**:
 ```python
@@ -235,18 +154,18 @@ def controversial_score(ups, downs):
     return magnitude * balance
 ```
 
-#### Feed Service
+### Feed Service
 - Home feed = aggregation from subscribed subreddits
 - **Pre-computation**: Background job periodically computes top posts per subreddit → stores in Redis
 - **On request**: Merge top posts from subscribed subreddits, interleave by score
 - **Popular/All**: Global feed → single pre-computed ranked list in Redis
 
-#### Search Service (Elasticsearch)
+### Search Service (Elasticsearch)
 - **Indexed**: Post title, body text, subreddit name, author username
 - **Features**: Full-text search with BM25 ranking, filter by subreddit/time range/post type, sort by relevance or recency
 - **Sync**: Post creates/updates → Kafka → Elasticsearch consumer indexes in near real-time
 
-#### Moderation Pipeline
+### Moderation Pipeline
 - Consumes post and comment events from Kafka for automated moderation:
   - **Spam ML model**: Detect spam posts (link farms, repetitive content, new account patterns)
   - **Toxicity classifier**: Flag toxic/hateful content for review or auto-removal
@@ -256,7 +175,7 @@ def controversial_score(ups, downs):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Post
 ```http
@@ -322,7 +241,7 @@ POST /api/v1/posts/{post_id}/comments
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Posts (Sharded by post_id)
 
@@ -424,7 +343,7 @@ Topic: vote-events       (upvote, downvote, remove)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -445,7 +364,7 @@ Topic: vote-events       (upvote, downvote, remove)
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### "More Comments" / Lazy Loading
 - For posts with 10K+ comments, don't load all at once
@@ -473,7 +392,7 @@ L4: PostgreSQL (source of truth)
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Vote Counting: Redis INCR vs DB Counters vs Log-Based Aggregation
 

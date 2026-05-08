@@ -42,66 +42,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │
-│ (App/Web)    │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth, rate limit, routing
-└──────┬───────┘
-       │
-       ├──────────────────────────────────────────────────────┐
-       │ WRITE PATH (create post)               READ PATH    │
-       │                                        (get feed)   │
-┌──────▼───────┐                          ┌──────────────────▼──┐
-│  Post Service│                          │   Feed Service      │
-│              │                          │                     │
-│ • Validate   │                          │  1. Fetch from Redis│
-│ • Store post │                          │     (pre-computed)  │
-│ • Upload     │                          │  2. Fetch celebrity │
-│   media → S3 │                          │     posts (on-read) │
-│ • Publish    │                          │  3. Merge + Rank    │
-│   event      │                          │  4. Hydrate post    │
-│              │                          │     objects         │
-└──────┬───────┘                          └──────┬──────┬──────┘
-       │                                         │      │
-┌──────▼───────┐                          ┌──────▼──┐   │
-│  Post DB     │                          │  Feed   │   │
-│  (MySQL      │                          │  Cache  │   │
-│   sharded    │                          │ (Redis) │   │
-│   by user_id)│                          │ Sorted  │   │
-└──────┬───────┘                          │ Sets per│   │
-       │                                  │ user    │   │
-┌──────▼───────┐                          └─────────┘   │
-│    Kafka     │                                        │
-│ (new-posts)  │                          ┌─────────────▼──┐
-└──────┬───────┘                          │ Ranking Service│
-       │                                  │ (ML model)     │
-┌──────▼───────────────────┐              │                │
-│  Fan-Out Service         │              │ Score = α×recency│
-│                          │              │  + β×engagement │
-│  For each post:          │              │  + γ×affinity   │
-│  1. Query Social Graph   │              │  + δ×content    │
-│     for follower list    │              │                │
-│  2. If followers < 10K:  │              │ Re-rank top 500│
-│     → ZADD to each       │              │ → return top 20│
-│       follower's Redis   │              └────────────────┘
-│       feed (fan-out on   │
-│       write) ⭐           │
-│  3. If followers ≥ 10K:  │
-│     → Skip (celebrity).  │
-│       Feed Service does  │
-│       fan-out on read    │
-│       at query time      │
-└──────┬───────────────────┘
-       │
-┌──────▼───────┐
-│ Social Graph │  ← followers:{user_id} → SET of follower_ids
-│ Service      │  ← MySQL (durable) + Redis (fast lookups)
-└──────────────┘
-```
+![06-news-feed-system HLD](/diagrams/06-news-feed-system-hld.svg)
 
 ### The Two Approaches: Fan-Out on Write vs. Fan-Out on Read
 
@@ -122,15 +63,17 @@
 - **Celebrities (> 10K followers)**: Fan-out on read → when a user opens their feed, fetch celebrity posts on-the-fly and merge with pre-computed feed
 - **Classification**: A background job periodically classifies users as "normal" or "celebrity" based on follower count
 
-### Component Deep Dive
 
-#### Post Service
+## 5. Component Deep Dives
+
+
+### Post Service
 - Handles post creation (text, media references, privacy settings)
 - Stores posts in Posts DB (MySQL sharded by user_id)
 - Uploads media to Object Store (S3) via CDN
 - Publishes `new-post` event to Kafka
 
-#### Fan-Out Service
+### Fan-Out Service
 - Consumes `new-post` events from Kafka
 - For each new post:
   1. Fetch the poster's follower list from Social Graph Service
@@ -139,14 +82,14 @@
 - **Scaling**: Kafka consumer group with many workers; each worker handles fan-out for assigned partitions
 - **Rate**: For a post by a user with 200 followers, fan-out is 200 Redis writes — trivial. For 10K followers, still manageable
 
-#### Social Graph Service
+### Social Graph Service
 - Stores follower/following relationships
 - **Storage**: Adjacency list in Redis (for fast lookups) backed by MySQL/Cassandra
   - `following:{user_id}` → SET of user_ids
   - `followers:{user_id}` → SET of user_ids
 - For large followers lists (celebrity): paginated retrieval from Cassandra
 
-#### Feed Service
+### Feed Service
 - Handles feed read requests
 - **Flow**:
   1. Fetch pre-computed feed from Redis (list of post_ids)
@@ -155,14 +98,14 @@
   4. Fetch full post objects for top N ranked posts from Post DB/Cache
   5. Return enriched feed to client
 
-#### Ranking Service
+### Ranking Service
 - **Input**: List of candidate post_ids with features
 - **ML Model Features**: Affinity with poster, post age, post type (photo vs. text), engagement signals (likes, comments), user's past interactions
 - **Output**: Ranked list of post_ids
 - **Implementation**: Lightweight inference service (TensorFlow Serving / ONNX Runtime)
 - **Fallback**: If ranking service is down, return reverse-chronological feed
 
-#### Feed Cache (Redis)
+### Feed Cache (Redis)
 - **Data Structure**: Sorted Set per user → `feed:{user_id}` with score = timestamp
 - **Max size**: Keep latest 500 post_ids per user (~500 × 16 bytes = 8 KB per user)
 - **Eviction**: When list exceeds 500, remove oldest entries
@@ -170,7 +113,7 @@
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Post
 ```http
@@ -215,7 +158,7 @@ DELETE /api/v1/users/{user_id}/follow
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL (Sharded by user_id) — Posts
 
@@ -283,7 +226,7 @@ Cassandra (backup/overflow):
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General
 | Technique | Application |
@@ -316,7 +259,7 @@ Cassandra (backup/overflow):
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Cursor-Based Pagination
 - Don't use `OFFSET` (performance degrades with depth)
@@ -337,7 +280,7 @@ Cassandra (backup/overflow):
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### The Fan-Out Decision: The Most Important Architectural Choice
 

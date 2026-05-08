@@ -45,65 +45,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                          Clients                                     │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐                          │
-│  │ Web (SSR)│  │ Mobile   │  │ Google   │  ← SEO: Server-side     │
-│  │          │  │ App      │  │ Crawler  │    rendered HTML for     │
-│  │          │  │          │  │          │    search indexing        │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘                          │
-└───────┼──────────────┼──────────────┼───────────────────────────────┘
-        │              │              │
-        ▼              ▼              ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│  API Gateway + CDN (Cloudflare/CloudFront)                           │
-│  • Cache question/answer pages at edge (TTL: 5 min)                 │
-│  • SSR for SEO (pre-render full HTML for crawlers)                  │
-│  • Rate limiting                                                     │
-└───────┬──────────────┬────────────────┬──────────────────────────────┘
-        │              │                │
-┌───────▼──────┐ ┌─────▼─────��┐ ┌──────▼──────┐
-│ Question     │ │ Feed       │ │ Search      │
-│ & Answer     │ │ Service    │ │ Service     │
-│ Service      │ │            │ │             │
-└───────┬──────┘ └─────┬──────┘ └──────┬──────┘
-        │              │                │
-        │              │                │
-   ┌────▼────┐    ┌────▼────┐     ┌────▼────────┐
-   │ MySQL   │    │ Redis   │     │Elasticsearch│
-   │ (Vitess)│    │ (Feed   │     │ (Full-text  │
-   │         │    │  cache, │     │  search)    │
-   │ Q & A   │    │  vote   │     │             │
-   │ Users   │    │  counts)│     │ Q & A index │
-   │ Votes   │    │         │     │             │
-   │ Follows │    │         │     │             │
-   └─────────┘    └─────────┘     └─────────────┘
-        │
-   ┌────▼────────────────────────────────────────┐
-   │           Answer Ranking Service             │
-   │                                              │
-   │  Score(answer) =                             │
-   │    w1 × upvotes                              │
-   │    - w2 × downvotes                          │
-   │    + w3 × author_credibility                 │
-   │    + w4 × answer_length_score                │
-   │    + w5 × recency_decay                      │
-   │    + w6 × has_references                     │
-   │    - w7 × spam_probability                   │
-   │                                              │
-   │  Wilson Score Interval for confidence:       │
-   │  With few votes → rank lower (uncertain)     │
-   │  With many votes → rank matches true quality │
-   │                                              │
-   │  Periodically recompute for top questions    │
-   │  Cache ranked answer order in Redis          │
-   └──────────────────────────────────────────────┘
-```
+![46-quora HLD](/diagrams/46-quora-hld.svg)
 
-### Component Deep Dive
 
-#### Answer Ranking — Wilson Score vs Simple Vote Count
+## 5. Component Deep Dives
+
+
+### Answer Ranking — Wilson Score vs Simple Vote Count
 
 ```
 Simple upvote - downvote:
@@ -132,7 +80,7 @@ Wilson Score Interval ⭐ (Reddit's approach):
     Universally liked answers (high p, high n → highest score)
 ```
 
-#### Feed Generation — Hybrid Push/Pull
+### Feed Generation — Hybrid Push/Pull
 
 ```
 Sources for a user's feed:
@@ -155,7 +103,7 @@ For prolific authors (fan-out):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Ask Question
 ```http
@@ -182,7 +130,7 @@ POST /api/v1/votes
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL (Vitess) — Core Data
 ```sql
@@ -235,7 +183,7 @@ feed:{user_id}            → List of content_ids (TTL: 5 min)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -262,7 +210,7 @@ Solution: Atomic increment
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### SEO: Server-Side Rendering vs Client-Side
 

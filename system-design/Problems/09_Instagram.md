@@ -47,90 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│    Client    │
-│  (iOS/Android│
-│   /Web)      │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│    CDN       │  ← Serves images, videos, stories (edge-cached)
-│ (CloudFront) │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth (JWT), rate limiting, geo-routing
-└──────┬───────┘
-       │
-       ├──────────┬──────────┬──────────┬──────────┬──────────┐
-       │          │          │          │          │          │
-┌──────▼──┐ ┌────▼────┐ ┌───▼───┐ ┌───▼───┐ ┌───▼───┐ ┌───▼────┐
-│ Post    │ │ Feed    │ │Story  │ │Search │ │Explore│ │Social  │
-│ Service │ │ Service │ │Service│ │Service│ │Service│ │Service │
-│         │ │         │ │       │ │       │ │       │ │(Follow,│
-│ Upload  │ │ Hybrid  │ │24h TTL│ │Users, │ │Content│ │ Like,  │
-│ + meta  │ │ fan-out │ │ ephem.│ │ Tags, │ │ reco  │ │ Comment│
-│ + event │ │ + rank  │ │       │ │ Locs  │ │ ML    │ │ Notif) │
-└────┬────┘ └────┬────┘ └───┬───┘ └───┬───┘ └───┬───┘ └───┬────┘
-     │           │          │         │         │         │
-     │      ┌────▼────┐     │    ┌────▼───┐  ┌──▼──────┐ │
-     │      │ Redis   │     │    │Elastic │  │ ML      │ │
-     │      │(Feed    │     │    │Search  │  │ Ranking │ │
-     │      │ Cache   │     │    │(users, │  │ Service │ │
-     │      │ per user│     │    │ tags,  │  │(collab  │ │
-     │      │ ZSET)   │     │    │ places)│  │ filter +│ │
-     │      └─────────┘     │    └────────┘  │ content)│ │
-     │                      │                └─────────┘ │
-     │                      │                            │
-┌────▼──────────────────────▼────────────────────────────▼────┐
-│                          Kafka                               │
-│  (post-events, story-events, like-events, follow-events,    │
-│   comment-events, notification-events)                       │
-└────┬────────────────┬──────────────────┬────────────────┬───┘
-     │                │                  │                │
-┌────▼────┐    ┌──────▼───────┐   ┌──────▼──────┐  ┌─────▼──────┐
-│Fan-Out  │    │ Media        │   │ Notification│  │ Analytics  │
-│Service  │    │ Processing   │   │ Service     │  │ Pipeline   │
-│         │    │ Pipeline     │   │             │  │            │
-│ Normal  │    │              │   │ • Push      │  │ Flink →    │
-│ user:   │    │ • Resize 4   │   │   (APNs/   │  │ ClickHouse │
-│ push to │    │   sizes      │   │   FCM)     │  │            │
-│ follower│    │ • Blurhash   │   │ • "X liked │  │ Engagement │
-│ feeds   │    │ • EXIF strip │   │   your     │  │ metrics,   │
-│         │    │ • Content    │   │   photo"   │  │ creator    │
-│ Celeb:  │    │   moderation │   │ • "X       │  │ analytics  │
-│ skip    │    │   (NSFW ML)  │   │   started  │  │            │
-│ (pull   │    │ • Video:     │   │   following│  │            │
-│  on     │    │   transcode  │   │   you"     │  │            │
-│  read)  │    │   HLS multi- │   │ • Batch:   │  │            │
-│         │    │   bitrate    │   │   "and 42  │  │            │
-│         │    │ • CDN warm   │   │   others"  │  │            │
-└────┬────┘    └──────┬───────┘   └─────────────┘  └────────────┘
-     │                │
-┌────▼────────────────▼──────────────────────────────────────────┐
-│                       DATA LAYER                                │
-│                                                                  │
-│ ┌──────────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐ │
-│ │ Cassandra /  │  │   S3     │  │  Redis   │  │ MySQL        │ │
-│ │ DynamoDB     │  │ (Object  │  │          │  │ (Vitess)     │ │
-│ │              │  │  Storage)│  │ • Feed   │  │              │ │
-│ │ • Posts      │  │          │  │   cache  │  │ • Users      │ │
-│ │ • Feeds      │  │ • Images │  │ • Like   │  │ • Follows    │ │
-│ │ • Stories    │  │   (4 sizes│  │   counts │  │ • Blocks     │ │
-│ │ • Comments   │  │   per    │  │ • Story  │  │ • Auth       │ │
-│ │ • User feed  │  │   image) │  │   tray   │  │ • Settings   │ │
-│ │   timelines  │  │ • Videos │  │ • Session│  │              │ │
-│ │              │  │   (HLS)  │  │ • Explore│  │ Source of    │ │
-│ │ Write-       │  │ • Story  │  │   cache  │  │ truth for    │ │
-│ │ optimized    │  │   media  │  │          │  │ social graph │ │
-│ └──────────────┘  └──────────┘  └──────────┘  └──────────────┘ │
-└─────────────────────────────────────────────────────────────────┘
-```
+![09-instagram HLD](/diagrams/09-instagram-hld.svg)
 
-### Component Deep Dive
 
-#### Post Service
+## 5. Component Deep Dives
+
+
+### Post Service
 - Handles photo/video upload and post creation
 - **Upload Flow**:
   1. Client requests a pre-signed S3 URL from Post Service
@@ -139,7 +62,7 @@
   4. Post Service writes to Posts DB
   5. Publishes `post-created` event to Kafka
 
-#### Media Processing Pipeline
+### Media Processing Pipeline
 - **Triggered by**: S3 event notification or Kafka event
 - **Processing steps**:
   1. **Resize**: Generate 4 versions (150×150 thumbnail, 320×320, 640×640, 1080×1080)
@@ -151,7 +74,7 @@
 - **Technology**: AWS Lambda for image processing, FFmpeg for video, GPU instances for ML
 - **Output**: Multiple resized images stored back in S3, CDN URLs generated
 
-#### Feed Service (Hybrid Fan-Out)
+### Feed Service (Hybrid Fan-Out)
 - Same hybrid approach as Twitter/Facebook (see News Feed design)
 - Normal users: fan-out on write to Redis
 - Celebrities: fan-out on read
@@ -162,7 +85,7 @@
   - Content type (photos vs. videos vs. carousels)
   - User's historical preferences
 
-#### Story Service
+### Story Service
 - **24-hour ephemeral content**
 - **Storage**: S3 with TTL (lifecycle policy deletes after 24 hours)
 - **Serving**: Stories for users you follow are pre-fetched
@@ -170,7 +93,7 @@
 - **Viewing**: Stories are displayed in a horizontal carousel, ordered by recency and relationship strength
 - **Story tray**: Pre-computed list of users who have active stories → stored in Redis
 
-#### Explore Service
+### Explore Service
 - **Purpose**: Surface interesting content from users you don't follow
 - **How**: 
   1. Collaborative filtering: "Users similar to you liked these posts"
@@ -181,35 +104,35 @@
   - Online: ML ranking model scores candidates for each user
   - Cached in Redis with TTL
 
-#### Social Service (Follow, Like, Comment)
+### Social Service (Follow, Like, Comment)
 - **Follow**: Write to MySQL (source of truth for social graph) + update Redis follower sets + publish `follow-event` to Kafka
 - **Like**: Atomic check-and-set in Redis (`SADD liked:{post_id} {user_id}`) + increment counter (`INCR like_count:{post_id}`) + Kafka event for async DB write + notification
 - **Comment**: Write to Cassandra (partition key = post_id, clustering = comment_id for time ordering) + Kafka event → Notification Service
 - **Dedup**: Redis SET for `liked:{post_id}` prevents double-likes; idempotent on retry
 - **Anti-spam**: Rate limit comments (max 20/min per user), ML-based spam classifier on comment text
 
-#### Notification Service
+### Notification Service
 - Consumes events from Kafka (`like-events`, `follow-events`, `comment-events`, `mention-events`)
 - **Channels**: APNs (iOS push), FCM (Android push), in-app notification feed
 - **Batching**: Multiple likes on the same post → collapse into "Alice and 42 others liked your photo" (not 43 separate pushes)
 - **Notification feed**: Stored in Cassandra (partition key = user_id, ordered by timestamp) — the "Activity" tab
 - **Rate limiting**: Max 1 push per post per 5-minute window for the same event type
 
-#### Search Service (Elasticsearch)
+### Search Service (Elasticsearch)
 - **Indexed entities**: Users (username, full name, bio), Hashtags (#sunset → post count, trending score), Locations (place name, coordinates)
 - **Features**: Prefix autocomplete on usernames, fuzzy matching, trending hashtags
 - **Ranking**: For user search — verified badge boost + follower count + mutual followers. For hashtag search — post count + trending velocity
 - **Sync**: User profile changes → Kafka CDC → Elasticsearch consumer updates index
 - **Note**: Post content (captions) are NOT full-text searchable (Instagram design choice — discovery is via hashtags and Explore, not text search)
 
-#### Analytics Pipeline
+### Analytics Pipeline
 - Consumes all Kafka event streams → Flink aggregation → ClickHouse
 - **Metrics**: Post engagement rates, story completion rates, follower growth, creator analytics dashboard
 - **Used by**: Explore ranking model training, content moderation signal enrichment, ad targeting
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Upload Photo
 ```http
@@ -274,7 +197,7 @@ POST /api/v1/posts/{post_id}/comments
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Cassandra — Posts
 
@@ -378,7 +301,7 @@ Files:  original.jpg
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -398,7 +321,7 @@ Files:  original.jpg
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Progressive Image Loading
 1. First: Show blurhash placeholder (tiny hash → instant blur preview)
@@ -478,7 +401,7 @@ Solution: Two-phase publishing
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Fan-Out on Write vs Fan-Out on Read for Feed Generation
 

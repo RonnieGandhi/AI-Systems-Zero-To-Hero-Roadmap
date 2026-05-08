@@ -41,109 +41,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Client Instrumentation Layer                      │
-│                                                                       │
-│  ┌───────────────────┐   ┌───────────────────┐                       │
-│  │   Web SDK (JS)    │   │  Mobile SDK       │                       │
-│  │                   │   │  (iOS/Android)     │                       │
-│  │ • Auto-capture:   │   │                    │                       │
-│  │   page views,     │   │ • Lifecycle events │                       │
-│  │   clicks, scroll  │   │ • Screen views     │                       │
-│  │ • Batching:       │   │ • Offline queue    │                       │
-│  │   buffer 5s or    │   │   (SQLite)         │                       │
-│  │   20 events       │   │ • Flush on app     │                       │
-│  │ • sendBeacon()    │   │   backgrounding    │                       │
-│  │   on page unload  │   │                    │                       │
-│  │ • localStorage    │   │                    │                       │
-│  │   fallback queue  │   │                    │                       │
-│  └────────┬──────────┘   └────────┬───────────┘                       │
-└───────────┼────────────────────────┼──────────────────────────────────┘
-            │   HTTPS POST /collect  │
-            ▼                        ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│              Edge Collector Cluster (Multi-Region)                    │
-│                                                                       │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                  │
-│  │ Collector   │  │ Collector   │  │ Collector   │                  │
-│  │ us-east     │  │ eu-west     │  │ ap-south    │                  │
-│  │             │  │             │  │             │                  │
-│  │ Processing: │  │             │  │             │                  │
-│  │ 1. Validate │  │ Same flow   │  │ Same flow   │                  │
-│  │    schema   │  │             │  │             │                  │
-│  │ 2. GeoIP    │  │             │  │             │                  │
-│  │    lookup   │  │             │  │             │                  │
-│  │    (MaxMind │  │             │  │             │                  │
-│  │    in-mem)  │  │             │  │             │                  │
-│  │ 3. UA parse │  │             │  │             │                  │
-│  │ 4. Bot      │  │             │  │             │                  │
-│  │    filter   │  │             │  │             │                  │
-│  │ 5. PII      │  │             │  │             │                  │
-│  │    scrub    │  │             │  │             │                  │
-│  │ 6. Publish  │  │             │  │             │                  │
-│  │    to Kafka │  │             │  │             │                  │
-│  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘                  │
-└─────────┼────────────────┼────────────────┼──────────────────────────┘
-          │                │                │
-          ▼                ▼                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                    Kafka Cluster (Central)                            │
-│                                                                       │
-│  Topics:                                                              │
-│  ┌─────────────────────────────────────────────────────────────────┐ │
-│  │ raw-events          (partitioned by site_id, RF=3)             │ │
-│  │ enriched-events     (after processing, ready for storage)       │ │
-│  │ session-events      (session-stitched events)                   │ │
-│  └─────────────────────────────────────────────────────────────────┘ │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-┌────────▼────────┐ ┌───────▼───────┐ ┌───────▼───────┐
-│  Real-Time      │ │  Batch ETL    │ │  Alert        │
-│  Pipeline       │ │  Pipeline     │ │  Pipeline     │
-│  (Flink)        │ │  (Spark)      │ │  (Flink)      │
-│                 │ │               │ │               │
-│  Aggregations:  │ │  Hourly jobs: │ │  Rules:       │
-│  • Active users │ │  • Session    │ │  • Error rate │
-│    (1-min win.) │ │    reconstr.  │ │    > 5%       │
-│  • Events/sec   │ │  • Funnel     │ │  • Zero       │
-│    (10s slide)  │ │    analysis   │ │    events for │
-│  • Top pages    │ │  • Cohort     │ │    > 10 min   │
-│    (1-min win.) │ │    retention  │ │  • Anomaly    │
-│  • Referrer     │ │  • Pre-agg    │ │    detection  │
-│    tracking     │ │    for OLAP   │ │               │
-│                 │ │  • S3 Parquet │ │  → PagerDuty  │
-│                 │ │    archival   │ │  → Slack      │
-└────────┬────────┘ └───────┬───────┘ └───────────────┘
-         │                  │
-┌────────▼────────┐ ┌───────▼───────┐
-│     Redis       │ │  ClickHouse   │
-│  (Real-Time)    │ │  (Historical  │
-│                 │ │   OLAP)       │
-│  • active_users │ │               │
-│  • top_pages    │ │  Materialized │
-│  • events/sec   │ │  views for    │
-│  • HyperLogLog  │ │  common       │
-│    for uniques  │ │  dashboard    │
-│                 │ │  queries      │
-└────────┬────────┘ └───────┬───────┘
-         │                  │
-         └────────┬─────────┘
-           ┌──────▼──────┐
-           │  Query      │ ← Federates real-time (Redis) + historical (ClickHouse)
-           │  Service    │
-           └──────┬──────┘
-           ┌──────▼──────┐
-           │  Dashboard  │ ← React SPA
-           │  UI         │    Auto-refresh: 5s for real-time, 1min for historical
-           └─────────────┘
-```
+![37-user-analytics-pipeline HLD](/diagrams/37-user-analytics-pipeline-hld.svg)
 
-### Component Deep Dive
 
-#### Event Collector (Edge Ingestion)
+## 5. Component Deep Dives
+
+
+### Event Collector (Edge Ingestion)
 
 **Client SDK** sends batched events:
 ```json
@@ -168,7 +72,7 @@ POST /collect
 
 **Scaling**: Collectors are stateless → auto-scale horizontally behind a global LB. Deploy at edge (multi-region) for low latency ingestion.
 
-#### Real-Time Pipeline (Apache Flink)
+### Real-Time Pipeline (Apache Flink)
 
 ```
 Flink consumes from Kafka → windowed aggregations:
@@ -185,7 +89,7 @@ Flink consumes from Kafka → windowed aggregations:
    ZADD top_pages:{site_id} {count} {url}
 ```
 
-#### Batch Pipeline (Apache Spark)
+### Batch Pipeline (Apache Spark)
 
 ```
 Daily/hourly Spark jobs:
@@ -196,7 +100,7 @@ Daily/hourly Spark jobs:
 5. Cohort analysis: retention by signup week
 ```
 
-#### ClickHouse — OLAP Query Engine
+### ClickHouse — OLAP Query Engine
 
 **Why ClickHouse**: Columnar storage, vectorized execution, 10-100× faster than PostgreSQL for analytical queries. Handles billions of rows with sub-second query times.
 
@@ -221,7 +125,7 @@ ORDER BY (site_id, event_date, session_id, timestamp);
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Collect Events
 ```http
@@ -242,7 +146,7 @@ GET /api/v1/analytics/{site_id}/report?metric=pageviews&from=2026-03-01&to=2026-
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Raw Event (Kafka → S3 Parquet)
 ```json
@@ -262,7 +166,7 @@ top_pages:{site_id}           → sorted set (top 100 URLs)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -368,7 +272,7 @@ But events from 45 minutes ago are still arriving (mobile user was offline)
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### ClickHouse vs Druid vs BigQuery vs TimescaleDB
 

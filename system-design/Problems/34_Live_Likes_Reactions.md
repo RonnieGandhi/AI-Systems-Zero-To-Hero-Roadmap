@@ -39,77 +39,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                        Client Layer                               │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐        │
-│  │ Viewer 1 │  │ Viewer 2 │  │ Viewer 3 │  │ Viewer N │        │
-│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│        │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘        │
-└───────┼──────────────┼──────────────┼──────────────┼─────────────┘
-        │  HTTP POST   │              │              │ WebSocket
-        │  (reaction)  │              │              │ (receive updates)
-        ▼              ▼              ▼              ▼
-┌──────────────────────────────────────────────────────────────────┐
-│                     API Gateway / L7 LB                          │
-│  • Rate limit: 5 reactions/sec per user (sliding window)        │
-│  • Auth: JWT validation                                          │
-│  • Route: POST → Reaction Service; WS → WebSocket Gateway       │
-└───────┬──────────────────────────────────────┬───────────────────┘
-        │                                       │
-┌───────▼──────────────┐              ┌─────────▼──────────────┐
-│   Reaction Service   │              │  WebSocket Gateway      │
-│   (Stateless Pool)   │              │  (Stateful — per conn)  │
-│                      │              │                         │
-│  1. Validate request │              │  • 100K conns/server    │
-│  2. Dedup check      │              │  • Subscribe to Redis   │
-│     (Redis SISMEMBER)│              │    Pub/Sub channel per  │
-│  3. Increment count  │              │    content_id           │
-│     (Redis HINCRBY)  │              │  • Push batched deltas  │
-│  4. Publish to Kafka │              │    to clients every     │
-│  5. Return ACK       │              │    500ms                │
-└───────┬──────────────┘              └───────┬─────────────────┘
-        │                                      │
-  ┌─────┴──────┐                              │
-  │            │                              │
-┌─▼────┐   ┌──▼──────┐                ┌──────▼──────────────┐
-│Redis │   │  Kafka  │                │   Redis Pub/Sub     │
-│Cluster│   │         │                │                     │
-│      │   │ Topic:  │                │ Channel per content:│
-│ Data:│   │reactions│                │ reactions:{cid}     │
-│ ─────│   │         │                │                     │
-│ Hash:│   │Partition│                │ Aggregator publishes│
-│ count│   │  by     │                │ batched deltas every│
-│ ─────│   │content_ │                │ 500ms               │
-│ Set: │   │  id     │                │                     │
-│ dedup│   │         │                └─────────────────────┘
-└──┬───┘   └──┬──────┘                         ▲
-   │          │                                 │
-   │     ┌────▼─────────────────────┐          │
-   │     │ Reaction Aggregator      │          │
-   │     │ (Flink / Custom Worker)  │──────────┘
-   │     │                          │  publishes batched deltas
-   │     │ • Window: 500ms tumbling │  to Redis Pub/Sub
-   │     │ • Batch by content_id    │
-   │     │ • Sample for animations  │
-   │     │ • Write to Cassandra     │
-   │     │   (batch INSERT every 5s)│
-   │     └────┬─────────────────────┘
-   │          │
-   │     ┌────▼─────────────┐
-   │     │   Cassandra      │
-   │     │  (Persistent)    │
-   │     │                  │
-   │     │  user_reactions  │ ← individual reactions (dedup by PK)
-   │     │  reaction_counts │ ← aggregate counters
-   │     └──────────────────┘
-   │
-   └──── Redis also serves GET /counts (read path)
-```
+![34-live-likes-reactions HLD](/diagrams/34-live-likes-reactions-hld.svg)
 
-### Component Deep Dive
 
-#### The Hot Counter Problem
+## 5. Component Deep Dives
+
+
+### The Hot Counter Problem
 
 **Naive approach**: `UPDATE reactions SET count = count + 1 WHERE content_id = ?`
 - At 1M reactions/sec → 1M write transactions on a single row → DB melts
@@ -132,7 +68,7 @@ Layer 2 — Cassandra (persistent, exact):
   5-second eventual consistency is invisible to users
 ```
 
-#### Deduplication (One Reaction Per User)
+### Deduplication (One Reaction Per User)
 
 ```
 Fast dedup (Redis):
@@ -143,7 +79,7 @@ Persistent dedup (Cassandra):
   PRIMARY KEY (content_id, user_id) → natural dedup on upsert
 ```
 
-#### Real-Time Broadcast
+### Real-Time Broadcast
 
 ```
 For live streams with millions of viewers:
@@ -160,7 +96,7 @@ Instead: Batch + Sample
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### React to Content
 ```http
@@ -190,7 +126,7 @@ GET /api/v1/reactions/counts?content_id=post-123
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Real-Time Counts
 ```
@@ -227,7 +163,7 @@ CREATE TABLE reaction_counts (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -321,7 +257,7 @@ Solutions:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Count Display Formatting
 - < 1000: exact ("842")
@@ -331,7 +267,7 @@ Solutions:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why Not Write Every Reaction to the Database?
 

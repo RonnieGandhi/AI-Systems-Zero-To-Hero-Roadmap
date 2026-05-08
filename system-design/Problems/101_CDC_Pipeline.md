@@ -49,110 +49,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                         SOURCE DATABASES                                   │
-│                                                                            │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐   │
-│  │ PostgreSQL   │  │ MySQL        │  │ MongoDB      │  │ SQL Server   │   │
-│  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │   │
-│  │              │  │              │  │              │  │              │   │
-│  │ WAL (Write   │  │ Binlog       │  │ Oplog        │  │ CT / CDC     │   │
-│  │ Ahead Log)   │  │ (row-based)  │  │ (change      │  │ Tables       │   │
-│  │              │  │              │  │  stream)     │  │              │   │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘   │
-│         │                  │                  │                  │          │
-│    Logical                Binary             Change            Change      │
-│    Replication             Log               Stream            Tracking    │
-│    Slot                    Position           Resume            LSN         │
-│         │                  │                  │                  │          │
-└─────────│──────────────────│──────────────────│──────────────────│──────────┘
-          │                  │                  │                  │
-┌─────────▼──────────────────▼──────────────────▼──────────────────▼──────────┐
-│                    CAPTURE LAYER (Debezium + Kafka Connect)                  │
-│                                                                              │
-│  ┌────────────────────────────────────────────────────────────────────────┐  │
-│  │  Kafka Connect Cluster (Distributed Mode)                              │  │
-│  │                                                                        │  │
-│  │  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐           │  │
-│  │  │ Worker 1       │  │ Worker 2       │  │ Worker 3       │           │  │
-│  │  │                │  │                │  │                │           │  │
-│  │  │ ┌────────────┐ │  │ ┌────────────┐ │  │ ┌────────────┐ │           │  │
-│  │  │ │Debezium PG │ │  │ │Debezium    │ │  │ │Debezium    │ │           │  │
-│  │  │ │Connector-1 │ │  │ │MySQL       │ │  │ │MongoDB     │ │           │  │
-│  │  │ │            │ │  │ │Connector-1 │ │  │ │Connector-1 │ │           │  │
-│  │  │ │- Read WAL  │ │  │ │- Read      │ │  │ │- Read      │ │           │  │
-│  │  │ │- Convert   │ │  │ │  binlog    │ │  │ │  oplog     │ │           │  │
-│  │  │ │  to change │ │  │ │- Convert   │ │  │ │- Convert   │ │           │  │
-│  │  │ │  events    │ │  │ │  to change │ │  │ │  to change │ │           │  │
-│  │  │ │- Produce   │ │  │ │  events    │ │  │ │  events    │ │           │  │
-│  │  │ │  to Kafka  │ │  │ │- Produce   │ │  │ │- Produce   │ │           │  │
-│  │  │ │            │ │  │ │  to Kafka  │ │  │ │  to Kafka  │ │           │  │
-│  │  │ └────────────┘ │  │ └────────────┘ │  │ └────────────┘ │           │  │
-│  │  │                │  │                │  │                │           │  │
-│  │  │ ┌────────────┐ │  │ ┌────────────┐ │  │                │           │  │
-│  │  │ │Debezium PG │ │  │ │ES Sink     │ │  │                │           │  │
-│  │  │ │Connector-2 │ │  │ │Connector   │ │  │                │           │  │
-│  │  │ └────────────┘ │  │ └────────────┘ │  │                │           │  │
-│  │  └────────────────┘  └────────────────┘  └────────────────┘           │  │
-│  │                                                                        │  │
-│  │  Offset storage: Kafka internal topic (__connect_offsets)              │  │
-│  │  Config storage: Kafka internal topic (__connect_configs)              │  │
-│  │  Status storage: Kafka internal topic (__connect_status)               │  │
-│  └────────────────────────────────────────────────────────────────────────┘  │
-│                                                                              │
-└──────────────────────────────────────┬───────────────────────────────────────┘
-                                       │
-┌──────────────────────────────────────▼───────────────────────────────────────┐
-│                    STREAMING BACKBONE (Kafka)                                 │
-│                                                                              │
-│  Topic naming: {server_name}.{schema}.{table_name}                          │
-│                                                                              │
-│  ┌──────────────────────────────────────────────────────────────────────┐    │
-│  │ Kafka Cluster (RF=3, min.ISR=2)                                      │    │
-���  │                                                                      │    │
-│  │ Topic: pg-server1.public.orders        (partitioned by PK)          │    │
-│  │ Topic: pg-server1.public.users         (partitioned by PK)          │    │
-│  │ Topic: mysql-server2.ecommerce.products                             │    │
-│  │ Topic: mongo-server3.analytics.events                               │    │
-│  │ ...                                                                  │    │
-│  │                                                                      │    │
-│  │ Schema Registry (Confluent):                                         │    │
-│  │ - Stores Avro/Protobuf schemas per topic                            │    │
-│  │ - Backward compatibility check on schema change                     │    │
-│  │ - Schema ID embedded in each message → compact serialization        │    │
-│  └──────────────────────────────────────────────────────────────────────┘    │
-│                                                                              │
-└──────────────────────────────────────┬───────────────────────────────────────┘
-                                       │
-┌──────────────────────────────────────▼───────────────────────────────────────┐
-│                    CONSUME & PROCESS LAYER                                    │
-│                                                                              │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐     │
-│  │ Flink Job    │  │ ES Sink      │  │ S3 Sink      │  │ Redis Cache  │     │
-│  │ (Stream      │  │ Connector    │  │ Connector    │  │ Invalidator  │     │
-│  │ Processing)  │  │              │  │              │  │              │     │
-│  │              │  │ - Index into │  │ - Write      │  │ - On change  │     │
-│  │ - Aggregate  │  │   ES for     │  │   Parquet    │  │   event →    │     │
-│  │ - Enrich     │  │   search     │  │   to S3 for  │  │   DEL key    │     │
-│  │ - Alert      │  │ - Upsert by  │  │   data lake  │  │   from Redis │     │
-│  │ - Real-time  │  │   doc ID     │  │ - Partitioned│  │ - Cache-     │     │
-│  │   analytics  │  │              │  │   by date    │  │   aside      │     │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘     │
-│                                                                              │
-│  ┌──────────────┐  ┌──────────────┐                                          │
-│  │ ClickHouse   │  │ Downstream   │                                          │
-│  │ Materialized │  │ Microservice │                                          │
-│  │ View         │  │ (consume &   │                                          │
-│  │              │  │  react)      │                                          │
-│  └──────────────┘  └──────────────┘                                          │
-│                                                                              │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+![101-cdc-pipeline HLD](/diagrams/101-cdc-pipeline-hld.svg)
 
-### Component Deep Dive
 
-#### How Log-Based CDC Works (PostgreSQL Example)
+## 5. Component Deep Dives
+
+
+### How Log-Based CDC Works (PostgreSQL Example)
 
 ```
 PostgreSQL Write-Ahead Log (WAL):
@@ -179,7 +82,7 @@ Zero impact on production:
   CPU impact: < 1% (WAL decode is cheap)
 ```
 
-#### Initial Snapshot + Streaming (The Bootstrap Problem)
+### Initial Snapshot + Streaming (The Bootstrap Problem)
 
 ```
 Problem: When a CDC connector starts, the table already has 100M rows.
@@ -205,7 +108,7 @@ For very large tables (billions of rows):
   - Can take hours but never locks the table
 ```
 
-#### Change Event Format (Debezium Envelope)
+### Change Event Format (Debezium Envelope)
 
 ```json
 {
@@ -242,7 +145,7 @@ For very large tables (billions of rows):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Kafka Connect REST API (Manage Connectors)
 
@@ -284,7 +187,7 @@ POST /connectors
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### Kafka Topic Layout
 
@@ -328,7 +231,7 @@ Compatibility modes:
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -397,7 +300,7 @@ Net effect: exactly-once semantics without distributed transactions
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### CDC vs Dual Writes vs Polling
 
@@ -468,7 +371,7 @@ Every senior engineer should be able to explain:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### 9.1 Log Mining (Debezium/WAL) vs Query Polling vs Dual Write
 

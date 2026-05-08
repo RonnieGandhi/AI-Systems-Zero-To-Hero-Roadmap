@@ -44,63 +44,20 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                              ┌──────────────┐
-                              │   User       │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │ Query Service│  ← Parse, spell-check, understand intent
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │  Index       │  ← Distributed inverted index
-                              │  Service     │
-                              │  (Sharded)   │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │  Ranking     │  ← PageRank + TF-IDF + ML
-                              │  Service     │
-                              └──────┬───────┘
-                                     │
-                              ┌──────▼───────┐
-                              │  Snippet     │  ← Generate result snippets
-                              │  Generator   │
-                              └──────────────┘
+![12-search-engine HLD](/diagrams/12-search-engine-hld.svg)
 
-═══════════════ Offline: Crawl & Index Pipeline ═══════════════
 
-┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
-│  Web     │──▶│  URL     │──▶│  Crawler │──▶│  Content │
-│  (WWW)   │   │ Frontier │   │  Workers │   │  Store   │
-└──────────┘   └──────────┘   └──────────┘   │ (GFS/S3) │
-                                              └────┬─────┘
-                                                   │
-                                    ┌──────────────┼──────────────┐
-                                    │              │              │
-                              ┌─────▼────┐  ┌─────▼────┐  ┌─────▼────┐
-                              │ Parser / │  │ PageRank │  │ Index    │
-                              │ Extractor│  │ Computer │  │ Builder  │
-                              └──────────┘  └──────────┘  └────┬─────┘
-                                                               │
-                                                        ┌──────▼──────┐
-                                                        │  Inverted   │
-                                                        │  Index      │
-                                                        │  (Sharded)  │
-                                                        └─────────────┘
-```
+## 5. Component Deep Dives
 
-### Component Deep Dive
 
-#### Query Service (Query Understanding)
+### Query Service (Query Understanding)
 - **Query parsing**: Tokenize, lowercase, remove stop words, stem/lemmatize
 - **Spell correction**: Edit distance + language model. "systm" → candidate corrections → pick highest probability correction
 - **Query expansion**: "NYC restaurants" → also search "New York City restaurants"
 - **Intent detection**: Is this a navigational query ("facebook login"), informational ("how to cook pasta"), or transactional ("buy iPhone 15")?
 - **Synonym handling**: "car" → also search "automobile", "vehicle"
 
-#### Inverted Index — Core Data Structure
+### Inverted Index — Core Data Structure
 
 An inverted index maps **terms → list of documents containing that term**.
 
@@ -135,7 +92,7 @@ An inverted index maps **terms → list of documents containing that term**.
 - Doc IDs are delta-encoded: [1, 5, 15, 22] → [1, 4, 10, 7] (smaller values compress better)
 - Reduces index size by 5-10×
 
-#### Ranking Service — The Scoring Pipeline
+### Ranking Service — The Scoring Pipeline
 
 **Stage 1: Initial Retrieval** (cheap, coarse)
 - Boolean matching: Find documents containing ALL query terms (AND query)
@@ -179,7 +136,7 @@ Where:
 - Re-ranks top 1,000 candidates from previous stages
 - Returns top 10 for display
 
-#### Snippet Generator
+### Snippet Generator
 - For each result, generate a relevant snippet showing query terms in context
 - Find the passage in the document with highest query term density
 - Highlight matching terms in bold
@@ -187,7 +144,7 @@ Where:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Search
 ```http
@@ -216,7 +173,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Inverted Index (SSTable-like format on disk)
 
@@ -259,7 +216,7 @@ Value:  {pagerank_score: 0.00042, last_computed: timestamp}
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -278,7 +235,7 @@ Value:  {pagerank_score: 0.00042, last_computed: timestamp}
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Index Update Strategy
 - **Full rebuild**: MapReduce job rebuilds entire index weekly (handles deletions, re-scoring)
@@ -306,7 +263,7 @@ Value:  {pagerank_score: 0.00042, last_computed: timestamp}
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### End-to-End Query Execution Flow with Timing Budget
 

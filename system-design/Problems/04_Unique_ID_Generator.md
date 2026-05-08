@@ -51,52 +51,17 @@
 
 ### Snowflake ID Structure (64 bits)
 
-```
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|0|                    Timestamp (41 bits)                       |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|     Datacenter ID   |   Machine ID    |    Sequence Number    |
-|     (5 bits)        |   (5 bits)      |    (12 bits)          |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-
-Bit 0:        Sign bit (always 0 for positive)
-Bits 1-41:    Timestamp in milliseconds since custom epoch
-Bits 42-46:   Datacenter ID (5 bits = 32 datacenters)
-Bits 47-51:   Machine/Worker ID (5 bits = 32 machines per DC)
-Bits 52-63:   Sequence number (12 bits = 4096 per ms per machine)
-```
+![04-unique-id-generator HLD](/diagrams/04-unique-id-generator-hld.svg)
 
 ### Architecture
 
-```
-                         ┌──────────────────────────┐
-                         │     ZooKeeper / etcd     │
-                         │  (Worker ID Assignment)  │
-                         └──────────┬───────────────┘
-                                    │ one-time registration
-            ┌───────────────────────┼───────────────────────┐
-            │                       │                       │
-     ┌──────▼──────┐        ┌──────▼──────┐        ┌──────▼──────┐
-     │ ID Gen Node │        │ ID Gen Node │        │ ID Gen Node │
-     │ DC=0, W=0   │        │ DC=0, W=1   │        │ DC=1, W=0   │
-     │             │        │             │        │             │
-     │ ┌─────────┐ │        │ ┌─────────┐ │        │ ┌─────────┐ │
-     │ │Snowflake│ │        │ │Snowflake│ │        │ │Snowflake│ │
-     │ │ Engine  │ │        │ │ Engine  │ │        │ │ Engine  │ │
-     │ └─────────┘ │        │ └─────────┘ │        │ └─────────┘ │
-     └──────┬──────┘        └──────┬──────┘        └──────┬──────┘
-            │                      │                       │
-     ┌──────▼──────────────────────▼───────────────────────▼──────┐
-     │                    Application Services                     │
-     │         (call local ID generator — no network hop)          │
-     └─────────────────────────────────────────────────────────────┘
-```
+![04-unique-id-generator HLD](/diagrams/04-unique-id-generator-hld.svg)
 
-### Component Deep Dive
 
-#### Snowflake Engine (In-Process Library)
+## 5. Component Deep Dives
+
+
+### Snowflake Engine (In-Process Library)
 - **Why in-process**: Zero network latency. Each app server has the Snowflake library embedded
 - **How it works**:
   1. Get current timestamp in milliseconds since custom epoch (e.g., 2020-01-01)
@@ -105,7 +70,7 @@ Bits 52-63:   Sequence number (12 bits = 4096 per ms per machine)
   4. If timestamp moved backward (clock skew) → **reject** or wait
   5. Combine: `(timestamp << 22) | (datacenter_id << 17) | (worker_id << 12) | sequence`
 
-#### ZooKeeper / etcd (Worker ID Assignment)
+### ZooKeeper / etcd (Worker ID Assignment)
 - **Why**: Need to assign unique `(datacenter_id, worker_id)` pairs to each node
 - **How**: 
   - On startup, each node creates an ephemeral sequential znode in ZooKeeper
@@ -113,14 +78,14 @@ Bits 52-63:   Sequence number (12 bits = 4096 per ms per machine)
   - If the node dies, the ephemeral znode is deleted → worker ID can be reused
 - **Alternative**: Store worker ID mappings in a simple DB or config file (less dynamic but simpler)
 
-#### NTP Synchronization
+### NTP Synchronization
 - **Why**: Snowflake depends on clock timestamps. Clocks must be reasonably synchronized
 - **How**: All servers run NTP daemon synced to the same NTP server pool
 - **Tolerance**: Clocks within 10ms of each other is acceptable (IDs are time-sorted within a node, approximately sorted across nodes)
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```java
 // Core API — typically an in-process library call
@@ -197,7 +162,7 @@ class SnowflakeIdGenerator {
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### ID Bit Layout
 
@@ -233,7 +198,7 @@ CREATE TABLE worker_assignments (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General
 | Issue | Solution |
@@ -271,7 +236,7 @@ CREATE TABLE worker_assignments (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Alternative Bit Allocations
 
@@ -320,7 +285,7 @@ This allows routing a request to the correct shard just by looking at the ID —
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why Snowflake Over UUID? The Critical Trade-off
 

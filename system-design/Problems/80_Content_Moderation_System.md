@@ -46,141 +46,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                    CONTENT INGESTION                                   │
-│                                                                        │
-│  Post/Comment/Story/Message Upload                                     │
-│       |                                                                │
-│  ┌────v───────────┐                                                    │
-│  | Content        |  (text extracted, media URLs resolved,             │
-│  | Pre-Processor  |   user trust score fetched from Redis,             │
-│  | Service        |   content hash computed for dedup)                 │
-│  └────┼───────────┘                                                    │
-│       |                                                                │
-│  ┌────v───────────┐                                                    │
-│  |    Kafka       | (moderation-requests topic,                        │
-│  |                |  partitioned by content_type)                      │
-│  └────┬───────────┘                                                    │
-└───────|────────────────────────────────────────────────────────────────┘
-        |
-┌───────|────────────────────────────────────────────────────────────────┐
-│       |           MODERATION PIPELINE                                  │
-│       |                                                                │
-│  ┌────v───────────┐                                                    │
-│  | Router         | (route to appropriate moderation pipeline          │
-│  | Service        |  based on content_type: text/image/video/audio)    │
-│  └────┼───────────┘                                                    │
-│       |                                                                │
-│  ┌────┴────────────────────┬────────────────────┐                      │
-│  |                         |                    |                      │
-│  |   TEXT PIPELINE         |  IMAGE PIPELINE    |  VIDEO PIPELINE      │
-│  |                         |                    |                      │
-│  | ┌──v───────────┐  ┌────v───────────┐  ┌────v───────────┐           │
-│  | | Keyword/     |  | PhotoDNA /     |  | Key Frame      |           │
-│  | | Bloom Filter |  | pHash Match    |  | Extraction     |           │
-│  | | (< 1ms)      |  | (CSAM check,  |  | (every 2s ┼    |           │
-│  | └──v───────────┘  |  < 10ms,       |  |  scene change) |           │
-│  |    |              |  MANDATORY)     |  ┌────v───────────┘           │
-│  | ┌──v───────────┐  ├────v───────────┘       |                       │
-│  | | BERT/        |  | EfficientNet  |  ┌────v───────────┐           │
-│  | | DistilBERT   |  | (nudity,      |  | Image pipeline |           │
-│  | | Multi-label  |  |  violence,    |  | per frame      |           │
-│  | | (hate, spam, |  |  weapons,     |  └────v───────────┘           │
-│  | |  sexual,     |  |  hate symbols)|       |                       │
-│  | |  violence,   |  └────v───────────┘  ┌────v───────────┐           │
-│  | |  self_harm)  |       |              | Audio Pipeline |           │
-│  | └──v───────────┘  ┌────v───────────┐  | (Whisper STT   |           │
-│  |    |              | OCR (text in   |  |  -> text pipe, |           │
-│  |    |              |  image ->      |  |  audio event   |           │
-│  |    |              |  text pipeline)|  |  classifier)   |           │
-│  |    |              └────v───────────┘  └────v───────────┘           │
-│  |    |                   |                   |                       │
-│  | ┌──v───────────┐       |                   |                       │
-│  | | LLM (border- |       |                   |                       │
-│  | |  line only,  |       |                   |                       │
-│  | |  score 0.3-  |       |                   |                       │
-│  | |  0.7, < 2s)  |       |                   |                       │
-│  | └──────────────┘       |                   |                       │
-│  └────┬────────────────────┼───────────────────┘                      │
-│       |                                                                │
-│  ┌────v───────────┐                                                    │
-│  | Score          | (combine all model outputs into                    │
-│  | Aggregator     |  per-category violation scores)                    │
-│  └────┬───────────┘                                                    │
-│       |                                                                │
-│  ┌────v───────────┐                                                    │
-│  | Policy Engine  | (apply region ┼ content_type ┼ user_age            │
-│  | (configurable  |  specific thresholds from policy table)            │
-│  |  rules per     |                                                    │
-│  |  region)       |                                                    │
-│  └────┬───────────┘                                                    │
-│       |                                                                │
-└───────|────────────────────────────────────────────────────────────────┘
-        |
-┌───────|────────────────────────────────────────────────────────────────┐
-│       |              ACTION & FEEDBACK LAYER                           │
-│       |                                                                │
-│  ┌────┴─────────────┼───────────────────┘                              │
-│  |                   |                   |                              │
-│  v                   v                   v                              │
-│  AUTO-ALLOW       FLAG FOR REVIEW     AUTO-REMOVE                      │
-│  (score < 0.3)    (0.3 - 0.9)        (score > 0.9)                    │
-│  |                   |                   |                              │
-│  |              ┌────v───────────┐       |                              │
-│  |              | Human Review   |  ┌────v───────────┐                 │
-│  |              | Queue (Redis   |  | Content        |                 │
-│  |              |  sorted set,   |  | Removal        |                 │
-│  |              |  priority =    |  | Service        |                 │
-│  |              |  severity ×    |  | (hide content, |                 │
-│  |              |  reach ×       |  |  increment     |                 │
-│  |              |  time_sens.)   |  |  user strikes, |                 │
-│  |              └────┬───────────┘  |  notify user)  |                 │
-│  |                   |              └────┬───────────┘                 │
-│  |              ┌────v───────────┐       |                              │
-│  |              | Analyst        |       |                              │
-│  |              | Dashboard      |       |                              │
-│  |              | (review tool,  |       |                              │
-│  |              |  context,      |       |                              │
-│  |              |  precedents,   |       |                              │
-│  |              |  one-click     |       |                              │
-│  |              |  actions)      |       |                              │
-│  |              └────┬───────────┘       |                              │
-│  |                   |                   |                              │
-│  |              ┌────v───────────┐       |                              │
-│  |              | Decision:      |       |                              │
-│  |              | approve/remove/|       |                              │
-│  |              | escalate/warn  |       |                              │
-│  |              └────┬───────────┘       |                              │
-│  |                   |                   |                              │
-│  └───────────────────┼───────────────────┘                              │
-│                      |                                                  │
-│               ┌──────v──────┐                                          │
-│               |    Kafka    | (moderation-decisions topic)              │
-│               └──────┬──────┘                                          │
-│                      |                                                  │
-│    ┌─────────────────┼──────────────────┬───────────────────┐          │
-│    |                 |                  |                   |          │
-│ ┌──v──────┐   ┌──────v──────┐   ┌──────v──────┐   ┌───────v──────┐   │
-│ |User     |   |Model        |   |Strike       |   |Analytics     |   │
-│ |Notif    |   |Feedback     |   |Service      |   |(ClickHouse:  |   │
-│ |(removal |   |Pipeline     |   |(progressive |   | precision,   |   │
-│ | reason, |   |(reviewer    |   | enforcement:|   | recall,      |   │
-│ | appeal  |   | decisions   |   | warn->ban)  |   | review time, |   │
-│ | link)   |   | -> retrain  |   |             |   | model drift) |   │
-│ └─────────┘   | ML weekly)  |   └─────────────┘   └──────────────┘   │
-│               └─────────────┘                                          │
-│                                                                        │
-│  DATA STORES:                                                          │
-│  ┌─────────────┐ ┌────────┐ ┌───────┐ ┌───────────┐ ┌────────┐       │
-│  | PostgreSQL  | | Redis  | | Kafka | | ClickHouse| | S3     |       │
-│  | (decisions, | | (review| | (all  | | (analytics| | (content|      │
-│  |  policies,  | |  queue,| | events| |  model    | |  for   |       │
-│  |  strikes,   | |  trust | | async)| |  metrics) | |  review)|      │
-│  |  appeals)   | |  score)| |       | |           | |        |       │
-│  └─────────────┘ └────────┘ └───────┘ └───────────┘ └────────┘       │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![80-content-moderation-system HLD](/diagrams/80-content-moderation-system-hld.svg)
 
 #### Human Review Queue Flow
 
@@ -211,9 +77,11 @@ Data Stores:
   ClickHouse (moderation analytics, model performance metrics)
 ```
 
-### Component Deep Dive
 
-#### Text Moderation Pipeline
+## 5. Component Deep Dives
+
+
+### Text Moderation Pipeline
 
 ```
 Input: text content (post, comment, message, username, bio)
@@ -253,7 +121,7 @@ Layer 4: Context Enrichment
   Community norms: what's acceptable in r/MMA vs r/parenting?
 ```
 
-#### Image Moderation Pipeline
+### Image Moderation Pipeline
 
 ```
 Input: uploaded image
@@ -290,7 +158,7 @@ Step 4: Object Detection
   Combined with context: image of gun in news article vs gun in threatening post
 ```
 
-#### Video Moderation Pipeline
+### Video Moderation Pipeline
 
 ```
 Video is the hardest: long, multi-modal (visual + audio + text)
@@ -325,7 +193,7 @@ Optimization — Prioritized Scanning:
   Only 10% need full 300-frame scan
 ```
 
-#### Policy Engine — Regional Compliance
+### Policy Engine — Regional Compliance
 
 ```
 Same content may be legal in one country and illegal in another:
@@ -362,7 +230,7 @@ Implementation:
     CDN/API checks viewer's region against restrictions before serving
 ```
 
-#### Human Review Queue — Prioritization
+### Human Review Queue — Prioritization
 
 ```
 5M flagged items/day. 15K reviewers. Not all items are equal priority.
@@ -408,7 +276,7 @@ Reviewer tooling:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Score Content (Pre-Publish)
 ```http
@@ -475,7 +343,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Moderation Decisions & Policies
 
@@ -593,7 +461,7 @@ CREATE TABLE moderation_analytics (
 
 ───
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |───|───|
@@ -631,7 +499,7 @@ Prevention: shared industry hash databases
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Pre-Publish vs Post-Publish Moderation
 

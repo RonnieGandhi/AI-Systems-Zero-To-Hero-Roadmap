@@ -47,54 +47,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐
-│   Client     │
-│   Upload     │
-└──────┬───────┘
-       │ Pre-signed S3 URL
-┌──────▼───────┐
-│   S3         │ ← Original images (never modified, cross-region replicated)
-│   /originals │
-└──────┬───────┘
-       │ S3 Event / Kafka
-       │
-┌──────▼─────────────────────────────────────────────────┐
-│              Image Processing Pipeline                  │
-│                                                         │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐│
-│  │ Validate │  │  Format  │  │  Resize  │  │Content ││
-│  │ + Probe  │→ │  Convert │→ │ Generate │→ │Moder-  ││
-│  │          │  │  (WebP,  │  │ Variants │  │ation   ││
-│  │ Decode,  │  │  AVIF)   │  │          │  │        ││
-│  │ EXIF     │  │          │  │ thumb,   │  │ NSFW,  ││
-│  │ extract  │  │          │  │ sm, md,  │  │ face   ││
-│  │          │  │          │  │ lg       │  │ detect ││
-│  └──────────┘  └──────────┘  └──────────┘  └────────┘│
-│                                                         │
-│  Orchestrated by: Temporal / SQS + Lambda / K8s Jobs   │
-└──────┬─────────────────────────────────────────────────┘
-       │
-┌──────▼───────┐    ┌──────────────┐    ┌──────────────┐
-│   S3         │    │  Metadata    │    │   CDN        │
-│   /processed │    │  DB (MySQL)  │    │  (Edge       │
-│              │    │  + Redis     │    │   transform  │
-│   WebP,      │    │              │    │   on miss)   │
-│   thumbnails │    │              │    │              │
-└──────────────┘    └──────────────┘    └──────────────┘
-                                               │
-                                        ┌──────▼───────┐
-                                        │ On-Demand    │
-                                        │ Transform    │
-                                        │ Service      │
-                                        │ (imgproxy /  │
-                                        │  Thumbor)    │
-                                        └──────────────┘
-```
+![61-image-processing-pipeline HLD](/diagrams/61-image-processing-pipeline-hld.svg)
 
-### Component Deep Dive
 
-#### Pre-Processing vs On-Demand Transforms — Hybrid Architecture
+## 5. Component Deep Dives
+
+
+### Pre-Processing vs On-Demand Transforms — Hybrid Architecture
 
 ```
 Strategy 1: Pre-process all variants on upload
@@ -127,7 +86,7 @@ Strategy 3: Hybrid ⭐ (recommended for social media scale):
     Hybrid: 100M × 3 core variants + ~5M on-demand = 305M images/day → 70% less compute
 ```
 
-#### Image Format Pipeline — Why WebP and AVIF
+### Image Format Pipeline — Why WebP and AVIF
 
 ```
 Format comparison (same image, same perceptual quality):
@@ -166,7 +125,7 @@ Quality optimization:
   Facebook/Instagram does this → saves 10-15% bandwidth at scale
 ```
 
-#### Smart Cropping — Face-Aware and Content-Aware
+### Smart Cropping — Face-Aware and Content-Aware
 
 ```
 Problem: Resize 4000×3000 landscape photo to 500×500 square thumbnail
@@ -212,7 +171,7 @@ Implementation choice for scale:
   Apply: fast crop at serving time using stored coordinates
 ```
 
-#### Content Moderation — ML Safety Pipeline
+### Content Moderation — ML Safety Pipeline
 
 ```
 Every uploaded image passes through moderation:
@@ -256,7 +215,7 @@ Inference at scale (50K images/sec):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Upload Image
 ```http
@@ -327,7 +286,7 @@ Response: 202 Accepted
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### MySQL — Image Metadata
 
@@ -419,7 +378,7 @@ Topic: batch-tasks           (batch processing job distribution)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -486,7 +445,7 @@ Solution: Strip sensitive EXIF data BEFORE storing processed variants
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### ImageMagick vs libvips vs Pillow: Processing Library Choice
 

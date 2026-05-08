@@ -56,76 +56,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                    ┌─────────────────────────────────────────────┐
-                    │            Producer Pool                     │
-                    │  ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐          │
-                    │  │P1   │ │P2   │ │P3   │ │P_N  │          │
-                    │  └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘          │
-                    └─────┼──────┼──────┼──────┼──────────────────┘
-                          │      │      │      │
-                          │   AMQP / HTTPS / gRPC
-                          │      │      │      │
-                    ┌─────▼──────▼──────▼──────▼──────────────────┐
-                    │          Exchange / Router Layer              │
-                    │                                               │
-                    │  ┌────────────┐  ┌────────────┐              │
-                    │  │  Direct    │  │  Fanout    │              │
-                    │  │  Exchange  │  │  Exchange  │              │
-                    │  └─────┬──┬──┘  └──┬──┬──┬──┘              │
-                    │        │  │        │  │  │                   │
-                    │  Routing key       Copies to all bound queues│
-                    │  matching          (broadcast)               │
-                    │                                               │
-                    │  ┌────────────┐  ┌────────────┐              │
-                    │  │   Topic    │  │  Headers   │              │
-                    │  │  Exchange  │  │  Exchange  │              │
-                    │  │ *.order.#  │  │ x-type=pdf │              │
-                    │  └────────────┘  └────────────┘              │
-                    └─────────┬────────────┬───────────────────────┘
-                              │            │
-              ┌───────────────▼────────────▼──────────────────────┐
-              │              Queue Store (Broker Cluster)          │
-              │                                                    │
-              │  ┌──────────────┐ ┌──────────────┐ ┌───────────┐ │
-              │  │  Queue:      │ │  Queue:      │ │  Queue:   │ │
-              │  │  "orders"    │ │  "emails"    │ │  "images" │ │
-              │  │              │ │              │ │           │ │
-              │  │ ┌──────────┐ │ │ ┌──────────┐ │ │┌─────────┐│ │
-              │  │ │Ready     │ │ │ │Ready     │ │ ││Ready    ││ │
-              │  │ │Messages  │ │ │ │Messages  │ │ ││Messages ││ │
-              │  │ │[M1,M2,M5]│ │ │ │[M3,M7]  │ │ ││[M4,M8]  ││ │
-              │  │ ├──────────┤ │ │ ├──────────┤ │ │├─────────┤│ │
-              │  │ │Unacked   │ │ │ │Unacked   │ │ ││Unacked  ││ │
-              │  │ │(In-flight│ │ │ │{M6→W2,  │ │ ││{M9→W5}  ││ │
-              │  │ │{M4→W1}  │ │ │ │ M8→W3}  │ │ ││         ││ │
-              │  │ ├──────────┤ │ │ ├──────────┤ │ │├─────────┤│ │
-              │  │ │Delayed   │ │ │ │DLQ       │ │ ││Priority ││ │
-              │  │ │(Timer)   │ │ │ │[M_fail]  │ │ ││Heap     ││ │
-              │  │ └──────────┘ │ │ └──────────┘ │ │└─────────┘│ │
-              │  └──────────────┘ └──────────────┘ └───────────┘ │
-              │                                                    │
-              │  Mirrored / Replicated across nodes (Quorum Qs)   │
-              └────────────────────┬───────────────────────────────┘
-                                   │
-                                   │  Push (prefetch) / Pull
-                                   │
-              ┌────────────────────▼───────────────────────────────┐
-              │              Worker Pool (Consumers)                │
-              │                                                     │
-              │  ┌─────────┐  ┌─────────┐  ┌─────────┐            │
-              │  │Worker 1 │  │Worker 2 │  │Worker 3 │            │
-              │  │         │  │         │  │         │            │
-              │  │Process  │  │Process  │  │Process  │            │
-              │  │→ ACK    │  │→ ACK    │  │→ NACK   │            │
-              │  │→ Delete │  │→ Delete │  │→ Requeue│            │
-              │  └─────────┘  └─────────┘  └─────────┘            │
-              └────────────────────────────────────────────────────┘
-```
+![31-1-distributed-worker-queue HLD](/diagrams/31-1-distributed-worker-queue-hld.svg)
 
-### Component Deep Dive
 
-#### Exchange / Router — Message Routing (RabbitMQ model) ⭐
+## 5. Component Deep Dives
+
+
+### Exchange / Router — Message Routing (RabbitMQ model) ⭐
 
 ```
 Producers NEVER send directly to a queue. They send to an Exchange.
@@ -153,7 +90,7 @@ This is fundamentally different from Kafka's partition-key routing.
 RabbitMQ exchanges give rich, content-based routing.
 ```
 
-#### Queue — The Core Data Structure ⭐
+### Queue — The Core Data Structure ⭐
 
 ```
 Unlike Kafka (append-only log), a worker queue manages per-message state:
@@ -180,7 +117,7 @@ Internal data structures per queue:
   • DLQ:            Separate queue for poison messages
 ```
 
-#### Storage Engine — NOT an Append-Only Log ⭐
+### Storage Engine — NOT an Append-Only Log ⭐
 
 ```
 Worker queues need RANDOM DELETES (after ACK), not just appends.
@@ -215,7 +152,7 @@ SQS-style (Distributed Hash + Storage):
   └──────────┴──────────┴────────┴─────────────────┴───────────┘
 ```
 
-#### Visibility Timeout — The Core Worker Queue Mechanism ⭐
+### Visibility Timeout — The Core Worker Queue Mechanism ⭐
 
 ```
 This is the defining feature that separates worker queues from event logs.
@@ -243,7 +180,7 @@ Tuning:
   SQS also supports ChangeMessageVisibility (extend the timeout mid-processing)
 ```
 
-#### Message Lifecycle (Worker Queue)
+### Message Lifecycle (Worker Queue)
 
 ```
 1. Producer sends message to exchange with routing key
@@ -259,7 +196,7 @@ Tuning:
 9. After N failures → message moved to DLQ
 ```
 
-#### Replication — Quorum Queues (RabbitMQ) ⭐
+### Replication — Quorum Queues (RabbitMQ) ⭐
 
 ```
 Classic Mirrored Queues (legacy, deprecated):
@@ -290,7 +227,7 @@ SQS replication:
   Invisible to the user — you just get 99.999999999% durability
 ```
 
-#### Push vs Pull — Worker Queue is Push-First ⭐
+### Push vs Pull — Worker Queue is Push-First ⭐
 
 ```
 RabbitMQ (Push model ⭐):
@@ -320,7 +257,7 @@ Compare to Kafka (Pull):
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Producer (SQS-style)
 ```
@@ -384,7 +321,7 @@ ListQueues(prefix)
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Message (On Disk / In Storage)
 
@@ -450,7 +387,7 @@ In-Flight Tracking:
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -639,7 +576,7 @@ Auto-scaling formula:
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Delay Queue Implementation
 
@@ -734,7 +671,7 @@ RabbitMQ:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### RabbitMQ vs SQS vs Kafka — When to Choose What
 

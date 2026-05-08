@@ -46,48 +46,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────┐    ┌──────────────┐
-│  Web Client  │    │  Mobile App  │
-└──────┬───────┘    └──────┬───────┘
-       │                    │
-       └─────────┬──────────┘
-                 │
-          ┌──────▼───────┐
-          │  API Gateway │
-          └──────┬───────┘
-                 │
-          ┌──────▼───────┐
-          │  Cart        │
-          │  Service     │
-          │              │
-          │  - CRUD ops  │
-          │  - Validation│
-          │  - Merge     │
-          │  - Promo     │
-          └──────┬───────┘
-                 │
-     ┌───────────┼───────────┐
-     │           │           │
-┌────▼────┐ ┌───▼────┐ ┌────▼────────┐
-│  Redis  │ │ Product│ │ Inventory   │
-│ (Cart   │ │ Catalog│ │ Service     │
-│  Store) │ │ Service│ │ (Stock      │
-│         │ │(prices)│ │  check)     │
-└────┬────┘ └────────┘ └─────────────┘
-     │
-     │ (Async backup for durability)
-┌────▼────┐
-│PostgreSQL│
-│(Cart     │
-│ backup / │
-│ analytics│
-└──────────┘
-```
+![66-shopping-cart-system HLD](/diagrams/66-shopping-cart-system-hld.svg)
 
-### Component Deep Dive
 
-#### Cart Storage: Why Redis
+## 5. Component Deep Dives
+
+
+### Cart Storage: Why Redis
 
 ```
 Cart access patterns:
@@ -130,7 +95,7 @@ TTL management:
   Inactive for 30 days → auto-deleted
 ```
 
-#### Guest Cart → Login Merge
+### Guest Cart → Login Merge
 
 ```
 Scenario:
@@ -178,7 +143,7 @@ Race condition: user logs in on two devices simultaneously
     Lua script runs atomically → no race condition
 ```
 
-#### Price Validation at Checkout
+### Price Validation at Checkout
 
 ```
 Problem: User adds item at $29.99. Price changes to $34.99 while cart sits for 3 days.
@@ -226,7 +191,7 @@ Implementation:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Add to Cart
 ```http
@@ -284,7 +249,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Redis — Primary Cart Store
 
@@ -336,7 +301,7 @@ Topic: cart-events  (add, remove, update, checkout, abandon)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -350,7 +315,7 @@ Topic: cart-events  (add, remove, update, checkout, abandon)
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Redis vs DynamoDB vs Session Storage for Cart
 

@@ -48,68 +48,7 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         SERVING LAYER                                  │
-│                                                                        │
-│  Client ──> API Gateway (auth ┼ rate limit) ──> Wallet Service          │
-│                                                      |                 │
-│             ┌────────────────────────────────────────┴──────────┘      │
-│             |                |                |               |  |      │
-│     ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌──────v─┼────┐ │
-│     | Transaction  | | Balance      | | History     | | Top-up /    | │
-│     | Orchestrator | | Service      | | Service     | | Withdrawal  | │
-│     | (P2P, pay,   | | (real-time   | | (paginated  | | Service     | │
-│     |  debit/credit| |  balance     | |  txn list   | | (bank       | │
-│     |  via double- | |  from cache  | |  from PG)   | |  integration| │
-│     |  entry       | |  or PG)      | |             | |  async via  | │
-│     |  ledger)     | |              | |             | |  Kafka)     | │
-│     └──────┬───────┘ └──────┬───────┘ └──────┬──────┘ └──────┬──────┘ │
-│            |                |                |               |         │
-│     ┌──────v───────┐ ┌─────v────────┐ ┌─────v──────┐       |         │
-│     | PostgreSQL   | | Redis        | | PostgreSQL |       |         │
-│     | (wallets,    | | (balance     | | (ledger    |       |         │
-│     |  balances,   | |  cache,      | |  entries,  |       |         │
-│     |  ledger)     | |  idempotency | |  transactions     |         │
-│     | Sharded by   | |  keys,       | |  partitioned     |         │
-│     | user_id      | |  daily_spent | |  by month)  |       |         │
-│     └──────────────┘ └──────────────┘ └──────┬──────┘       |         │
-│                                              |               |         │
-│                                       ┌──────v──────┐       |         │
-│                                       |    Kafka    |<──────┘         │
-│                                       | (txn-events)|                  │
-│                                       └──────┬──────┘                  │
-│                                              |                         │
-│                        ┌─────────────────────┼─────────────────────┐   │
-│                        |                     |                     |   │
-│                 ┌──────v──────┐       ┌──────v──────┐       ┌──────v─┘ │
-│                 | Notification|       | Fraud       |       |Analytics│
-│                 | Service     |       | Detection   |       |Pipeline │
-│                 | (email, SMS,|       | Service     |       |(Click-  │
-│                 |  push for   |       | (velocity,  |       | House:  │
-│                 |  every txn) |       |  geo-anomaly|       | txn     │
-│                 └─────────────┘       |  ML scoring)|       | volume, │
-│                                       └──────┬──────┘       | trends) │
-│                                              |               ┌────────┘│
-│                                       ┌──────v──────┐                  │
-│                                       | KYC / AML   |                  │
-│                                       | Service     |                  │
-│                                       | (identity   |                  │
-│                                       |  verify,    |                  │
-│                                       |  sanctions  |                  │
-│                                       |  screening) |                  │
-│                                       └─────────────┘                  │
-│                                                                        │
-│  SETTLEMENT (daily batch):                                             │
-│  ┌────────────────┐     ┌──────────────────┐     ┌─────────────────┐   │
-│  | Settlement     | ──> | Bank Gateway     | ──> | Reconciliation  |   │
-│  | Service        |     | (ACH, SWIFT,     |     | Service         |   │
-│  | (net positions |     |  SEPA transfers) |     | (match bank     |   │
-│  |  per user)     |     └──────────────────┘     |  confirmations  |   │
-│  └────────────────┘                              |  with ledger)   |   │
-│                                                  └─────────────────┘   │
-└────────────────────────────────────────────────────────────────────────┘
-```
+![73-digital-wallet-system HLD](/diagrams/73-digital-wallet-system-hld.svg)
 
 ### Complete P2P Transfer Flow — Step-by-Step Sequence
 
@@ -184,9 +123,11 @@ Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redi
 4. Idempotency key prevents duplicate processing on retry
 5. Kafka event is guaranteed via transactional outbox (not direct publish)
 
-### Component Deep Dive
 
-#### Double-Entry Ledger — The Foundation
+## 5. Component Deep Dives
+
+
+### Double-Entry Ledger — The Foundation
 
 ```
 Every transaction creates TWO ledger entries:
@@ -221,7 +162,7 @@ Why double-entry?
   5. Revenue tracking: platform fee account balance = total revenue
 ```
 
-#### Atomic Balance Update — Preventing Double-Spend
+### Atomic Balance Update — Preventing Double-Spend
 
 ```
 Critical: Two concurrent requests to spend Alice's last $50
@@ -265,7 +206,7 @@ Alternative: Optimistic approach (less contention at low conflict rates)
   ✓ Best for simple debit operations
 ```
 
-#### Idempotent Transactions
+### Idempotent Transactions
 
 ```
 User clicks "Send $50" but network timeout. Client retries. Without idempotency: $100 sent.
@@ -285,7 +226,7 @@ Server:
 Result: identical request always returns same response, processes only once.
 ```
 
-#### Top-Up Flow — External Money In
+### Top-Up Flow — External Money In
 
 ```
 User adds $100 from their bank account to wallet.
@@ -324,7 +265,7 @@ Credit card top-up:
   Mitigation: hold period for new cards, velocity checks, 3DS verification.
 ```
 
-#### Withdrawal Flow — Money Out
+### Withdrawal Flow — Money Out
 
 ```
 User withdraws $200 from wallet to bank account.
@@ -354,7 +295,7 @@ Anti-abuse:
   Amount > $10,000: trigger CTR (Currency Transaction Report) for FinCEN
 ```
 
-#### Fraud Detection Service — Real-Time + Batch
+### Fraud Detection Service — Real-Time + Batch
 
 ```
 Two-tier fraud detection:
@@ -388,7 +329,7 @@ Tier 2: Batch (async, hourly/daily):
   High-risk users → manual review queue for compliance team
 ```
 
-#### Multi-Currency Wallet
+### Multi-Currency Wallet
 
 ```
 User can hold balances in multiple currencies: USD, EUR, GBP, INR, etc.
@@ -415,7 +356,7 @@ FX Rate Service:
     If expired → re-quote with current rate
 ```
 
-#### Settlement and Reconciliation Service
+### Settlement and Reconciliation Service
 
 ```
 Daily batch process to settle wallet ↔ bank movements:
@@ -458,7 +399,7 @@ Daily batch process to settle wallet ↔ bank movements:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```http
 POST /api/v1/wallet/top-up
@@ -497,7 +438,7 @@ GET /api/v1/wallet/transactions?limit=20&cursor=...
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Source of Truth
 
@@ -594,7 +535,7 @@ Topic: audit-trail             (every state change — immutable regulatory log)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -646,7 +587,7 @@ But what if commit succeeds but Kafka event publish fails?
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Regulatory Compliance (KYC / AML / CTR)
 - **KYC (Know Your Customer)**: Identity verification required before enabling wallet
@@ -695,7 +636,7 @@ But what if commit succeeds but Kafka event publish fails?
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why PostgreSQL (Not DynamoDB/Cassandra) for Wallets
 

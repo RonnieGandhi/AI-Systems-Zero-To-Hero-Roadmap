@@ -40,68 +40,24 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│  Web / Mobile App / OTA Partners (Booking.com, Expedia APIs)          │
-└───────────────────────────┬────────────────────────────────────────────┘
-                            │
-┌───────────────────────────▼────────────────────────────────────────────┐
-│                    API GATEWAY                                         │
-│  Rate limiting, JWT auth, partner API key validation                  │
-└───────────────────────────┬────────────────────────────────────────────┘
-                            │
-         ┌──────────────────┼──────────────────┬─────────────────┐
-         │                  │                  │                 │
-┌────────▼──────┐  ┌────────▼──────┐  ┌────────▼──────┐ ┌───────▼──────┐
-│ Search        │  │ Booking       │  │ Pricing       │ │ Notification │
-│ Service       │  │ Service       │  │ Service       │ │ Service      │
-│               │  │               │  │               │ │              │
-│ - Geo+date    │  │ - Reserve     │  │ - Dynamic     │ │ - Confirm    │
-│   queries     │  │ - Payment     │  │   pricing     │ │   emails     │
-│ - Filters     │  │ - Confirm     │  │ - Demand/     │ │ - Cancel     │
-│ - Sort/rank   │  │ - Cancel      │  │   season adj  │ │   alerts     │
-│ - Availability│  │ - Race cond   │  │ - Rate parity │ │ - Reminders  │
-│   check       │  │   prevention  │  │   enforcement │ │              │
-└───────┬───────┘  └───────┬───────┘  └───────┬───────┘ └──────────────┘
-        │                  │                  │
-┌───────▼──────┐  ┌────────▼──────────────────▼──────────────────────┐
-│Elasticsearch │  │  PostgreSQL (Primary DB)                         │
-│              │  │                                                   │
-│ - Hotel      │  │  - room_inventory (calendar-based, per room-night│
-│   profiles   │  │  - reservations (booking records)                │
-│ - Geo index  │  │  - hotels, room_types (master data)              │
-│ - Amenities  │  │  - cancellation_policies                        │
-│ - Reviews    │  │                                                   │
-│ - Facets     │  │  SELECT ... FOR UPDATE for race condition prevent│
-└──────────────┘  └──────────────────────────────────────────────────┘
+![95-hotel-booking-system HLD](/diagrams/95-hotel-booking-system-hld.svg)
 
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│ Redis        │  │ Kafka        │  │ Payment Svc  │
-│              │  │              │  │ (Stripe/PSP) │
-│ - Inventory  │  │ - Booking    │  │              │
-│   cache      │  │   events     │  │ - Charge     │
-│ - Price      │  │ - Search     │  │ - Refund     │
-│   cache      │  │   analytics  │  │ - Webhook    │
-│ - Session    │  │ - Pricing    │  │              │
-│              │  │   updates    │  │              │
-└──────────────┘  └──────────────┘  └──────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Search Service + Elasticsearch
+
+### Search Service + Elasticsearch
 - **Why Elasticsearch?** Geo queries (bounding box search by city/coordinates), full-text (hotel name, description), faceted filtering (star rating, amenities, price range), relevance scoring
 - **Index design**: One document per hotel with nested room types; filter by date range availability via a separate availability check service
 - **Search flow**: ES returns matching hotels → Availability Service validates room-night inventory for each → Pricing Service computes price → Return sorted results
 - **Cache**: Redis caches popular searches ("NYC, next weekend, 2 guests") for 5 minutes
 
-#### Booking Service (Critical Path)
+### Booking Service (Critical Path)
 - **Why PostgreSQL?** ACID transactions for inventory management. `SELECT FOR UPDATE` prevents double-booking race condition
 - **Hold-and-confirm pattern**: Reserve inventory (status=PENDING, 15-min TTL) → charge payment → confirm (status=CONFIRMED). If payment fails → auto-release after 15 minutes via scheduled job
 - **Multi-night atomicity**: Must lock ALL room-night rows in date range → if any night unavailable, entire booking fails
 
-#### Pricing Service
+### Pricing Service
 - **Dynamic pricing**: Base price × demand_multiplier × season_factor × day_of_week_factor
 - **Demand signals**: Booking velocity, search volume, competitor rates, inventory remaining percentage
 - **Rate parity**: Contractually, direct booking price must match OTA price → centralized pricing source
@@ -170,7 +126,7 @@ Implementation:
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ```
 GET  /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2
@@ -182,7 +138,7 @@ GET  /api/hotels/{id}/availability?start=...&end=...  → Room availability cale
 
 ---
 
-## 6. Data Models
+## 7. Data Models
 
 ### PostgreSQL
 
@@ -227,7 +183,7 @@ COMMIT;
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 - **Payment failure after inventory reserved**: Hold for 15 min → auto-release if unpaid
 - **Double-booking prevention**: `SELECT FOR UPDATE` + transaction isolation
@@ -236,7 +192,7 @@ COMMIT;
 
 ---
 
-## 8. Key Differences from Ticketing System (#23)
+## 9. Key Differences from Ticketing System (#23)
 
 ```
 Ticketing: Each seat is unique → seat-level locking
@@ -249,7 +205,7 @@ Hotel: Controlled overbooking is standard industry practice
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Scalability: Sharding Strategy
 

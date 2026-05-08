@@ -44,96 +44,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│                                                                        │
-│  ┌─────────────────────┐              ┌─────────────────────┐          │
-│  │  Rider App           │              │  Driver App          │          │
-│  │  • Request ride      │              │  • GPS stream (4s)  │          │
-│  │  • Track driver      │              │  • Accept/decline   │          │
-│  │  • Rate + pay        │              │  • Navigation       │          │
-│  └──────────┬───────────┘              └──────────┬──────────┘          │
-│             │ REST + WebSocket                    │ WebSocket (loc)     │
-└─────────────│─────────────────────────────────────│─────────────────────┘
-              │                                     │
-┌─────────────▼─────────────────────────────────────▼─────────────────────┐
-│                         API Gateway                                      │
-│  Auth (JWT), rate limiting, geo-routing to nearest DC                   │
-└─────────────┬──────────────┬──────────────────────┬─────────────────────┘
-              │              │                      │
-┌─────────────▼────┐  ┌──────▼──────────┐   ┌──────▼──────────────────┐
-│  Ride Service    │  │ Location        │   │ Matching Service       │
-│  (Trip State     │  │ Service         │   │                        │
-│   Machine)       │  │                 │   │ 1. Query geo-index for │
-│                  │  │ • Ingest 500K   │   │    nearby drivers      │
-│  States:         │  │   GPS updates/s │   │ 2. Filter: available,  │
-│  requested →     │  │ • Update in-mem │   │    correct vehicle type│
-│  matched →       │  │   geospatial    │   │ 3. Rank by ETA +       │
-│  driver_en_route→│  │   index         │   │    rating + acceptance │
-│  arrived →       │  │ • Publish to    │   │ 4. Send request to top │
-│  in_progress →   │  │   Kafka for     │   │    driver (15s timeout)│
-│  completed →     │  │   tracking +    │   │ 5. Decline → next      │
-│  payment_done    │  │   analytics     │   │    candidate           │
-│                  │  │                 │   │ 6. Accept → create trip│
-│  Compensation:   │  └────────┬────────┘   │                        │
-│  cancel → refund │           │            │ Distributed lock:      │
-│  dispute → review│  ┌────────▼────────┐   │ SET driver:lock:{id}   │
-│                  │  │ Geospatial      │   │ NX EX 30               │
-│                  │  │ Index           │   │ (prevent double-match) │
-└────────┬─────────┘  │                 │   └────────────────────────┘
-         │            │ In-Memory:      │
-         │            │ QuadTree / H3   │          ┌──────────────────┐
-         │            │ (2M drivers ×   │          │ Pricing Service  │
-         │            │  64B = 128 MB)  │          │                  │
-         │            │                 │          │ • Surge: demand/ │
-         │            │ Per-city shard  │          │   supply per H3  │
-         │            │                 │          │   cell (every 30s│
-         │            └─────────────────┘          │ • ETA: OSRM /   │
-         │                                         │   Google Maps    │
-         │                                         │ • Fare: base +  │
-         │                                         │   time + dist   │
-         │                                         │   × surge       │
-         │                                         └──────────────────┘
-         │
-         ├───────────────────────┬───────────────────────┐
-         │                      │                       │
-┌────────▼──────┐  ┌────────────▼──────┐  ┌─────────────▼──────┐
-│ Payment       │  │ Notification      │  │ Map / Route        │
-│ Service       │  │ Service           │  │ Service            │
-│               │  │                   │  │                    │
-│ • Charge rider│  │ • Push: "Driver   │  │ • OSRM / Google    │
-│   at trip end │  │   arriving in 3m" │  │   Maps Directions  │
-│ • Pay driver  │  │ • SMS: trip receipt│  │ • ETA computation  │
-│   weekly      │  │ • Rider ↔ Driver  │  │ • Live traffic     │
-│ • Stripe/PSP  │  │   match notifs    │  │   from driver GPS  │
-│ • Refunds     │  │ • APNs + FCM      │  │   data aggregation │
-│ • Split fare  │  │                   │  │                    │
-└───────────────┘  └───────────────────┘  └────────────────────┘
+![19-ride-hailing-uber HLD](/diagrams/19-ride-hailing-uber-hld.svg)
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                     │
-│                                                                        │
-│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐               │
-│  │ PostgreSQL   │   │    Redis     │   │   Kafka      │               │
-│  │              │   │              │   │              │               │
-│  │ • trips      │   │ • Driver loc │   │ • driver-    │               │
-│  │ • users      │   │   (GeoSet)   │   │   location   │               │
-│  │ • payments   │   │ • Session    │   │ • trip-events│               │
-│  │ • driver     │   │ • Surge      │   │ • payment-   │               │
-│  │   profiles   │   │   cache per  │   │   events     │               │
-│  │ • vehicles   │   │   H3 cell    │   │ • push-notif │               │
-│  │ • regions    │   │ • Driver     │   │              │               │
-│  │              │   │   lock       │   │ → Analytics  │               │
-│  │              │   │   (match     │   │ → Fraud      │               │
-│  │              │   │   guard)     │   │ → ETA model  │               │
-│  └──────────────┘   └──────────────┘   └──────────────┘               │
-└────────────────────────────────────────────────────────────────────────┘
-```
 
-### Component Deep Dive
+## 5. Component Deep Dives
 
-#### Location Service — Handling 500K Location Updates/Sec
+
+### Location Service — Handling 500K Location Updates/Sec
 
 **Ingestion**:
 1. Driver app sends GPS coordinates every 4 seconds via WebSocket
@@ -176,7 +93,7 @@ Redis:
 - Finding neighbors is O(1) — hexagons tile evenly
 - Index: `Map<H3CellId, List<DriverId>>`
 
-#### Matching Service — The Core Algorithm
+### Matching Service — The Core Algorithm
 
 **Step 1**: Rider requests a ride at location (lat, lng)
 
@@ -203,7 +120,7 @@ Redis: SET driver:lock:{driver_id} {trip_id} NX EX 30
   EX = expire in 30 seconds
 ```
 
-#### Pricing Service — Surge Pricing
+### Pricing Service — Surge Pricing
 
 **Surge multiplier** based on local supply-demand:
 ```python
@@ -233,13 +150,13 @@ fare = fare × surge_multiplier
 fare = max(fare, minimum_fare)
 ```
 
-#### ETA Service
+### ETA Service
 - Uses routing engine (OSRM, Google Maps Directions API, or Uber's in-house)
 - **Pre-computation**: For each driver candidate, compute ETA to rider (road distance, not straight line)
 - **Real-time traffic**: Aggregate driver speed data across road segments → build live traffic model
 - ETA for trip: route from pickup to dropoff considering current traffic
 
-#### Ride Service — Trip State Machine
+### Ride Service — Trip State Machine
 Manages the full lifecycle of a ride as a state machine:
 
 ```
@@ -259,7 +176,7 @@ REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED 
 - **Timeout guards**: If driver doesn't arrive within 10 minutes of ETA → auto-cancel, no penalty to rider, penalize driver
 - **Compensation**: On cancel → refund if applicable → release driver lock → re-queue driver as available
 
-#### Payment Service
+### Payment Service
 - **When**: Triggered on trip completion (status = COMPLETED)
 - **Charge flow**:
   1. Calculate final fare (actual distance × per-mile + actual time × per-min + surge + tolls + booking fee)
@@ -270,7 +187,7 @@ REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED 
 - **Split fare**: Multiple riders on the same trip → split total ÷ N riders, charge each
 - **Promotions / credits**: Deduct from rider balance before charging card
 
-#### Notification Service
+### Notification Service
 - Consumes events from Kafka `trip-events` and triggers push notifications:
   - `MATCHED` → Rider: "Driver {name} is on the way" (with vehicle details, photo)
   - `MATCHED` → Driver: "Ride request from {pickup_address}"
@@ -282,7 +199,7 @@ REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED 
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Request Ride
 ```http
@@ -337,7 +254,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### PostgreSQL — Trips (ACID required for financial data)
 
@@ -413,7 +330,7 @@ CREATE TABLE trip_location_trail (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -433,7 +350,7 @@ CREATE TABLE trip_location_trail (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### Geofencing
 - Define virtual boundaries (airports, stadiums, city limits)
@@ -460,7 +377,7 @@ CREATE TABLE trip_location_trail (
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Geospatial Index: QuadTree vs GeoHash vs H3 vs S2
 

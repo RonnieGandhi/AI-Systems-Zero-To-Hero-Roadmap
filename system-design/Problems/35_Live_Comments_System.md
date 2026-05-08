@@ -40,70 +40,13 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│  Viewers (10M concurrent on one stream)                              │
-│  ┌──────┐ ┌──────┐ ┌──────┐              ┌──────┐                  │
-│  │ V1   │ │ V2   │ │ V3   │    ...       │ V_10M│                  │
-│  └──┬───┘ └──┬───┘ └──┬───┘              └──┬───┘                  │
-└─────┼────────┼────────┼──────────────────────┼──────────────────────┘
-      │        │        │                      │
-      │ WS     │ WS     │ WS                  │ WS
-      ▼        ▼        ▼                      ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│              WebSocket Gateway Cluster                               │
-│                                                                       │
-│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
-│  │ WS Server 1│  │ WS Server 2│  │ WS Server 3│  │WS Server 100 │  │
-│  │ 100K conns │  │ 100K conns │  │ 100K conns │  │ 100K conns   │  │
-│  │            │  │            │  │            │  │              │  │
-│  │ Subscribes │  │ Subscribes │  │ Subscribes │  │ Subscribes   │  │
-│  │ to Redis   │  │ to Redis   │  │ to Redis   │  │ to Redis     │  │
-│  │ Pub/Sub:   │  │ Pub/Sub:   │  │ Pub/Sub:   │  │ Pub/Sub:     │  │
-│  │ stream:    │  │ stream:    │  │ stream:    │  │ stream:      │  │
-│  │ {stream_id}│  │ {stream_id}│  │ {stream_id}│  │ {stream_id}  │  │
-│  │            │  │            │  │            │  │              │  │
-│  │ Local fan- │  │ Local fan- │  │ Local fan- │  │ Local fan-   │  │
-│  │ out to its │  │ out to its │  │ out to its │  │ out to its   │  │
-│  │ 100K conns │  │ 100K conns │  │ 100K conns │  │ 100K conns   │  │
-│  └────────────┘  └────────────┘  └────────────┘  └──────────────┘  │
-└──────────────────────────────────┬───────────────────────────────────┘
-                                   │ ▲
-                          Comment  │ │ Sampled comments
-                          submit   │ │ via Redis Pub/Sub
-                                   ▼ │
-┌──────────────────────────────────────────────────────────────────────┐
-│                    Comment Processing Pipeline                        │
-│                                                                       │
-│  ┌───────────────┐     ┌────────────────┐     ┌─────────────────┐   │
-│  │ Comment       │     │  Moderation    │     │ Comment         │   │
-│  │ Service       │────▶│  Service       │────▶│ Sampler &       │   │
-│  │               │     │                │     │ Broadcaster     │   │
-│  │ • Assign ID   │     │ • Profanity    │     │                 │   │
-│  │ • Validate    │     │   dictionary   │     │ • Aggregate     │   │
-│  │   length/rate │     │ • ML spam      │     │   500ms window  │   │
-│  │ • Check ban   │     │   classifier   │     │ • Sample top 50 │   │
-│  │   list (Redis)│     │ • User shadow  │     │   comments/sec  │   │
-│  │               │     │   ban check    │     │ • Publish to    │   │
-│  │               │     │ • < 50ms p99   │     │   Redis Pub/Sub │   │
-│  └───────┬───────┘     └────────────────┘     └────────┬────────┘   │
-│          │                                              │           │
-│    ┌─────▼─────┐                                       │           │
-│    │   Kafka   │                                       │           │
-│    │ (comments)│                                       │           │
-│    └─────┬─────┘                                       │           │
-│          │                                              │           │
-│    ┌─────▼──────────┐                                  │           │
-│    │  Cassandra     │  ← ALL comments persisted        │           │
-│    │  (Persistent   │    (not just sampled ones)       │           │
-│    │   Store)       │                                  │           │
-│    └────────────────┘                                  │           │
-└─────────────────────────────────────────────────────────────────────┘
-```
+![35-live-comments-system HLD](/diagrams/35-live-comments-system-hld.svg)
 
-### Component Deep Dive
 
-#### Comment Flow
+## 5. Component Deep Dives
+
+
+### Comment Flow
 
 ```
 1. User types comment → sends via WebSocket
@@ -117,7 +60,7 @@
 6. Async: Write to Kafka → Cassandra for persistence
 ```
 
-#### Scaling to 10M Viewers — The Fan-Out Challenge
+### Scaling to 10M Viewers — The Fan-Out Challenge
 
 ```
 Problem: 10M viewers × 100 comments/sec = 1B messages/sec (impossible per-message fan-out)
@@ -133,7 +76,7 @@ Each server receives ~100 comments/sec from Redis Pub/Sub → fans out to 100K l
 Total: 100 × 100 = 10K messages between Redis and WS servers (manageable)
 ```
 
-#### Comment Sampling for Viral Streams
+### Comment Sampling for Viral Streams
 
 ```
 At 100K comments/sec, displaying ALL comments is:
@@ -151,7 +94,7 @@ Solution: Server-side sampling
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Post Comment (WebSocket)
 ```json
@@ -174,7 +117,7 @@ GET /api/v1/streams/{stream_id}/comments?before={cursor}&limit=50
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Cassandra — Comment Storage
 ```sql
@@ -208,7 +151,7 @@ Type:   LIST (capped at 100 items)
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 | Concern | Solution |
 |---|---|
@@ -312,7 +255,7 @@ WS Server 3 crashes → 100K users lose their WebSocket connection
 
 ---
 
-## 8. Deep Dive: Engineering Trade-offs
+## 9. Deep Dive: Engineering Trade-offs
 
 ### Redis Pub/Sub vs Kafka for Live Comment Broadcast
 

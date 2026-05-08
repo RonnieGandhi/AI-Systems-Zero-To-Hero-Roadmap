@@ -46,7 +46,7 @@
 
 ![03-key-value-store HLD](/diagrams/03-key-value-store-hld.svg)
 
-### Core Architecture Components
+## Component Deep Dive
 
 #### Consistent Hashing with Virtual Nodes
 - **Why**: Distributes data evenly across nodes; adding/removing nodes only affects neighboring keys

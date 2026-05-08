@@ -73,7 +73,7 @@ Per broker (1500 brokers):
 
 ---
 
-### Core Architecture Deep Dive
+## Component Deep Dive
 
 #### Topics and Partitions
 - A **topic** is a logical category of messages (e.g., `user-events`, `order-events`)

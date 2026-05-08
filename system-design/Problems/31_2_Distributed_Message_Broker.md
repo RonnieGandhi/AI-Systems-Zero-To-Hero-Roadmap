@@ -214,40 +214,8 @@ Solution: rack-aware replica assignment
 
 #### Producer — Write Path (Detailed)
 
-```
-Producer.send(topic="orders", key="user_123", value=orderJson):
+![Kafka — Producer Write Path](/diagrams/31-2-producer-write-path.svg)
 
-  ┌─ PRODUCER (Client-side) ──────────────────────────────────────┐
-  │                                                                │
-  │  1. Serialize: key → bytes, value → bytes (Avro/JSON/Proto)  │
-  │  2. Partition: hash(key) % numPartitions → partition 7        │
-  │  3. Batch: add to in-memory batch buffer for partition 7      │
-  │     (accumulate until batch.size=16KB or linger.ms=5ms)       │
-  │  4. Compress: compress batch with lz4 (3-5× reduction)       │
-  │  5. Send: TCP request to leader of partition 7 (Broker 2)    │
-  │                                                                │
-  └────────────────────────────┬───────────────────────────────────┘
-                               │
-  ┌────────────────────────────▼───────────────────────────────────┐
-  │  BROKER (Leader of partition 7)                                │
-  │                                                                │
-  │  6. Validate: CRC check, authorize producer, check quota      │
-  │  7. Assign offsets: next sequential offsets for each message  │
-  │  8. Append to active segment's .log file (sequential write)  │
-  │  9. Update .index and .timeindex entries                      │
-  │  10. Wait for followers to replicate (if acks=all):           │
-  │      Follower on Broker 5 fetches → appends → ACKs           │
-  │      Follower on Broker 3 fetches → appends → ACKs           │
-  │  11. Advance High Watermark                                   │
-  │  12. Send ProduceResponse to producer (success + offset)      │
-  │                                                                │
-  └────────────────────────────────────────────────────────────────┘
-
-Producer acks config (THE key durability knob):
-  acks=0:  Fire and forget. Fastest. May lose messages silently.
-  acks=1:  Leader ACK only. Fast. Loses if leader dies before replication.
-  acks=all: ALL ISR ACK. Slowest (~5ms extra). No data loss with min.ISR≥2.
-```
 
 **Producer Partitioner Strategies**:
 ```
@@ -269,26 +237,19 @@ Producer acks config (THE key durability knob):
 
 #### Consumer — Read Path (Detailed)
 
-```
-Consumer.poll(timeout=100ms):
 
-  ┌─ CONSUMER (Client-side) ──────────────────────────────────────┐
-  │                                                                │
-  │  1. For each assigned partition, send FetchRequest to leader: │
-  │     {partition: 7, offset: 5000100, max_bytes: 1MB}           │
-  │  2. Leader reads from log:                                     │
-  │     - Recent data → page cache HIT (zero disk I/O)            │
-  │     - Old data → disk read (sequential, still fast)            │
-  │  3. Leader sends response via zero-copy (sendfile)            │
-  │  4. Consumer deserializes messages                             │
-  │  5. Consumer processes messages (application logic)            │
-  │  6. Consumer commits offset:                                   │
-  │     Option A: auto-commit (every 5s) — at-least-once          │
-  │     Option B: manual commit after processing — at-least-once  │
-  │     Option C: commit BEFORE processing — at-most-once         │
-  │                                                                │
-  └────────────────────────────────────────────────────────────────┘
-```
+**Consumer Read Path (client-side):**
+
+When a consumer calls `poll(timeout)`:
+
+1. **Fetch** — For each assigned partition, sends a `FetchRequest` to the partition leader: `{partition, offset, max_bytes: 1 MB}`.
+2. **Page Cache Hit** — For recent data (tail of the log), the broker serves directly from the OS page cache — zero disk I/O.
+3. **Disk Read** — For older data, the broker performs a sequential disk read (still fast due to sequential access patterns).
+4. **Zero-Copy Transfer** — The broker uses `sendfile()` syscall to transfer data directly from page cache to the network socket, bypassing user-space copies.
+5. **Deserialize** — The consumer deserializes each record using the registered schema.
+6. **Process** — The consumer processes the batch of records in user code.
+7. **Commit Offset** — The consumer commits the offset back to Kafka (async by default, sync for stronger guarantees), enabling progress tracking and resumption after restart.
+
 
 #### Consumer Group Rebalancing (Deep Dive)
 
@@ -416,45 +377,33 @@ admin.describeCluster();  // brokers, controller, cluster ID
 
 ### Message Format — Record Batch (on disk)
 
-```
-┌────────────────────────────────────────────────────────────────┐
-│  Record Batch Header (61 bytes fixed)                          │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │ Base Offset (8 bytes) — first offset in this batch       │  │
-│  │ Batch Length (4 bytes)                                    │  │
-│  │ Partition Leader Epoch (4 bytes)                          │  │
-│  │ Magic (1 byte) — record format version (currently 2)     │  │
-│  │ CRC32 (4 bytes) — checksum of remaining bytes            │  │
-│  │ Attributes (2 bytes) — compression, timestamp type,      │  │
-│  │                        transactional, control batch       │  │
-│  │ Last Offset Delta (4 bytes)                               │  │
-│  │ Base Timestamp (8 bytes)                                  │  │
-│  │ Max Timestamp (8 bytes)                                   │  │
-│  │ Producer ID (8 bytes) — for idempotent/transactional      │  │
-│  │ Producer Epoch (2 bytes)                                  │  │
-│  │ Base Sequence (4 bytes) — for dedup                       │  │
-│  │ Records Count (4 bytes)                                   │  │
-│  └──────────────────────────────────────────────────────────┘  │
-│                                                                │
-│  Records (variable, compressed as a batch)                    │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │ Record 0:                                                 │  │
-│  │   Length (varint), Attributes (1), Timestamp Delta (varint)│  │
-│  │   Offset Delta (varint), Key Length (varint), Key (bytes) │  │
-│  │   Value Length (varint), Value (bytes)                     │  │
-│  │   Headers Count (varint), Headers[] (key-value pairs)     │  │
-│  ├──────────────────────────────────────────────────────────┤  │
-│  │ Record 1: ...                                             │  │
-│  │ Record 2: ...                                             │  │
-│  └──────────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────────┘
+Each batch written to a `.log` segment has a fixed 61-byte header followed by compressed variable-length records:
 
-Key optimizations:
-  - Offsets stored as DELTAS from base offset (varint = smaller)
-  - Timestamps stored as DELTAS from base timestamp (varint)
-  - Entire batch compressed as ONE unit (better ratio than per-message)
-  - Producer ID + Sequence enable idempotent dedup at broker
-```
+**Record Batch Header (61 bytes)**
+
+| Field | Size | Description |
+|---|---|---|
+| Base Offset | 8 bytes | First offset in this batch |
+| Batch Length | 4 bytes | Total size of the batch |
+| Partition Leader Epoch | 4 bytes | Fencing token — rejects writes from stale leaders |
+| Magic | 1 byte | Record format version (currently 2) |
+| CRC32 | 4 bytes | Checksum of all remaining bytes |
+| Attributes | 2 bytes | Compression codec, timestamp type, transactional flag, control batch flag |
+| Last Offset Delta | 4 bytes | Offset of last record minus base offset |
+| Base Timestamp | 8 bytes | Timestamp of first record |
+| Max Timestamp | 8 bytes | Timestamp of last record |
+| Producer ID | 8 bytes | Assigned by transaction coordinator; used for idempotent dedup |
+| Producer Epoch | 2 bytes | Increments on producer restart; fences zombie producers |
+| Base Sequence | 4 bytes | Starting sequence number for dedup within this batch |
+| Records Count | 4 bytes | Number of records in this batch |
+
+**Per-Record fields** (inside the compressed batch body, all variable-length varints):
+`Length · Attributes · Timestamp Delta · Offset Delta · Key Length · Key · Value Length · Value · Headers Count · Headers[]`
+
+**Key optimizations:**
+- Offsets and timestamps stored as **deltas** from the batch base values — varints are much smaller than absolute values
+- Entire batch compressed as **one unit** — better compression ratio than per-message compression
+- `Producer ID + Base Sequence` enable idempotent dedup at the broker without extra storage overhead
 
 ### Segment Index Entry (Sparse)
 
@@ -767,7 +716,7 @@ Replication latency:
 
 ---
 
-## 8. Additional Considerations & Deep Dives
+## 8. Additional Considerations
 
 ### High Watermark (HW) and Log End Offset (LEO) — The Commit Model ⭐
 
@@ -1063,34 +1012,18 @@ Solution: Schema Registry (Confluent or Apicurio)
             → fetch schema by ID from Schema Registry (cached)
             → deserialize with schema → process
 
-  Message on the wire:
-  ┌──────────┬──────────┬────────────────────┐
-  │ Magic (1)│Schema ID │ Avro-encoded data  │
-  │  0x00    │ (4 bytes)│ (no schema overhead)│
-  └──────────┴──────────┴────────────────────┘
-  
-  Schema is stored ONCE in registry, referenced by ID in every message
-  → Massive space savings vs embedding schema in every message (JSON overhead)
+  Message on the wire: `[Magic: 0x00 (1 byte)] [Schema ID (4 bytes)] [Avro-encoded data (N bytes)]`
 
-Compatibility modes (THE interview question):
-┌───────────────┬──────────────────────────────────────────────────────┐
-│ BACKWARD ⭐   │ New schema can READ data written by old schema       │
-│ (default)     │ Allowed: add field with default, remove field        │
-│               │ Blocked: add required field without default          │
-│               │ Use: most common. Deploy consumers first, then prods │
-├───────────────┼──────────────────────────────────────────────────────┤
-│ FORWARD       │ Old schema can READ data written by new schema       │
-│               │ Allowed: remove field, add optional field            │
-│               │ Blocked: add required field                          │
-│               │ Use: deploy producers first, then consumers          │
-├───────────────┼──────────────────────────────────────────────────────┤
-│ FULL          │ Both backward AND forward compatible                 │
-│               │ Only: add/remove OPTIONAL fields with defaults       │
-│               │ Use: strictest, safest for independent deployments   │
-├───────────────┼──────────────────────────────────────────────────────┤
-│ NONE          │ No compatibility check — anything goes               │
-│               │ Use: development only, never production              │
-└───────────────┴──────────────────────────────────────────────────────┘
+  The schema is stored **once** in the registry and referenced by ID — massive space saving vs embedding the full schema in every message (JSON overhead).
+
+**Compatibility modes (THE interview question):**
+
+| Mode | Rule | Allowed Changes | Deployment Order |
+|---|---|---|---|
+| **BACKWARD** ⭐ (default) | New schema can read data written by **old** schema | Add field with default; remove field | Deploy consumers first, then producers |
+| **FORWARD** | Old schema can read data written by **new** schema | Remove field; add optional field | Deploy producers first, then consumers |
+| **FULL** | Both backward AND forward | Only add/remove optional fields with defaults | Any order — strictest, safest |
+| **NONE** | No compatibility check | Anything | Development only — never production |
 
 Avro vs Protobuf vs JSON Schema:
   Avro:       Compact binary, schema evolution built-in, Kafka's native choice
@@ -1121,17 +1054,8 @@ Solution: Kafka Connect — a framework for scalable, fault-tolerant data pipeli
     - BigQuery / Snowflake Sink
 
   Architecture:
-    ┌─────────────────────────────────────────────────────┐
-    │  Kafka Connect Cluster (3+ worker nodes)             │
-    │                                                      │
-    │  Worker 1: [Debezium-MySQL task 0] [S3-Sink task 0] │
-    │  Worker 2: [Debezium-MySQL task 1] [ES-Sink task 0] │
-    │  Worker 3: [Debezium-MySQL task 2] [ES-Sink task 1] │
-    │                                                      │
-    │  Connector config stored in: connect-configs topic   │
-    │  Connector offsets stored in: connect-offsets topic   │
-    │  Connector status stored in: connect-status topic     │
-    └─────────────────────────────────────────────────────┘
+
+![Kafka Connect — Cluster Architecture](/diagrams/31-2-kafka-connect-architecture.svg)
 
   Key properties:
     - Distributed mode: tasks balanced across workers, auto-rebalance on failure
@@ -1185,64 +1109,41 @@ Flink (separate cluster):
 
 ### Event Log vs Worker Queue: The Fundamental Design Choice
 
-```
-┌──────────────────────┬───────────────────────┬────────────────────────┐
-│                      │ Event Log (Kafka) ⭐   │ Worker Queue           │
-│                      │                        │ (RabbitMQ/SQS)         │
-├──────────────────────┼───────────────────────┼────────────────────────┤
-│ Mental model         │ Immutable event ledger │ Task inbox             │
-│ Message after ACK    │ RETAINED ⭐            │ DELETED                │
-│ Consumer state       │ Consumer tracks offset │ Broker tracks per-msg  │
-│ Delivery model       │ Pull (consumer polls)  │ Push (broker → worker) │
-│ Routing              │ Partition key only     │ Rich (exchanges) ⭐     │
-│ Replay               │ Seek to any offset ⭐  │ Not possible           │
-│ Ordering             │ Per-partition FIFO     │ Per-queue FIFO         │
-│ Consumer parallelism │ Limited by partitions  │ Add workers freely ⭐   │
-│ Storage growth       │ Unbounded (retention)  │ Bounded (transient)    │
-│ Backpressure         │ Natural (pull-based) ⭐ │ Credit-based (push)    │
-│ Multi-consumer       │ Consumer groups (free) │ Fanout exchange (copy) │
-│ Use case             │ Event sourcing, CDC,   │ Job processing, RPC,   │
-│                      │ analytics, streaming   │ task queues             │
-│ Analogy              │ Git commit log         │ Email inbox            │
-└──────────────────────┴───────────────────────┴────────────────────────┘
+| Dimension | Event Log (Kafka) ⭐ | Worker Queue (RabbitMQ/SQS) |
+|---|---|---|
+| **Mental model** | Immutable event ledger | Task inbox |
+| **Message after ACK** | RETAINED ⭐ | DELETED |
+| **Consumer state** | Consumer tracks own offset | Broker tracks per-message state |
+| **Delivery model** | Pull (consumer polls at its own pace) | Push (broker pushes to worker) |
+| **Routing** | Partition key only | Rich exchanges (direct/fanout/topic/headers) ⭐ |
+| **Replay** | Seek to any offset ⭐ | Not possible (deleted on ACK) |
+| **Ordering** | Per-partition FIFO | Per-queue FIFO |
+| **Consumer parallelism** | Limited by partition count | Add workers freely ⭐ |
+| **Storage growth** | Unbounded (configured retention) | Bounded (transient) |
+| **Backpressure** | Natural — pull-based ⭐ | Credit-based (push) |
+| **Multi-consumer** | Consumer groups — free ⭐ | Fanout exchange (copies message) |
+| **Use case** | Event sourcing, CDC, analytics, streaming | Job processing, RPC, task queues |
+| **Analogy** | Git commit log | Email inbox |
 
-When interviewer says "Design a Message Broker / Event Streaming":
-  → Think Kafka: append-only log, partitions, offsets, ISR, consumer groups, replay
-  
-When interviewer says "Design a Worker Queue / Task Queue":
-  → Think RabbitMQ/SQS: delete on ACK, visibility timeout, exchanges, DLQ, priority
-  → See 31_1_Distributed_Worker_Queue.md
-```
+> **Interview tip:** "Design a Message Broker / Event Streaming" → think Kafka (append-only log, partitions, offsets, ISR, consumer groups, replay). "Design a Worker Queue" → think RabbitMQ/SQS (delete on ACK, visibility timeout, exchanges, DLQ, priority).
 
 ### Message Delivery Semantics — Complete Framework
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        Delivery Guarantee Matrix                        │
-├─────────────────┬────────────────┬────────────────┬────────────────────┤
-│                 │ At-Most-Once   │ At-Least-Once  │ Exactly-Once       │
-├─────────────────┼────────────────┼────────────────┼────────────────────┤
-│ Producer        │ acks=0         │ acks=all       │ acks=all           │
-│                 │ no retry       │ retries=MAX    │ enable.idempotence │
-│                 │                │                │ transactional.id   │
-├─────────────────┼────────────────┼────────────────┼────────────────────┤
-│ Consumer        │ commit BEFORE  │ commit AFTER   │ read_committed +   │
-│                 │ processing     │ processing     │ transactional      │
-│                 │                │                │ offset commit      │
-├─────────────────┼────────────────┼────────────────┼────────────────────┤
-│ Data Loss?      │ YES            │ NO             │ NO                 │
-│ Duplicates?     │ NO             │ YES            │ NO                 │
-│ Use Case        │ Metrics, logs  │ Most workloads │ Financial, orders  │
-│ Perf impact     │ Fastest        │ Fast           │ ~10-20% slower     │
-└─────────────────┴────────────────┴────────────────┴────────────────────┘
+| | At-Most-Once | At-Least-Once | Exactly-Once |
+|---|---|---|---|
+| **Producer config** | `acks=0`, no retry | `acks=all`, `retries=MAX` | `acks=all`, `enable.idempotence=true`, `transactional.id` set |
+| **Consumer config** | Commit offset **before** processing | Commit offset **after** processing | `isolation.level=read_committed` + transactional offset commit |
+| **Data loss?** | YES | NO | NO |
+| **Duplicates?** | NO | YES | NO |
+| **Use case** | Metrics, logs | Most workloads | Financial, orders |
+| **Perf impact** | Fastest | Fast | ~10–20% slower |
 
-Exactly-once end-to-end requires ALL THREE:
-  1. Idempotent producer (PID + sequence → broker dedup)
-  2. Transactional produce (atomic multi-partition writes)
-  3. Consumer with read_committed (skip uncommitted/aborted messages)
+Exactly-once end-to-end requires **all three**:
+1. **Idempotent producer** — PID + sequence number → broker deduplicates retried sends
+2. **Transactional produce** — atomic write across multiple partitions/topics
+3. **Consumer `read_committed`** — skips messages from aborted/uncommitted transactions
 
-Most teams choose at-least-once + idempotent consumer (simpler, nearly as safe)
-```
+Most teams choose **at-least-once + idempotent consumer** (simpler, nearly as safe, and much easier to reason about).
 
 ---
 

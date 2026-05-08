@@ -50,6 +50,17 @@
 ### Trie Data Structure — The Core Algorithm
 
 **Standard Trie**:
+
+**Trie Data Structure — Example:**
+
+A trie node stores a character, a count of how many times the full path forms a top query, and child pointers. For the prefix `"sy"`, the path traverses `root → s → y` and exposes completions like:
+
+- `"system"` — count 50,000
+- `"system design"` — count 20,000  
+- `"system architecture"` — count 5,000
+
+Each node caches its **top-3 completions** so a prefix lookup is O(prefix length), not a subtree traversal. On write, the counts propagate upward and the cached top-3 lists are refreshed asynchronously.
+
 ```
 Root
 ├── s
@@ -261,60 +272,11 @@ Strings: [ offset → query_string ]
 
 ### Flink Streaming Aggregation for Trending Detection
 
-```
-Problem: Hourly trie rebuild is too slow for breaking news.
-  "earthquake in Tokyo" happens at 2:15 PM → must appear in suggestions by 2:20 PM
+**Problem:** Hourly trie rebuild is too slow for breaking news. "earthquake in Tokyo" happens at 2:15 PM → must appear in suggestions by 2:20 PM.
 
-Flink streaming topology:
+![Typeahead — Flink Trending Detection Pipeline](/diagrams/11-typeahead-flink-trending.svg)
 
-  Kafka (search-events)
-      │
-  ┌───▼────────────────────────────────────────────┐
-  │  Source: KafkaSource<SearchEvent>               │
-  │  Parallelism: 16 (matches Kafka partitions)    │
-  └───┬───────────���────────────────────────────────┘
-      │
-  ┌───▼────────────────────────────────────────────┐
-  │  KeyBy: query_string (normalized, lowercased)  │
-  │  Each unique query processed by one subtask    │
-  └───┬────────────────────────────────────────────┘
-      │
-  ┌───▼────────────────────────────────────────────┐
-  │  Window: Sliding(size=1h, slide=5min)          │
-  │                                                 │
-  │  Every 5 minutes, compute count of each query  │
-  │  in the last 1 hour                            │
-  │                                                 │
-  │  Watermark: BoundedOutOfOrderness(30 seconds)  │
-  │  Late events: side output to late-events topic │
-  └───┬────────────────────────────────────────────┘
-      │
-  ┌───▼────────────────────────────────────────────┐
-  │  Process: Compare against 24h baseline         │
-  │                                                 │
-  │  baseline = 24h_avg_count (from Redis/state)   │
-  │  current = 1h_window_count                     │
-  │  trending_score = current / max(baseline, 10)  │
-  │                                                 │
-  │  If trending_score > 3.0 → TRENDING            │
-  │  If trending_score > 10.0 → VIRAL              │
-  └───┬────────────────────────────────────────────┘
-      │
-  ┌───▼────────────────────────────────────────────┐
-  │  Sink: Write trending queries to Redis         │
-  │    ZADD trending:queries {trending_score} {q}  │
-  │    EXPIRE trending:queries 3600                │
-  │                                                │
-  │  Autocomplete Service: on each request, merge: │
-  │    main_trie.search(prefix) ∪ trending.search  │
-  │    → Combined top-10, trending queries boosted │
-  └────────────────────────────────────────────────┘
-
-Exactly-once guarantees:
-  Flink checkpointing (every 30s) + Kafka transactional producer
-  On failure: Flink restores from checkpoint, replays Kafka from offset
-  No duplicate counts, no lost events
-```
+**Exactly-once guarantees:** Flink checkpointing (every 30s) + Kafka transactional producer. On failure: Flink restores from checkpoint, replays Kafka from offset — no duplicate counts, no lost events.
 
 ### Decay Function Scoring — Worked Example
 

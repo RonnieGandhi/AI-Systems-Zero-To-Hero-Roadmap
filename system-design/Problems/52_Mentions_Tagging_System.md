@@ -50,11 +50,11 @@
 
 ### Mention Extraction and Validation
 
-```
+
 Input text: "Amazing trip with @alice.smith and @bob_jones! cc @charlie"
 
-Step 1: Extract mentions (client-side ┼ server-side validation)
-  Client-side: regex /@[a-zA-Z0-9._]┼/ -> ["@alice.smith", "@bob_jones", "@charlie"]
+Step 1: Extract mentions (client-side + server-side validation)
+  Client-side: regex /@[a-zA-Z0-9._]+/ -> ["@alice.smith", "@bob_jones", "@charlie"]
   
   Client sends structured data:
   {
@@ -82,7 +82,7 @@ Step 3: Store valid mentions, skip invalid ones silently
 
 Step 4: Rate limit: max 20 mentions per post, max 50 mentions per hour
   Prevents mass-mention spam attacks
-```
+
 
 ### Autocomplete — "@al" -> Suggestions
 

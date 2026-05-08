@@ -49,7 +49,7 @@
 
 ### Deterministic User Assignment
 
-```
+```python
 User must ALWAYS see the same variant. No randomness per request.
 
 Algorithm: hash-based assignment

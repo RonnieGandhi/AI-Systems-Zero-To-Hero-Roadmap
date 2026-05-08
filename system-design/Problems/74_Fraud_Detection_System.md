@@ -51,11 +51,11 @@
 
 ### Feature Computation — Real-Time + Historical
 
-```
+
 200 features per transaction, computed in < 30 ms:
 
 Real-time features (Redis, < 5 ms):
-  - transaction_count_last_1h: INCR ┼ TTL key per user
+  - transaction_count_last_1h: INCR + TTL key per user
   - transaction_amount_last_24h: sorted set with timestamp scores
   - unique_merchants_last_7d: HyperLogLog per user
   - failed_transactions_last_1h: counter
@@ -82,7 +82,7 @@ Feature store architecture:
   Flink: consumes transaction events -> updates real-time features in Redis
   Spark (nightly): computes historical features -> stores in Redis/feature table
   Scoring time: Feature Service reads from Redis -> constructs 200-dim feature vector
-```
+
 
 ### ML Model Architecture
 

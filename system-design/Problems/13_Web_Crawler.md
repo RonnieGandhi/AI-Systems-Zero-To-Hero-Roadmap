@@ -75,15 +75,7 @@ The URL frontier is NOT a simple queue. It has two sub-systems:
   - Worker threads pull from different domain queues (round-robin)
   - After fetching from domain X, put domain X's queue on cooldown for N seconds
 
-```
-Front (Priority) Queues:        Back (Politeness) Queues:
-┌─────────┐                     ┌──────────────────────┐
-│ P0 (VIP)│ ────────────────▶   │ queue: example.com   │
-│ P1 (High│     Routing by      │ queue: wikipedia.org │
-│ P2 (Med)│     domain          │ queue: reddit.com    │
-│ P3 (Low)│                     │ ...                  │
-└─────────┘                     └──────────────────────┘
-```
+![Web Crawler — URL Frontier Architecture](/diagrams/13-web-crawler-url-frontier.svg)
 
 ### Fetcher (HTTP Downloader)
 - **Connection pooling**: Reuse HTTP connections to the same host

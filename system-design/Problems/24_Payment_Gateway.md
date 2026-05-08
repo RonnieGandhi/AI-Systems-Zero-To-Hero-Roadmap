@@ -56,31 +56,7 @@
 
 A payment goes through a well-defined state machine:
 
-```
-                    ┌───────────┐
-                    │  CREATED  │  ← Merchant submits payment request
-                    └─────┬─────┘
-                          │ fraud check
-                    ┌─────▼─────┐
-               ┌────│ VALIDATED │  ← Fraud engine approves
-               │    └─────┬─────┘
-               │          │ send to PSP
-     ┌─────────▼──┐  ┌────▼──────┐
-     │  REJECTED  │  │AUTHORIZED │  ← Card network approves, funds held
-     │ (fraud/    │  └─────┬─────┘
-     │  declined) │        │ capture (immediate or later)
-     └────────────┘  ┌─────▼─────┐
-                     │ CAPTURED  │  ← Funds transferred
-                     └─────┬─────┘
-                           │
-                     ┌─────▼─────┐
-                     │ SETTLED   │  ← Funds in merchant's account
-                     └─────┬─────┘
-                           │ (optional)
-                     ┌─────▼─────┐
-                     │ REFUNDED  │  ← Full or partial refund
-                     └───────────┘
-```
+![Payment Gateway — State Machine](/diagrams/24-payment-gateway-states.svg)
 
 - Each state transition is a **database transaction** with an audit log entry
 - **Idempotency**: Every API call includes an `idempotency_key`. Before processing, check if this key was already processed → return cached result

@@ -41,10 +41,12 @@ Distributed locks are lightweight — the challenge is **correctness**, not scal
 ---
 
 ## 4. High-Level Design (HLD)
+![29-distributed-lock-manager HLD](/diagrams/29-distributed-lock-manager-hld.svg)
+
+## Core Design Approaches
 
 ### Approach 1: Redis-Based Lock (Single Instance — Simple)
 
-![29-distributed-lock-manager HLD](/diagrams/29-distributed-lock-manager-hld.svg)
 
 **Redis SET NX EX (The Simplest Lock)**:
 ```
@@ -76,12 +78,18 @@ RELEASE:  (must be atomic — use Lua script)
 
 Martin Kleppmann criticized Redlock, but it's still widely used and good enough for many use cases.
 
-```
-┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐
-│ Redis 1  │  │ Redis 2  │  │ Redis 3  │  │ Redis 4  │  │ Redis 5  │
-│(Independ)│  │(Independ)│  │(Independ)│  │(Independ)│  │(Independ)│
-└──────────┘  └──────────┘  └──────────┘  └──────────┘  └──────────┘
-```
+
+**Redlock — 5 Independent Redis Nodes:**
+
+The algorithm uses **5 completely independent** Redis instances (no replication between them). To acquire a lock, the client:
+
+1. Records the start time.
+2. Attempts `SET key uuid NX PX ttl` on all 5 nodes sequentially.
+3. Counts successful acquisitions. If **≥ 3 nodes** (quorum) succeed AND the total elapsed time is less than the lock TTL → the lock is held.
+4. If quorum is not reached, releases on all nodes immediately.
+
+**Why 5 independent nodes?** If any 2 nodes fail simultaneously, the remaining 3 still form a quorum. Quorum prevents split-brain: no two clients can hold the same lock simultaneously as long as at most 2 nodes fail.
+
 
 **Redlock Algorithm**:
 1. Get current time T1

@@ -158,30 +158,18 @@ DELETE /api/v1/admin/series     → Delete series matching selector
 
 ### On-Disk Block Format
 
-```
-block-ulid/
-├── meta.json
-│   {
-│     "ulid": "01F8VYXK5...",
-│     "minTime": 1710324300000,
-│     "maxTime": 1710331500000,
-│     "stats": { "numSamples": 5000000, "numSeries": 100000 },
-│     "compaction": { "level": 1, "sources": ["01F8VYX..."] }
-│   }
-│
-├── index
-│   Inverted index:  label_name=label_value → sorted list of series IDs
-│   Posting lists:   host="web-01" → [series_1, series_5, series_42]
-│   Series metadata: series_id → {metric_name, labels, chunk_refs}
-│
-├── chunks/
-│   000001  (max 512MB per chunk file)
-│   000002
-│   Each chunk: Gorilla-compressed (timestamp[], value[]) for one series
-│
-└── tombstones
-    Records of deleted series/time ranges (applied during compaction)
-```
+
+**On-Disk Block Format (Prometheus TSDB):**
+
+Each block is a directory (named by ULID timestamp) containing:
+
+- **`meta.json`** — Block metadata: ULID, min/max time range, sample counts, series counts, and compaction level. Used for range queries to skip irrelevant blocks.
+- **`index`** — Inverted index mapping label name-value pairs to series IDs (posting lists), plus series metadata mapping each series ID to its label set and chunk file references.
+- **`chunks/`** — Compressed time-series data files (max 512 MB each). Each chunk stores a single series' samples in Gorilla compression format (XOR delta-of-delta encoding). Typical compression ratio: ~1.37 bytes per sample.
+- **`tombstones`** — Deletion markers. Deletes are lazy: marked here until the next compaction physically removes the data.
+
+A 2-hour block for 100K series with 15-second scrape intervals ≈ 480 samples/series × 100K series = 48M samples ≈ 66 MB on disk.
+
 
 ### In-Memory (HEAD Block)
 

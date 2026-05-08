@@ -101,45 +101,7 @@ Quadtree:
 
 ### Device State Machine — Tracking Enter/Exit/Dwell
 
-```
-Each (device, geofence) pair has a state machine:
-
-     ┌──────────┐    point inside     ┌──────────┐
-     │ OUTSIDE  │───────────────────▶ │ ENTERED  │
-     │          │                     │ (start   │
-     │          │◀───────────────────│  dwell   │
-     └──────────┘    point outside    │  timer)  │
-                                      └────┬─────┘
-                                           │ dwell timer > threshold
-                                           │
-                                      ┌────▼─────┐
-                                      │ DWELLING │
-                                      │          │
-                                      └────┬─────┘
-                                           │ point outside
-                                      ┌────▼─────┐
-                                      │ EXITED   │
-                                      │ (emit    │
-                                      │  exit    │
-                                      │  event)  │
-                                      └──────────┘
-
-State storage (Redis):
-  Key: device_fence:{device_id}:{fence_id}
-  Value: Hash { state, entered_at, last_seen_at }
-  TTL: 3600 (cleanup stale entries)
-
-Problem: 10M devices × potentially thousands of fences each = billions of state entries
-
-Optimization: Only track state for fences the device is near
-  When device location update arrives:
-  1. Spatial query → find ~10 candidate fences near the device
-  2. Only maintain state for these 10 fences
-  3. If device moves away → state expires via TTL
-  
-  Active state entries: 10M devices × ~5 active fences = 50M entries
-  Redis memory: 50M × 200 bytes = 10 GB → feasible
-```
+![Geofencing Service — Device State Machine](/diagrams/54-geofencing-device-states.svg)
 
 ### Geofence Evaluation Engine — Processing 5M Updates/Sec
 

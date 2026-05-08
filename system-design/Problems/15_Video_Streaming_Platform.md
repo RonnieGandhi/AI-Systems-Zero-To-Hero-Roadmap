@@ -150,22 +150,7 @@ Why not `UPDATE videos SET view_count = view_count + 1`? At 1M concurrent viewer
 ### DAG Scheduler (Pipeline Orchestrator)
 The video processing pipeline has task dependencies that form a DAG:
 
-```
-Split video into segments
-  ├─→ Transcode 240p ──┐
-  ├─→ Transcode 360p ──┤
-  ├─→ Transcode 720p ──┤
-  ├─→ Transcode 1080p ─┤
-  ├─→ Transcode 4K ────┤
-  ├─→ Generate Thumbnails ──┐
-  ├─→ Content Moderation ───┤
-  ├─→ Extract Audio ─→ Transcode Audio ──┤
-  └─→ Speech-to-Text (Subtitles) ────────┤
-                                          ▼
-                               Merge + HLS/DASH Package + DRM Encrypt
-                                          │
-                                    Upload to Origin S3
-```
+![Video Streaming — Transcoding DAG](/diagrams/15-video-streaming-dag.svg)
 
 - **Orchestrator options**: Temporal (recommended for complex workflows), AWS Step Functions, Apache Airflow
 - **Why a DAG scheduler?** Tasks can run in parallel (all transcode jobs are independent) but merge must wait for ALL to complete. A simple queue can't express this.

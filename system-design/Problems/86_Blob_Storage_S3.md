@@ -151,28 +151,18 @@ Primary key: (bucket_name, object_key, version_id)
 
 ### Data Node — Block Format
 
-```
-Volume file (append-only, like a log-structured file):
 
-┌──────────┬──────────┬──────────┬──────────┬──────────┐
-│ Block 1  │ Block 2  │ Block 3  │ Block 4  │  ...     │
-│ (64 MB)  │ (64 MB)  │ (64 MB)  │ (64 MB)  │          │
-└──────────┴──────────┴──────────┴──────────┴──────────┘
+**Data Node — Block Format:**
 
-Within a block (for small objects, "packing"):
-┌─────────────────────────────────────────────────────────┐
-│ Object A (15 KB) │ Object B (32 KB) │ Object C (8 KB)  │
-│ [header][data]   │ [header][data]   │ [header][data]   │
-└─────────────────────────────────────────────────────────┘
+A data node's storage is organized as an **append-only volume file** (similar to a log-structured file):
 
-Header: {object_id, size, checksum, offset_in_block}
+- **Volume File** — A large pre-allocated file containing fixed-size 64 MB blocks appended sequentially. New data is always written at the end; blocks are never overwritten (immutable once written).
+- **Large Object Storage** — Objects ≥ 64 MB span multiple consecutive blocks, with each 64 MB block holding one chunk.
+- **Small Object Packing** — Multiple small objects (e.g. 15 KB + 32 KB + 8 KB) are packed into a single 64 MB block to avoid wasted space. Each packed object has a header containing: `{object_id, size, checksum, compression_codec}`.
+- **Block Index** — An in-memory index maps `object_id → (volume_id, block_offset, length)` for O(1) random access. This index is persisted to disk periodically and rebuilt from the volume file on restart.
 
-For large objects: one object spans multiple blocks
-  Block 1: [bytes 0 - 64MB]
-  Block 2: [bytes 64MB - 128MB]
-  ...
-  Metadata stores list of (block_id, offset, length) per chunk
-```
+**Deletion** — Implemented as a soft delete: the block index entry is removed, but the physical bytes remain until a compaction pass reclaims space by rewriting live objects to a new volume and discarding the old one.
+
 
 ### Bucket Metadata (PostgreSQL or DynamoDB)
 

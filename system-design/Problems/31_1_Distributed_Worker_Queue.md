@@ -1,6 +1,6 @@
 # 31. Design a Distributed Worker Queue (like RabbitMQ / SQS)
 
-> **Key distinction from Kafka/Message Broker (31_2)**: A worker queue **deletes messages after ACK**, has **no offsets/replay**, supports **push-based delivery**, **per-message routing**, **visibility timeouts**, and **priority queues**. Kafka is an append-only log; this is a traditional message queue.
+A worker queue **deletes messages after ACK**, has **no offsets/replay**, supports **push-based delivery**, **per-message routing**, **visibility timeouts**, and **priority queues**. Kafka is an append-only log; this is a traditional message queue.
 
 ---
 
@@ -64,31 +64,16 @@
 
 ### Exchange / Router — Message Routing (RabbitMQ model) ⭐
 
-```
-Producers NEVER send directly to a queue. They send to an Exchange.
-The Exchange routes messages to queues based on Bindings + Routing Key.
 
-Exchange Types:
-┌──────────┬──────────────────────────────────────────────────────────┐
-│ Direct   │ Route to queue whose binding key EXACTLY matches        │
-│          │ routing key. (1-to-1 routing)                           │
-│          │ Ex: routing_key="order.created" → queue "order-process" │
-├──────────┼──────────────────────────────────────────────────────────┤
-│ Fanout   │ Route to ALL bound queues (ignore routing key)          │
-│          │ Ex: "order.created" → queue "email" + "analytics" +     │
-│          │     "inventory" (broadcast / pub-sub)                   │
-├──────────┼──────────────────────────────────────────────────────────┤
-│ Topic    │ Wildcard matching: * = one word, # = zero or more       │
-│          │ Ex: "order.*.shipped" matches "order.us.shipped"        │
-│          │ Binding "order.#" matches "order.us.west.returned"      │
-├──────────┼──────────────────────────────────────────────────────────┤
-│ Headers  │ Route based on message header attributes (not routing   │
-│          │ key). "x-match=all" or "x-match=any"                   │
-└──────────┴──────────────────────────────────────────────────────────┘
+| Exchange Type | Routing Behavior | Example Use Case |
+|---|---|---|
+| **Direct** | Route to queue whose binding key exactly matches the routing key (1-to-1) | `routing_key="order.created"` → queue `"order-process"` |
+| **Fanout** | Route to all bound queues, ignoring the routing key (broadcast) | Notification to all subscribers on event |
+| **Topic** | Route by wildcard pattern on the routing key (`*` = one word, `#` = zero or more) | `"order.*"` matches `"order.created"` and `"order.cancelled"` |
+| **Headers** | Route by matching arbitrary message header attributes instead of routing key | Route by `content-type: json` or `region: eu` |
 
 This is fundamentally different from Kafka's partition-key routing.
 RabbitMQ exchanges give rich, content-based routing.
-```
 
 ### Queue — The Core Data Structure ⭐
 
@@ -96,20 +81,15 @@ RabbitMQ exchanges give rich, content-based routing.
 Unlike Kafka (append-only log), a worker queue manages per-message state:
 
 Message States:
-  ┌─────────┐    Dequeue    ┌────────────┐    ACK     ┌─────────┐
-  │  READY  │──────────────→│ IN-FLIGHT  │───────────→│ DELETED │
-  │         │               │ (invisible)│            │         │
-  └─────────┘               └─────┬──────┘            └─────────┘
-       ▲                          │
-       │     Visibility timeout   │ NACK / timeout
-       │     expires              │
-       └──────────────────────────┘
-                                  │ After N retries
-                                  ▼
-                            ┌──────────┐
-                            │   DLQ    │
-                            └──────────┘
+  • READY: Available for delivery to workers
+  • IN-FLIGHT: Delivered to a worker, waiting for ACK (invisible to others)
+  • DELAYED: Not yet visible due to initial delay or visibility timeout
+  • DLQ: Moved after N failed attempts
+```
 
+![Distributed Worker Queue — Message State Machine](/diagrams/31-1-worker-queue-message-states.svg)
+
+```
 Internal data structures per queue:
   • Ready list:     Ordered list of messages available for delivery (FIFO or priority heap)
   • Unacked map:    Map<delivery_tag → {message, consumer, expiry_time}> 
@@ -143,14 +123,15 @@ SQS-style (Distributed Hash + Storage):
   • ACK (DeleteMessage): DELETE WHERE msg_id=Y
   • Visibility timeout expires: message becomes visible again automatically
 
-  Storage layout:
-  ┌──────────┬──────────┬────────┬─────────────────┬───────────┐
-  │ msg_id   │ queue_id │ body   │ visible_after   │ recv_count│
-  │ uuid-1   │ orders   │ {...}  │ 2025-01-01T00:00│ 0         │ ← ready
-  │ uuid-2   │ orders   │ {...}  │ 2025-01-01T00:35│ 1         │ ← in-flight
-  │ uuid-3   │ orders   │ {...}  │ 2025-01-01T00:00│ 3         │ ← ready (failed 3x)
-  └──────────┴──────────┴────────┴─────────────────┴───────────┘
 ```
+
+Storage layout:
+
+| msg_id   | queue_id | body   | visible_after     | recv_count | status             |
+|----------|----------|--------|-------------------|------------|--------------------|
+| uuid-1   | orders   | {...}  | 2025-01-01T00:00  | 0          | ← ready            |
+| uuid-2   | orders   | {...}  | 2025-01-01T00:35  | 1          | ← in-flight        |
+| uuid-3   | orders   | {...}  | 2025-01-01T00:00  | 3          | ← ready (failed 3x)|
 
 ### Visibility Timeout — The Core Worker Queue Mechanism ⭐
 
@@ -325,28 +306,30 @@ ListQueues(prefix)
 
 ### Message (On Disk / In Storage)
 
-```
-┌──────────────────────────────────────────────────────┐
-│ message_id          UUID                              │ globally unique
-│ queue_id            VARCHAR                           │ which queue
-│ body                BLOB (up to 256 KB)               │ message payload
-│ attributes          MAP<string, string>                │ user metadata
-│ system_attributes:                                    │
-│   sent_timestamp    BIGINT                            │ when produced
-│   visible_after     BIGINT                            │ visibility deadline
-│   receive_count     INT                               │ delivery attempts
-│   first_receive_ts  BIGINT                            │ when first delivered
-│   sequence_number   BIGINT (FIFO only)                │ ordering within group
-│   message_group_id  VARCHAR (FIFO only)               │ partition key for ordering
-│   dedup_id          VARCHAR (FIFO only)               │ deduplication window key
-│ receipt_handle      VARCHAR                           │ opaque token for ACK/NACK
-│ priority            INT (0-9)                         │ for priority queues
-│ expiration          BIGINT                            │ message TTL
-│ routing_key         VARCHAR (AMQP)                    │ exchange routing
-│ correlation_id      VARCHAR                           │ RPC correlation
-│ reply_to            VARCHAR                           │ RPC reply queue
-└──────────────────────────────────────────────────────┘
-```
+
+**Message Schema (stored on disk):**
+
+| Field | Type | Description |
+|---|---|---|
+| `message_id` | UUID | Globally unique identifier |
+| `queue_id` | VARCHAR | Which queue this message belongs to |
+| `body` | BLOB (≤ 256 KB) | Message payload |
+| `attributes` | MAP\<string, string\> | User-defined metadata |
+| **System Attributes** | | |
+| &nbsp;&nbsp;`sent_timestamp` | BIGINT | When the message was produced |
+| &nbsp;&nbsp;`visible_after` | BIGINT | Visibility deadline (for in-flight messages) |
+| &nbsp;&nbsp;`receive_count` | INT | How many times this message has been dequeued |
+| &nbsp;&nbsp;`first_receive_ts` | BIGINT | When first delivered to a consumer |
+| &nbsp;&nbsp;`sequence_number` | BIGINT | Ordering within group (FIFO only) |
+| &nbsp;&nbsp;`message_group_id` | VARCHAR | Partition key for ordering (FIFO only) |
+| &nbsp;&nbsp;`dedup_id` | VARCHAR | Deduplication window key (FIFO only) |
+| `receipt_handle` | VARCHAR | Opaque token for ACK/NACK |
+| `priority` | INT (0-9) | Priority for priority queues |
+| `expiration` | BIGINT | Message TTL |
+| `routing_key` | VARCHAR | Exchange routing (AMQP) |
+| `correlation_id` | VARCHAR | RPC correlation identifier |
+| `reply_to` | VARCHAR | RPC reply queue |
+
 
 ### Queue Metadata (Control Plane)
 
@@ -749,31 +732,28 @@ FIFO Queue:
 
 ### Worker Queue vs Event Log: Fundamental Design Choice
 
-```
-┌──────────────────────┬───────────────────────┬────────────────────────┐
-│                      │ Worker Queue           │ Event Log (Kafka)      │
-│                      │ (RabbitMQ/SQS)         │                        │
-├──────────────────────┼───────────────────────┼────────────────────────┤
-│ Mental model         │ Task list / inbox      │ Immutable event ledger │
-│ Message after ACK    │ DELETED ⭐             │ RETAINED ⭐            │
-│ Consumer state       │ Broker tracks          │ Consumer tracks offset │
-│ Delivery model       │ Push (broker → worker) │ Pull (consumer → log)  │
-│ Routing              │ Rich (exchanges)       │ Partition key only     │
-│ Replay               │ Not possible           │ Seek to any offset     │
-│ Ordering             │ Per-queue FIFO         │ Per-partition FIFO     │
-│ Consumer parallelism │ Add workers freely ⭐  │ Limited by partitions  │
-│ Storage growth       │ Bounded (transient)    │ Unbounded (retention)  │
-│ Use case             │ Job processing, RPC    │ Event sourcing, CDC    │
-│ Analogy              │ Email inbox            │ Git commit log         │
-└──────────────────────┴───────────────────────┴────────────────────────┘
 
+| Dimension | Worker Queue (RabbitMQ/SQS) | Event Log (Kafka) |
+|---|---|---|
+| **Mental model** | Task list / inbox | Immutable event ledger |
+| **Message after ACK** | DELETED ⭐ | RETAINED ⭐ |
+| **Consumer state** | Broker tracks | Consumer tracks own offset |
+| **Delivery model** | Push (broker → worker) | Pull (consumer polls log) |
+| **Routing** | Rich (exchanges) | Partition key only |
+| **Replay** | Not possible | Seek to any offset |
+| **Ordering** | Per-queue FIFO | Per-partition FIFO |
+| **Consumer parallelism** | Add workers freely ⭐ | Limited by partitions |
+| **Storage growth** | Bounded (transient) | Unbounded (retention) |
+| **Use case** | Job processing, RPC | Event sourcing, CDC |
+| **Analogy** | Email inbox | Git commit log |
+
+```
 When the interviewer says "Design a Worker Queue":
   → Think RabbitMQ/SQS: delete on ACK, visibility timeout, exchanges, DLQ, priority
   → Do NOT talk about offsets, partitions, ISR, consumer groups, log compaction
 
 When the interviewer says "Design a Message Broker / Event Streaming":
   → Think Kafka: append-only log, partitions, offsets, consumer groups, replay
-  → See 31_2_Distributed_Message_Broker.md
 ```
 
 ### Exactly-Once Processing in Worker Queues

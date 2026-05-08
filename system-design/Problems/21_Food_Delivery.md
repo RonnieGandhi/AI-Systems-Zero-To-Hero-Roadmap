@@ -57,35 +57,7 @@
 
 ### Order Service — The Core State Machine
 
-```
-                ┌──────────┐
-                │  PLACED  │ ← Customer clicks "Place Order"
-                └────┬─────┘
-                     │ notify restaurant
-                ┌────▼─────┐
-           ┌────│ CONFIRMED│ ← Restaurant accepts
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼─────┐
-           │    │PREPARING │ ← Restaurant starts cooking
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼─────┐
-           │    │  READY   │ ← Food ready for pickup
-           │    └────┬─────┘
-           │         │ dasher dispatched (may be earlier)
-           │    ┌────▼─────┐
-           │    │PICKED UP │ ← Dasher collected food
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼──────┐
-           │    │ DELIVERED │ ← Dasher arrived at customer
-           │    └───────────┘
-           │
-           │    ┌───────────┐
-           └───▶│ CANCELLED │ ← Restaurant rejects or customer cancels
-                └───────────┘
-```
+![Food Delivery — Order State Machine](/diagrams/21-food-delivery-order-states.svg)
 
 - **Idempotent transitions**: Each state change has a unique event_id → replay-safe
 - **Saga pattern**: Order placement involves multiple services (inventory, payment, restaurant, dasher). Use saga with compensating actions on failure

@@ -58,71 +58,7 @@
 
 ### Pipeline DAG — Task Dependencies
 
-```
-For each uploaded video, the pipeline executes this DAG:
-
-                    ┌──────────┐
-                    │  Upload  │
-                    │ Complete │
-                    └────┬─────┘
-                         │
-                    ┌────▼─────┐
-                    │  Probe   │  ← FFprobe: detect codec, resolution, duration, audio tracks
-                    │ (Analyze)│
-                    └────┬─────┘
-                         │
-                    ┌────▼─────┐
-                    │  Split   │  ← Split video into 10-second segments (GOP-aligned)
-                    │ (Segment)│     Enables parallel transcoding per segment
-                    └────┬─────┘
-                         │
-          ┌──────────────┼──────────────┬──────────────┐
-          │              │              │              │
-     ┌────▼────┐   ┌────▼────┐   ┌────▼────┐   ┌────▼────┐
-     │Transcode│   │Transcode│   │Transcode│   │Transcode│
-     │  240p   │   │  480p   │   │  720p   │   │  1080p  │
-     │ H.264   │   │ H.264   │   │ H.264   │   │ H.264   │
-     └────┬────┘   └────┬────┘   └────┬────┘   └────┬────┘
-          │              │              │              │
-          │         (also H.265 / AV1 variants in parallel)
-          │              │              │              │
-          └──────────────┼──────────────┘──────────────┘
-                         │
-                    ┌────▼─────┐
-                    │ Reassemble│  ← Merge transcoded segments per resolution
-                    │ Segments  │
-                    └────┬─────┘
-                         │
-          ┌──────────────┼──────────────┐
-          │              │              │
-     ┌────▼────┐   ┌────▼────┐   ┌────▼────┐
-     │ Package │   │  Audio  │   │Thumbnail│
-     │ HLS +   │   │ Extract │   │ + Sprite│
-     │ DASH    │   │ + Trans │   │ Sheet   │
-     └────┬────┘   └────┬────┘   └────┬────┘
-          │              │              │
-          └──────────────┼──────────────┘
-                         │
-                    ┌────▼─────┐
-                    │   DRM    │
-                    │ Encrypt  │
-                    └────┬─────┘
-                         │
-                    ┌────▼─────┐
-                    │ Content  │  ← ML-based NSFW/violence detection
-                    │Moderation│
-                    └────┬─────┘
-                         │
-                    ┌────▼─────┐
-                    │  Ready!  │  ← Update DB status; notify user; CDN can serve
-                    │ Publish  │
-                    └──────────┘
-
-Key insight: Transcoding to different resolutions is EMBARRASSINGLY PARALLEL.
-  10-minute video → 60 segments × 6 resolutions = 360 independent tasks
-  Each runs on a separate worker → total wall-clock time ≈ 1 segment time
-  Instead of 2 CPU-hours sequential → ~3 minutes wall-clock with 40 workers!
-```
+![Video Transcoding Pipeline — Task DAG](/diagrams/59-transcoding-pipeline-dag.svg)
 
 ### Segment-Based Parallel Transcoding — The Core Optimization
 

@@ -47,7 +47,7 @@
 
 ### Surge Calculation Algorithm
 
-```
+
 For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
 
   demand = count(ride_requests in zone, last 5 minutes) / 5  (per-minute rate)
@@ -57,18 +57,18 @@ For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
   
   surge = piecewise_function(ratio):
     ratio <= 1.0:  1.0 (no surge)
-    ratio 1.0-1.5: 1.0 ┼ (ratio - 1.0) * 0.5
-    ratio 1.5-3.0: 1.25 ┼ (ratio - 1.5) * 1.0
+    ratio 1.0-1.5: 1.0 + (ratio - 1.0) * 0.5
+    ratio 1.5-3.0: 1.25 + (ratio - 1.5) * 1.0
     ratio > 3.0:   min(ratio, 8.0)
 
   Smoothing (prevent oscillation):
-    smoothed = 0.7 * previous_surge ┼ 0.3 * calculated_surge
+    smoothed = 0.7 * previous_surge + 0.3 * calculated_surge
     
     Without smoothing:
       T=0: high demand -> surge 3x -> riders cancel -> demand drops -> surge 1x
       T=1: riders see 1x -> rush back -> surge 3x -> cycle repeats
     With smoothing: gradual change over 3-5 minutes. Stable UX.
-```
+
 
 ### Why H3 Hexagons (Not Grid Squares)
 

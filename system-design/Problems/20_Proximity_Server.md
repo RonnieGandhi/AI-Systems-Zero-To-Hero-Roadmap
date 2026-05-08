@@ -43,9 +43,9 @@
 
 ![20-proximity-server HLD](/diagrams/20-proximity-server-hld.svg)
 
-### Core Algorithm: Geospatial Indexing — Deep Dive
+## Core Algorithm: Geospatial Indexing
 
-#### Approach 1: GeoHash
+### Approach 1: GeoHash
 
 **How GeoHash works**:
 1. Divide the world into 2 halves (east/west) → bit 0 or 1
@@ -75,7 +75,7 @@ GeoHash Precision:
 **Pros**: Simple, works with standard B-tree indexes in any SQL database
 **Cons**: Edge cases at cell boundaries, uneven cell sizes near poles
 
-#### Approach 2: QuadTree ⭐ (recommended for in-memory)
+### Approach 2: QuadTree ⭐ (recommended for in-memory)
 
 **How QuadTree works**:
 - Start with the entire world as the root node
@@ -83,19 +83,28 @@ GeoHash Precision:
 - Stop subdividing when a node has ≤ K businesses (e.g., K=100)
 - Leaf nodes contain the actual business locations
 
+
+**QuadTree — Spatial Hierarchy:**
+
+The world is recursively subdivided into four quadrants (NW, NE, SW, SE) until each leaf node contains ≤ 100 businesses. Leaf nodes store the actual business list; internal nodes hold only region boundaries.
+
+Example structure:
+
 ```
 Root (World)
 ├── NW (Americas)
 │   ├── NW (Canada)
 │   ├── NE (NE US) → [biz1, biz2, ..., biz87]  (leaf: 87 businesses)
 │   ├── SW (SW US)
-│   │   ├── NW (Bay Area) → [biz1, ..., biz95]  (leaf)
+│   │   ├── NW (Bay Area) → [biz1, ..., biz95]  (leaf: 97 businesses)
 │   │   ├── NE (Central CA)
 │   │   └── ...
 │   └── SE (SE US)
 ├── NE (Europe/Asia)
 └── ...
 ```
+
+**Query:** Given a point, traverse from root to the matching leaf in O(log N) steps — typically 4–6 levels deep for the whole planet.
 
 **Search algorithm**:
 1. Start at root, traverse to leaf containing user's location
@@ -109,7 +118,7 @@ Root (World)
 **Memory**: 200M businesses × 32 bytes = ~6.4 GB (fits in memory on a single server)
 **Rebuild**: Every night (businesses don't change frequently). Incremental updates during the day
 
-#### Approach 3: Google S2 Geometry
+### Approach 3: Google S2 Geometry
 
 - Uses a space-filling curve (Hilbert curve) to map 2D space to 1D
 - Each cell has a 64-bit Cell ID

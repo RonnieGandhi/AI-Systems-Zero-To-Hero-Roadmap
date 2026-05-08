@@ -218,7 +218,7 @@ WebTorrent: uses WebRTC data channels for peer connections
 
 ### Kademlia DHT Lookup — Step-by-Step Walkthrough
 
-```
+
 Setup (simplified with 8-bit IDs for illustration):
   Our node:    NodeA = 01101001
   Target:      info_hash = 01100011  (we want peers for this torrent)
@@ -256,11 +256,11 @@ Setup (simplified with 8-bit IDs for illustration):
   Total hops: 3 iterations = O(log₂ 256) = O(8) for 8-bit ID space
   In real BitTorrent (160-bit IDs, 10M nodes): O(log₂ 10M) ≈ 23 hops max
   In practice: 4-8 hops (routing tables are well-populated)
-```
+
 
 ### Routing Table Maintenance
 
-```
+
 K-bucket management rules:
 
 1. On receiving ANY message from node X:
@@ -295,11 +295,11 @@ K-bucket management rules:
      AND the new node falls in our bucket → split into two buckets
    - Allows finer granularity for nearby nodes
    - Far buckets stay at k=8 (don't need fine granularity)
-```
+
 
 ### Choking/Unchoking Algorithm — State Machine
 
-```
+
 Each peer connection has 4 boolean states:
   am_choking:      We are choking them (not uploading)
   am_interested:   We are interested in their pieces
@@ -311,20 +311,20 @@ Data transfer happens ONLY when:
   They unchoke us AND we are interested  → they upload to us
 
 State transitions:
-  ┌──────────────────────────────────────────────────────────────┐
+  +--------------------------------------------------------------+
   │ CONNECTION ESTABLISHED                                        │
   │  Initial state: am_choking=true, am_interested=false          │
   │                 peer_choking=true, peer_interested=false       │
-  └──────┬───────────────────────────────────────────────────────┘
+  +------+-------------------------------------------------------+
          │
-  ┌──────▼───────────────────────────────────────────────────────┐
+  +------↓-------------------------------------------------------+
   │ BITFIELD EXCHANGE                                             │
   │  Both peers send their piece availability                     │
   │  If they have pieces we need → send INTERESTED               │
   │  If we have pieces they need → they send INTERESTED           │
-  └──────┬───────────────────────────────────────────────────────┘
+  +------+-------------------------------------------------------+
          │
-  ┌──────▼───────────────────────────────────────────────────────┐
+  +------↓-------------------------------------------------------+
   │ EVERY 10 SECONDS: Regular Unchoke Decision                    │
   │                                                                │
   │  1. Rank all interested peers by their upload speed TO US     │
@@ -332,9 +332,9 @@ State transitions:
   │  3. Choke everyone else                                        │
   │                                                                │
   │  Result: peers who give us the most get the most back          │
-  └──────┬───────────────────────────────────────────────────────┘
+  +------+-------------------------------------------------------+
          │
-  ┌──────▼───────────────────────────────────────────────────────┐
+  +------↓-------------------------------------------------------+
   │ EVERY 30 SECONDS: Optimistic Unchoke                          │
   │                                                                │
   │  1. Randomly pick 1 choked+interested peer                    │
@@ -344,7 +344,7 @@ State transitions:
   │                                                                │
   │  Purpose: bootstrapping — new peers have no upload history,   │
   │  so they'd never be unchoked without the random chance.        │
-  └──────────────────────────────────────────────────────────────┘
+  +--------------------------------------------------------------+
 
 Concrete timeline example:
   T=0s:   PeerA joins swarm, connects to 20 peers. All choke PeerA.
@@ -365,7 +365,7 @@ Seeder behavior (special case):
   Seeders have all pieces → nobody uploads TO them → can't rank by reciprocity
   Instead: unchoke peers with fastest DOWNLOAD rate (help them finish fastest
   so they become seeders sooner → grows total swarm upload capacity)
-```
+
 
 ### Why Piece Size Matters: Small vs Large Pieces
 

@@ -47,42 +47,7 @@
 
 ### Complete Booking Flow — Step-by-Step Sequence
 
-```
-User                 API GW           VirtualQ         BookingSvc       Redis            PostgreSQL       PaymentSvc       NotifSvc
- │                     │                 │                │               │                  │                │               │
- │─── Browse Event ───▶│                 │                │               │                  │                │               │
- │◀── Event Details ───│                 │                │               │                  │                │               │
- │                     │                 │                │               │                  │                │               │
- │─── "Book Tickets" ─▶│── isHotEvent? ─▶│                │               │                  │                │               │
- │                     │                 │── enqueue ────▶│(Redis ZADD)   │                  │                │               │
- │◀── "Queue pos #42" ─│◀────────────────│                │               │                  │                │               │
- │     ...wait...      │                 │                │               │                  │                │               │
- │◀── "Your turn!" ────│◀─ issue JWT ────│                │               │                  │                │               │
- │                     │                 │                │               │                  │                │               │
- │─── GET /seats ─────▶│────────────────────────────────▶│── SMEMBERS ──▶│                  │                │               │
- │◀── seat map ────────│◀────────────────────────────────│◀─ avail set ──│                  │                │               │
- │                     │                 │                │               │                  │                │               │
- │─── POST /hold ─────▶│─── validate JWT ──────────────▶│               │                  │                │               │
- │                     │                 │                │── SET NX EX ─▶│                  │                │               │
- │                     │                 │                │◀── OK ────────│                  │                │               │
- │                     │                 │                │── UPDATE seat status ──────────▶│                │               │
- │◀── hold confirmed ──│◀────────────────────────────────│               │                  │                │               │
- │                     │                 │                │               │                  │                │               │
- │─── POST /confirm ──▶│────────────────────────────────▶│               │                  │                │               │
- │                     │                 │                │── verify hold──▶               │                │               │
- │                     │                 │                │────────────────── auth payment ─────────────────▶│               │
- │                     │                 │                │◀─────────────────── payment OK ──────────────────│               │
- │                     │                 │                │── BEGIN TXN ───────────────────▶│                │               │
- │                     │                 │                │   UPDATE seat status='booked'  │                │               │
- │                     │                 │                │   INSERT booking               │                │               │
- │                     │                 │                │   INSERT audit_log             │                │               │
- │                     │                 │                │── COMMIT ──────────────────────▶│                │               │
- │                     │                 │                │── DEL redis lock ──────────────▶│                │               │
- │                     │                 │                │── publish Kafka ───────────────────────────────────────────────▶│
- │◀── booking + tickets│◀────────────────────────────────│               │                  │                │               │
- │                     │                 │                │               │                  │                │       email QR│
- │◀──── e-ticket email ───────────────────────────────────────────────────────────────────────────────────────────────────────│
-```
+![Ticketing System — Complete Booking Flow](/diagrams/23-ticketing-booking-flow.svg)
 
 
 ## 5. Component Deep Dives
@@ -108,18 +73,7 @@ User                 API GW           VirtualQ         BookingSvc       Redis   
 
 The booking service manages the **complete seat lifecycle**:
 
-```
-SEAT STATES:
-  ┌───────────┐    hold acquired     ┌───────────┐    payment OK       ┌───────────┐
-  │ AVAILABLE │ ──────────────────▶  │   HELD    │ ──────────────────▶ │  BOOKED   │
-  └───────────┘                      └─────┬─────┘                     └─────┬─────┘
-       ▲                                   │                                 │
-       │              hold expired /       │                          cancel/refund
-       │              payment failed       │                                 │
-       └───────────────────────────────────┘                                 │
-       ▲                                                                     │
-       └─────────────────────────────────────────────────────────────────────┘
-```
+![Ticketing System — Seat State Machine](/diagrams/23-ticketing-seat-states.svg)
 
 **Hold Acquisition — Multi-Seat Atomic Hold (Lua Script)**:
 When a user selects multiple seats (e.g., 4 tickets), ALL must be held atomically. If any one fails, none should be held:

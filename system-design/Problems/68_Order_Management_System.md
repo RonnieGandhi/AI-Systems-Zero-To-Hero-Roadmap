@@ -53,75 +53,7 @@
 
 ### Order State Machine — The Core
 
-```
-                    ┌──────────┐
-                    │  PLACED  │ <── User submits order
-                    └────┬─────┘
-                         │
-                   ┌─────v──────┐
-              ┌────│  PAYMENT   │────┐
-              │    │  PENDING   │    |
-              │    └─────┬──────┘    │
-              │          │           |
-        ┌─────v────┐ ┌──v───────┐ ┌─v──────────┐
-        │ PAYMENT  │ │ PAYMENT  │ │ PAYMENT    │
-        │ FAILED   │ │ CONFIRMED│ │ CANCELLED  │
-        └──────────┘ └────┬─────┘ └────────────┘
-                          │
-                    ┌─────v──────┐
-                    │ PROCESSING │ <── Warehouse picks & packs
-                    └─────┬──────┘
-                          │
-                    ┌─────v──────┐
-                    │  SHIPPED   │ <── Carrier has package
-                    └─────┬──────┘
-                          │
-                    ┌─────v──────┐
-                    │OUT_FOR_    │
-                    │DELIVERY    │
-                    └─────┬──────┘
-                          │
-                    ┌─────v──────┐     ┌────────────┐
-                    │ DELIVERED  │────>│ RETURN     │
-                    └────────────┘     │ INITIATED  │
-                                       └─────┬──────┘
-                                             │
-                                       ┌─────v──────┐
-                                       │ RETURN     │
-                                       │ RECEIVED   │
-                                       └─────┬──────┘
-                                             │
-                                       ┌─────v──────┐
-                                       │  REFUNDED  │
-                                       └────────────┘
-
-State transition rules (enforced in code ┼ DB):
-  PLACED ──> PAYMENT_PENDING (always, automatic)
-  PAYMENT_PENDING ──> PAYMENT_CONFIRMED │ PAYMENT_FAILED │ PAYMENT_CANCELLED
-  PAYMENT_CONFIRMED ──> PROCESSING (automatic, after inventory reserved)
-  PROCESSING ──> SHIPPED (warehouse confirms dispatch)
-  SHIPPED ──> OUT_FOR_DELIVERY (carrier scan)
-  OUT_FOR_DELIVERY ──> DELIVERED (carrier confirmation or customer confirmation)
-  DELIVERED ──> RETURN_INITIATED (within return window, e.g., 30 days)
-  
-Invalid transitions REJECTED:
-  SHIPPED ──> PLACED (can't go backward)
-  DELIVERED ──> PROCESSING (can't reprocess)
-  
-Implementation:
-  def transition(order_id, new_state):
-      order = db.get(order_id)
-      if new_state not in VALID_TRANSITIONS[order.state]:
-          raise InvalidTransitionError(f"{order.state} -> {new_state}")
-      
-      BEGIN TRANSACTION
-        UPDATE orders SET state = new_state, updated_at = NOW() WHERE order_id = ?
-        INSERT INTO order_state_log (order_id, from_state, to_state, timestamp, actor)
-        VALUES (?, order.state, new_state, NOW(), current_actor)
-      COMMIT
-      
-      publish_kafka('order-events', { order_id, new_state, timestamp })
-```
+![Order Management System — Order State Machine](/diagrams/68-oms-order-states.svg)
 
 ### Order Placement — The Orchestration Saga
 
@@ -163,30 +95,24 @@ Why SAGA (not distributed transaction / 2PC)?
 
 ### Split Shipments
 
-```
-Order has 3 items:
-  Item A: only at WH-NYC
-  Item B: only at WH-LAX
-  Item C: at both (allocated to WH-NYC for proximity)
 
-Result: 2 shipments
-  Shipment 1 (WH-NYC): Item A ┼ Item C ──> FedEx tracking #12345
-  Shipment 2 (WH-LAX): Item B ──> UPS tracking #67890
+**Split Shipments — Example:**
 
-Each shipment has its own:
-  - Tracking number
-  - Carrier
-  - State machine (independent of other shipments)
-  - Delivery date
+An order with 3 items sourced from different warehouses is automatically split:
 
-Order state = aggregate of shipment states:
-  If any shipment is SHIPPED ──> order is PARTIALLY_SHIPPED
-  When ALL shipments DELIVERED ──> order is DELIVERED
-  
-Partial cancellation:
-  User cancels Item B before shipment ──> cancel Shipment 2 only
-  Refund for Item B; Shipment 1 proceeds normally
-```
+- **Item A** — only available at WH-NYC
+- **Item B** — only available at WH-LAX
+- **Item C** — available at both warehouses, allocated to WH-NYC (proximity optimization)
+
+**Result:** 2 independent shipments are created:
+- **Shipment 1** (WH-NYC): Item A + Item C → FedEx tracking #12345
+- **Shipment 2** (WH-LAX): Item B → UPS tracking #67890
+
+Each shipment has its own tracking number, carrier assignment, independent state machine, and estimated delivery date. The parent order state is derived from its shipments:
+- If any shipment is `SHIPPED` → order is `PARTIALLY_SHIPPED`
+- When ALL shipments reach `DELIVERED` → order transitions to `DELIVERED`
+- Partial cancellation: cancelling Item B cancels Shipment 2 independently, Shipment 1 continues.
+
 
 ---
 

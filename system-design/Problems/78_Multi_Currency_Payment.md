@@ -75,7 +75,7 @@ Rate triangulation:
 
 ### FX Rate Locking
 
-```
+
 Checkout flow with rate lock:
 
 1. User sees price: "$100 USD" -> "Show in my currency" -> "€92.17 EUR"
@@ -84,7 +84,7 @@ Checkout flow with rate lock:
 2. User clicks "Pay €92.17":
    FX Service locks rate:
      INSERT INTO rate_locks (lock_id, from_ccy, to_ccy, rate, expires_at)
-     VALUES ('lock-uuid', 'EUR', 'USD', 1.0850, NOW() ┼ '15 min');
+     VALUES ('lock-uuid', 'EUR', 'USD', 1.0850, NOW() + '15 min');
      
    Returns: lock_id to client
 
@@ -102,7 +102,7 @@ Why lock rates?
   
   With locking: platform absorbs FX risk for 15 min. At scale (10M txns/day),
   average FX movement in 15 min is < 0.05%. Risk is manageable.
-```
+
 
 ### Multi-Currency Ledger
 

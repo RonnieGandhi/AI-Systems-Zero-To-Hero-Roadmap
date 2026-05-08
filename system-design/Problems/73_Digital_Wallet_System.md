@@ -52,69 +52,7 @@
 
 ### Complete P2P Transfer Flow — Step-by-Step Sequence
 
-```
-Alice (Client)      API Gateway      Txn Orchestrator    PostgreSQL         Redis            Kafka            Notification
-  │                    │                   │                 │                 │                │                │
-  │── POST /transfer ─▶│                   │                 │                 │                │                │
-  │   Idempotency-Key  │── auth ┼ rate ───▶│                 │                 │                │                │
-  │   "txn-uuid-123"   │   limit check     │                 │                 │                │                │
-  │                    │                   │── check idem ──▶│                 │                │                │
-  │                    │                   │   key in Redis  │           ┌─────│                │                │
-  │                    │                   │◀── not found ───│           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │── check daily ──│───────────│────▶│                │                │
-  │                    │                   │   spending limit│           │     │                │                │
-  │                    │                   │◀── under limit ─│───────────│─────│                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │── fraud check ──│── inline: velocity, geo, amount  │                │
-  │                    │                   │◀── PASS ────────│           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │── BEGIN TXN ───▶│           │     │                │                │
-  │                    │                   │   SELECT balance│           │     │                │                │
-  │                    │                   │   FROM wallets  │           │     │                │                │
-  │                    │                   │   WHERE alice   │           │     │                │                │
-  │                    │                   │   FOR UPDATE    │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   balance=$100  │           │     │                │                │
-  │                    │                   │   $100 >= $50 ✓ │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   UPDATE alice  │           │     │                │                │
-  │                    │                   │   balance = $50 │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   UPDATE bob    │           │     │                │                │
-  │                    │                   │   balance ┼= $50│           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   INSERT ledger │           │     │                │                │
-  │                    │                   │   (alice DEBIT) │           │     │                │                │
-  │                    │                   │   INSERT ledger │           │     │                │                │
-  │                    │                   │   (bob CREDIT)  │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   INSERT txn    │           │     │                │                │
-  │                    │                   │   record        │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │   INSERT outbox │           │     │                │                │
-  │                    │                   │   event         │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │── COMMIT ──────▶│           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │── cache update ─│───────────│────▶│                │                │
-  │                    │                   │   SET balance:  │           │     │ (invalidate    │                │
-  │                    │                   │   alice = $50   │           │     │  alice ┼ bob)  │                │
-  │                    │                   │   SET balance:  │           │     │                │                │
-  │                    │                   │   bob = $150    │           │     │                │                │
-  │                    │                   │   INCRBY daily_ │           │     │                │                │
-  │                    │                   │   spent:alice 50│           │     │                │                │
-  │                    │                   │   SET idem key  │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │◀── 200 OK ─────────│◀── response ──────│                 │           │     │                │                │
-  │   {txn-id,         │                   │                 │           │     │                │                │
-  │    balance: $50}   │                   │                 │           │     │                │                │
-  │                    │                   │                 │           │     │                │                │
-  │                    │                   │ (async) outbox ─│───────────│─────│───────────────▶│                │
-  │                    │                   │ worker polls ┼  │           │     │  txn-events    │── push notif ─▶│
-  │                    │                   │ publishes       │           │     │  topic         │  "Alice sent   │
-  │                    │                   │                 │           │     │                │   you $50"     │
-```
+![Digital Wallet — P2P Transfer Flow](/diagrams/73-wallet-p2p-flow.svg)
 
 **Key invariants maintained throughout:**
 1. Alice's row locked with `FOR UPDATE` — no concurrent spend can proceed
@@ -297,7 +235,7 @@ Anti-abuse:
 
 ### Fraud Detection Service — Real-Time + Batch
 
-```
+
 Two-tier fraud detection:
 
 Tier 1: Real-time (inline, < 50ms, on every transaction):
@@ -306,18 +244,18 @@ Tier 1: Real-time (inline, < 50ms, on every transaction):
   1. Velocity: > 5 transactions in 1 minute → BLOCK
   2. Amount anomaly: transaction > 5× user's 30-day average → FLAG
   3. Geo-anomaly: transaction from new country within 1 hour of last → FLAG
-  4. Device fingerprint: new device ┼ high-value transaction → require 2FA
+  4. Device fingerprint: new device + high-value transaction → require 2FA
   5. Recipient risk: sending to newly created wallet → require SMS confirm
   6. Time anomaly: transaction at 3 AM local time (unusual for user) → FLAG
   
   Implementation: Redis-backed rule engine
-    Sliding window counters per user (ZADD ┼ ZRANGEBYSCORE)
+    Sliding window counters per user (ZADD + ZRANGEBYSCORE)
     Device fingerprint cache (SET device:{user_id}:{fingerprint})
     
   Actions: ALLOW, FLAG (proceed but alert), STEP_UP (require 2FA), BLOCK
 
 Tier 2: Batch (async, hourly/daily):
-  ML model ┼ graph analysis on full transaction history:
+  ML model + graph analysis on full transaction history:
   
   1. Network analysis: detect mule accounts (receive from many, send to few)
   2. Circular transfer detection (described in section 9)
@@ -327,7 +265,7 @@ Tier 2: Batch (async, hourly/daily):
   Technology: Spark batch jobs reading from Kafka → ClickHouse for analysis
   Output: risk scores per user, updated daily
   High-risk users → manual review queue for compliance team
-```
+
 
 ### Multi-Currency Wallet
 

@@ -90,26 +90,26 @@ Discount calculation:
 
 ### Stacking Rules — Which Coupons Combine?
 
-```
-User applies two coupons: "SUMMER25" (25% off) ┼ "FREESHIP" (free shipping)
+
+User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
 
 Stacking policies:
   1. No stacking: only one coupon per order (simplest, Amazon's approach)
-  2. Category stacking: one coupon per category (percentage ┼ shipping OK)
+  2. Category stacking: one coupon per category (percentage + shipping OK)
   3. Full stacking: any coupons can combine (rare, complex)
 
 Implementation:
   Each coupon has: stackable = true/false, stack_group = "percentage" | "shipping" | "fixed"
   
   Rule: max one coupon per stack_group.
-  "SUMMER25" (stack_group: "percentage") ┼ "FREESHIP" (stack_group: "shipping") -> OK
-  "SUMMER25" (percentage) ┼ "FALL20" (percentage) -> REJECTED (same group)
+  "SUMMER25" (stack_group: "percentage") + "FREESHIP" (stack_group: "shipping") -> OK
+  "SUMMER25" (percentage) + "FALL20" (percentage) -> REJECTED (same group)
   
   Application order matters:
     Option A: Apply percentage THEN fixed: $100 - 25% = $75 - $10 = $65
     Option B: Apply fixed THEN percentage: $100 - $10 = $90 - 25% = $67.50
     Standard: apply most beneficial order for the customer (or fixed order per policy)
-```
+
 
 ### Race Condition: Coupon Usage Limit
 

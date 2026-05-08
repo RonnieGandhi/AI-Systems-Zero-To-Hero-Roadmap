@@ -81,7 +81,7 @@ Scaling: 100M products x 50 retailers = 5B potential pairs -> impossible to comp
 
 ### Price Ingestion Pipeline
 
-```
+
 Three data sources:
 
 1. Affiliate APIs (best quality):
@@ -91,7 +91,7 @@ Three data sources:
    Coverage: major retailers only
 
 2. Data Feeds (bulk):
-   Retailers provide CSV/XML feeds daily with all products ┼ prices
+   Retailers provide CSV/XML feeds daily with all products + prices
    Process: download feed -> parse -> match products -> update prices
    Coverage: retailers with affiliate programs
 
@@ -99,18 +99,18 @@ Three data sources:
    Crawl retailer websites for products without API/feed
    Challenges: anti-bot measures, dynamic JS rendering, rate limiting
    Legal: must comply with robots.txt and terms of service
-   Use: headless browser (Playwright) ┼ residential proxy rotation
+   Use: headless browser (Playwright) + residential proxy rotation
    
 Pipeline:
   Source -> Kafka (raw price events) -> Flink (dedup, validate, match)
-    -> PostgreSQL (current prices) ┼ ClickHouse (price history)
+    -> PostgreSQL (current prices) + ClickHouse (price history)
   
   Validation:
   - Price is positive and reasonable (not $0.01 for a laptop)
   - Currency is correct
   - Product URL is still valid
   - Price change < 50% from previous (flag for review if larger)
-```
+
 
 ### Price Alert System
 

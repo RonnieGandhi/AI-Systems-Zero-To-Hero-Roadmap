@@ -52,63 +52,7 @@
 
 ### Complete Order-to-Trade Flow — Step-by-Step Sequence
 
-```
-Broker           FIX GW         Order Router     Risk Engine      Sequencer        Matching Engine    Exec Reporter    Mkt Data Pub
-  │                │                │                │                │                │                │                │
-  │── New Order ──▶│                │                │                │                │                │                │
-  │  (FIX MsgType  │                │                │                │                │                │                │
-  │   =D, AAPL,    │                │                │                │                │                │                │
-  │   Buy 100@     │                │                │                │                │                │                │
-  │   $150.10)     │                │                │                │                │                │                │
-  │                │── parse FIX ──▶│                │                │                │                │                │
-  │                │   normalize    │                │                │                │                │                │
-  │                │   to internal  │                │                │                │                │                │
-  │                │   format       │── validate ───▶│                │                │                │                │
-  │                │                │   auth, format │                │                │                │                │
-  │                │                │                │── risk checks: │                │                │                │
-  │                │                │                │   kill switch? │                │                │                │
-  │                │                │                │   fat-finger?  │                │                │                │
-  │                │                │                │   position ok? │                │                │                │
-  │                │                │                │   rate limit?  │                │                │                │
-  │                │                │                │   STP preview? │                │                │                │
-  │                │                │                │   (~500ns)     │                │                │                │
-  │                │                │                │                │                │                │                │
-  │                │                │  ◀── PASS ─────│                │                │                │                │
-  │                │                │                │                │                │                │                │
-  │                │                │────────────────────────────────▶│                │                │                │
-  │                │                │                │                │── assign       │                │                │
-  │                │                │                │                │   seq_num=4523 │                │                │
-  │                │                │                │                │── write WAL    │                │                │
-  │                │                │                │                │   (NVMe ~1μs)  │                │                │
-  │                │                │                │                │── replicate    │                │                │
-  │                │                │                │                │   to standby   │                │                │
-  │                │                │                │                │── publish to ─▶│                │                │
-  │                │                │                │                │   ring buffer  │── lookup AAPL  │                │
-  │                │                │                │                │                │   order book   │                │
-  │                │                │                │                │                │── best ask =   │                │
-  │                │                │                │                │                │   $150.10 (100)│                │
-  │                │                │                │                │                │── MATCH! fill  │                │
-  │                │                │                │                │                │   100@$150.10  │                │
-  │                │                │                │                │                │── update book  │                │
-  │                │                │                │                │                │── check stops  │                │
-  │                │                │                │                │                │── check LULD   │                │
-  │                │                │                │                │                │                │                │
-  │                │                │                │                │                │── exec report ▶│                │
-  │                │                │                │                │                │   (fill 100@   │── FIX 8       │
-  │                │                │                │                │                │    $150.10)    │   ExecType=F  │
-  │◀───────────────│◀───────────────│────────────────│────────────────│────────────────│◀───────────────│   to buyer    │
-  │  Fill confirm  │                │                │                │                │                │   + seller    │
-  │  (< 10μs       │                │                │                │                │                │                │
-  │   end-to-end)  │                │                │                │── trade rec ──▶│   (async)      │                │
-  │                │                │                │                │                │── book delta ──│───────────────▶│
-  │                │                │                │                │                │                │   multicast   │
-  │                │                │                │                │                │                │   UDP to all  │
-  │                │                │                │                │                │                │   subscribers │
-  │                │                │  ◀── position update ◀─────────│                │                │                │
-  │                │                │                │  (async: +100  │                │                │                │
-  │                │                │                │   AAPL for     │                │                │                │
-  │                │                │                │   buying firm) │                │                │                │
-```
+![Stock Exchange — Order to Trade Flow](/diagrams/76-exchange-order-flow.svg)
 
 **Critical path latency budget** (total < 10μs):
 | Step | Latency |
@@ -179,7 +123,7 @@ Data structure for order book:
 
 ### Sequencer — Total Ordering of Events
 
-```
+
 Why total ordering? Fairness. The order that arrives first MUST be processed first.
 
 Problem: Multiple gateway servers receive orders concurrently.
@@ -187,7 +131,7 @@ Without total ordering, two orders arriving "simultaneously" could be processed
 in different orders depending on which gateway → race condition → unfair.
 
 Sequencer implementation:
-  All gateways ──► Sequencer (single thread, single machine per partition)
+  All gateways --→ Sequencer (single thread, single machine per partition)
   
   For each incoming order:
     1. Assign seq_num = atomic_counter++ (monotonically increasing, no gaps)
@@ -216,7 +160,7 @@ Fault tolerance:
   WAL replicated synchronously (or within 10μs async with bounded loss)
   On primary failure: standby takes over, continues from last seq_num
   Gap detection: if client sees seq_num jump, it replays from WAL
-```
+
 
 ### Why Single-Threaded Matching (Not Multi-Threaded)
 

@@ -45,9 +45,9 @@
 
 ![30-load-balancer HLD](/diagrams/30-load-balancer-hld.svg)
 
-### Layer 4 vs. Layer 7 Load Balancing
+## Core Architecture: Layer 4 vs. Layer 7 Load Balancing
 
-#### Layer 4 (Transport Layer — TCP/UDP)
+### Layer 4 (Transport Layer — TCP/UDP)
 - **How**: Makes routing decision based on IP address and TCP/UDP port
 - **Does NOT** inspect packet content (no HTTP headers, no URL)
 - **Mechanism**: Network Address Translation (NAT) or Direct Server Return (DSR)
@@ -72,7 +72,7 @@ Advantage: LB only handles inbound traffic → 10× more throughput
            (outbound is much larger than inbound for web traffic)
 ```
 
-#### Layer 7 (Application Layer — HTTP/HTTPS)
+### Layer 7 (Application Layer — HTTP/HTTPS)
 - **How**: Inspects HTTP headers, URL, cookies, body to make routing decisions
 - **Can do**: URL-based routing, header-based routing, cookie-based sticky sessions, A/B testing, request rewriting, compression, caching
 - **Performance**: Slower than L4 (must parse HTTP), but much more flexible
@@ -156,9 +156,17 @@ Every 5 seconds:
 
 **Combination**: Use both active (guaranteed detection) and passive (faster detection)
 
-### High Availability for the Load Balancer Itself
+### High Availability via VRRP (Virtual Router Redundancy Protocol):
 
-**VRRP (Virtual Router Redundancy Protocol)**:
+Two load balancer instances share a **Virtual IP (VIP)**. Only the active node responds to traffic on the VIP.
+
+- **LB 1 (Active)** — Owns the VIP (e.g. `10.0.0.1`), processes all traffic, sends VRRP heartbeat to LB 2 every ~1 second.
+- **LB 2 (Passive)** — Monitors heartbeats. If 3 consecutive heartbeats are missed (< 3 seconds), LB 2 assumes LB 1 has failed.
+- **Failover** — LB 2 broadcasts a gratuitous ARP to claim the VIP. Clients see no interruption because the IP address is the same.
+
+Failover time is typically under 3 seconds. For sub-second failover, use BFD (Bidirectional Forwarding Detection) alongside VRRP.
+
+
 ```
 LB 1 (Active)  ←── VRRP heartbeat ──→  LB 2 (Passive)
      │                                       │

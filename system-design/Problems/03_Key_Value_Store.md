@@ -196,25 +196,13 @@ repair(key_range) → void
 
 ### On-Disk SSTable Format
 
-```
-┌───────────────────────────────────────────┐
-│ Data Block 1                              │
-│  key1 | timestamp | value1                │
-│  key2 | timestamp | value2                │
-│  ...                                      │
-├───────────────────────────────────────────┤
-│ Data Block 2                              │
-│  ...                                      │
-├───────────────────────────────────────────┤
-│ Index Block (sparse index)                │
-│  key1 → offset_block1                     │
-│  key100 → offset_block2                   │
-├───────────────────────────────────────────┤
-│ Bloom Filter                              │
-├───────────────────────────────────────────┤
-│ Footer (metadata, version, compression)   │
-└───────────────────────────────────────────┘
-```
+The file is divided into sequential blocks, each compressed independently:
+
+- **Data Blocks** — The actual key/value pairs sorted by key. Each entry stores: `key | timestamp | value`. Multiple data blocks exist for large files.
+- **Index Block (sparse)** — A sparse index mapping the first key of each data block to its byte offset, enabling binary search to locate the right block.
+- **Filter Block** — A Bloom filter for each data block. Check the filter first before reading the block to avoid unnecessary disk I/O.
+- **Meta Block** — Compression type, encoding info, file creation metadata.
+- **Footer** — Fixed-size (48 bytes), located at the end of the file. Contains offsets for the index block and filter block, plus a magic number for validation.
 
 ### In-Memory MemTable
 ```

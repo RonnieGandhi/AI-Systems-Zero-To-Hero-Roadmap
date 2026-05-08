@@ -209,43 +209,20 @@ The Problem:
 
 ### Feature Store Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                   SHARED FEATURE DEFINITIONS                     │
-│  features.yaml:                                                  │
-│    user_click_count_7d:                                         │
-│      type: INT                                                   │
-│      source: click_logs                                         │
-│      window: 7 days                                              │
-│      aggregation: COUNT                                          │
-│      version: 3                                                  │
-│                                                                  │
-│  ONE definition → generates BOTH batch (training) and           │
-│  streaming (serving) computation code → no skew                  │
-└───────────────────┬─────────────────────┬───────────────────────┘
-                    │                     │
-        ┌───────────▼─────────┐  ┌────────▼──────────────┐
-        │  OFFLINE STORE      │  │  ONLINE STORE          │
-        │  (Training)         │  │  (Serving)             │
-        │                     │  │                        │
-        │  Spark batch job    │  │  Flink streaming job   │
-        │  → Parquet on S3    │  │  → Redis/DynamoDB     │
-        │                     │  │                        │
-        │  Point-in-time join:│  │  Lookup: < 2ms        │
-        │  Feature values AS  │  │  Features reflect     │
-        │  OF the impression  │  │  latest data          │
-        │  timestamp (prevents│  │                        │
-        │  data leakage)      │  │                        │
-        └─────────────────────┘  └────────────────────────┘
 
-Point-in-time join (critical for training correctness):
-  Impression at T=10:00 AM → features must be AS OF 10:00 AM
-  NOT features as of today (that would include future data → leakage)
-  
-  Implementation: Feature Store logs every feature update with timestamp
-    At training time: for each impression, look up feature values with
-    timestamp <= impression_timestamp → time-travel query
-```
+**Feature Store Architecture:**
+
+The Feature Store is built around a **shared feature definitions file** (`features.yaml`) that acts as the single source of truth for all ML features. Each feature specifies its type, data source, aggregation window, and version — ensuring consistency between online (serving) and offline (training) pipelines.
+
+Key components:
+
+- **Feature Pipeline** — Processes raw event logs (click logs, purchase logs, etc.) using Apache Beam or Flink. Computes aggregations defined in `features.yaml` (e.g. `user_click_count_7d`) and writes to both the online and offline stores.
+- **Online Feature Store (Redis)** — Low-latency serving store for real-time inference. Keyed by `entity_id` (e.g. `user_id`), returns feature vectors in < 5 ms. Features are pre-computed and cached here.
+- **Offline Feature Store (S3 / Parquet)** — Historical feature snapshots used for model training. Stores point-in-time correct feature values alongside training labels to prevent data leakage.
+- **Feature Versioning** — `version: 3` on a feature means the pipeline has been updated 3 times. Models pin to a specific version; old versions are maintained until all models migrate.
+
+The separation of online vs offline stores is critical: online needs low latency, offline needs high throughput and historical completeness.
+
 
 ---
 

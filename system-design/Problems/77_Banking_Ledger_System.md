@@ -50,7 +50,7 @@
 
 ### Double-Entry Transaction Posting
 
-```
+
 Every financial event creates balanced entries:
 
 Transfer $500 from Account A to Account B:
@@ -58,7 +58,7 @@ Transfer $500 from Account A to Account B:
   Entry 1: { account: A, type: DEBIT,  amount: 500.00, tx_id: "txn-123" }
   Entry 2: { account: B, type: CREDIT, amount: 500.00, tx_id: "txn-123" }
   
-  SUM = -500 ┼ 500 = 0 ✓
+  SUM = -500 + 500 = 0 ✓
 
 Interest accrual on savings account:
   Entry 1: { account: interest_expense, type: DEBIT,  amount: 12.50 }
@@ -70,31 +70,31 @@ Fee charge:
 
 Atomic posting (PostgreSQL transaction):
   BEGIN;
-    ── Validate: sum of entries for this transaction = 0
-    ── Insert all entries
+    -- Validate: sum of entries for this transaction = 0
+    -- Insert all entries
     INSERT INTO ledger_entries (entry_id, transaction_id, account_id,
       entry_type, amount, currency, posted_at) VALUES
       (uuid1, 'txn-123', 'acct-A', 'debit', 500.00, 'USD', NOW()),
       (uuid2, 'txn-123', 'acct-B', 'credit', 500.00, 'USD', NOW());
     
-    ── Update running balances
+    -- Update running balances
     UPDATE account_balances SET balance = balance - 500.00 WHERE account_id = 'acct-A';
-    UPDATE account_balances SET balance = balance ┼ 500.00 WHERE account_id = 'acct-B';
+    UPDATE account_balances SET balance = balance + 500.00 WHERE account_id = 'acct-B';
     
-    ── Validate: no account goes below minimum (e.g., 0 for checking)
+    -- Validate: no account goes below minimum (e.g., 0 for checking)
     SELECT balance FROM account_balances WHERE account_id = 'acct-A';
-    ── If balance < 0 AND account type requires non-negative: ROLLBACK
+    -- If balance < 0 AND account type requires non-negative: ROLLBACK
   COMMIT;
 
 Key invariants:
   1. SUM(all debit amounts) = SUM(all credit amounts) globally (always)
   2. Account balance = SUM(credits) - SUM(debits) for that account
   3. No entry is ever modified or deleted (append-only)
-```
+
 
 ### Balance Computation — Running Balance vs Calculated
 
-```
+
 Approach 1: Calculated balance (sum all entries):
   SELECT SUM(CASE WHEN entry_type='credit' THEN amount ELSE -amount END)
   FROM ledger_entries WHERE account_id = 'acct-A'
@@ -111,17 +111,17 @@ Approach 2: Running balance (maintained in separate table):
   Cached in Redis: balance:{account_id} -> DECIMAL, TTL 30s
   Invalidated on every posting.
 
-Approach 3: Periodic checkpoint ┼ delta:
+Approach 3: Periodic checkpoint + delta:
   checkpoint_balances: { account_id, balance, checkpoint_date }
   Updated nightly via batch computation.
   
-  Current balance = checkpoint_balance ┼ SUM(entries since checkpoint)
+  Current balance = checkpoint_balance + SUM(entries since checkpoint)
   Limits scan to recent entries only.
   
   Used for: reconciliation, disaster recovery.
 
-We use Approach 2 (running balance) for real-time ┼ Approach 3 for reconciliation.
-```
+We use Approach 2 (running balance) for real-time + Approach 3 for reconciliation.
+
 
 ### Immutability — How to "Fix" Errors
 

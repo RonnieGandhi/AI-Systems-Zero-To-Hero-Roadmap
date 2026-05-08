@@ -50,32 +50,15 @@
 
 #### Human Review Queue Flow
 
-```
-                 ┌─────────────┐     (0.3-0.9)       ┌──────┬──────┐
-                 │ ML Score    │─────────────────────►│Human │Review│
-                 └─────────────┘                      └──────┴──────┘
-                                                             │
-                                    ┌──────▼──────┐    Notification
-                                    │   Human     │    to User
-                                    │   Review    │
-                                    │   Queue     │
-                                    └──────┬──────┘
+![Content Moderation — Human Review Queue Flow](/diagrams/80-content-moderation-review-queue.svg)
 
-                                    ┌──────▼──────┐
-                                    │  Decision   │──► Feedback ──► Model Retraining
-                                    │ (approve/   │
-                                    │  remove/    │
-                                    │  escalate)  │
-                                    └─────────────┘
-```
+**Data Stores:**
+- PostgreSQL — moderation decisions, appeals, policies
+- Redis — rate limiting, user trust scores, model results cache
+- Kafka — content events, moderation events
+- S3 — content storage for review
+- ClickHouse — moderation analytics, model performance metrics
 
-Data Stores:
-  PostgreSQL (moderation decisions, appeals, policies)
-  Redis (rate limiting, user trust scores, model results cache)
-  Kafka (content events, moderation events)
-  S3 (content storage for review)
-  ClickHouse (moderation analytics, model performance metrics)
-```
 
 
 ## 5. Component Deep Dives
@@ -459,17 +442,17 @@ CREATE TABLE moderation_analytics (
 -- "Which model version performs best for NSFW detection?"
 ```
 
-───
+---
 
 ## 8. Fault Tolerance
 
 | Concern | Solution |
-|───|───|
+|---|---|
 | **Moderation service down** | Fail-close for new accounts (block content until moderated); fail-open for trusted users (publish, async review) |
 | **ML model degradation** | Monitor precision/recall daily; auto-rollback to previous model if metrics drop > 5% |
 | **Review queue backlog** | Auto-adjust thresholds: increase auto-remove threshold from 0.9 to 0.85 during backlog; hire surge reviewers |
 | **False positive spike** | Circuit breaker: if auto-remove rate > 2x normal, switch all decisions to "review" |
-| **Hash database unavailable** | Continue with ML-only; CSAM hash matching is critical — maintain local cache ┼ replicas |
+| **Hash database unavailable** | Continue with ML-only; CSAM hash matching is critical — maintain local cache + replicas |
 | **Regional policy update** | Version policies with effective dates; hot-reload from PostgreSQL every 60 seconds |
 | **Reviewer burnout** | Rotate reviewers across categories; limit harmful content exposure to 4 hours/day; mandatory counseling |
 

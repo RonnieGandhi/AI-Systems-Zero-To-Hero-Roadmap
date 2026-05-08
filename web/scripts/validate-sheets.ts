@@ -19,23 +19,23 @@ function isSubset(subset: Set<string>, superset: Set<string>): boolean {
 
 function main() {
   const allProblems = getAllProblems();
-  const arch30 = getSheet("arch30");
-  const arch70 = getSheet("arch70");
-  const arch100 = getSheet("arch100");
+  const arch25 = getSheet("arch25");
+  const arch50 = getSheet("arch50");
+  const arch75 = getSheet("arch75");
   const archAll = getSheet("archAll");
 
-  if (!arch30 || !arch70 || !arch100 || !archAll) {
+  if (!arch25 || !arch50 || !arch75 || !archAll) {
     fail("Missing one or more expected sheets.");
   }
 
-  if (arch30.problemIds.length !== 30) {
-    fail(`arch30 must have 30 items, got ${arch30.problemIds.length}`);
+  if (arch25.problemIds.length !== 25) {
+    fail(`arch25 must have 25 items, got ${arch25.problemIds.length}`);
   }
-  if (arch70.problemIds.length !== 70) {
-    fail(`arch70 must have 70 items, got ${arch70.problemIds.length}`);
+  if (arch50.problemIds.length !== 50) {
+    fail(`arch50 must have 50 items, got ${arch50.problemIds.length}`);
   }
-  if (arch100.problemIds.length !== 100) {
-    fail(`arch100 must have 100 items, got ${arch100.problemIds.length}`);
+  if (arch75.problemIds.length !== 75) {
+    fail(`arch75 must have 75 items, got ${arch75.problemIds.length}`);
   }
   if (archAll.problemIds.length !== allProblems.length) {
     fail(
@@ -43,19 +43,19 @@ function main() {
     );
   }
 
-  const s30 = asSet(arch30.problemIds);
-  const s70 = asSet(arch70.problemIds);
-  const s100 = asSet(arch100.problemIds);
+  const s25 = asSet(arch25.problemIds);
+  const s50 = asSet(arch50.problemIds);
+  const s75 = asSet(arch75.problemIds);
   const sAll = asSet(archAll.problemIds);
 
-  if (!isSubset(s30, s70)) {
-    fail("arch30 is not a subset of arch70");
+  if (!isSubset(s25, s50)) {
+    fail("arch25 is not a subset of arch50");
   }
-  if (!isSubset(s70, s100)) {
-    fail("arch70 is not a subset of arch100");
+  if (!isSubset(s50, s75)) {
+    fail("arch50 is not a subset of arch75");
   }
-  if (!isSubset(s100, sAll)) {
-    fail("arch100 is not a subset of archAll");
+  if (!isSubset(s75, sAll)) {
+    fail("arch75 is not a subset of archAll");
   }
 
   console.log("Sheet validation passed.");

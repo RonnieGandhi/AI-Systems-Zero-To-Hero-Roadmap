@@ -134,7 +134,10 @@ type Frontmatter = {
 };
 
 function parseFrontmatter(markdown: string): { frontmatter: Frontmatter; body: string } {
-  const match = markdown.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  // Normalize line endings to handle both Unix (\n) and Windows (\r\n)
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  
+  const match = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!match) {
     return { frontmatter: {}, body: markdown };
   }

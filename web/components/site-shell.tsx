@@ -8,22 +8,22 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
-    key: "arch30",
-    label: "Arch 30",
-    href: "/system-design/sheets/arch30",
-    description: "Highest ROI foundation set for interviews.",
+    key: "arch25",
+    label: "Arch 25",
+    href: "/system-design/sheets/arch25",
+    description: "Crash sheet for broad HLD readiness.",
   },
   {
-    key: "arch70",
-    label: "Arch 70",
-    href: "/system-design/sheets/arch70",
-    description: "Arch 30 plus broad category expansion.",
+    key: "arch50",
+    label: "Arch 50",
+    href: "/system-design/sheets/arch50",
+    description: "Serious SDE2/Senior prep across core and advanced systems.",
   },
   {
-    key: "arch100",
-    label: "Arch 100",
-    href: "/system-design/sheets/arch100",
-    description: "Arch 70 plus advanced and niche systems.",
+    key: "arch75",
+    label: "Arch 75",
+    href: "/system-design/sheets/arch75",
+    description: "Overprepared track with high-signal variants and specialization.",
   },
   {
     key: "archAll",
@@ -130,7 +130,7 @@ export function SiteShell({
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">
-          <Link href="/system-design/sheets/arch30" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+          <Link href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             System Design
           </Link>
           <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>

@@ -41,7 +41,7 @@ export default async function MachineCodingSheetPage({ params }: Props) {
       <MachineCodingExplorer
         items={getMachineCodingSheetItems(key)}
         title={current.name}
-        subtitle=""
+        subtitle={current.description}
         hrefBase="/machine-coding/problems"
         storageKeyPrefix="machine-coding-problems"
       />

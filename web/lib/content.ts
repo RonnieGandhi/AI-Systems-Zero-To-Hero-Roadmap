@@ -35,27 +35,117 @@ const CATEGORY_LABELS: Record<CategoryKey, string> = {
 };
 
 const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
-  arch30: {
-    key: "arch30",
-    name: "Arch 30",
-    description: "Highest ROI foundation set for interviews.",
+  arch25: {
+    key: "arch25",
+    name: "Arch 25",
+    description:
+      "Crash sheet for broad HLD readiness: the highest-frequency systems and reusable patterns to cover first.",
   },
-  arch70: {
-    key: "arch70",
-    name: "Arch 70",
-    description: "Arch30 plus broad category expansion.",
+  arch50: {
+    key: "arch50",
+    name: "Arch 50",
+    description:
+      "Serious SDE2/Senior prep: Arch25 plus deeper infra, data, reliability, and advanced product systems.",
   },
-  arch100: {
-    key: "arch100",
-    name: "Arch 100",
-    description: "Arch70 plus advanced and niche systems.",
+  arch75: {
+    key: "arch75",
+    name: "Arch 75",
+    description:
+      "Overprepared track: Arch50 plus high-signal variants, niche domains, and company-style specialization.",
   },
   archAll: {
     key: "archAll",
     name: "Arch All",
-    description: "Complete list of all available problems.",
+    description: "Complete HLD question bank for full coverage, SEO discovery, and long-term mastery.",
   },
 };
+
+const ARCH25_IDS = [
+  "1",
+  "2",
+  "4",
+  "30",
+  "17",
+  "3",
+  "27",
+  "31_1",
+  "31_2",
+  "5",
+  "6",
+  "8",
+  "7",
+  "12",
+  "11",
+  "13",
+  "19",
+  "24",
+  "23",
+  "22",
+  "15",
+  "28",
+  "32",
+  "47",
+  "83",
+] as const;
+
+const ARCH50_ADDITIONAL_IDS = [
+  "25",
+  "33",
+  "29",
+  "16",
+  "14",
+  "42",
+  "21",
+  "67",
+  "86",
+  "85",
+  "81",
+  "82",
+  "53",
+  "56",
+  "74",
+  "75",
+  "77",
+  "76",
+  "79",
+  "80",
+  "88",
+  "87",
+  "84",
+  "101",
+  "102",
+] as const;
+
+const ARCH75_ADDITIONAL_IDS = [
+  "9",
+  "44",
+  "10",
+  "50",
+  "49",
+  "35",
+  "34",
+  "54",
+  "55",
+  "58",
+  "18",
+  "60",
+  "59",
+  "61",
+  "62",
+  "65",
+  "68",
+  "73",
+  "78",
+  "89",
+  "97",
+  "91",
+  "98",
+  "100",
+  "92",
+] as const;
+
+const ARCH50_IDS = [...ARCH25_IDS, ...ARCH50_ADDITIONAL_IDS] as const;
+const ARCH75_IDS = [...ARCH50_IDS, ...ARCH75_ADDITIONAL_IDS] as const;
 
 const RAW_CATEGORY_TO_CANONICAL: Record<string, CategoryKey> = {
   "web services": "web-services",
@@ -579,20 +669,36 @@ function scoreProblem(problem: Omit<Problem, "score" | "sheets">): number {
   return score;
 }
 
+function assertKnownSheetIds(problems: Problem[], ids: readonly string[], sheetKey: SheetKey): void {
+  const knownIds = new Set(problems.map((problem) => problem.id));
+  const missing = ids.filter((id) => !knownIds.has(id));
+
+  if (missing.length > 0) {
+    throw new Error(`${sheetKey} contains unknown problem id(s): ${missing.join(", ")}`);
+  }
+}
+
+function appendRemainingProblems(problems: Problem[], selectedIds: readonly string[]): string[] {
+  const selected = new Set(selectedIds);
+  const remaining = problems
+    .filter((problem) => !selected.has(problem.id))
+    .sort((a, b) => a.order - b.order)
+    .map((problem) => problem.id);
+
+  return [...selectedIds, ...remaining];
+}
+
 function computeSheets(problems: Problem[]): Record<SheetKey, string[]> {
-  const ranked = [...problems].sort((a, b) => {
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    return a.order - b.order;
-  });
+  assertKnownSheetIds(problems, ARCH25_IDS, "arch25");
+  assertKnownSheetIds(problems, ARCH50_IDS, "arch50");
+  assertKnownSheetIds(problems, ARCH75_IDS, "arch75");
 
-  const arch30 = ranked.slice(0, 30).map((problem) => problem.id);
-  const arch70 = ranked.slice(0, 70).map((problem) => problem.id);
-  const arch100 = ranked.slice(0, 100).map((problem) => problem.id);
-  const archAll = ranked.map((problem) => problem.id);
-
-  return { arch30, arch70, arch100, archAll };
+  return {
+    arch25: [...ARCH25_IDS],
+    arch50: [...ARCH50_IDS],
+    arch75: [...ARCH75_IDS],
+    archAll: appendRemainingProblems(problems, ARCH75_IDS),
+  };
 }
 
 const loadProblemData = cache(() => {

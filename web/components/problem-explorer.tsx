@@ -86,7 +86,7 @@ function formatCategoryLabel(value: CategoryKey): string {
     .join(" ");
 }
 
-export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
+export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryKey | "all">("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -311,6 +311,10 @@ export function ProblemExplorer({ problems, subtitle }: ExplorerProps) {
   return (
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
+        <div className="sheet-heading">
+          <p className="eyebrow">System Design Sheet</p>
+          <h1 className="sheet-title">{title}</h1>
+        </div>
         {subtitle ? <p className="lead sheet-subtitle">{subtitle}</p> : null}
         <ProgressPanel
           solvedCount={solvedCount}

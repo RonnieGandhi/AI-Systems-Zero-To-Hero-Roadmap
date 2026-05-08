@@ -1,4 +1,4 @@
-export type SheetKey = "arch30" | "arch70" | "arch100" | "archAll";
+export type SheetKey = "arch25" | "arch50" | "arch75" | "archAll";
 
 export type CategoryKey =
   | "web-services"

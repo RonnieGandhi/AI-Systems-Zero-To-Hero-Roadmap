@@ -284,6 +284,10 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   return (
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
+        <div className="sheet-heading">
+          <p className="eyebrow">Machine Coding Sheet</p>
+          <h1 className="sheet-title">{title}</h1>
+        </div>
         {subtitle ? <p className="lead sheet-subtitle">{subtitle}</p> : null}
 
         <ProgressPanel

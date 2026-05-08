@@ -7,7 +7,7 @@ import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllM
 export const metadata: Metadata = {
   title: "The Design Round – System Design & Machine Coding Interview Prep",
   description:
-    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch 30, Arch 70, MaCo 30, Design Patterns, Core Concepts — built for senior engineering interviews.",
+    "Structured interview prep for system design and machine coding rounds. Curated sheets — Arch 25, Arch 50, Arch 75, Arch All, MaCo 30, Design Patterns, Core Concepts — built for senior engineering interviews.",
   keywords: [
     "system design interview prep",
     "machine coding interview",
@@ -41,8 +41,8 @@ export default function HomePage() {
             interviews. Track progress, build intuition, ship confidence.
           </p>
           <div className="home-hero-actions">
-            <Link href="/system-design/sheets/arch30" className="home-cta home-cta-primary">
-              Start with Arch 30
+            <Link href="/system-design/sheets/arch25" className="home-cta home-cta-primary">
+              Start with Arch 25
             </Link>
             <Link href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
               Machine Coding
@@ -136,7 +136,7 @@ export default function HomePage() {
           <span className="home-outcome-icon" aria-hidden="true">⚡</span>
           <div>
             <h3>Progressive difficulty</h3>
-            <p className="muted">Start with the highest-ROI 30 problems. Expand when you’re ready.</p>
+            <p className="muted">Start with the highest-ROI 25 problems. Expand when you’re ready.</p>
           </div>
         </article>
         <article className="home-bottom-card">

@@ -37,7 +37,7 @@ export default async function SheetPage({ params }: Props) {
       <ProblemExplorer
         problems={getSheetProblems(key)}
         title={current.name}
-        subtitle=""
+        subtitle={current.description}
       />
     </SiteShell>
   );

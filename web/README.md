@@ -1,6 +1,6 @@
 # ArchPrep Web
 
-Next.js app for the HLD prep website with sheet-based navigation (`arch30`, `arch70`, `arch100`, `archAll`).
+Next.js app for the HLD prep website with sheet-based navigation (`arch25`, `arch50`, `arch75`, `archAll`).
 
 ## Run Locally (Bun)
 

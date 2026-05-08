@@ -48,58 +48,18 @@
 
 ## 4. High-Level Design (HLD)
 
-```
-                              ┌─────────────┐
-                              │  Clients    │
-                              │ (Browser/App)│
-                              └──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │    CDN      │  ← Cache 301 redirects at edge
-                              └──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │   DNS +     │
-                              │  Global LB  │  ← GeoDNS routes to nearest DC
-                              └──────┬──────┘
-                                     │
-                              ┌──────▼──────┐
-                              │ API Gateway │  ← Rate limiting, auth, SSL termination
-                              └──────┬──────┘
-                                     │
-              ┌──────────────────────┼──────────────────────┐
-              │                      │                      │
-       ┌──────▼──────┐       ┌──────▼──────┐       ┌──────▼──────┐
-       │ URL Write   │       │ URL Read    │       │ Analytics   │
-       │ Service     │       │ Service     │       │ Service     │
-       └──────┬──────┘       └──────┬──────┘       └──────┬──────┘
-              │                      │                      │
-       ┌──────▼──────┐              │               ┌──────▼──────┐
-       │   Key Gen   │              │               │   Kafka     │
-       │   Service   │              │               │ (click-     │
-       │   (KGS)     │              │               │  events)    │
-       └──────┬──────┘       ┌──────▼──────┐       └──────┬──────┘
-              │              │    Redis    │               │
-              │              │   Cluster   │       ┌──────▼──────┐
-              │              │   (Cache)   │       │ Apache Flink│
-              │              └──────┬──────┘       │ (Stream     │
-              │                     │               │ Processing) │
-              └─────────┬──────────┘               └──────┬──────┘
-                        │                                  │
-                 ┌──────▼──────┐                   ┌──────▼──────┐
-                 │  Cassandra  │                   │ ClickHouse  │
-                 │  (URL Store)│                   │ (Analytics) │
-                 └─────────────┘                   └─────────────┘
-```
+![URL Shortener HLD](/diagrams/url-shortener-hld.svg)
 
-### Component Deep Dive
+---
 
-#### API Gateway
+## 5. Component Deep Dives
+
+### API Gateway
 - **Why**: Centralized entry for rate limiting (token bucket per API key), JWT auth, SSL termination, request routing
 - **How**: NGINX / Kong / AWS API Gateway. Routes `/api/v1/urls` to write service, `/{short_code}` to read service
 - **Fault Tolerance**: Multiple instances behind an L4 load balancer; stateless, so horizontally scalable
 
-#### Key Generation Service (KGS)
+### Key Generation Service (KGS)
 - **Why**: Pre-generating keys avoids real-time collision checks, which are expensive at scale
 - **How it works**:
   1. Offline process generates all possible 7-char Base62 keys and stores them in a key-DB (two tables: `unused_keys` and `used_keys`)
@@ -110,7 +70,7 @@
 - **Coordination**: ZooKeeper or etcd assigns non-overlapping ranges to KGS instances
 - **Fault Tolerance**: Multiple KGS replicas with leader election; if leader fails, follower takes over with a fresh range
 
-#### URL Write Service
+### URL Write Service
 - **Flow**:
   1. Receive long URL + optional custom alias
   2. If custom alias → check uniqueness via Bloom filter (fast negative) then DB conditional write
@@ -119,7 +79,7 @@
   5. Populate Redis cache
   6. Return short URL
 
-#### URL Read Service (Redirect Service)
+### URL Read Service (Redirect Service)
 - **Flow**:
   1. Receive GET `/{short_code}`
   2. Check Redis cache → if hit, redirect immediately
@@ -130,14 +90,14 @@
   - **302** (Temporary Redirect): Every click hits our servers → accurate analytics
   - **Recommendation**: Use **302** if analytics are important; 301 for pure shortening
 
-#### Redis Cluster (Cache Layer)
+### Redis Cluster (Cache Layer)
 - **Why Redis**: In-memory, sub-millisecond latency, supports TTL natively
 - **Strategy**: Cache-aside pattern (read-through). LRU eviction policy
 - **Data**: `key=url:{short_code}`, `value=long_url`, `TTL=24h`
 - **Size**: ~33 GB fits in a single large Redis instance or a small cluster
 - **Fault Tolerance**: Redis Cluster mode (6 nodes = 3 masters + 3 replicas). On master failure, replica auto-promotes
 
-#### Cassandra (URL Store)
+### Cassandra (URL Store)
 - **Why Cassandra**:
   - Single-key lookups (partition key = short_code) → O(1) with Cassandra
   - Massive write throughput (LSM-tree based)
@@ -147,24 +107,24 @@
 - **Replication**: RF=3, consistency level QUORUM for writes, ONE for reads (fast reads, durable writes)
 - **Compaction**: Leveled Compaction Strategy for read-heavy workload
 
-#### Kafka (Click Event Stream)
+### Kafka (Click Event Stream)
 - **Why Kafka**: Decouple click ingestion from analytics processing; buffer against traffic spikes
 - **Topic**: `click-events`, partitioned by `short_code` (ensures all clicks for a URL go to same partition for ordered processing)
 - **Replication**: RF=3, `min.insync.replicas=2`
 - **Retention**: 7 days (enough time for Flink to process)
 
-#### Apache Flink (Stream Processing)
+### Apache Flink (Stream Processing)
 - **Why Flink**: Real-time windowed aggregations (clicks per minute, per hour, per day)
 - **Processing**: Consumes from Kafka, aggregates by short_code + time window + geo + device, writes to ClickHouse
 - **Checkpointing**: Exactly-once semantics via Flink's checkpoint mechanism
 
-#### ClickHouse (Analytics Store)
+### ClickHouse (Analytics Store)
 - **Why ClickHouse**: Columnar database optimized for OLAP queries (sum, count, group by) on billions of rows
 - **Queries**: "Top 10 URLs by clicks today", "clicks by country for URL X"
 
 ---
 
-## 5. APIs
+## 6. APIs
 
 ### Create Short URL
 ```http
@@ -230,7 +190,7 @@ Response: 200 OK
 
 ---
 
-## 6. Data Model
+## 7. Data Model
 
 ### Cassandra — URL Table
 
@@ -317,7 +277,7 @@ CREATE TABLE keys (
 
 ---
 
-## 7. Fault Tolerance
+## 8. Fault Tolerance
 
 ### General Techniques
 | Technique | Application |
@@ -356,7 +316,7 @@ CREATE TABLE keys (
 
 ---
 
-## 8. Additional Considerations
+## 9. Additional Considerations
 
 ### URL Normalization
 Before storing, normalize the long URL to avoid duplicates:
@@ -391,7 +351,7 @@ Before storing, normalize the long URL to avoid duplicates:
 
 ---
 
-## 9. Deep Dive: Engineering Trade-offs
+## 10. Deep Dive: Engineering Trade-offs
 
 ### Why KGS Over Hashing? (The Key Decision)
 

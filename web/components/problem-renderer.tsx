@@ -1,0 +1,134 @@
+"use client";
+
+import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { Components } from "react-markdown";
+
+type Props = {
+  markdown: string;
+};
+
+// Sections open by default
+const DEFAULT_OPEN = new Set(["functional", "non-functional", "high-level", "hld", "design"]);
+
+function sectionIcon(heading: string): string {
+  const h = heading.toLowerCase();
+  if (h.includes("functional") && !h.includes("non")) return "✦";
+  if (h.includes("non-functional")) return "◈";
+  if (h.includes("capacity") || h.includes("estimat")) return "⊞";
+  if (h.includes("high-level") || h.includes("hld")) return "⬡";
+  if (h.includes("api")) return "{ }";
+  if (h.includes("data model")) return "◫";
+  if (h.includes("fault") || h.includes("resilien")) return "⛨";
+  if (h.includes("trade") || h.includes("deep dive")) return "⇌";
+  if (h.includes("additional") || h.includes("consider")) return "◎";
+  return "›";
+}
+
+function isDefaultOpen(heading: string): boolean {
+  const h = heading.toLowerCase();
+  return [...DEFAULT_OPEN].some((k) => h.includes(k));
+}
+
+function splitIntoSections(md: string): Array<{ heading: string | null; body: string }> {
+  const lines = md.split("\n");
+  const sections: Array<{ heading: string | null; body: string }> = [];
+  let current: { heading: string | null; lines: string[] } = { heading: null, lines: [] };
+
+  for (const line of lines) {
+    if (line.startsWith("## ")) {
+      if (current.lines.some((l) => l.trim())) {
+        sections.push({ heading: current.heading, body: current.lines.join("\n") });
+      }
+      current = { heading: line.replace(/^## /, "").trim(), lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+  if (current.lines.some((l) => l.trim())) {
+    sections.push({ heading: current.heading, body: current.lines.join("\n") });
+  }
+
+  return sections;
+}
+
+// Strip the H1 from preamble — it's already shown in the page header
+function stripH1(body: string): string {
+  return body.replace(/^#\s+.+\n?/m, "").trimStart();
+}
+
+const mdComponents: Components = {
+  img({ src, alt }) {
+    return (
+      <span className="diagram-wrap">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt ?? ""} className="diagram-img" />
+      </span>
+    );
+  },
+  code({ className, children }) {
+    return <code className={className}>{children}</code>;
+  },
+};
+
+function SectionAccordion({ heading, body, index }: { heading: string; body: string; index: number }) {
+  const [open, setOpen] = useState(() => isDefaultOpen(heading));
+  const displayHeading = heading.replace(/^\d+\.\s*/, "");
+  const icon = sectionIcon(heading);
+  const id = `section-${index}`;
+
+  return (
+    <section className={`prose-section-card${open ? " prose-section-open" : ""}`}>
+      <button
+        type="button"
+        className="prose-section-heading"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={id}
+      >
+        <span className="prose-section-icon" aria-hidden="true">{icon}</span>
+        <span className="prose-section-title">{displayHeading}</span>
+        <span className="prose-section-caret" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </button>
+      {open ? (
+        <div id={id} className="prose-section-body">
+          <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</Markdown>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function ProblemRenderer({ markdown }: Props) {
+  const sections = splitIntoSections(markdown);
+
+  return (
+    <div className="prose-layout">
+      {sections.map((section, i) => {
+        if (!section.heading) {
+          const cleaned = stripH1(section.body);
+          if (!cleaned.trim()) return null;
+          return (
+            <div key={i} className="prose-preamble">
+              <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{cleaned}</Markdown>
+            </div>
+          );
+        }
+        return (
+          <SectionAccordion
+            key={i}
+            heading={section.heading}
+            body={section.body}
+            index={i}
+          />
+        );
+      })}
+    </div>
+  );
+}
+

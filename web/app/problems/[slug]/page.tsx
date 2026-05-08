@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemRenderer } from "@/components/problem-renderer";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 
 type Props = {
@@ -35,16 +34,16 @@ export default async function ProblemDetailPage({ params }: Props) {
   const markdown = getProblemMarkdown(problem);
 
   return (
-    <SiteShell>
+    <SiteShell showSectionSwitcher={false}>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
-        <div className="stack-sm">
-          <p className="eyebrow">Problem {problem.id}</p>
-          <h1>{problem.title}</h1>
-          <p className="muted">Batch {problem.batch}</p>
-          <div className="chip-row">
-            <Link href={`/categories/${problem.category}`} className="chip">
+        <div className="problem-hero">
+          <div className="problem-hero-meta">
+            <Link href={`/categories/${problem.category}`} className="problem-hero-category">
               {problem.category.replace(/-/g, " ")}
             </Link>
+          </div>
+          <h1 className="problem-hero-title">{problem.title}</h1>
+          <div className="chip-row">
             {problem.sheets.map((sheet) => (
               <Link key={sheet} href={`/sheets/${sheet}`} className="chip">
                 {sheet}
@@ -58,8 +57,8 @@ export default async function ProblemDetailPage({ params }: Props) {
           </div>
         </div>
 
-        <article className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+        <article>
+          <ProblemRenderer markdown={markdown} />
         </article>
       </section>
     </SiteShell>

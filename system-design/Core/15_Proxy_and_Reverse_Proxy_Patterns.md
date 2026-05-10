@@ -1,45 +1,170 @@
-# Proxy, Reverse Proxy, and API Gateway
+# Proxy, Reverse Proxy, and API Gateway Patterns
 
-## What It Is
-- Forward proxy: represents clients to external services.
-- Reverse proxy: represents backend services to clients.
-- API gateway: policy and routing layer for APIs, often built on reverse proxy capabilities.
+| | |
+|---|---|
+| **Study time** | 20 min |
+| **Interview weight** | Medium-High — gateway/edge tier appears in nearly every architecture diagram |
+| **Prerequisites** | Network Protocols (03), Load Balancing (14), CDN (16) |
+| **Taught in** | API Rate Limiter, Chat, Microservices, Notification System, Auth, Payment, CDN |
 
-## Why It Matters in Interviews
-Most production systems have an edge tier. Interviewers expect you to know where to place TLS, auth, rate limits, and request routing.
+## Why Interviewers Ask This
 
-## Role Separation
-| Component | Primary Role | Typical Placement |
+Every production system has an edge tier. Interviewers test: (1) Can you position TLS termination correctly? (2) Do you know what belongs at the gateway vs in services? (3) Can you avoid the "smart gateway, dumb services" anti-pattern? (4) How do you handle API versioning and tenant isolation? A candidate who puts auth logic in every service or business logic in the gateway has design problems.
+
+## The Three Roles
+
+### Forward Proxy (Client-Side)
+
+```
+Corporate Users → [Forward Proxy] → Internet
+```
+
+- Represents clients to external servers
+- Use cases: corporate egress control, content filtering, caching, anonymity, VPN-like routing
+- Example: Squid, corporate network proxy, VPN gateway
+- In interviews: rarely the focus unless designing a VPN/anonymity service
+
+### Reverse Proxy (Server-Side Edge)
+
+```
+Internet → [Reverse Proxy] → App Server 1, App Server 2, App Server 3
+```
+
+- Represents backend servers to clients
+- Use cases: TLS termination, compression, static file serving, simple path-based routing, caching
+- Example: Nginx, HAProxy, Envoy (as edge proxy)
+- Key property: lightweight, fast, doesn't understand API semantics
+
+### API Gateway (API-Facing Edge)
+
+```
+Client → [API Gateway] → User Service, Order Service, Payment Service
+```
+
+- API-aware routing and policy enforcement
+- Use cases: auth enforcement, rate limiting, API versioning, request/response transformation, aggregation, tenant isolation
+- Example: Kong, AWS API Gateway, Envoy (with control plane), Apigee
+- Key property: understands API contracts, can transform requests/responses
+
+## Comparison Table
+
+| Capability | Reverse Proxy (Nginx) | API Gateway (Kong) |
 |---|---|---|
-| Forward proxy | Client egress control | Enterprise/client side |
-| Reverse proxy | Entry point to backend | Service edge |
-| API gateway | API policy + aggregation | Public API boundary |
+| TLS termination | Yes (core) | Yes (core) |
+| Path-based routing | Yes (basic) | Yes (rich, header/query/method-aware) |
+| Rate limiting | Yes (per-IP, basic) | Yes (per-API, per-user, per-tenant, quota) |
+| Authentication | Basic (client cert) | Full (JWT validation, OAuth, API key, mTLS) |
+| Request transformation | Limited (rewrites) | Rich (header/body modification, JSON-to-XML) |
+| Response aggregation | No | Yes (compose responses from multiple services) |
+| API version routing | Limited (path regex) | Rich (version header, path version, content negotiation) |
+| Analytics / logging | Access logs | API usage metrics, developer portal analytics |
+| Documentation | Manual | Auto-generated from OpenAPI spec |
+| Caching | Yes (HTTP cache) | Yes (API-aware, per-endpoint TTL) |
+| WebSocket support | Yes (proxy pass) | Yes (gateway tunnels) |
 
-## When to Use / When Not to Use
-Use reverse proxy when:
-- You need TLS termination, compression, static serving, path routing.
+## Where Should Things Live?
 
-Use API gateway when:
-- You need auth enforcement, quotas, version routing, tenant policies.
+### At the API Gateway:
+- **Auth validation** (validate JWT/OAuth token — but not business-level authorization)
+- **Rate limiting / throttling** (global rate limits; service-level limits augment)
+- **TLS termination**
+- **Request logging / audit trail**
+- **API version routing** (`/v1/orders → v1-service`, `/v2/orders → v2-service`)
+- **Request validation** (schema validation, required headers)
+- **Tenant isolation** (route based on `X-Tenant-ID` header)
+- **Response compression** (gzip/brotli)
 
-Avoid overloading gateway with business logic; keep domain logic in services.
+### At the Individual Services:
+- **Business logic** (pricing rules, inventory checks, fraud detection)
+- **Domain authorization** (`user.can_access(order_id)`) — the gateway can't know domain rules
+- **Data validation** (business rule validation: "amount must be > 0")
+- **Database transactions** — gateway should NEVER access databases directly
+- **Service-level circuit breakers** (circuit breaker per downstream dependency)
 
-## Key Trade-offs
-- Centralized policy simplifies governance but can create bottlenecks.
-- Gateway aggregation reduces client complexity but may increase coupling and latency.
+### What Should NEVER Be in the Gateway:
+- Business logic (the "smart pipe" anti-pattern)
+- Database connections (makes gateway stateful and fragile)
+- Complex orchestrations (use a dedicated orchestrator or Saga coordinator)
+- File processing, image manipulation, long-running tasks
 
-## Practical Patterns
-- TLS terminate at edge; re-encrypt internal hops if required.
-- Global rate limit at gateway + local guardrails in services.
-- Canary rollout via weighted route rules.
+## Common Patterns
 
-## Common Mistakes
-- Treating gateway as a full application layer
-- No fallback strategy when gateway degrades
-- Missing idempotency and retry semantics at API boundary
+### 1. TLS Termination + Internal Re-encryption
 
-## Interview Follow-up Questions
-- Where should authentication and authorization happen?
-- How do you protect against abusive clients?
-- How do you roll out new API versions safely?
-- What observability signals are critical at gateway level?
+```
+Client → [TLS] → Gateway (terminate) → [TLS] → Service (internal, mTLS)
+                                              → Service (internal, mTLS)
+```
+
+Termination at gateway: offloads TLS from services, enables WAF inspection.
+Internal mTLS: services authenticate to each other within the trusted network. Zero-trust principle.
+
+### 2. API Versioning Strategies
+
+| Strategy | How | Pros | Cons |
+|---|---|---|---|
+| **URI path** | `/v1/orders`, `/v2/orders` | Simplest; visible in logs | URI forever tied to version |
+| **Header** | `Accept-Version: v2` | Clean URIs | Harder to debug (not visible in access logs) |
+| **Query param** | `/orders?version=2` | Easy testing | Ugly; pollutes URL |
+| **Content negotiation** | `Accept: application/vnd.api+json;version=2` | REST purist approach | Complex, hard for API consumers |
+
+**Recommendation**: URI path for simplicity (`/v2/orders`). Gateway routes to correct service version.
+
+### 3. Canary / Blue-Green Deployment via Routing
+
+```
+Gateway:
+  route: /api/orders
+    blue:  orders-v1  (weight: 90%)
+    canary: orders-v2 (weight: 10%, header: X-Canary: true)
+```
+
+The gateway can split traffic by weight, header, or cookie. This enables safe rollout without DNS changes or client coordination.
+
+### 4. Response Aggregation (BFF Pattern — Backend for Frontend)
+
+```
+Mobile App → Gateway → User Profile + Recent Orders + Notifications
+                        │              │               │
+                    User Service   Order Service   Notif Service
+```
+
+Gateway fetches from multiple services and composes a single response. Useful for mobile clients where reducing round-trips saves battery + latency. BUT: beware of gateway becoming a bottleneck; keep aggregation simple.
+
+### 5. Global Rate Limiting at Gateway + Local Guardrails in Services
+
+```
+Gateway: 1000 req/sec per user (global limit)
+Service: 100 req/sec per user (local limit, protects DB)
+```
+
+The gateway prevents a single user from overwhelming the entire system. The service-level limit protects the database (which may have lower capacity than the service layer).
+
+## Common Interview Traps
+
+| Trap | Why it kills you | How to avoid |
+|---|---|---|
+| Gateway with business logic | Gateway becomes a bottleneck and deployment chokepoint | "Gateway validates tokens and rate limits; all domain logic lives in services" |
+| No API versioning plan | Breaking API changes = client crashes | "Version via URI path; gateway routes to correct service version" |
+| Auth in every service | Duplicated auth logic, inconsistent enforcement | "Gateway validates JWT; service checks domain authorization" |
+| Gateway as SPOF | Single gateway = single failure domain | "Multiple gateway instances behind LB; stateless; health-checked" |
+| No fallback when gateway degrades | Gateway down = entire system down even though individual services are healthy | Discuss: "Direct-to-service failover? Or graceful degradation with cached routes?" |
+
+## Where This Appears Across the 103 Problems
+
+- **Rate Limiter** (Problem 2): Implementation at gateway level (IP/user/API-key based)
+- **Chat** (Problem 7): WebSocket-aware reverse proxy with connection upgrades
+- **Auth System** (Problem 23 Batch 2): OAuth tokens validated at gateway
+- **API Rate Limiter** (Problem 2, same): Gateway is the enforcement point
+- **Notification System** (Problem 8): Push notifications via gateway routing
+- **Microservices** (Problem 30): Gateway as unified API boundary
+- **CDN** (Problem 18): Reverse proxy caching patterns at edge
+
+## 5-Minute Revision Card
+
+- Forward proxy = client-side (corporate egress); Reverse proxy = server-side (edge); API Gateway = API-aware (policy + routing)
+- Gateway responsibilities: auth validation, rate limiting, TLS, version routing, request logging, compression
+- Service responsibilities: business logic, domain authorization, data validation, DB transactions
+- NEVER: business logic in gateway, DB access from gateway, complex orchestration in gateway
+- Patterns: TLS termination + mTLS, URI versioning, canary weighting, BFF aggregation, global + local rate limits
+- Gateway is stateless and horizontally scalable — deploy N instances behind an L4 load balancer

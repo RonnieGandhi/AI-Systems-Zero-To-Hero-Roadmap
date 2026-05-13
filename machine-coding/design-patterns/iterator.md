@@ -1,67 +1,127 @@
 # Iterator Pattern
 
-Category: Behavioral Design Pattern
+| | |
+|---|---|
+| **Study time** | 5 min |
+| **Interview weight** | Low — built into every modern language, but the design is important for custom collections |
+| **Appears in** | Custom collection traversal, tree traversal (in-order, pre-order), paginated data access |
 
-## Intent
+## What Problem It Solves
 
-Explain how Iterator helps decouple responsibilities and improve maintainability in object-oriented systems.
+Provide a way to access elements of an aggregate object sequentially without exposing its underlying representation.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+<!-- @tabs -->
+// @java
+import java.util.ArrayList;
+import java.util.List;
 
-## Core structure
-
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+interface Iterator<T> {
+    boolean hasNext();
+    T next();
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Custom collection ---
+class BrowseHistory {
+    private final List<String> urls = new ArrayList<>();
+
+    public void push(String url) { urls.add(url); }
+
+    public Iterator<String> createIterator() {
+        return new ListIterator(urls);
+    }
+
+    // --- Concrete iterator ---
+    private static class ListIterator implements Iterator<String> {
+        private final List<String> urls;
+        private int index = 0;
+
+        ListIterator(List<String> urls) { this.urls = urls; }
+
+        public boolean hasNext() { return index < urls.size(); }
+
+        public String next() {
+            if (!hasNext()) throw new java.util.NoSuchElementException();
+            return urls.get(index++);
+        }
+    }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+// --- Client ---
+public class Main {
+    public static void main(String[] args) {
+        BrowseHistory history = new BrowseHistory();
+        history.push("google.com");
+        history.push("github.com");
+        history.push("stackoverflow.com");
+
+        Iterator<String> it = history.createIterator();
+        while (it.hasNext()) {
+            System.out.println("  " + it.next());
+        }
+    }
 }
-```
+// @python
+from typing import List, Iterator as IterType
 
-## Common pitfalls
+class BrowseHistory:
+    def __init__(self):
+        self._urls: List[str] = []
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+    def push(self, url: str):
+        self._urls.append(url)
 
-## Production-grade considerations
+    def __iter__(self) -> IterType[str]:
+        return iter(self._urls)
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+if __name__ == "__main__":
+    history = BrowseHistory()
+    history.push("google.com")
+    history.push("github.com")
+    for url in history:
+        print(f"  {url}")
+// @c++
+#include <iostream>
+#include <vector>
 
-## Interview discussion prompts
+template<typename T>
+class Iterator {
+public:
+    virtual bool hasNext() = 0;
+    virtual T next() = 0;
+    virtual ~Iterator() = default;
+};
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class BrowseHistory {
+    std::vector<std::string> urls;
+public:
+    void push(const std::string& url) { urls.push_back(url); }
+
+    class ListIterator : public Iterator<std::string> {
+        const std::vector<std::string>& urls;
+        size_t index = 0;
+    public:
+        ListIterator(const std::vector<std::string>& u) : urls(u) {}
+        bool hasNext() override { return index < urls.size(); }
+        std::string next() override { return urls[index++]; }
+    };
+
+    ListIterator createIterator() { return ListIterator(urls); }
+};
+
+int main() {
+    BrowseHistory h;
+    h.push("google.com");
+    h.push("github.com");
+    auto it = h.createIterator();
+    while (it.hasNext()) std::cout << "  " << it.next() << "\n";
+    return 0;
+}
+<!-- @endtabs -->
+
+## 3-Minute Revision Card
+
+- Iterator = sequential access to collection elements without exposing the internal structure
+- Java: `java.util.Iterator<T>`, Python: `__iter__` + `__next__`
+- Custom iterators enable different traversal strategies (depth-first, breadth-first, sorted order)

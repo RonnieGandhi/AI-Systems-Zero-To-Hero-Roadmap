@@ -1,67 +1,122 @@
 # MVC Pattern
 
-Category: Additional Design Pattern
+| | |
+|---|---|
+| **Study time** | 5 min |
+| **Interview weight** | Low in backend LLD — more relevant for UI/frontend architecture |
+| **Appears in** | Web frameworks (Spring MVC, Rails, Django), Desktop apps (Swing), Mobile apps |
 
-## Intent
+## What Problem It Solves
 
-Explain how Mvc helps decouple responsibilities and improve maintainability in object-oriented systems.
+Separate the user interface (View) from business logic (Model) and the coordination between them (Controller).
 
-## When to use
+## The Three Components
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+| Component | Responsibility | LLD Example |
+|---|---|---|
+| **Model** | Data + business rules | `User`, `Order`, `Expense` |
+| **View** | Presentation / UI | Console output, JSON serialization, HTML template |
+| **Controller** | Handle input, update model, refresh view | `UserController.createUser()`, `OrderController.list()`
 
-## Core structure
+## Pattern in LLD Context
 
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
+<!-- @tabs -->
+// @java
+// --- Model ---
+class TaskModel {
+    private String title;
+    private boolean completed;
 
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+    public TaskModel(String title) { this.title = title; this.completed = false; }
+    public String getTitle() { return title; }
+    public boolean isCompleted() { return completed; }
+    public void setCompleted(boolean completed) { this.completed = completed; }
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- View ---
+class TaskView {
+    public void displayTask(TaskModel task) {
+        String status = task.isCompleted() ? "[✓]" : "[ ]";
+        System.out.println(status + " " + task.getTitle());
+    }
+
+    public void showError(String message) {
+        System.out.println("ERROR: " + message);
+    }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+// --- Controller ---
+class TaskController {
+    private final TaskModel model;
+    private final TaskView view;
+
+    public TaskController(TaskModel model, TaskView view) {
+        this.model = model;
+        this.view = view;
+    }
+
+    public void markComplete() {
+        model.setCompleted(true);
+        view.displayTask(model);
+    }
+
+    public void render() {
+        view.displayTask(model);
+    }
 }
-```
 
-## Common pitfalls
+public class Main {
+    public static void main(String[] args) {
+        TaskModel model = new TaskModel("Buy groceries");
+        TaskView view = new TaskView();
+        TaskController controller = new TaskController(model, view);
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+        controller.render();
+        controller.markComplete();
+    }
+}
+// @python
+class TaskModel:
+    def __init__(self, title: str):
+        self.title = title
+        self.completed = False
+    def toggle(self): self.completed = not self.completed
 
-## Production-grade considerations
+class TaskView:
+    def display(self, model: TaskModel):
+        status = "[✓]" if model.completed else "[ ]"
+        print(f"{status} {model.title}")
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+class TaskController:
+    def __init__(self, model: TaskModel, view: TaskView):
+        self.model = model; self.view = view
+    def render(self): self.view.display(self.model)
+    def toggle(self): self.model.toggle(); self.render()
 
-## Interview discussion prompts
+TaskController(TaskModel("Buy groceries"), TaskView()).toggle()
+// @c++
+#include <iostream>
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class TaskModel {
+    std::string title;
+    bool completed = false;
+public:
+    TaskModel(const std::string& t) : title(t) {}
+    std::string getTitle() const { return title; }
+    bool isCompleted() const { return completed; }
+    void toggle() { completed = !completed; }
+};
+
+int main() {
+    TaskModel model("Buy groceries");
+    std::cout << (model.isCompleted() ? "[✓]" : "[ ]") << model.getTitle() << "\n";
+    model.toggle();
+    return 0;
+}
+<!-- @endtabs -->
+
+## 3-Minute Revision Card
+
+- MVC = Model (data+rules) + View (presentation) + Controller (coordination)
+- Model is independent of View. Controller mediates between them.
+- In LLD interviews, you typically just define the Model + Service layer. MVC is implied.

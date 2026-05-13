@@ -1,67 +1,195 @@
 # Memento Pattern
 
-Category: Behavioral Design Pattern
+| | |
+|---|---|
+| **Study time** | 10 min |
+| **Interview weight** | Medium — for save/restore state (undo/checkpoint) |
+| **Appears in** | Text editor undo, Game save/checkpoint, Transaction snapshot, Config rollback |
 
-## Intent
+## What Problem It Solves
 
-Explain how Memento helps decouple responsibilities and improve maintainability in object-oriented systems.
+You need to save and restore an object's state without exposing its internal structure. Memento captures the state in an opaque snapshot, the originator creates/restores from mementos, and the caretaker manages the history.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+<!-- @tabs -->
+// @java
+import java.util.ArrayDeque;
+import java.util.Deque;
 
-## Core structure
+// --- Memento (opaque snapshot) ---
+class EditorMemento {
+    private final String content;
+    private final int cursorPosition;
 
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
+    EditorMemento(String content, int cursorPosition) {
+        this.content = content;
+        this.cursorPosition = cursorPosition;
+    }
 
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+    String getContent() { return content; }
+    int getCursorPosition() { return cursorPosition; }
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Originator ---
+class TextEditor {
+    private String content = "";
+    private int cursorPosition = 0;
+
+    public void write(String text) {
+        content += text;
+        cursorPosition = content.length();
+    }
+
+    public void deleteLast(int chars) {
+        if (content.length() >= chars) {
+            content = content.substring(0, content.length() - chars);
+            cursorPosition = content.length();
+        }
+    }
+
+    // Save state to memento
+    public EditorMemento save() {
+        return new EditorMemento(content, cursorPosition);
+    }
+
+    // Restore state from memento
+    public void restore(EditorMemento memento) {
+        this.content = memento.getContent();
+        this.cursorPosition = memento.getCursorPosition();
+    }
+
+    public String getContent() { return content; }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+// --- Caretaker ---
+class EditorHistory {
+    private final Deque<EditorMemento> history = new ArrayDeque<>();
+
+    public void push(EditorMemento memento) {
+        history.push(memento);
+    }
+
+    public EditorMemento pop() {
+        return history.isEmpty() ? null : history.pop();
+    }
 }
-```
 
-## Common pitfalls
+public class Main {
+    public static void main(String[] args) {
+        TextEditor editor = new TextEditor();
+        EditorHistory history = new EditorHistory();
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+        editor.write("Hello ");
+        history.push(editor.save());
 
-## Production-grade considerations
+        editor.write("World!");
+        history.push(editor.save());
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+        editor.write(" This is extra.");
+        System.out.println("Current: " + editor.getContent());
 
-## Interview discussion prompts
+        // Undo twice
+        EditorMemento restored = history.pop();
+        if (restored != null) editor.restore(restored);
+        System.out.println("Undo 1: " + editor.getContent());
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+        restored = history.pop();
+        if (restored != null) editor.restore(restored);
+        System.out.println("Undo 2: " + editor.getContent());
+    }
+}
+// @python
+from dataclasses import dataclass
+from typing import Optional
+
+@dataclass
+class EditorMemento:
+    content: str
+    cursor_position: int
+
+class TextEditor:
+    def __init__(self):
+        self.content = ""
+        self.cursor = 0
+
+    def write(self, text: str):
+        self.content += text
+        self.cursor = len(self.content)
+
+    def save(self) -> EditorMemento:
+        return EditorMemento(self.content, self.cursor)
+
+    def restore(self, memento: EditorMemento):
+        self.content = memento.content
+        self.cursor = memento.cursor_position
+
+    def __repr__(self): return self.content
+
+class EditorHistory:
+    def __init__(self):
+        self._stack = []
+
+    def push(self, m: EditorMemento): self._stack.append(m)
+    def pop(self) -> Optional[EditorMemento]:
+        return self._stack.pop() if self._stack else None
+
+if __name__ == "__main__":
+    editor = TextEditor()
+    history = EditorHistory()
+
+    editor.write("Hello ")
+    history.push(editor.save())
+    editor.write("World!")
+    history.push(editor.save())
+    editor.write(" Extra")
+
+    print(f"Current: {editor}")
+    editor.restore(history.pop())
+    print(f"Undo 1: {editor}")
+    editor.restore(history.pop())
+    print(f"Undo 2: {editor}")
+// @c++
+#include <iostream>
+#include <stack>
+
+class EditorMemento {
+    std::string content;
+    int cursor;
+public:
+    EditorMemento(const std::string& c, int pos) : content(c), cursor(pos) {}
+    std::string getContent() const { return content; }
+};
+
+class TextEditor {
+    std::string content;
+    int cursor = 0;
+public:
+    void write(const std::string& text) { content += text; cursor = content.size(); }
+    EditorMemento save() const { return EditorMemento(content, cursor); }
+    void restore(const EditorMemento& m) { content = m.getContent(); }
+    std::string getContent() const { return content; }
+};
+
+int main() {
+    TextEditor editor;
+    std::stack<EditorMemento> history;
+
+    editor.write("Hello ");
+    history.push(editor.save());
+    editor.write("World!");
+    history.push(editor.save());
+
+    std::cout << "Current: " << editor.getContent() << "\n";
+    editor.restore(history.top()); history.pop();
+    std::cout << "Undo: " << editor.getContent() << "\n";
+    return 0;
+}
+<!-- @endtabs -->
+
+## 3-Minute Revision Card
+
+- Memento = externalized snapshot of object state, enabling undo/restore
+- Originator creates/restores mementos. Caretaker manages history. Memento is opaque to caretaker.
+- Protects encapsulation: originator is the only one that reads/writes memento internals
+- LLD: text editor undo, game checkpoints, transaction rollback, config snapshots

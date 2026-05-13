@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
 import {
   getAllMachineCodingDesignPatterns,
@@ -43,11 +42,11 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
         <div className="stack-sm">
           <p className="eyebrow">Design Pattern</p>
           <h1>{item.title}</h1>
-          <p className="muted">Machine coding implementation and trade-off notes.</p>
+          <p className="muted">Production-ready implementation with code in Java, Python, and C++.</p>
         </div>
 
         <article className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+          <CodeTabsRenderer markdown={markdown} />
         </article>
       </section>
     </SiteShell>

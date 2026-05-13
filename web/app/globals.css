@@ -1788,6 +1788,46 @@ p {
   font-size: 0.9em;
 }
 
+/* ── Code tabs (language switcher) ──────────────────────── */
+
+.code-tabs-root {
+  margin: 1rem 0;
+}
+
+.code-tabs-bar {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+}
+
+.code-tab-btn {
+  padding: 0.4rem 1rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.code-tab-btn:hover {
+  color: var(--fg);
+}
+
+.code-tab-btn.active {
+  color: var(--accent-2);
+  border-bottom-color: var(--accent-2);
+}
+
+.code-block-panel {
+  margin-top: 0 !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
 @media (max-width: 700px) {
   .page-wrap {
     width: min(1100px, calc(100% - 1rem));

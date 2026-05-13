@@ -1,67 +1,108 @@
 # Null Object Pattern
 
-Category: Additional Design Pattern
+| | |
+|---|---|
+| **Study time** | 5 min |
+| **Interview weight** | Low — eliminates null checks with a default no-op implementation |
+| **Appears in** | Logger (null logger), Collections (empty iterator), Validation (pass-through validator), Configuration (default config) |
 
-## Intent
+## What Problem It Solves
 
-Explain how Nullobject helps decouple responsibilities and improve maintainability in object-oriented systems.
+Instead of returning `null` and forcing the caller to check `if (x != null)`, return a "null object" that implements the same interface with no-op behavior.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
-
-## Core structure
-
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+<!-- @tabs -->
+// @java
+// --- Interface ---
+interface Logger {
+    void log(String message);
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Real ---
+class ConsoleLogger implements Logger {
+    public void log(String message) {
+        System.out.println("  [LOG] " + message);
+    }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+// --- Null Object ---
+class NullLogger implements Logger {
+    public void log(String message) {
+        // No-op — silently discard
+    }
 }
-```
 
-## Common pitfalls
+// --- Client that never checks for null ---
+class ReportService {
+    private final Logger logger;
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+    public ReportService(Logger logger) {
+        this.logger = logger;
+    }
 
-## Production-grade considerations
+    public void generateReport() {
+        // Business logic...
+        logger.log("Report generated");
+    }
+}
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+public class Main {
+    public static void main(String[] args) {
+        // With logging
+        new ReportService(new ConsoleLogger()).generateReport();
 
-## Interview discussion prompts
+        // Without logging — pass NullLogger, no null checks needed
+        new ReportService(new NullLogger()).generateReport();
+    }
+}
+// @python
+from abc import ABC, abstractmethod
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class Logger(ABC):
+    @abstractmethod
+    def log(self, message: str): pass
+
+class ConsoleLogger(Logger):
+    def log(self, message: str): print(f"  [LOG] {message}")
+
+class NullLogger(Logger):
+    def log(self, message: str): pass
+
+class ReportService:
+    def __init__(self, logger: Logger):
+        self.logger = logger
+    def generate(self):
+        self.logger.log("Report generated")
+
+ReportService(ConsoleLogger()).generate()
+ReportService(NullLogger()).generate()
+// @c++
+#include <iostream>
+
+class Logger {
+public:
+    virtual void log(const std::string& msg) = 0;
+    virtual ~Logger() = default;
+};
+
+class ConsoleLogger : public Logger {
+    void log(const std::string& msg) override { std::cout << msg << "\n"; }
+};
+
+class NullLogger : public Logger {
+    void log(const std::string&) override {}
+};
+
+int main() {
+    ConsoleLogger().log("Report done");
+    NullLogger().log("Report done");  // no output, no crash
+    return 0;
+}
+<!-- @endtabs -->
+
+## 3-Minute Revision Card
+
+- Null Object = an implementation that does nothing, eliminating null checks
+- Implement the same interface with empty methods. Client uses it without `if (x != null)` guards.
+- Not the same as `Optional` — Null Object is a class, not a wrapper.

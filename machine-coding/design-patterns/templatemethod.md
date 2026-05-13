@@ -1,67 +1,155 @@
 # Template Method Pattern
 
-Category: Behavioral Design Pattern
+| | |
+|---|---|
+| **Study time** | 5 min |
+| **Interview weight** | Low-Medium — for defining algorithm skeleton with overridable steps |
+| **Appears in** | Build pipeline (compile → test → package → deploy), Data import (parse → validate → persist → notify), Game loop (initialize → update → render) |
 
-## Intent
+## What Problem It Solves
 
-Explain how Templatemethod helps decouple responsibilities and improve maintainability in object-oriented systems.
+You have an algorithm with a fixed sequence of steps, but some steps vary across implementations. Template Method puts the invariant skeleton in the base class and allows subclasses to override specific steps.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+<!-- @tabs -->
+// @java
+abstract class DataProcessor {
+    // Template method — defines the skeleton
+    public final void process(String data) {
+        System.out.println("\n=== Processing " + getProcessorName() + " ===");
+        String parsed = parse(data);
+        boolean valid = validate(parsed);
+        if (!valid) {
+            System.out.println("  Validation failed — aborting");
+            onError(data);
+            return;
+        }
+        save(parsed);
+        notifyComplete(parsed);
+    }
 
-## Core structure
+    // Steps subclasses must implement
+    protected abstract String getProcessorName();
+    protected abstract String parse(String data);
+    protected abstract boolean validate(String data);
+    protected abstract void save(String data);
 
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
+    // Hook — optional override
+    protected void onError(String data) {
+        System.out.println("  [Default] Logged error");
+    }
 
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+    // Hook — optional override
+    protected void notifyComplete(String data) {
+        System.out.println("  [Default] Notification sent");
+    }
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+class CsvProcessor extends DataProcessor {
+    protected String getProcessorName() { return "CSV"; }
+    protected String parse(String data) { return data.replace(",", " | "); }
+    protected boolean validate(String data) { return data != null && !data.isEmpty(); }
+    protected void save(String data) { System.out.println("  [CSV] Saved: " + data); }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+class JsonProcessor extends DataProcessor {
+    protected String getProcessorName() { return "JSON"; }
+    protected String parse(String data) { return "[Parsed JSON]: " + data; }
+    protected boolean validate(String data) { return data != null && data.startsWith("{"); }
+    protected void save(String data) { System.out.println("  [JSON] Stored: " + data); }
+    protected void notifyComplete(String data) { System.out.println("  [JSON] Published to event bus"); }
 }
-```
 
-## Common pitfalls
+public class Main {
+    public static void main(String[] args) {
+        DataProcessor csv = new CsvProcessor();
+        csv.process("a,b,c");
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+        DataProcessor json = new JsonProcessor();
+        json.process("{\"key\": \"value\"}");
+        json.process("invalid");  // Validation fails
+    }
+}
+// @python
+from abc import ABC, abstractmethod
 
-## Production-grade considerations
+class DataProcessor(ABC):
+    # Template method
+    def process(self, data: str):
+        print(f"\n=== Processing {self.get_processor_name()} ===")
+        parsed = self.parse(data)
+        if not self.validate(parsed):
+            print("  Validation failed")
+            self.on_error(data)
+            return
+        self.save(parsed)
+        self.notify_complete(parsed)
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+    @abstractmethod
+    def get_processor_name(self) -> str: pass
+    @abstractmethod
+    def parse(self, data: str) -> str: pass
+    @abstractmethod
+    def validate(self, data: str) -> bool: pass
+    @abstractmethod
+    def save(self, data: str): pass
 
-## Interview discussion prompts
+    def on_error(self, data: str): print("  Error logged")
+    def notify_complete(self, data: str): print("  Notification sent")
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class CsvProcessor(DataProcessor):
+    def get_processor_name(self): return "CSV"
+    def parse(self, data): return data.replace(",", " | ")
+    def validate(self, data): return bool(data)
+    def save(self, data): print(f"  Saved: {data}")
+
+if __name__ == "__main__":
+    CsvProcessor().process("a,b,c")
+// @c++
+#include <iostream>
+
+class DataProcessor {
+public:
+    void process(const std::string& data) {
+        auto parsed = parse(data);
+        if (!validate(parsed)) { onError(data); return; }
+        save(parsed);
+        notifyComplete(parsed);
+    }
+protected:
+    virtual std::string parse(const std::string& data) = 0;
+    virtual bool validate(const std::string& data) = 0;
+    virtual void save(const std::string& data) = 0;
+    virtual void onError(const std::string& data) { std::cout << "  Error\n"; }
+    virtual void notifyComplete(const std::string& data) { std::cout << "  Notified\n"; }
+};
+
+class CsvProcessor : public DataProcessor {
+    std::string parse(const std::string& data) override { return data + " (parsed)"; }
+    bool validate(const std::string& data) override { return !data.empty(); }
+    void save(const std::string& data) override { std::cout << "  Saved: " << data << "\n"; }
+};
+
+int main() {
+    CsvProcessor csv;
+    csv.process("a,b,c");
+    return 0;
+}
+<!-- @endtabs -->
+
+## Template Method vs Strategy
+
+| | Template Method | Strategy |
+|---|---|---|
+| **Scope** | Algorithm skeleton with fixed steps | Entire algorithm interchangeable |
+| **Control** | Base class controls the sequence | Context delegates entire algorithm |
+| **Variation** | Override specific steps | Replace entire algorithm |
+| **Inheritance** | Yes (subclass overrides) | No (composition) |
+
+## 3-Minute Revision Card
+
+- Template Method = fixed algorithm skeleton with overridable steps
+- Use when: steps are the same sequence but implementations differ
+- Hooks: optional overrides with default implementations (do nothing or base behavior)
+- Keep template method `final` to prevent subclasses from changing the skeleton

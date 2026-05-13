@@ -1,67 +1,128 @@
 # Flyweight Pattern
 
-Category: Structural Design Pattern
+| | |
+|---|---|
+| **Study time** | 5 min |
+| **Interview weight** | Low — optimization pattern for memory efficiency |
+| **Appears in** | Text editor (character glyph sharing), Game (particle/entity sharing), Cache pooling |
 
-## Intent
+## What Problem It Solves
 
-Explain how Flyweight helps decouple responsibilities and improve maintainability in object-oriented systems.
+When you have a large number of fine-grained objects that share common (intrinsic) state. Instead of each object storing the same data, share the intrinsic state across instances.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+<!-- @tabs -->
+// @java
+// --- Flyweight (shared intrinsic state) ---
+class CharacterGlyph {
+    private final char character;        // Intrinsic: shared across all instances of 'A'
+    private final String fontFamily;
+    private final int fontSize;
 
-## Core structure
+    public CharacterGlyph(char character, String fontFamily, int fontSize) {
+        this.character = character;
+        this.fontFamily = fontFamily;
+        this.fontSize = fontSize;
+    }
 
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+    public void render(int x, int y, String color) {  // Extrinsic state passed in
+        System.out.println("  Render '" + character + "' at (" + x + "," + y + ") font=" + fontFamily + "/" + fontSize + " color=" + color);
+    }
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Flyweight factory ---
+class GlyphFactory {
+    private final java.util.Map<String, CharacterGlyph> pool = new java.util.HashMap<>();
+
+    public CharacterGlyph getGlyph(char c, String fontFamily, int fontSize) {
+        String key = c + ":" + fontFamily + ":" + fontSize;
+        return pool.computeIfAbsent(key, k -> new CharacterGlyph(c, fontFamily, fontSize));
+    }
+
+    public int poolSize() { return pool.size(); }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+public class Main {
+    public static void main(String[] args) {
+        GlyphFactory factory = new GlyphFactory();
+
+        // Render "HELLO" — 5 characters, but 'L' appears twice (shared)
+        String text = "HELLO";
+        int x = 0;
+        for (char c : text.toCharArray()) {
+            CharacterGlyph glyph = factory.getGlyph(c, "Arial", 12);
+            glyph.render(x, 0, "black");
+            x += 10;
+        }
+
+        System.out.println("Pool size: " + factory.poolSize() + " (instead of " + text.length() + ")");
+    }
 }
-```
+// @python
+class CharacterGlyph:
+    def __init__(self, char: str, font: str, size: int):
+        self.char = char
+        self.font = font
+        self.size = size
 
-## Common pitfalls
+    def render(self, x: int, y: int, color: str):
+        print(f"  '{self.char}' at ({x},{y}) {self.font}/{self.size} {color}")
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+class GlyphFactory:
+    def __init__(self):
+        self._pool = {}
 
-## Production-grade considerations
+    def get_glyph(self, char: str, font: str, size: int):
+        key = f"{char}:{font}:{size}"
+        if key not in self._pool:
+            self._pool[key] = CharacterGlyph(char, font, size)
+        return self._pool[key]
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+    def pool_size(self): return len(self._pool)
 
-## Interview discussion prompts
+if __name__ == "__main__":
+    f = GlyphFactory()
+    text = "HELLO"
+    for i, c in enumerate(text):
+        f.get_glyph(c, "Arial", 12).render(i * 10, 0, "black")
+    print(f"Pool: {f.pool_size()} (was {len(text)})")
+// @c++
+#include <iostream>
+#include <unordered_map>
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class CharacterGlyph {
+    char character;
+    std::string font;
+    int size;
+public:
+    CharacterGlyph(char c, std::string f, int s) : character(c), font(f), size(s) {}
+    void render(int x, int y) {
+        std::cout << "  '" << character << "' at " << x << "," << y << "\n";
+    }
+};
+
+class GlyphFactory {
+    std::unordered_map<std::string, CharacterGlyph*> pool;
+public:
+    CharacterGlyph* getGlyph(char c, const std::string& f, int s) {
+        std::string key = std::string(1, c) + ":" + f + ":" + std::to_string(s);
+        if (!pool.count(key)) pool[key] = new CharacterGlyph(c, f, s);
+        return pool[key];
+    }
+};
+
+int main() {
+    GlyphFactory f;
+    auto g = f.getGlyph('A', "Arial", 12);
+    g->render(0, 0);
+    return 0;
+}
+<!-- @endtabs -->
+
+## 3-Minute Revision Card
+
+- Flyweight = share intrinsic state across many objects to reduce memory
+- Intrinsic = shared, immutable (character, font, size). Extrinsic = passed at call-time (position, color).
+- Factory manages the pool of shared flyweights
+- Not common in LLD interviews, but worth knowing for memory optimization contexts

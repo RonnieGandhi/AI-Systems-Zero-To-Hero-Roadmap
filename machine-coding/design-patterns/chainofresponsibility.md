@@ -1,67 +1,161 @@
 # Chain of Responsibility Pattern
 
-Category: Behavioral Design Pattern
+| | |
+|---|---|
+| **Study time** | 10 min |
+| **Interview weight** | Medium — for pipelines where each handler decides to process or pass |
+| **Appears in** | Logger (log levels), Validator chain, Middleware pipeline, Authentication filters, Approval workflows, Content moderation |
 
-## Intent
+## What Problem It Solves
 
-Explain how Chainofresponsibility helps decouple responsibilities and improve maintainability in object-oriented systems.
+You have a sequence of processing steps. Each step handles the request or passes it to the next handler. The client doesn't know which handler eventually processes it — it just sends the request into the chain.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
+<!-- @tabs -->
+// @java
+// --- Handler ---
+abstract class LogHandler {
+    protected LogHandler next;
 
-## Core structure
+    public LogHandler setNext(LogHandler next) {
+        this.next = next;
+        return next;
+    }
 
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+    public abstract void handle(String message, int level);
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Concrete handlers ---
+class DebugLogHandler extends LogHandler {
+    public void handle(String message, int level) {
+        if (level <= 10) {
+            System.out.println("  [DEBUG] " + message);
+        } else if (next != null) {
+            next.handle(message, level);
+        }
+    }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+class InfoLogHandler extends LogHandler {
+    public void handle(String message, int level) {
+        if (level <= 20) {
+            System.out.println("  [INFO] " + message);
+        } else if (next != null) {
+            next.handle(message, level);
+        }
+    }
 }
-```
 
-## Common pitfalls
+class ErrorLogHandler extends LogHandler {
+    public void handle(String message, int level) {
+        if (level <= 30) {
+            System.out.println("  [ERROR] " + message + " ⚠");
+        } else if (next != null) {
+            next.handle(message, level);
+        }
+    }
+}
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+// --- Client builds the chain ---
+public class Main {
+    public static void main(String[] args) {
+        LogHandler chain = new DebugLogHandler();
+        chain.setNext(new InfoLogHandler())
+             .setNext(new ErrorLogHandler());
 
-## Production-grade considerations
+        // Client just calls handle on the head of chain
+        chain.handle("Starting system", 10);    // DEBUG
+        chain.handle("User logged in", 20);      // INFO
+        chain.handle("Payment failed!", 30);      // ERROR
+    }
+}
+// @python
+from abc import ABC, abstractmethod
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+class LogHandler(ABC):
+    def __init__(self):
+        self._next = None
 
-## Interview discussion prompts
+    def set_next(self, handler: 'LogHandler') -> 'LogHandler':
+        self._next = handler
+        return handler
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+    @abstractmethod
+    def handle(self, message: str, level: int): pass
+
+class DebugLogHandler(LogHandler):
+    def handle(self, message: str, level: int):
+        if level <= 10: print(f"  [DEBUG] {message}")
+        elif self._next: self._next.handle(message, level)
+
+class InfoLogHandler(LogHandler):
+    def handle(self, message: str, level: int):
+        if level <= 20: print(f"  [INFO] {message}")
+        elif self._next: self._next.handle(message, level)
+
+class ErrorLogHandler(LogHandler):
+    def handle(self, message: str, level: int):
+        if level <= 30: print(f"  [ERROR] {message} ⚠")
+        elif self._next: self._next.handle(message, level)
+
+if __name__ == "__main__":
+    chain = DebugLogHandler()
+    chain.set_next(InfoLogHandler()).set_next(ErrorLogHandler())
+    chain.handle("Starting", 10)
+    chain.handle("User login", 20)
+    chain.handle("Payment failed!", 30)
+// @c++
+#include <iostream>
+#include <memory>
+
+class LogHandler {
+protected:
+    std::unique_ptr<LogHandler> next;
+public:
+    void setNext(std::unique_ptr<LogHandler> n) { next = std::move(n); }
+    virtual void handle(const std::string& msg, int level) {
+        if (next) next->handle(msg, level);
+    }
+    virtual ~LogHandler() = default;
+};
+
+class DebugHandler : public LogHandler {
+    void handle(const std::string& msg, int level) override {
+        if (level <= 10) std::cout << "  [DEBUG] " << msg << "\n";
+        else LogHandler::handle(msg, level);
+    }
+};
+
+class ErrorHandler : public LogHandler {
+    void handle(const std::string& msg, int level) override {
+        if (level <= 30) std::cout << "  [ERROR] " << msg << "\n";
+        else LogHandler::handle(msg, level);
+    }
+};
+
+int main() {
+    auto chain = std::make_unique<DebugHandler>();
+    chain->setNext(std::make_unique<ErrorHandler>());
+    chain->handle("Debug msg", 10);
+    chain->handle("Error msg", 30);
+    return 0;
+}
+<!-- @endtabs -->
+
+## Where Chain of Responsibility Appears in LLD Problems
+
+| Problem | Chain | Handlers |
+|---|---|---|
+| **Logger** (#15) | LogHandler chain | DEBUG → INFO → ERROR |
+| **Notification** (#18) | PriorityChannel chain | High → Medium → Low priority handlers |
+| **Fraud Detection** (#49) | Rule chain | Amount check → Location check → Velocity check → Block |
+| **Validation** (many) | Validator chain | NotNull → Format → Uniqueness → Business rules |
+| **Moderation** (#80) | Content check chain | Text filter → Image scan → Human review |
+
+## 3-Minute Revision Card
+
+- Chain of Responsibility = each handler decides: process or pass to next?
+- Build chain by linking handlers: `handler1.setNext(handler2).setNext(handler3)`
+- Client sends request to HEAD of chain — doesn't know which handler processes it
+- Use for: logging levels, validation pipelines, middleware, approval workflows

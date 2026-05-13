@@ -1,67 +1,165 @@
 # Bridge Pattern
 
-Category: Structural Design Pattern
+| | |
+|---|---|
+| **Study time** | 10 min |
+| **Interview weight** | Low — for decoupling abstraction from implementation; rarely standalone in LLD |
+| **Appears in** | Device remotes, cross-platform rendering, message delivery (abstract msg type + concrete platform), payment abstraction |
 
-## Intent
+## What Problem It Solves
 
-Explain how Bridge helps decouple responsibilities and improve maintainability in object-oriented systems.
+When you have TWO orthogonal dimensions of variation. Example: different `Remote` types (Basic, Advanced) and different `Device` types (TV, Radio, Projector). Without Bridge, you'd create classes like `BasicTVRemote`, `AdvancedTVRemote`, `BasicRadioRemote`, `AdvancedRadioRemote` — combinatorial explosion. Bridge separates abstraction (remote) from implementation (device).
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
-
-## Core structure
-
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+<!-- @tabs -->
+// @java
+// --- Implementation interface ---
+interface Device {
+    void powerOn();
+    void powerOff();
+    void setVolume(int percent);
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Concrete implementations ---
+class TV implements Device {
+    public void powerOn() { System.out.println("  [TV] Powered on"); }
+    public void powerOff() { System.out.println("  [TV] Powered off"); }
+    public void setVolume(int percent) { System.out.println("  [TV] Volume set to " + percent); }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+class Radio implements Device {
+    public void powerOn() { System.out.println("  [Radio] Powered on"); }
+    public void powerOff() { System.out.println("  [Radio] Powered off"); }
+    public void setVolume(int percent) { System.out.println("  [Radio] Volume set to " + percent); }
 }
-```
 
-## Common pitfalls
+// --- Abstraction (uses Device via bridge) ---
+abstract class Remote {
+    protected Device device;
+    public Remote(Device device) { this.device = device; }
+    abstract void togglePower();
+    abstract void volumeUp();
+    abstract void volumeDown();
+}
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+class BasicRemote extends Remote {
+    private boolean isOn = false;
+    private int volume = 50;
 
-## Production-grade considerations
+    public BasicRemote(Device device) { super(device); }
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+    void togglePower() {
+        if (isOn) { device.powerOff(); isOn = false; }
+        else { device.powerOn(); isOn = true; }
+    }
 
-## Interview discussion prompts
+    void volumeUp() { device.setVolume(++volume); }
+    void volumeDown() { device.setVolume(--volume); }
+}
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class AdvancedRemote extends Remote {
+    private boolean isOn = false;
+    private int volume = 50;
+
+    public AdvancedRemote(Device device) { super(device); }
+
+    void togglePower() { isOn = !isOn; System.out.println(isOn ? "  [Remote] On" : "  [Remote] Off"); }
+    void volumeUp() { device.setVolume(++volume); }
+    void volumeDown() { device.setVolume(--volume); }
+    void mute() { device.setVolume(0); volume = 0; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        // Abstraction (Remote) decoupled from Implementation (Device)
+        Remote basicTV = new BasicRemote(new TV());
+        Remote advancedRadio = new AdvancedRemote(new Radio());
+
+        basicTV.togglePower();     // TV powered on
+        basicTV.volumeUp();        // TV volume 51
+
+        advancedRadio.togglePower();
+        advancedRadio.volumeUp();  // Radio volume 51
+    }
+}
+// @python
+from abc import ABC, abstractmethod
+
+class Device(ABC):
+    @abstractmethod
+    def power_on(self): pass
+    @abstractmethod
+    def power_off(self): pass
+
+class TV(Device):
+    def power_on(self): print("  [TV] On")
+    def power_off(self): print("  [TV] Off")
+
+class Radio(Device):
+    def power_on(self): print("  [Radio] On")
+    def power_off(self): print("  [Radio] Off")
+
+class Remote(ABC):
+    def __init__(self, device: Device): self.device = device
+    @abstractmethod
+    def toggle_power(self): pass
+
+class BasicRemote(Remote):
+    def __init__(self, device: Device):
+        super().__init__(device)
+        self.is_on = False
+    def toggle_power(self):
+        if self.is_on: self.device.power_off()
+        else: self.device.power_on()
+        self.is_on = not self.is_on
+
+if __name__ == "__main__":
+    BasicRemote(TV()).toggle_power()
+    BasicRemote(Radio()).toggle_power()
+// @c++
+#include <iostream>
+
+class Device {
+public:
+    virtual void powerOn() = 0;
+    virtual ~Device() = default;
+};
+
+class TV : public Device { public: void powerOn() override { std::cout << "  TV On\n"; } };
+class Radio : public Device { public: void powerOn() override { std::cout << "  Radio On\n"; } };
+
+class Remote {
+protected:
+    Device* device;
+public:
+    Remote(Device* d) : device(d) {}
+    virtual void power() { device->powerOn(); }
+    virtual ~Remote() = default;
+};
+
+int main() {
+    TV tv;
+    Radio radio;
+    Remote tvRemote(&tv);
+    Remote radioRemote(&radio);
+    tvRemote.power();
+    radioRemote.power();
+    return 0;
+}
+<!-- @endtabs -->
+
+## Bridge vs Adapter
+
+| | Bridge | Adapter |
+|---|---|---|
+| **Purpose** | Decouple abstraction from implementation | Make incompatible interfaces work together |
+| **When** | Designed upfront to allow variation on both sides | Used to integrate existing/legacy code |
+| **Structure** | Abstraction HAS-A implementation | Client expects Target, Adapter wraps Adaptee |
+
+## 3-Minute Revision Card
+
+- Bridge = decouple abstraction from implementation so both can vary independently
+- When you have 2+ dimensions of variation (remote types × device types)
+- Prevents class explosion: N remotes × M devices = N+M classes instead of N×M
+- Not commonly standalone in LLD, but appears combined with other patterns

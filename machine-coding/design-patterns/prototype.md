@@ -1,67 +1,177 @@
 # Prototype Pattern
 
-Category: Creational Design Pattern
+| | |
+|---|---|
+| **Study time** | 10 min |
+| **Interview weight** | Low-Medium — useful when object creation is expensive |
+| **Appears in** | Cache (clone cached objects), Document editor (duplicate shapes), Game dev (spawn enemies), Config templates |
 
-## Intent
+## What Problem It Solves
 
-Explain how Prototype helps decouple responsibilities and improve maintainability in object-oriented systems.
+Creating a copy of an object is expensive (DB query, network call) or complex (deep graph of nested objects). Instead of re-creating from scratch, clone an existing instance and modify what's different.
 
-## When to use
+## The Pattern
 
-- You see repeated conditional logic for behavior selection.
-- You need easier extension without editing core client flow.
-- You want better testability through abstraction boundaries.
-
-## Core structure
-
-- Context/client: orchestrates business flow.
-- Abstractions/interfaces: stable contracts.
-- Concrete implementations: interchangeable behavior units.
-- Optional coordinator/factory: resolves implementations.
-
-## Typical interview walkthrough
-
-1. Start with the naive implementation and identify pain points.
-2. Introduce abstraction boundaries.
-3. Move volatile behavior behind the pattern.
-4. Show how a new variant is added with minimal client changes.
-5. Discuss trade-offs in complexity vs extensibility.
-
-## Minimal pseudocode sketch
-
-```java
-interface Contract { void execute(); }
-
-class VariantA implements Contract {
-    public void execute() { /* behavior A */ }
+<!-- @tabs -->
+// @java
+// --- Prototype interface ---
+interface ClonableDocument<T> {
+    T clone();
 }
 
-class VariantB implements Contract {
-    public void execute() { /* behavior B */ }
+// --- Concrete prototype ---
+class ReportDocument implements ClonableDocument<ReportDocument> {
+    private final String title;
+    private final String author;
+    private final java.util.List<String> sections;
+    private final java.util.Map<String, Object> metadata;
+
+    public ReportDocument(String title, String author) {
+        this.title = title;
+        this.author = author;
+        this.sections = new java.util.ArrayList<>();
+        this.metadata = new java.util.HashMap<>();
+        // Simulated expensive load
+        loadFromDatabase();
+    }
+
+    private void loadFromDatabase() {
+        System.out.println("  [DB] Loading report template...");
+        sections.add("Executive Summary");
+        sections.add("Findings");
+        sections.add("Recommendations");
+        metadata.put("template", "annual");
+        metadata.put("version", "v2");
+    }
+
+    // Private copy constructor — the actual prototype mechanism
+    private ReportDocument(ReportDocument source) {
+        this.title = source.title;
+        this.author = source.author;
+        this.sections = new java.util.ArrayList<>(source.sections);  // Deep copy
+        this.metadata = new java.util.HashMap<>(source.metadata);
+    }
+
+    public ReportDocument clone() {
+        System.out.println("  [Clone] Creating copy (no DB load)");
+        return new ReportDocument(this);
+    }
+
+    public void setTitle(String title) { this.title = title; }
+
+    @Override
+    public String toString() {
+        return "Report{title='" + title + "', author='" + author +
+               "', sections=" + sections + "}";
+    }
 }
 
-class Client {
-    private final Contract dependency;
-    Client(Contract dependency) { this.dependency = dependency; }
-    void run() { dependency.execute(); }
+public class Main {
+    public static void main(String[] args) {
+        // Expensive creation — happens once
+        ReportDocument template = new ReportDocument("Annual Report", "Default");
+
+        // Cheap clones — customize each
+        ReportDocument report1 = template.clone();
+        report1.setTitle("2024 Annual Report");
+
+        ReportDocument report2 = template.clone();
+        report2.setTitle("2025 Annual Report");
+
+        System.out.println(report1);
+        System.out.println(report2);
+    }
 }
-```
+// @python
+import copy
 
-## Common pitfalls
+class ReportDocument:
+    def __init__(self, title: str, author: str):
+        self.title = title
+        self.author = author
+        self.sections = []
+        self.metadata = {}
+        self._load_from_db()
 
-- Over-engineering for very small, stable code paths.
-- Leaking concrete-type checks back into client code.
-- Missing tests for extension scenarios.
+    def _load_from_db(self):
+        print("  [DB] Loading report template...")
+        self.sections = ["Executive Summary", "Findings", "Recommendations"]
+        self.metadata = {"template": "annual", "version": "v2"}
 
-## Production-grade considerations
+    def clone(self):
+        print("  [Clone] Creating copy (no DB load)")
+        return copy.deepcopy(self)
 
-- Add validation around configuration-driven wiring.
-- Add metrics/logging at abstraction boundaries.
-- Keep interfaces focused and cohesive.
-- Add contract tests for all implementations.
+    def __repr__(self):
+        return f"Report(title={self.title})"
 
-## Interview discussion prompts
+if __name__ == "__main__":
+    template = ReportDocument("Annual Report", "Default")
+    r1 = template.clone()
+    r1.title = "2024 Annual Report"
+    r2 = template.clone()
+    r2.title = "2025 Annual Report"
+    print(r1, r2)
+// @c++
+#include <iostream>
+#include <string>
+#include <vector>
+#include <memory>
 
-1. What trade-off does this pattern make compared to a simple switch?
-2. How do you keep this pattern from becoming too abstract?
-3. Where would dependency injection fit into this design?
+class ReportDocument {
+    std::string title, author;
+    std::vector<std::string> sections;
+public:
+    ReportDocument(const std::string& title, const std::string& author)
+        : title(title), author(author) {
+        std::cout << "  [DB] Loading...\n";
+        sections = {"Summary", "Findings", "Recommendations"};
+    }
+
+    // Copy constructor (the clone)
+    ReportDocument(const ReportDocument& other)
+        : title(other.title), author(other.author), sections(other.sections) {
+        std::cout << "  [Clone] Copying (no DB)\n";
+    }
+
+    std::unique_ptr<ReportDocument> clone() const {
+        return std::make_unique<ReportDocument>(*this);
+    }
+
+    void setTitle(const std::string& t) { title = t; }
+
+    friend std::ostream& operator<<(std::ostream& os, const ReportDocument& d) {
+        return os << "Report(title=" << d.title << ")";
+    }
+};
+
+int main() {
+    ReportDocument template("Annual Report", "Default");
+    auto r1 = template.clone(); r1->setTitle("2024 Annual");
+    auto r2 = template.clone(); r2->setTitle("2025 Annual");
+    std::cout << *r1 << "\n" << *r2 << "\n";
+    return 0;
+}
+<!-- @endtabs -->
+
+## Shallow vs Deep Copy
+
+| | Shallow | Deep |
+|---|---|---|
+| **Copies** | References only | Creates new independent objects |
+| **Risk** | Mutations affect both original and clone | Safe — independent |
+| **Performance** | Fast | Slower for deep graphs |
+| **Use when** | Immutable children, or read-only shared state | Full isolation needed |
+
+## Where Prototype Appears in LLD
+
+- **Cache** (#31): Clone a cached response instead of re-fetching
+- **Document Editor** (not in problems, but common): Duplicate shapes/objects
+- **Config** (#15): Clone default config, modify specific values
+
+## 3-Minute Revision Card
+
+- Prototype = clone instead of create from scratch
+- Use when: creation is expensive (DB/network) or object structure is complex
+- Shallow copy for immutable children, deep copy for mutable state
+- Java: Cloneable + copy constructor (safer than `Object.clone()`). Python: `copy.deepcopy`. C++: copy constructor.

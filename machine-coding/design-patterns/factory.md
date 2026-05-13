@@ -1,101 +1,228 @@
 # Factory Pattern
 
-Category: Creational Design Pattern
+| | |
+|---|---|
+| **Study time** | 15 min |
+| **Interview weight** | Very High — the single most frequently used pattern in LLD |
+| **Appears in** | Parking Lot (create vehicle/spot), Vending Machine (create product), Chess (create piece), Elevator (create command), Logger (create handler), Cache (create eviction policy) |
 
-Source reference:
-- LLD-Prep-main/src/main/java/com/conceptcoding/creationalpatterns/factory
+## What Problem It Solves
 
-## Why this pattern matters
+Object creation logic scattered across client code means every new type requires editing multiple call sites. Factory centralizes creation, giving you one place to change when types change.
 
-Factory is about separating object creation from object usage.
+## Why It Matters in Interviews
 
-Without Factory:
-- client code directly calls constructors,
-- creation logic gets duplicated,
-- adding a new type causes edits in many places.
+Every LLD problem has a "create these objects" step. The naive approach uses `new` with conditionals scattered everywhere. The factory approach puts creation in one place. Interviewers notice the difference. When they ask "add a new vehicle type," you say: "One new class + one new line in the factory."
 
-With Factory:
-- client asks for an abstraction,
-- one place decides which concrete class to create,
-- behavior can grow with less client churn.
+## Naive (Without Factory) — DON'T
 
-## Problem statement
+```java
+if (type.equals("CAR")) spot = new CarSpot();
+else if (type.equals("BIKE")) spot = new BikeSpot();
+else if (type.equals("TRUCK")) spot = new TruckSpot();
+```
 
-We need a system that can work with multiple shapes (Circle, Rectangle, Square).
-The client should call `draw()` and `computeArea()` without caring about concrete construction details.
+Every `if-else` chain repeated wherever spots are needed.
 
-## Two variants implemented in this repo
+## With Factory — DO
 
-### 1) Simple Factory
+<!-- @tabs -->
+// @java
+// --- Products ---
+interface ParkingSpot {
+    String getId();
+    double getHourlyRate();
+}
 
-File walkthrough:
-- Shape contract: `.../factory/Shape.java`
-- Concrete implementations: `Circle.java`, `Rectangle.java`, `Square.java`
-- Type enum: `ShapeType.java`
-- Factory class: `.../factory/simplefactory/ShapeFactory.java`
+class CarSpot implements ParkingSpot {
+    private final String id;
+    public CarSpot(String id) { this.id = id; }
+    public String getId() { return id; }
+    public double getHourlyRate() { return 20.0; }
+}
 
-How it works:
-1. Client provides `ShapeType`.
-2. `ShapeFactory.createShape(shapeType)` runs a switch.
-3. It returns the matching concrete instance.
+class BikeSpot implements ParkingSpot {
+    private final String id;
+    public BikeSpot(String id) { this.id = id; }
+    public String getId() { return id; }
+    public double getHourlyRate() { return 10.0; }
+}
 
-Pros:
-- very easy to read,
-- centralized creation.
+class TruckSpot implements ParkingSpot {
+    private final String id;
+    public TruckSpot(String id) { this.id = id; }
+    public String getId() { return id; }
+    public double getHourlyRate() { return 40.0; }
+}
 
-Trade-off:
-- the switch grows over time and can violate Open/Closed when adding many new families.
+// --- Factory (centralized creation) ---
+enum SpotType { CAR, BIKE, TRUCK }
 
-### 2) Factory Method
+class ParkingSpotFactory {
+    public static ParkingSpot createSpot(SpotType type, String id) {
+        return switch (type) {
+            case CAR -> new CarSpot(id);
+            case BIKE -> new BikeSpot(id);
+            case TRUCK -> new TruckSpot(id);
+        };
+    }
+}
 
-File walkthrough:
-- Abstract creator: `.../factory/factorymethod/ShapeFactory.java`
-- Concrete creators: `CircleCreator.java`, `RectangleCreator.java`, `SquareCreator.java`
-- Client demo: `FactoryMethodDemo.java`
+// --- Client code ---
+public class Main {
+    public static void main(String[] args) {
+        ParkingSpot carSpot = ParkingSpotFactory.createSpot(SpotType.CAR, "A1");
+        ParkingSpot bikeSpot = ParkingSpotFactory.createSpot(SpotType.BIKE, "B2");
 
-How it works:
-1. Client decides the high-level type.
-2. It picks a specific creator class.
-3. Creator returns `Shape` via `createShape()`.
+        System.out.println("Car spot: " + carSpot.getId() + " Rate: " + carSpot.getHourlyRate());
+        System.out.println("Bike spot: " + bikeSpot.getId() + " Rate: " + bikeSpot.getHourlyRate());
+    }
+}
+// @python
+from abc import ABC, abstractmethod
+from enum import Enum
 
-What this improves:
-- creation responsibility moves to creator subclasses,
-- easier to extend per-product creation behavior.
+# --- Products ---
+class ParkingSpot(ABC):
+    @abstractmethod
+    def get_id(self) -> str: pass
+    @abstractmethod
+    def get_hourly_rate(self) -> float: pass
 
-## End-to-end call flow in current code
+class CarSpot(ParkingSpot):
+    def __init__(self, spot_id: str): self._id = spot_id
+    def get_id(self) -> str: return self._id
+    def get_hourly_rate(self) -> float: return 20.0
 
-Using `FactoryMethodDemo.java`:
-1. select enum value (`ShapeType.SQUARE` etc.),
-2. call helper `getShapeInstance(shapeType)`,
-3. helper picks creator implementation,
-4. creator returns concrete shape,
-5. client invokes `draw()` and `computeArea()` via `Shape` interface.
+class BikeSpot(ParkingSpot):
+    def __init__(self, spot_id: str): self._id = spot_id
+    def get_id(self) -> str: return self._id
+    def get_hourly_rate(self) -> float: return 10.0
 
-This is the key interview point: client depends on `Shape`, not on `new Square()`.
+class TruckSpot(ParkingSpot):
+    def __init__(self, spot_id: str): self._id = spot_id
+    def get_id(self) -> str: return self._id
+    def get_hourly_rate(self) -> float: return 40.0
 
-## Design principles demonstrated
+# --- Factory ---
+class SpotType(Enum):
+    CAR = "CAR"; BIKE = "BIKE"; TRUCK = "TRUCK"
 
-- Program to interface: `Shape`
-- Single responsibility: construction logic isolated
-- Open/Closed (partially): adding new product is localized to creators/factory routing
+class ParkingSpotFactory:
+    _registry = {
+        SpotType.CAR: lambda id: CarSpot(id),
+        SpotType.BIKE: lambda id: BikeSpot(id),
+        SpotType.TRUCK: lambda id: TruckSpot(id),
+    }
 
-## Interview discussion points
+    @classmethod
+    def create_spot(cls, spot_type: SpotType, spot_id: str) -> ParkingSpot:
+        creator = cls._registry.get(spot_type)
+        if not creator: raise ValueError(f"Unknown type: {spot_type}")
+        return creator(spot_id)
 
-1. When to choose Simple Factory vs Factory Method?
-2. How does this compare with Abstract Factory?
-3. What changes if shape construction needs dependency injection?
-4. Where should input validation and error mapping live in production code?
+if __name__ == "__main__":
+    car = ParkingSpotFactory.create_spot(SpotType.CAR, "A1")
+    bike = ParkingSpotFactory.create_spot(SpotType.BIKE, "B2")
+    print(f"Car spot: {car.get_id()} Rate: {car.get_hourly_rate()}")
+    print(f"Bike spot: {bike.get_id()} Rate: {bike.get_hourly_rate()}")
+// @c++
+#include <iostream>
+#include <memory>
+#include <unordered_map>
+#include <functional>
 
-## Practical improvements for production
+// --- Products ---
+class ParkingSpot {
+public:
+    virtual std::string getId() const = 0;
+    virtual double getHourlyRate() const = 0;
+    virtual ~ParkingSpot() = default;
+};
 
-- Replace null returns with explicit exceptions or Result types.
-- Avoid giant switch in clients by introducing a creator registry map.
-- Add unit tests for unknown enum handling.
-- Add benchmark if object creation is on a hot path.
+class CarSpot : public ParkingSpot {
+    std::string id;
+public:
+    CarSpot(std::string id) : id(id) {}
+    std::string getId() const override { return id; }
+    double getHourlyRate() const override { return 20.0; }
+};
 
-## Quick recap
+class BikeSpot : public ParkingSpot {
+    std::string id;
+public:
+    BikeSpot(std::string id) : id(id) {}
+    std::string getId() const override { return id; }
+    double getHourlyRate() const override { return 10.0; }
+};
 
-This implementation is a clean baseline for interviews:
-- Simple Factory shows central creation,
-- Factory Method shows subtype-driven creation,
-- both preserve a stable client-facing interface.
+// --- Factory with registry ---
+class ParkingSpotFactory {
+    using Creator = std::function<std::unique_ptr<ParkingSpot>(const std::string&)>;
+    static std::unordered_map<std::string, Creator>& registry() {
+        static std::unordered_map<std::string, Creator> reg;
+        return reg;
+    }
+public:
+    static void registerType(const std::string& type, Creator creator) {
+        registry()[type] = creator;
+    }
+
+    static std::unique_ptr<ParkingSpot> create(const std::string& type, const std::string& id) {
+        auto it = registry().find(type);
+        if (it == registry().end()) throw std::invalid_argument("Unknown type");
+        return it->second(id);
+    }
+
+    // Register built-in types (could be done in a static init block)
+    static void init() {
+        registerType("CAR", [](const std::string& id) { return std::make_unique<CarSpot>(id); });
+        registerType("BIKE", [](const std::string& id) { return std::make_unique<BikeSpot>(id); });
+    }
+};
+
+int main() {
+    ParkingSpotFactory::init();
+    auto car = ParkingSpotFactory::create("CAR", "A1");
+    auto bike = ParkingSpotFactory::create("BIKE", "B2");
+    std::cout << "Car: " << car->getId() << " Rate: " << car->getHourlyRate() << "\n";
+    std::cout << "Bike: " << bike->getId() << " Rate: " << bike->getHourlyRate() << "\n";
+    return 0;
+}
+<!-- @endtabs -->
+
+## Simple Factory vs Factory Method
+
+| | Simple Factory | Factory Method |
+|---|---|---|
+| **Structure** | One factory class with a switch/registry | Abstract creator with subclass per product |
+| **When to use** | Few product types, stable creation | Creation varies per product type |
+| **Extension** | Add to the switch/registry | Add a new Creator subclass |
+| **Interview fit** | 90% of LLD problems | Use when different types need different setup |
+
+## Where Factory Appears in LLD Problems
+
+| Problem | Product | Factory |
+|---|---|---|
+| **Parking Lot** (#1) | ParkingSpot | `ParkingSpotFactory.createSpot(type, id)` |
+| **Chess** (#9) | ChessPiece | `ChessPieceFactory.createPiece(type, color)` |
+| **Vending Machine** (#7) | Product / Payment | `ProductFactory`, `PaymentHandlerFactory` |
+| **Elevator** (#3) | Command | `CommandFactory.create(type, params)` |
+| **Splitwise** (#5) | Split Strategy | `SplitStrategyFactory.create(type, amounts)` |
+| **Notification** (#18) | Channel | `NotificationChannelFactory.create(channelType)` |
+
+## Common Interview Traps
+
+| Trap | Why | Fix |
+|---|---|---|
+| Factory returns `null` on unknown type | Client forgets null check → NPE | Throw explicit exception or return Optional |
+| Factory depends on concrete types | Violates DIP — factory knows all types | Registry-based factory avoids switch |
+| Factory does too much | Mixes validation, creation, and caching | Factory should only create. Keep it thin. |
+
+## 3-Minute Revision Card
+
+- Factory = centralize object creation. One place to change when types change.
+- Simple Factory: one method with switch/registry. Factory Method: subclass per creator.
+- Use registry map to avoid switch violations of OCP
+- Factory returns interface, client never sees concrete class
+- Interview signal: "Adding new vehicle = one new class + one line in factory registry"

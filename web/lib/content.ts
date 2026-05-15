@@ -3,6 +3,7 @@ import path from "node:path";
 import { cache } from "react";
 import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
+import { PROBLEM_MAPPING } from "./problem-mapping";
 
 const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "system-design", "Core");
 const ROOT_README_PATH = path.resolve(process.cwd(), "..", "system-design", "Readme.md");
@@ -17,21 +18,21 @@ export type CoreConcept = {
 };
 
 const CATEGORY_LABELS: Record<CategoryKey, string> = {
-  "web-services": "Web services",
+  "web-services": "Web Services",
   infrastructure: "Infrastructure",
   storage: "Storage",
   search: "Search",
   messaging: "Messaging",
   social: "Social",
-  "realtime-systems": "Realtime systems",
-  "media-streaming": "Media / streaming",
-  "commerce-marketplace": "Commerce / marketplace",
-  "fintech-payments": "Fintech / payments",
-  "geo-location": "Geo / location",
-  "data-analytics": "Data / analytics",
-  "machine-learning": "Machine learning",
-  "observability-devops": "Observability / devops",
-  "security-trust": "Security / trust",
+  "realtime-systems": "Realtime Systems",
+  "media-streaming": "Media Streaming",
+  "commerce-marketplace": "Commerce Marketplace",
+  "fintech-payments": "Fintech Payments",
+  "geo-location": "Geo Location",
+  "data-analytics": "Data Analytics",
+  "machine-learning": "Machine Learning",
+  "observability-devops": "Observability DevOps",
+  "security-trust": "Security Trust",
 };
 
 const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
@@ -163,6 +164,14 @@ const RAW_CATEGORY_TO_CANONICAL: Record<string, CategoryKey> = {
   "machine learning": "machine-learning",
   "observability / devops": "observability-devops",
   "security / trust": "security-trust",
+
+  "media streaming": "media-streaming",
+  "geo location": "geo-location",
+  "commerce marketplace": "commerce-marketplace",
+  "fintech payments": "fintech-payments",
+  "observability devops": "observability-devops",
+  "security trust": "security-trust",
+  "data analytics": "data-analytics",
 
   "ad tech": "data-analytics",
   analytics: "data-analytics",
@@ -562,29 +571,30 @@ function extractReadmeMetadataFromReadme(): {
       continue;
     }
 
-    const fileName = match[1].trim();
+    const rawFileName = match[1].trim();
+    const slug = rawFileName.replace(".md", "").toLowerCase().replace(/_/g, "-");
     const rawCategory = match[2].trim();
     const rawComplexity = match[3].trim();
     const complexity = rawComplexity.toLowerCase();
     const concepts = match[4].trim();
     const stars = (rawComplexity.match(/⭐/g) ?? []).length;
 
-    categoryMap.set(fileName, normalizeReadmeCategory(rawCategory));
+    categoryMap.set(slug, normalizeReadmeCategory(rawCategory));
 
     if (stars > 0) {
-      starsMap.set(fileName, stars);
+      starsMap.set(slug, stars);
     }
 
     if (complexity.includes("very hard") || complexity.includes("hard")) {
-      difficultyMap.set(fileName, "hard");
+      difficultyMap.set(slug, "hard");
     } else if (complexity.includes("medium")) {
-      difficultyMap.set(fileName, "medium");
+      difficultyMap.set(slug, "medium");
     } else if (complexity.includes("easy")) {
-      difficultyMap.set(fileName, "easy");
+      difficultyMap.set(slug, "easy");
     }
 
     if (concepts) {
-      conceptsMap.set(fileName, concepts);
+      conceptsMap.set(slug, concepts);
     }
   }
 
@@ -696,8 +706,6 @@ function computeSheets(problems: Problem[]): Record<SheetKey, string[]> {
 
 const loadProblemData = cache(() => {
   const slugs = getAllSlugs();
-  const { categoryMap, difficultyMap, starsMap, conceptsMap } = extractReadmeMetadataFromReadme();
-  const rebalancedDifficultyMap = rebalanceDifficultyMap(slugs, difficultyMap);
 
   const baseProblems = slugs.map((slug, index) => {
     const content = getContent(slug);
@@ -707,11 +715,32 @@ const loadProblemData = cache(() => {
 
     const id = content.order.toString();
     const title = content.title;
-    const category = inferCategory(slug, title, categoryMap);
-    const tags = inferTags(slug, title, "", conceptsMap.get(slug));
-    const difficulty = inferDifficulty(content.order, slug, rebalancedDifficultyMap);
-    const stars = starsMap.get(slug) ?? 0;
-    const keyConcepts = conceptsMap.get(slug) ?? "";
+    // Remove "Design a", "Design an", "Design the" and parentheses
+    const cleanTitle = title.replace(/^(Design|Build)\s+(an?|the)?\s*/i, "").replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
+
+    // Find mapping by title
+    let mapped = PROBLEM_MAPPING[title];
+    if (!mapped) {
+      // Try to find a match by clean title
+      const key = Object.keys(PROBLEM_MAPPING).find(k => {
+        const cleanKey = k.replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
+        const ct = cleanTitle.toLowerCase();
+        const ck = cleanKey.toLowerCase();
+        // Check if they are equal or if one contains the other
+        return ct === ck || ct.includes(ck) || ck.includes(ct);
+      });
+      if (key) {
+        mapped = PROBLEM_MAPPING[key];
+      } else {
+        console.warn(`[Mapping Failed] No match found for: "${title}" (Clean: "${cleanTitle}")`);
+      }
+    }
+
+    const category = mapped ? normalizeReadmeCategory(mapped.category.toLowerCase()) : "infrastructure";
+    const difficulty: "easy" | "medium" | "hard" = mapped ? mapped.difficulty : "hard";
+    const stars = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
+    const tags = inferTags(slug, title, "", "");
+    const keyConcepts = "";
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 

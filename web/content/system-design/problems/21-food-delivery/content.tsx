@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -313,6 +315,9 @@ Response: 201 Created
 
 export const content: ProblemContent = {
   slug: "21-food-delivery",
+  category: "commerce-marketplace",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Food Delivery Platform (DoorDash / Zomato)",
   order: 21,
   sections: [
@@ -365,7 +370,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p><em>Architecture diagram placeholder — will render via ReactFlow.</em></p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -634,4 +639,3 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     },
   ],
 };
-

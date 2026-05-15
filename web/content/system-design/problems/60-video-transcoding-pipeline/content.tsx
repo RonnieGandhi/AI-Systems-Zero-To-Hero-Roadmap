@@ -327,4 +327,3 @@ worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
     },
   ],
 };
-

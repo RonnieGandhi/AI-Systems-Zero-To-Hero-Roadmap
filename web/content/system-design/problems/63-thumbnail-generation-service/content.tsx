@@ -233,4 +233,3 @@ Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
     },
   ],
 };
-

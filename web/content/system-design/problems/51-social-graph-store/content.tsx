@@ -242,4 +242,3 @@ Option 3: Hash + replicated edge list + aggressive caching
     },
   ],
 };
-

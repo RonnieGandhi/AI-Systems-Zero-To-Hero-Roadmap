@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -24,6 +24,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "24-payment-gateway",
+  category: "fintech-payments",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Payment Gateway (Handling ACID Transactions)",
   order: 24,
   sections: [
@@ -306,4 +309,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

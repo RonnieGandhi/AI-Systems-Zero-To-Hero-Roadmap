@@ -108,12 +108,12 @@ export default function HomePage() {
             <p className="muted">OOP design, LLD patterns, and interview implementation.</p>
           </header>
           <div className="home-sheet-grid">
-            {macoSheets.map((sheet, i) => (
+            {macoSheets.map((sheet) => (
               <Link
                 key={sheet.key}
                 href={`/machine-coding/sheets/${sheet.key}`}
                 className="home-sheet-card stack-sm"
-                style={i === macoSheets.length - 1 && macoSheets.length % 2 !== 0 ? { gridColumn: "1 / -1" } : undefined}
+                style={sheet.key === "macoAll" ? { gridColumn: "span 2" } : undefined}
               >
                 <div className="home-sheet-top">
                   <p className="eyebrow">{sheet.name}</p>
@@ -158,4 +158,3 @@ export default function HomePage() {
     </SiteShell>
   );
 }
-

@@ -309,4 +309,3 @@ Queries: text search + geo filter, category filter + geo sort, autocomplete`} />
     },
   ],
 };
-

@@ -274,4 +274,3 @@ Topic: vehicle-status-changes  (64 partitions)`} />
     },
   ],
 };
-

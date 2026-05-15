@@ -1,8 +1,13 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 
 export const content: ProblemContent = {
   slug: "27-distributed-cache",
+  category: "infrastructure",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Distributed Cache (Redis / Memcached)",
   order: 27,
   sections: [
@@ -65,9 +70,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "â¬¡",
       content: (
-        <p>
-          <em>Architecture diagram placeholder â€” will render via ReactFlow.</em>
-        </p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -597,5 +600,4 @@ Solutions:
     },
   ],
 };
-
 

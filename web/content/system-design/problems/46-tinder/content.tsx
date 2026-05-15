@@ -313,4 +313,3 @@ PostGIS / R-tree:
     },
   ],
 };
-

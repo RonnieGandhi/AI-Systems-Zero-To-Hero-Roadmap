@@ -250,4 +250,3 @@ For hot accounts (merchant receiving 1000 payments/sec):
     },
   ],
 };
-

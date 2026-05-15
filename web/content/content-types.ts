@@ -24,6 +24,9 @@ export interface Section {
 
 export interface ProblemContent {
   slug: string;
+  category?: string;
+  difficulty?: "easy" | "medium" | "hard";
+  stars?: number;
   title: string;
   order: number;
   sections: Section[];

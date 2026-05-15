@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -24,6 +26,9 @@ const faultToleranceRows = [
 
 export const content: ProblemContent = {
   slug: "22-ecommerce-platform",
+  category: "commerce-marketplace",
+  difficulty: "hard",
+  stars: 4,
   title: "Design an E-Commerce Platform (Amazon / Flipkart)",
   order: 22,
   sections: [
@@ -75,7 +80,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p className="diagram-placeholder">E-Commerce Platform Architecture — see graph.ts for the component diagram.</p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -362,4 +367,3 @@ Hybrid (Amazon): Guest ? localStorage, Logged-in ? Redis, Checkout ? re-validate
     },
   ],
 };
-

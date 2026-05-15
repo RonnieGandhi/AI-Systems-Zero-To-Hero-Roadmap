@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -28,6 +28,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "25-dropbox-google-drive",
+  category: "storage",
+  difficulty: "hard",
+  stars: 4,
   title: "Design Dropbox / Google Drive (File Storage + Sync)",
   order: 25,
   sections: [
@@ -305,4 +308,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

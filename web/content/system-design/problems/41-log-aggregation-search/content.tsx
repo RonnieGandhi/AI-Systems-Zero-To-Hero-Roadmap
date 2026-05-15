@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -82,7 +84,7 @@ export const content: ProblemContent = {
       icon: "â¬¡",
       content: (
         <>
-          <p className="diagram-placeholder">Log Aggregation & Search Architecture â€” see graph.ts for the component diagram.</p>
+          <AsciiDiagram diagram={architectureAscii} />
         </>
       ),
     },
@@ -352,4 +354,3 @@ Label-only indexing (Loki):
     },
   ],
 };
-

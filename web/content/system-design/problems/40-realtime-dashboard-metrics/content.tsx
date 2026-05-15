@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -97,7 +99,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "â¬¡",
       content: (
-        <p><em>Architecture diagram placeholder â€” will render via ReactFlow.</em></p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -254,4 +256,3 @@ Hysteresis: fire at 5%, resolve at 3% â†’ prevents flapping`} />
     },
   ],
 };
-

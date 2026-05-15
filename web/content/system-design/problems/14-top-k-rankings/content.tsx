@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -235,6 +237,9 @@ Detection approaches:
 
 export const content: ProblemContent = {
   slug: "14-top-k-rankings",
+  category: "data-analytics",
+  difficulty: "hard",
+  stars: 4,
   title: "Design Top K Rankings System (App Store / Amazon Bestsellers)",
   order: 14,
   sections: [
@@ -284,7 +289,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "â¬¡",
       content: (
-        <p><em>Architecture diagram placeholder â€” will render via ReactFlow.</em></p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -494,4 +499,3 @@ Type:   Sorted Set
     },
   ],
 };
-

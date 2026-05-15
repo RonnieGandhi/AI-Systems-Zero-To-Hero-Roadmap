@@ -289,4 +289,3 @@ Competitive games use tick rates of 64-128 (Valorant: 128-tick = 7.8ms).`} />
     },
   ],
 };
-

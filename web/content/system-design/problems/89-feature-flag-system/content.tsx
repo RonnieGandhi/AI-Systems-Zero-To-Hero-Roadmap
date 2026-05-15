@@ -295,4 +295,3 @@ CAP analysis: AP system by design.
     },
   ],
 };
-

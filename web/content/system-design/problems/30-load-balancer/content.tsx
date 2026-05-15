@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -365,6 +367,9 @@ Each service has a sidecar proxy that handles:
 
 export const content: ProblemContent = {
   slug: "30-load-balancer",
+  category: "infrastructure",
+  difficulty: "medium",
+  stars: 3,
   title: "Design a Load Balancer",
   order: 30,
   sections: [
@@ -418,7 +423,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "â¬¡",
       content: (
-        <p><em>Architecture diagram placeholder â€” will render via ReactFlow.</em></p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -698,4 +703,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

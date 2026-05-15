@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -22,6 +24,9 @@ const faultToleranceRows = [
 
 export const content: ProblemContent = {
   slug: "23-ticketing-system",
+  category: "commerce-marketplace",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Ticketing System (BookMyShow / TicketMaster)",
   order: 23,
   sections: [
@@ -71,7 +76,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p className="diagram-placeholder">Ticketing System Architecture — see graph.ts for the component diagram.</p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -309,4 +314,3 @@ If 5,000 seats, avg checkout = 3 min ? admit ~28 users/second`} />
     },
   ],
 };
-

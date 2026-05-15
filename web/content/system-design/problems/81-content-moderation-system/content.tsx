@@ -331,4 +331,3 @@ Optimized cost: ~$150-200M/year (vs $900M+ without optimization)
     },
   ],
 };
-

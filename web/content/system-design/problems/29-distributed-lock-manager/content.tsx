@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -29,6 +31,9 @@ const comparisonRows = [
 
 export const content: ProblemContent = {
   slug: "29-distributed-lock-manager",
+  category: "infrastructure",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Distributed Lock Manager",
   order: 29,
   sections: [
@@ -81,8 +86,9 @@ export const content: ProblemContent = {
       icon: "?",
       content: (
         <div className="stack-md">
+          <AsciiDiagram diagram={architectureAscii} />
           <section>
-            <h3>Approach 1: Redis-Based Lock (Single Instance — Simple)</h3>
+            <h3>Approach 1: Single Redis Node (Fastest but Weakest)</h3>
             <CodeBlock language="text" code={`ACQUIRE:  SET lock:{name} {owner_id} NX EX {ttl_seconds}
   NX = only set if Not eXists (atomic), EX = expire after ttl_seconds
   Returns "OK" ? lock acquired, nil ? lock held by someone else
@@ -346,4 +352,3 @@ Summary:
     },
   ],
 };
-

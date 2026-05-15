@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -609,6 +611,9 @@ Alert rules:
 
 export const content: ProblemContent = {
   slug: "16-distributed-stream-processing",
+  category: "data-analytics",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Distributed Stream Processing System (Apache Flink)",
   order: 16,
   sections: [
@@ -665,7 +670,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "â¬¡",
       content: (
-        <p><em>Architecture diagram placeholder â€” will render via ReactFlow.</em></p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -851,4 +856,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

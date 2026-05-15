@@ -215,4 +215,3 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
     },
   ],
 };
-

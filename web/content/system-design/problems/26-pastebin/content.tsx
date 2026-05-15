@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -106,6 +106,9 @@ Effective cache hit rates:
 
 export const content: ProblemContent = {
   slug: "26-pastebin",
+  category: "web-services",
+  difficulty: "easy",
+  stars: 2,
   title: "Design Pastebin",
   order: 26,
   sections: [
@@ -311,4 +314,3 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
     },
   ],
 };
-

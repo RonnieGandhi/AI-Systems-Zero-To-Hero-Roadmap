@@ -268,4 +268,3 @@ dig payment-svc.service.consul SRV
     },
   ],
 };
-

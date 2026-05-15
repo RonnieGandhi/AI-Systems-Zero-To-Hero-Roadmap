@@ -290,4 +290,3 @@ If delta model degrades -> coefficient automatically reduces to 0 -> graceful fa
     },
   ],
 };
-

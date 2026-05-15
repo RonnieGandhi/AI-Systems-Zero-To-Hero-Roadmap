@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -105,6 +107,9 @@ CREATE TABLE group_members (
 
 export const content: ProblemContent = {
   slug: "07-real-time-chat",
+  category: "messaging",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Real-Time Chat Application (WhatsApp / Slack)",
   order: 7,
   sections: [
@@ -157,9 +162,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p>
-          <em>Architecture diagram placeholder — will render via ReactFlow.</em>
-        </p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -741,4 +744,3 @@ Large Channels (1000+ members, Slack/Discord-style):
     },
   ],
 };
-

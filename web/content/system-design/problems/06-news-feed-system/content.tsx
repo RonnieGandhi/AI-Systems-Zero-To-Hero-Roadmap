@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -76,6 +78,9 @@ const kafkaSchema = `{
 
 export const content: ProblemContent = {
   slug: "06-news-feed-system",
+  category: "social",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a News Feed System (Facebook / Instagram)",
   order: 6,
   sections: [
@@ -127,7 +132,7 @@ export const content: ProblemContent = {
       icon: "?",
       content: (
         <>
-          <p><em>Architecture diagram placeholder — will render via ReactFlow.</em></p>
+          <AsciiDiagram diagram={architectureAscii} />
           <h3>The Two Approaches: Fan-Out on Write vs. Fan-Out on Read</h3>
           <h4>Fan-Out on Write (Push Model)</h4>
           <ul>
@@ -542,4 +547,3 @@ Production approach: Lazy delete + async background cleanup
     },
   ],
 };
-

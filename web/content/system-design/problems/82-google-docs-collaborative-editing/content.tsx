@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -77,7 +79,7 @@ export const content: ProblemContent = {
       icon: "â¬¡",
       content: (
         <div className="stack-md">
-          <p className="diagram-placeholder">Google Docs Architecture â€” see graph.ts for the component diagram.</p>
+          <AsciiDiagram diagram={architectureAscii} />
 
           <section>
             <h3>Core Design Decision: OT vs CRDT</h3>
@@ -343,4 +345,3 @@ Delta compression between snapshots:
     },
   ],
 };
-

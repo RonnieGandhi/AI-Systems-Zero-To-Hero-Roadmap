@@ -304,4 +304,3 @@ Each code is single-use + tied to recipient. Prevents coupon aggregator sites.`}
     },
   ],
 };
-

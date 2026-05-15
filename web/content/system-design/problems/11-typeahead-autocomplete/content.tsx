@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -24,6 +24,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "11-typeahead-autocomplete",
+  category: "search",
+  difficulty: "medium",
+  stars: 3,
   title: "Design Google Typeahead / Autocomplete",
   order: 11,
   sections: [
@@ -291,4 +294,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

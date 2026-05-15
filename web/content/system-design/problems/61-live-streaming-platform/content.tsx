@@ -401,4 +401,3 @@ Bucket: clips (permanent)
     },
   ],
 };
-

@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -28,6 +28,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "15-video-streaming-platform",
+  category: "media-streaming",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Video Streaming Platform (YouTube / Netflix)",
   order: 15,
   sections: [
@@ -303,4 +306,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

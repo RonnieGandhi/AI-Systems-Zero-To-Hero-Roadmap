@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -26,6 +26,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "13-web-crawler",
+  category: "data-analytics",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Web Crawler (Googlebot)",
   order: 13,
   sections: [
@@ -280,4 +283,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

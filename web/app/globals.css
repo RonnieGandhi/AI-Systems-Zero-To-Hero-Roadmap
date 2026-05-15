@@ -436,6 +436,7 @@ p {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
+  flex: 1;
 }
 
 .home-sheet-card {
@@ -446,6 +447,7 @@ p {
   backdrop-filter: blur(12px);
   transition: border-color 200ms ease, transform 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms ease;
   animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  min-height: 7.5rem;
 }
 
 .home-sheet-card:hover {
@@ -573,6 +575,8 @@ p {
   border-radius: 18px;
   padding: 1rem;
   background: color-mix(in srgb, var(--bg-panel), transparent 8%);
+  display: flex;
+  flex-direction: column;
 }
 
 .home-track-head {

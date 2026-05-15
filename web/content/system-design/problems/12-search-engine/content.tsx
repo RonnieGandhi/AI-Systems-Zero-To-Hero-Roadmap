@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -24,6 +24,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "12-search-engine",
+  category: "search",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Search Engine (Google)",
   order: 12,
   sections: [
@@ -246,4 +249,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

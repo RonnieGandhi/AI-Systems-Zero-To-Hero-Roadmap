@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -94,6 +96,9 @@ const followsSchema = `CREATE TABLE follows (
 
 export const content: ProblemContent = {
   slug: "08-twitter-timeline",
+  category: "social",
+  difficulty: "medium",
+  stars: 3,
   title: "Design a Timeline and Tweet Service (Twitter)",
   order: 8,
   sections: [
@@ -146,7 +151,7 @@ export const content: ProblemContent = {
       icon: "?",
       content: (
         <>
-          <p><em>Architecture diagram placeholder — will render via ReactFlow.</em></p>
+          <AsciiDiagram diagram={architectureAscii} />
           <h3>Hybrid Fan-Out Strategy (Same as News Feed — Critical for Twitter)</h3>
           <p>Twitter's core architectural challenge:</p>
           <ContentTable
@@ -560,4 +565,3 @@ Celebrity tweet deletion:
     },
   ],
 };
-

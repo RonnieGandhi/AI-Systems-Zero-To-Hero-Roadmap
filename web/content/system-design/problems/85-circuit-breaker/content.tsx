@@ -297,4 +297,3 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
     },
   ],
 };
-

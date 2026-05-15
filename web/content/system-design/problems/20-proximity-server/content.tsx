@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -15,6 +15,9 @@ const capacityRows = [
 
 export const content: ProblemContent = {
   slug: "20-proximity-server",
+  category: "geo-location",
+  difficulty: "medium",
+  stars: 3,
   title: "Design a Proximity Server (Yelp / Nearby Friends)",
   order: 20,
   sections: [
@@ -278,4 +281,3 @@ GEODIST user_locations {user_id} {friend_id} m`} />
     },
   ],
 };
-

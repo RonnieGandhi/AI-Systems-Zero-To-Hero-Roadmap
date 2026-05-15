@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -251,7 +253,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p className="diagram-placeholder">Digital Wallet Architecture — see graph.ts for the component diagram.</p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -386,4 +388,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

@@ -1,4 +1,6 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
@@ -120,6 +122,9 @@ const kafkaClickEvent = `{
 
 export const content: ProblemContent = {
   slug: "01-url-shortener",
+  category: "web-services",
+  difficulty: "medium",
+  stars: 3,
   title: "Design a URL Shortener (TinyURL / Bit.ly)",
   order: 1,
   sections: [
@@ -180,9 +185,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "?",
       content: (
-        <p>
-          <em>Architecture diagram placeholder — will render via ReactFlow.</em>
-        </p>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
@@ -641,4 +644,3 @@ TTL:    86400 (24 hours)`} />
     },
   ],
 };
-

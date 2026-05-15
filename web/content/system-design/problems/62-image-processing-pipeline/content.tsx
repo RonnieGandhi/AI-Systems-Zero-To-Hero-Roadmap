@@ -223,4 +223,3 @@ Bucket: image-processed (CDN-served)
     },
   ],
 };
-

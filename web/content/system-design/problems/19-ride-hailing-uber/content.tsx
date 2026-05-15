@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -23,6 +23,9 @@ const ftRows = [
 
 export const content: ProblemContent = {
   slug: "19-ride-hailing-uber",
+  category: "geo-location",
+  difficulty: "hard",
+  stars: 4,
   title: "Design a Ride-Hailing Service (Uber)",
   order: 19,
   sections: [
@@ -297,4 +300,3 @@ export const content: ProblemContent = {
     },
   ],
 };
-

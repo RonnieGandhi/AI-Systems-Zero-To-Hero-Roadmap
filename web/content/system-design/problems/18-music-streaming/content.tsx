@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -76,6 +76,9 @@ CREATE TABLE listen_history (
 
 export const content: ProblemContent = {
   slug: "18-music-streaming",
+  category: "media-streaming",
+  difficulty: "medium",
+  stars: 3,
   title: "Design a Music Streaming Service (Spotify)",
   order: 18,
   sections: [
@@ -257,4 +260,3 @@ Files: 24.ogg, 96.ogg, 160.ogg, 320.ogg`} />
     },
   ],
 };
-

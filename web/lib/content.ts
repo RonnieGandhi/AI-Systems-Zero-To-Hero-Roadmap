@@ -6,8 +6,6 @@ import { getAllSlugs, getContent } from "@/content/registry";
 import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
 
-const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "system-design", "Core");
-const ROOT_README_PATH = path.resolve(process.cwd(), "..", "system-design", "Readme.md");
 
 export type CoreConcept = {
   id: string;
@@ -336,13 +334,6 @@ function extractCoreSummary(markdown: string): string {
   return lines[0] ?? "Core concept notes and interview-focused fundamentals.";
 }
 
-function toCoreSlug(filename: string): string {
-  return filename
-    .replace(/\.md$/i, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
 
 const FOUNDATION_KEYWORDS = [
   "distributed",
@@ -363,82 +354,12 @@ const FOUNDATION_KEYWORDS = [
   "event_sourcing",
 ];
 
-function parseOrder(fileName: string): number {
-  const match = fileName.match(/^(\d+)(?:_(\d+))?_/);
-  if (!match) {
-    return Number.MAX_SAFE_INTEGER;
-  }
-
-  const major = Number.parseInt(match[1], 10);
-  const minor = match[2] ? Number.parseInt(match[2], 10) : 0;
-  return major * 10 + minor;
-}
-
-function parseIdentity(fileName: string): {
-  major: number;
-  minor?: number;
-  order: number;
-  id: string;
-  slug: string;
-} {
-  const base = fileName.replace(/\.md$/, "");
-  const match = base.match(/^(\d+)(?:_(\d+))?_(.+)$/);
-
-  if (!match) {
-    throw new Error(`Unable to parse problem identity for ${fileName}`);
-  }
-
-  const major = Number.parseInt(match[1], 10);
-  const minor = match[2] ? Number.parseInt(match[2], 10) : undefined;
-  const rawTitle = match[3];
-  const id = minor ? `${major}_${minor}` : `${major}`;
-  const order = major * 10 + (minor ?? 0);
-  const slug = `${id}-${rawTitle.toLowerCase().replace(/_/g, "-")}`;
-
-  return { major, minor, order, id, slug };
-}
-
-function extractHeading(markdown: string, fileName: string): string {
-  const firstHeading = markdown
-    .split("\n")
-    .find((line) => line.trimStart().startsWith("# "));
-
-  if (!firstHeading) {
-    return fileName.replace(/\.md$/, "").replace(/^\d+(?:_\d+)?_/, "").replace(/_/g, " ");
-  }
-
-  return firstHeading
-    .replace(/^#\s*/, "")
-    .replace(/^\d+(?:[._]\d+)*(?:\.)?\s+/, "")
-    .replace(/^Design\s+/i, "")
-    .replace(/^(?:a|an)\s+/i, "")
-    .trim();
-}
 
 function normalizeReadmeCategory(rawCategory: string): CategoryKey {
   const normalized = rawCategory.trim().toLowerCase();
   return RAW_CATEGORY_TO_CANONICAL[normalized] ?? "infrastructure";
 }
 
-function inferCategory(fileName: string, title: string, categoryMap: Map<string, CategoryKey>): CategoryKey {
-  const mapped = categoryMap.get(fileName);
-  if (mapped) {
-    return mapped;
-  }
-
-  const fallback = normalizeForMatching(`${fileName} ${title}`);
-  if (fallback.includes("search") || fallback.includes("autocomplete")) {
-    return "search";
-  }
-  if (fallback.includes("payment") || fallback.includes("ledger")) {
-    return "fintech-payments";
-  }
-  if (fallback.includes("chat") || fallback.includes("websocket")) {
-    return "realtime-systems";
-  }
-
-  return "infrastructure";
-}
 
 function normalizeForMatching(value: string): string {
   return value
@@ -547,102 +468,6 @@ function inferTags(fileName: string, title: string, markdown: string, readmeConc
   return selected;
 }
 
-function extractReadmeMetadataFromReadme(): {
-  categoryMap: Map<string, CategoryKey>;
-  difficultyMap: Map<string, Problem["difficulty"]>;
-  starsMap: Map<string, number>;
-  conceptsMap: Map<string, string>;
-} {
-  const categoryMap = new Map<string, CategoryKey>();
-  const difficultyMap = new Map<string, Problem["difficulty"]>();
-  const starsMap = new Map<string, number>();
-  const conceptsMap = new Map<string, string>();
-
-  if (!fs.existsSync(ROOT_README_PATH)) {
-    return { categoryMap, difficultyMap, starsMap, conceptsMap };
-  }
-
-  const markdown = fs.readFileSync(ROOT_README_PATH, "utf8");
-  const rowPattern =
-    /^\|\s*\d+\s*\|\s*\[[^\]]+\]\(Problems\/([^\)]+)\)\s*\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|/;
-
-  for (const line of markdown.split("\n")) {
-    const match = line.match(rowPattern);
-    if (!match) {
-      continue;
-    }
-
-    const rawFileName = match[1].trim();
-    const slug = rawFileName.replace(".md", "").toLowerCase().replace(/_/g, "-");
-    const rawCategory = match[2].trim();
-    const rawComplexity = match[3].trim();
-    const complexity = rawComplexity.toLowerCase();
-    const concepts = match[4].trim();
-    const stars = (rawComplexity.match(/⭐/g) ?? []).length;
-
-    categoryMap.set(slug, normalizeReadmeCategory(rawCategory));
-
-    if (stars > 0) {
-      starsMap.set(slug, stars);
-    }
-
-    if (complexity.includes("very hard") || complexity.includes("hard")) {
-      difficultyMap.set(slug, "hard");
-    } else if (complexity.includes("medium")) {
-      difficultyMap.set(slug, "medium");
-    } else if (complexity.includes("easy")) {
-      difficultyMap.set(slug, "easy");
-    }
-
-    if (concepts) {
-      conceptsMap.set(slug, concepts);
-    }
-  }
-
-  return { categoryMap, difficultyMap, starsMap, conceptsMap };
-}
-
-function inferDifficulty(
-  order: number,
-  fileName: string,
-  difficultyMap: Map<string, Problem["difficulty"]>
-): Problem["difficulty"] {
-  const mapped = difficultyMap.get(fileName);
-  if (mapped) {
-    return mapped;
-  }
-
-  if (order <= 250) {
-    return "hard";
-  }
-  if (order <= 800) {
-    return "medium";
-  }
-  return "hard";
-}
-
-function rebalanceDifficultyMap(
-  files: string[],
-  difficultyMap: Map<string, Problem["difficulty"]>
-): Map<string, Problem["difficulty"]> {
-  const adjusted = new Map(difficultyMap);
-
-  const mediumFiles = files.filter((file) => adjusted.get(file) === "medium");
-  const hardFiles = files.filter((file) => adjusted.get(file) === "hard");
-
-  const mediumToEasyCount = Math.floor(mediumFiles.length * MEDIUM_TO_EASY_RATIO);
-  const hardToMediumCount = Math.floor(hardFiles.length * HARD_TO_MEDIUM_RATIO);
-
-  for (const file of mediumFiles.slice(0, mediumToEasyCount)) {
-    adjusted.set(file, "easy");
-  }
-
-  for (const file of hardFiles.slice(0, hardToMediumCount)) {
-    adjusted.set(file, "medium");
-  }
-
-  return adjusted;
-}
 
 function scoreProblem(problem: Omit<Problem, "score" | "sheets">): number {
   let score = 0;

@@ -29,3 +29,40 @@ bin/
 .DS_Store
 
 LLD-Prep-main/*
+
+### .idea ignored files (from .idea/.gitignore) ###
+.idea/shelf/
+.idea/workspace.xml
+
+### Web project ignored files (from web/.gitignore) ###
+# dependencies
+web/node_modules/
+web/.pnp/
+web/.pnp.*
+web/.yarn/*
+
+# testing
+web/coverage/
+
+# next.js
+web/.next/
+web/out/
+
+# production
+web/build/
+
+# debug
+web/npm-debug.log*
+web/yarn-debug.log*
+web/yarn-error.log*
+web/.pnpm-debug.log*
+
+# env files
+web/.env*
+
+# vercel
+web/.vercel
+
+# typescript
+web/*.tsbuildinfo
+web/next-env.d.ts

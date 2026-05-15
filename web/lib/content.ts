@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
 import { PROBLEM_MAPPING } from "./problem-mapping";
+import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
 
 const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "system-design", "Core");
 const ROOT_README_PATH = path.resolve(process.cwd(), "..", "system-design", "Readme.md");
@@ -792,27 +793,15 @@ const loadProblemData = cache(() => {
 });
 
 const loadCoreConcepts = cache(() => {
-  if (!fs.existsSync(CORE_CONCEPTS_DIR)) {
-    return [] as CoreConcept[];
-  }
-
-  const files = fs
-    .readdirSync(CORE_CONCEPTS_DIR)
-    .filter((file) => file.toLowerCase().endsWith(".md") && file.toLowerCase() !== "readme.md");
-
-  return files
-    .map((file) => {
-      const sourcePath = path.join(CORE_CONCEPTS_DIR, file);
-      const markdown = fs.readFileSync(sourcePath, "utf8");
-      const fallbackTitle = formatTitleFromFilename(file);
-      const order = Number(file.match(/^(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
-
+  return getAllConcepts()
+    .map((concept) => {
+      const order = Number(concept.slug.match(/^(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
       return {
-        id: file.replace(/\.md$/i, ""),
-        slug: toCoreSlug(file),
-        title: extractCoreTitle(markdown, fallbackTitle),
-        summary: extractCoreSummary(markdown),
-        sourcePath,
+        id: concept.slug,
+        slug: concept.slug,
+        title: concept.title,
+        summary: concept.summary,
+        sourcePath: "", // No longer needed
         order,
       };
     })
@@ -896,5 +885,5 @@ export function getCoreConceptBySlug(slug: string): CoreConcept | undefined {
 }
 
 export function getCoreConceptMarkdown(concept: CoreConcept): string {
-  return fs.readFileSync(concept.sourcePath, "utf8");
+  return getConcept(concept.slug)?.content ?? "";
 }

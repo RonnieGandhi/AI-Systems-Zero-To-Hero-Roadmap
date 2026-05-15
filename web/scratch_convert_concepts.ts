@@ -18,6 +18,9 @@ if (!fs.existsSync(TARGET_DIR)) {
 
 const files = fs.readdirSync(CORE_CONCEPTS_DIR).filter(f => f.endsWith(".md") && f.toLowerCase() !== "readme.md");
 
+const imports: string[] = [];
+const registrations: string[] = [];
+
 files.forEach(file => {
   const sourcePath = path.join(CORE_CONCEPTS_DIR, file);
   const markdown = fs.readFileSync(sourcePath, "utf8");
@@ -39,6 +42,27 @@ export const content = \`${escapedContent}\`;
 
   fs.writeFileSync(targetPath, code, "utf8");
   console.log(`Converted ${file} -> ${slug}.ts`);
+  
+  const varName = `concept_${slug.replace(/-/g, "_")}`;
+  imports.push(`import * as ${varName} from "./${slug}";`);
+  registrations.push(`registry.set("${slug}", ${varName});`);
 });
 
+const registryCode = `${imports.join("\n")}
+
+const registry = new Map<string, { title: string, summary: string, content: string }>();
+
+${registrations.join("\n")}
+
+export function getConcept(slug: string) {
+  return registry.get(slug);
+}
+
+export function getAllConcepts() {
+  return Array.from(registry.entries()).map(([slug, data]) => ({ slug, ...data }));
+}
+`;
+
+fs.writeFileSync(path.join(TARGET_DIR, "registry.ts"), registryCode, "utf8");
+console.log("Registry generated!");
 console.log("Migration complete!");

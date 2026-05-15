@@ -1,0 +1,329 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+
+const capacityRows = [
+  { metric: "Users", value: "1B" },
+  { metric: "Events per user (next 12 months)", value: "500 (including recurring expansions)" },
+  { metric: "Total events", value: "500B (with recurring expansions)" },
+  { metric: "Stored events (without expansion)", value: "50B" },
+  { metric: "Calendar views / sec", value: "100K" },
+  { metric: "Event creates / sec", value: "10K" },
+  { metric: "Free/busy queries / sec", value: "50K" },
+];
+
+const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free next Tuesday 9am-5pm"
+
+1. Fetch all events for each person on Tuesday (from cache or DB)
+2. Build busy intervals per person:
+   Alice: [9:00-10:00, 11:00-12:00, 14:00-15:00]
+   Bob:   [9:30-10:30, 13:00-14:00]
+   Carol: [10:00-11:30]
+3. Merge all busy intervals ? union: [9:00-12:00, 13:00-15:00]
+4. Invert ? free slots: [12:00-13:00, 15:00-17:00]
+5. Filter by desired meeting duration
+
+Optimization: Pre-compute daily free/busy bitmask (one bit per 15-min slot)
+  8 hours × 4 slots/hr = 32 bits per day per person
+  AND all bitmasks ? free slots in O(1) bitwise operation`;
+
+const rruleExpansion = `Wrong approach: Store every occurrence of "daily standup for 2 years" = 730 rows
+Right approach: Store ONE row with recurrence rule (RRULE)
+
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261231
+? Expands at query time to show individual occurrences
+
+Exception handling:
+  - "Edit this occurrence": store exception (overrides that single instance)
+  - "Edit this and following": split into two recurrence rules
+  - "Delete this occurrence": store exclusion date (EXDATE)
+
+Storage: 1 event row + exceptions
+Query: expand RRULE in [view_start, view_end] range at read time
+Cache: pre-expand next 30 days in Redis for fast calendar view`;
+
+const roomBooking = `-- Atomic room reservation (prevent double-booking)
+BEGIN;
+SELECT COUNT(*) FROM events
+WHERE room_id = 'conf-room-A'
+  AND date = '2026-03-14'
+  AND (start_time < '11:00' AND end_time > '10:00')
+FOR UPDATE;
+-- If count = 0, room is free
+INSERT INTO events (room_id, start_time, end_time, ...) VALUES (...);
+COMMIT;
+
+-- Alternative: Exclusion constraint (database-level guarantee)
+-- EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)
+-- Prevents overlapping time ranges for same room automatically`;
+
+const pgSchema = `CREATE TABLE events (
+    event_id       UUID PRIMARY KEY,
+    calendar_id    UUID NOT NULL,
+    creator_id     UUID NOT NULL,
+    title          TEXT, description TEXT, location TEXT,
+    start_time     TIMESTAMPTZ NOT NULL,
+    end_time       TIMESTAMPTZ NOT NULL,
+    timezone       TEXT DEFAULT 'UTC',
+    is_all_day     BOOLEAN DEFAULT FALSE,
+    recurrence     TEXT,
+    room_id        UUID,
+    status         TEXT DEFAULT 'confirmed',
+    EXCLUDE USING gist (room_id WITH =, tsrange(start_time, end_time) WITH &&)
+        WHERE (room_id IS NOT NULL)
+);
+
+CREATE TABLE event_attendees (
+    event_id     UUID REFERENCES events(event_id),
+    user_id      UUID,
+    rsvp_status  TEXT DEFAULT 'needs-action',
+    PRIMARY KEY (event_id, user_id)
+);`;
+
+const timezoneDst = `Problem: "9 AM every Monday" in New York
+  Summer (EDT, UTC-4): 9 AM local = 13:00 UTC
+  Winter (EST, UTC-5): 9 AM local = 14:00 UTC
+
+Storage: Store RRULE + original timezone ("America/New_York")
+Expansion: At query time, expand RRULE using IANA tz database
+
+NEVER store computed UTC offsets in the RRULE itself
+Offsets change when DST rules change (governments update DST dates)
+Must re-expand using latest IANA tzdata at render time`;
+
+const shardingCalendar = `Shard by calendar_id (˜ user_id for primary calendar):
+  events table: shard by calendar_id
+  1B users / 256 shards = ~4M users per shard
+  Single-user operations: single shard query ?
+
+Cross-shard challenges:
+  1. Free/busy query for 10 attendees across 10 shards:
+     Solution: Pre-computed free/busy bitmasks in Redis
+     Key: freebusy:{user_id}:{date} ? 32-bit bitmask
+     No cross-shard DB queries needed ?
+
+  2. Shared calendar: Kafka topic calendar-changes ? each shard's consumer
+     Eventual consistency: updates visible within 2-5 seconds
+
+  3. Room booking: Separate rooms shard with exclusion constraints`;
+
+const offlineSync = `Strategy: Field-level merge with last-write-wins per field
+
+Example:
+  Phone edit (offline, T=10:00): Changed title to "Team Standup v2"
+  Laptop edit (online, T=10:05): Changed time to 10:30 AM
+  
+  Phone reconnects at T=10:15:
+    - title: phone="Team Standup v2" (T=10:00), server is older
+      ? Accept phone's title ?
+    - time: phone=10:00 AM (unchanged), server=10:30 AM (T=10:05)
+      ? Keep server's time ?
+
+Same-field conflict: Last-write-wins by timestamp
+Deletion conflict: Option A (delete wins) vs Option B (preserve with changes)
+Recurring event conflict: Apply bulk changes first, then single exceptions`;
+
+const rruleVsMaterialized = `Option 1: Expand at read time (this design) ?
+  Store: 1 row with RRULE
+  ? Storage efficient: 1 row instead of 365+ rows per recurring event
+  ? "Edit all future" is a single row update
+  ? CPU cost at read time (~1ms per event)
+  Mitigation: Redis cache of expanded events for next 30 days
+
+Option 2: Materialized occurrences
+  Store: 365 rows for "daily standup for 1 year"
+  ? Simple queries (no expansion logic)
+  ? Storage explosion: 500B+ rows for all users
+  ? "Edit all future" requires updating 200+ rows atomically
+
+Recommendation: Expand at read time + aggressive caching`;
+
+const calendarApi = `POST   /api/events              ? Create event
+GET    /api/events?start=...&end=...&calendar_id=...  ? List events in range
+PUT    /api/events/{id}          ? Update event (this/all/following)
+DELETE /api/events/{id}          ? Delete event (this/all/following)
+POST   /api/events/{id}/rsvp     ? Accept/decline/tentative
+GET    /api/freebusy             ? Query free/busy for list of users
+POST   /api/rooms/search         ? Find available rooms for time slot
+GET    /api/calendars            ? List user's calendars
+POST   /api/calendars/{id}/share ? Share calendar with user/group`;
+
+export const content: ProblemContent = {
+  slug: "100-shared-calendar-system",
+  title: "Design a Shared Calendar System (like Google Calendar)",
+  order: 100,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Create, update, delete events</strong> (title, time, location, description, recurrence)</li>
+          <li><strong>Recurring events</strong>: daily, weekly, monthly, yearly, custom (RFC 5545 RRULE)</li>
+          <li><strong>Invite attendees</strong>: send invitations, track RSVP</li>
+          <li><strong>Free/busy lookup</strong>: check availability of multiple people across calendars</li>
+          <li><strong>Calendar sharing</strong>: view-only or edit access to entire calendars</li>
+          <li><strong>Reminders and notifications</strong> (push, email) before events</li>
+          <li><strong>Time zone handling</strong>: events stored in UTC, displayed in user's timezone</li>
+          <li><strong>Room/resource booking</strong>: find and reserve conference rooms</li>
+          <li><strong>Calendar sync</strong>: CalDAV/iCal standard for external apps</li>
+          <li><strong>Multiple calendars per user</strong> (personal, work, holidays)</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Consistency</strong>: No double-booking of rooms</li>
+          <li><strong>Availability</strong>: 99.99% — calendar is always-on productivity tool</li>
+          <li><strong>Low Latency</strong>: Calendar view load &lt; 200ms, free/busy query &lt; 500ms</li>
+          <li><strong>Sync</strong>: Changes propagated to all devices within 5 seconds</li>
+          <li><strong>Scalability</strong>: 1B+ users, 10B+ events</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "?",
+      content: (
+        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "?",
+      content: (
+        <p className="diagram-placeholder">Shared Calendar Architecture — see graph.ts for the component diagram.</p>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Recurring Events: Storage vs Expansion</h3>
+            <CodeBlock language="text" code={rruleExpansion} />
+          </section>
+
+          <section>
+            <h3>Free/Busy Query (Key Algorithm)</h3>
+            <CodeBlock language="text" code={freeBusyAlgorithm} />
+          </section>
+
+          <section>
+            <h3>Room Booking — PostgreSQL Exclusion Constraint</h3>
+            <CodeBlock language="sql" code={roomBooking} />
+          </section>
+
+          <section>
+            <h3>Time Zone + DST Deep Dive</h3>
+            <CodeBlock language="text" code={timezoneDst} />
+          </section>
+
+          <section>
+            <h3>CalDAV Sync Protocol</h3>
+            <p>Client A edits ? server stores change ? version incremented. Client B sends GET with sync-token ? server returns changes since that token. Efficient delta sync: only sends diffs. Conflict resolution: Last-write-wins with server timestamp.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <CodeBlock language="http" code={calendarApi} />
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Models",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>PostgreSQL</h3>
+            <CodeBlock language="sql" code={pgSchema} />
+          </section>
+          <section>
+            <h3>Redis (Free/Busy Cache + RRULE Expansion Cache)</h3>
+            <CodeBlock language="text" code={`freebusy:{user_id}:{date} ? 32-bit bitmask
+calendar:{user_id}:{month} ? expanded events for month`} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Room Double-Booking Prevention</h3>
+            <p>PostgreSQL exclusion constraint ? database-level guarantee. Even if two concurrent transactions try to book overlapping times, the constraint prevents both succeeding.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Key Differences from Other Systems",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <CodeBlock language="text" code={`vs Ticketing (#23): Calendar manages TIME SLOTS not seats; recurring events are unique
+vs Notification (#05): Calendar is the SOURCE of scheduled notifications
+vs Job Scheduler (#28): Similar recurrence handling (RRULE ˜ cron), but calendar is user-facing
+
+Unique challenges:
+- RRULE expansion with exceptions is complex (RFC 5545 spec is 150+ pages)
+- Time zone + DST: "9 AM every Monday" means different UTC times
+- Free/busy across organizations: privacy (show busy, not event details)
+- Room booking: exclusion constraints prevent overlapping reservations at DB level`} />
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Deep Dive: Engineering Trade-offs",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Scalability: Sharding Calendar Data</h3>
+            <CodeBlock language="text" code={shardingCalendar} />
+          </section>
+
+          <section>
+            <h3>Offline Sync Conflict Resolution</h3>
+            <CodeBlock language="text" code={offlineSync} />
+          </section>
+
+          <section>
+            <h3>RRULE Expansion at Read-Time vs Materialized</h3>
+            <CodeBlock language="text" code={rruleVsMaterialized} />
+          </section>
+
+          <section>
+            <h3>Bitmask Granularity: 15-min vs Per-Minute</h3>
+            <p>15-minute slots: 32 bits/day/user, 1.46 TB for 1B users full year. Per-minute: 15× more storage. Recommendation: 15-minute slots (Google Calendar's approach). Standard meeting durations align perfectly.</p>
+          </section>
+
+          <section>
+            <h3>Exclusion Constraint vs Application-Level Locking</h3>
+            <p>Exclusion constraint: DB enforces invariant — impossible to bypass. Application-level: more flexible, but bug risk. Recommendation: Use exclusion constraint as safety net + application check. Belt AND suspenders approach.</p>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

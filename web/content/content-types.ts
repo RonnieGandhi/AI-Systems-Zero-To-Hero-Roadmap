@@ -1,0 +1,66 @@
+// ─── Content Primitives ────────────────────────────────────────────────────────
+// These types define the building blocks for TSX-based problem content.
+// Each problem exports a `content` array of Section objects.
+
+export type SectionType =
+  | "preamble"
+  | "functional-requirements"
+  | "non-functional-requirements"
+  | "capacity-estimations"
+  | "high-level-design"
+  | "component-deep-dive"
+  | "api-design"
+  | "data-model"
+  | "trade-offs"
+  | "fault-tolerance"
+  | "additional-considerations";
+
+export interface Section {
+  type: SectionType;
+  title: string;
+  icon: string;
+  content: React.ReactNode;
+}
+
+export interface ProblemContent {
+  slug: string;
+  title: string;
+  order: number;
+  sections: Section[];
+}
+
+// ─── Graph Types ───────────────────────────────────────────────────────────────
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  type: "service" | "storage" | "client" | "cache" | "queue" | "lb" | "gateway" | "cdb" | "analytics" | "other";
+  sublabel?: string;
+  x?: number;
+  y?: number;
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  style?: "solid" | "dashed" | "dotted";
+}
+
+export interface GraphDefinition {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  title?: string;
+}
+
+export interface ProblemGraph {
+  /** High-level architecture graph */
+  architecture?: GraphDefinition;
+  /** Write-path subgraph */
+  writePath?: GraphDefinition;
+  /** Read-path subgraph */
+  readPath?: GraphDefinition;
+  /** Any additional sub-graphs keyed by name */
+  subGraphs?: Record<string, GraphDefinition>;
+}

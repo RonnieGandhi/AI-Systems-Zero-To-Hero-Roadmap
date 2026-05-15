@@ -1,0 +1,297 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+
+const capacityRows = [
+  { metric: "Users", value: "1B" },
+  { metric: "Emails sent / day", value: "300B (50% spam)" },
+  { metric: "Emails received per user / day", value: "50 (after spam filtering)" },
+  { metric: "Avg email size", value: "50 KB (body) + 200 KB avg attachment" },
+  { metric: "Storage per user", value: "15 GB" },
+  { metric: "Total storage", value: "1B × 15 GB = 15 EB" },
+  { metric: "Emails / sec (inbound)", value: "3.5M" },
+  { metric: "Search queries / sec", value: "100K" },
+];
+
+const emailSendFlow = `1. User clicks "Send" ? POST /api/messages/send
+2. Validate: recipients exist, attachment size < 25MB, rate limit check
+3. Store email body + attachments to Blob Store (S3)
+4. Store email metadata to Bigtable/Cassandra
+5. Enqueue to send queue (Kafka topic: outgoing-emails)
+6. SMTP Sender Worker picks up from queue:
+   a. DNS MX lookup: recipient domain ? find receiving mail server
+   b. Open TLS connection to receiving server (STARTTLS)
+   c. Authenticate: sign with DKIM key for sender's domain
+   d. Transmit email via SMTP protocol
+   e. Receiving server ACKs ? mark as delivered
+   f. If rejected ? generate bounce (DSN) ? deliver to sender's inbox
+7. If temporary failure: retry with exponential backoff (1min?72h)
+   After 72h of retries ? permanent failure ? bounce to sender
+
+Optimization for internal emails (sender@gmail ? recipient@gmail):
+   Skip SMTP entirely ? directly store in recipient's mailbox ? 100ms delivery`;
+
+const incomingFlow = `1. External sender's MTA connects to our SMTP gateway (MX record)
+2. SMTP handshake: EHLO, MAIL FROM, RCPT TO
+3. Before accepting DATA:
+   a. SPF check: is sender's IP authorized for their domain?
+   b. Rate limiting: too many emails from this IP? ? 421 temporary reject
+   c. Recipient exists? ? 550 user unknown if not
+4. Accept DATA ? email content streamed
+5. DKIM verification: check cryptographic signature
+6. DMARC evaluation: combine SPF + DKIM ? pass/fail policy
+7. Spam classification: ML model scores email (0-1)
+   Score > 0.7 ? spam folder; 0.3-0.7 ? show warning; < 0.3 ? inbox
+8. Virus scan: check attachments for malware (ClamAV)
+9. Store body to Blob Store, metadata to Bigtable
+10. Index in Elasticsearch for search
+11. Push notification to recipient (if enabled)
+12. Return 250 OK to sender's MTA`;
+
+const spamFilterLayers = `Layer 1: Connection-level filters (< 1ms per connection)
+  - IP reputation: is this IP in known spammer lists? (Spamhaus ZEN)
+  - Volume limits: > 1000 emails from this IP in last hour ? rate limit
+  - DNS checks: does IP reverse-resolve to a legitimate hostname?
+  Catches: ~70% of spam before content inspection
+
+Layer 2: Content analysis (10-50ms per email)
+  - SPF/DKIM/DMARC: cryptographic proof of sender legitimacy
+  - Spam rules: regex patterns, known spam phrases, HTML structure
+  - URL analysis: links in email ? check against phishing databases
+  - Attachment scanning: ClamAV for malware
+  Catches: additional ~20% of spam
+
+Layer 3: ML classification (100-300ms per email)
+  - NLP model: BERT fine-tuned on spam/ham corpus
+  - Features: text, sender reputation, social graph, historical interaction
+  - Score > 0.85 ? spam folder; 0.5-0.85 ? warning; < 0.5 ? inbox
+  Catches: additional ~9% of spam
+
+Result: < 0.1% false positive rate (legitimate email marked as spam)`;
+
+const storageArch = `Gmail stores 100B+ emails for 1B+ users.
+
+Option 1: Bigtable (Google's actual choice) ?
+  Row key: {user_id}#{reverse_timestamp}#{email_id}
+  ? Single-key prefix scan gives inbox in order
+  ? Horizontally scalable to exabytes
+  ? No sorting needed
+  ? No secondary indexes ? search requires Elasticsearch sidecar
+
+Option 2: Cassandra
+  Partition key: user_id, Clustering: received_at DESC, email_id
+  ? Handles mailbox queries well
+  ? 2GB partition limit ? need bucket partitioning by (user_id, year_month)
+
+Option 3: Sharded MySQL (Hotmail/Outlook approach)
+  ? Familiar, ACID
+  ? Cross-shard queries expensive
+  ? Schema migrations painful
+
+Decision: Cassandra for mailbox + Elasticsearch for search`;
+
+const attachmentDedup = `Content-addressable storage (dedup):
+  1. Compute SHA-256 of attachment
+  2. Check blob store: exists(sha256) ? return existing blob_id
+  3. If not exists ? upload new blob, store with sha256 as key
+  4. Email metadata references blob_id
+  
+  Result: 50K emails referencing same PDF ? 1 S3 object (10 MB)
+  Dedup ratio for corporate email: typically 60-80%
+
+Challenges:
+  - Reference counting: INCR/DECR blob_refs:{sha256}
+  - Cross-tenant privacy: encrypt each blob with tenant-specific key
+  - Corruption: verify SHA-256 on read, auto-heal from replica`;
+
+const emailApi = `# Email operations
+GET    /api/messages?label=INBOX&page_token=...    ? List emails
+GET    /api/messages/{id}                          ? Get email
+POST   /api/messages/send                          ? Send email
+PUT    /api/messages/{id}/labels                   ? Add/remove labels
+PUT    /api/messages/{id}/read                     ? Mark read/unread
+DELETE /api/messages/{id}                          ? Move to trash
+POST   /api/messages/{id}/reply                    ? Reply
+POST   /api/messages/{id}/forward                  ? Forward
+GET    /api/threads/{thread_id}                    ? Get thread
+GET    /api/messages/search?q=from:alice+subject:meeting  ? Full-text search`;
+
+export const content: ProblemContent = {
+  slug: "93-email-service-gmail",
+  title: "Design an Email Service (like Gmail)",
+  order: 93,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Send and receive emails</strong> (SMTP) with attachments (up to 25 MB)</li>
+          <li><strong>Inbox, Sent, Drafts, Spam, Trash</strong> folders + custom labels/folders</li>
+          <li><strong>Full-text search</strong> across all emails (subject, body, sender, attachments)</li>
+          <li><strong>Conversation threading</strong>: group related emails into threads</li>
+          <li><strong>Spam filtering</strong> using ML + rule-based system</li>
+          <li><strong>Push notifications</strong> for new emails</li>
+          <li><strong>Rich text compose</strong> (HTML email) with inline images</li>
+          <li><strong>Contact management</strong> and autocomplete</li>
+          <li><strong>Filters and rules</strong>: auto-label, auto-archive, auto-forward</li>
+          <li><strong>Calendar integration</strong> (event invitations, RSVP)</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>High Availability</strong>: 99.99% — email is mission-critical</li>
+          <li><strong>Durability</strong>: Zero email loss (once accepted for delivery)</li>
+          <li><strong>Low Latency</strong>: Email delivery &lt; 5 seconds (within same system)</li>
+          <li><strong>Search Performance</strong>: Full-text search &lt; 500ms across millions of emails</li>
+          <li><strong>Scalability</strong>: 1B+ users, 100B+ stored emails</li>
+          <li><strong>Security</strong>: TLS in transit, encryption at rest, phishing detection</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "?",
+      content: (
+        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "?",
+      content: (
+        <p className="diagram-placeholder">Email Service Architecture — see graph.ts for the component diagram.</p>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Email Send Flow</h3>
+            <CodeBlock language="text" code={emailSendFlow} />
+          </section>
+
+          <section>
+            <h3>Incoming Email Flow (SMTP Receive)</h3>
+            <CodeBlock language="text" code={incomingFlow} />
+          </section>
+
+          <section>
+            <h3>Spam Filtering Architecture</h3>
+            <CodeBlock language="text" code={spamFilterLayers} />
+          </section>
+
+          <section>
+            <h3>Push vs Pull (IMAP IDLE vs Polling)</h3>
+            <p>IMAP IDLE: server holds connection open, pushes EXISTS notification. Google Sync: FCM (Android) / APNs (iOS) for battery-efficient push. Web client: WebSocket for real-time inbox updates.</p>
+          </section>
+
+          <section>
+            <h3>SPF, DKIM, DMARC</h3>
+            <p>SPF: DNS record listing authorized IPs for a domain. DKIM: Cryptographic signature in email header. DMARC: Policy telling receivers what to do if SPF/DKIM fails (reject/quarantine).</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <CodeBlock language="http" code={emailApi} />
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Models",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Email Metadata (Bigtable / Cassandra)</h3>
+            <CodeBlock language="text" code={`Row key: user_id#reverse_timestamp#email_id
+  (reverse timestamp: newest emails first)
+Columns: subject, from, to[], cc[], bcc[], snippet,
+  thread_id, labels[], is_read, is_starred,
+  has_attachment, body_blob_ref, attachment_refs[]`} />
+          </section>
+          <section>
+            <h3>Conversation Threading</h3>
+            <p>Thread ID = hash of normalized subject + participants. OR use In-Reply-To and References headers (RFC 2822). Thread view: fetch all emails with same thread_id, sort by date.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Email Delivery Guarantees</h3>
+            <p>SMTP RFC 5321: once a server ACKs receipt, it MUST deliver or bounce. Accepted ? persisted to durable queue (Kafka, RF=3) before ACK. If downstream fails ? retry with exponential backoff (up to 72h). Never silently drop an email.</p>
+          </section>
+          <section>
+            <h3>Data Loss Prevention</h3>
+            <ul>
+              <li>Blob Store: 3× replication across AZs (11-nines durability)</li>
+              <li>Metadata: Bigtable/Cassandra RF=3, quorum writes</li>
+              <li>Search index: rebuilt from metadata + blob store (source of truth)</li>
+              <li>Backup: incremental snapshots to cold storage (weekly)</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Email Deduplication</h3>
+            <CodeBlock language="text" code={attachmentDedup} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Deep Dive: Engineering Trade-offs",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Storage Architecture: Bigtable vs Cassandra vs Sharded MySQL</h3>
+            <CodeBlock language="text" code={storageArch} />
+          </section>
+
+          <section>
+            <h3>Why Email Architecture Is Unique</h3>
+            <ul>
+              <li>Federated protocol: anyone can run an SMTP server (unlike WhatsApp)</li>
+              <li>Store-and-forward: emails may bounce through multiple MTAs</li>
+              <li>Spam: 50%+ of all email is spam ? filtering is critical infrastructure</li>
+              <li>Standards: 40+ years of RFCs ? backward compatibility constraints</li>
+              <li>No real-time: unlike chat, email is async (seconds to hours delivery)</li>
+              <li>Delivery guarantee: RFC mandates no silent drops ? bounce on failure</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

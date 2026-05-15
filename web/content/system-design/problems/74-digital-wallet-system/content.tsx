@@ -1,0 +1,389 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+
+const capacityRows = [
+  { metric: "Total wallets", value: "100M" },
+  { metric: "Active wallets (monthly)", value: "30M" },
+  { metric: "Transactions / day", value: "50M" },
+  { metric: "Transactions / sec (peak)", value: "~600 (peak 5K)" },
+  { metric: "Ledger entries / day", value: "100M (double-entry)" },
+  { metric: "Ledger storage / year", value: "~18 TB" },
+  { metric: "Redis keys (active)", value: "~65M" },
+];
+
+const faultToleranceRows = [
+  { concern: "Double-spend", solution: "SELECT FOR UPDATE row lock; CHECK(balance >= 0) constraint as safety net" },
+  { concern: "Duplicate transaction", solution: "Idempotency key with UNIQUE constraint + Redis fast-path check" },
+  { concern: "Ledger inconsistency", solution: "Double-entry: SUM(all entries) must = 0; hourly automated reconciliation" },
+  { concern: "DB failover", solution: "Synchronous replication to standby; zero data loss on failover" },
+  { concern: "Kafka publish failure", solution: "Transactional outbox pattern: event stored in DB atomically with txn" },
+  { concern: "Cross-shard P2P transfer", solution: "Saga with compensating transaction (debit ? credit; if credit fails ? reverse debit)" },
+];
+
+const doubleEntryLedger = `Every transaction creates TWO ledger entries:
+  Debit from one account, Credit to another. Sum of all entries = 0.
+
+P2P Transfer: Alice sends $50 to Bob
+  Entry 1: Alice's wallet DEBIT  -$50
+  Entry 2: Bob's wallet   CREDIT +$50
+  Sum: 0 ?
+
+Top-up: Alice adds $100 from bank
+  Entry 1: Alice's wallet  CREDIT +$100
+  Entry 2: External_bank   DEBIT  -$100
+  Sum: 0 ?
+
+Merchant Payment: Alice pays $25 to Merchant M
+  Entry 1: Alice's wallet      DEBIT  -$25
+  Entry 2: Merchant M's wallet CREDIT +$24.25
+  Entry 3: Platform fee account CREDIT +$0.75 (3% commission)
+  Sum: 0 ?`;
+
+const atomicUpdate = `Critical: Two concurrent requests to spend Alice's last $50
+
+Solution: PostgreSQL serializable transaction + row lock:
+
+BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+  SELECT balance FROM wallets WHERE user_id = 'alice' FOR UPDATE;
+  IF balance >= 50 THEN
+    UPDATE wallets SET balance = balance - 50 WHERE user_id = 'alice';
+    INSERT INTO ledger_entries (wallet_id, type, amount, ...) VALUES (...);
+  ELSE
+    RAISE 'Insufficient funds';
+  END IF;
+COMMIT;`;
+
+const idempotentTxn = `User clicks "Send $50" but network timeout. Client retries.
+
+Every API call includes idempotency_key (generated client-side per action):
+  POST /api/v1/wallet/transfer
+  Idempotency-Key: "txn-uuid-abc-123"
+  { "to_user_id": "bob", "amount": 50.00 }
+
+Server:
+  1. Check: SELECT * FROM transactions WHERE idempotency_key = 'txn-uuid-abc-123'
+  2. If not exists -> process transfer -> store result with idempotency_key
+  3. Redis: SET idempotency:{key} {result} EX 86400`;
+
+const walletsSchema = `CREATE TABLE wallets (
+    wallet_id       UUID PRIMARY KEY,
+    user_id         UUID UNIQUE NOT NULL,
+    status          ENUM('active','frozen','closed','pending_kyc') NOT NULL DEFAULT 'active',
+    kyc_level       ENUM('none','basic','verified','enhanced') DEFAULT 'none',
+    daily_limit     DECIMAL(10,2) DEFAULT 5000.00,
+    monthly_limit   DECIMAL(12,2) DEFAULT 50000.00,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE wallet_balances (
+    wallet_id       UUID NOT NULL REFERENCES wallets,
+    currency        CHAR(3) NOT NULL,
+    balance         DECIMAL(15,2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    pending_in      DECIMAL(15,2) DEFAULT 0,
+    pending_out     DECIMAL(15,2) DEFAULT 0,
+    updated_at      TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (wallet_id, currency)
+);
+
+CREATE TABLE ledger_entries (
+    entry_id        BIGSERIAL PRIMARY KEY,
+    transaction_id  UUID NOT NULL,
+    wallet_id       UUID NOT NULL,
+    currency        CHAR(3) NOT NULL,
+    entry_type      ENUM('debit','credit') NOT NULL,
+    amount          DECIMAL(15,2) NOT NULL,
+    balance_after   DECIMAL(15,2) NOT NULL,
+    description     TEXT,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    INDEX idx_wallet (wallet_id, created_at DESC),
+    INDEX idx_transaction (transaction_id)
+) PARTITION BY RANGE (created_at);
+
+CREATE TABLE transactions (
+    transaction_id  UUID PRIMARY KEY,
+    idempotency_key VARCHAR(64) UNIQUE,
+    type            ENUM('topup','transfer','payment','withdrawal','reward','refund') NOT NULL,
+    from_wallet_id  UUID,
+    to_wallet_id    UUID,
+    amount          DECIMAL(15,2) NOT NULL,
+    currency        CHAR(3) NOT NULL,
+    status          ENUM('pending','completed','failed','reversed') NOT NULL,
+    metadata        JSONB,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE outbox (
+    outbox_id       BIGSERIAL PRIMARY KEY,
+    aggregate_type  VARCHAR(50) NOT NULL,
+    aggregate_id    UUID NOT NULL,
+    event_type      VARCHAR(50) NOT NULL,
+    payload         JSONB NOT NULL,
+    published       BOOLEAN DEFAULT FALSE,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    INDEX idx_unpublished (published, created_at) WHERE published = FALSE
+);`;
+
+const redisKeys = `balance:{user_id}:{currency}  ? DECIMAL (cached balance), TTL 60s
+idempotency:{key}             ? JSON (cached response), TTL 86400s
+daily_spent:{user_id}         ? DECIMAL (INCRBY on each spend), TTL resets at midnight
+fraud:velocity:{user_id}      ? ZSET (timestamps of recent txns), TTL 300s
+fraud:device:{user_id}        ? SET of known device fingerprints`;
+
+const topUpApi = `POST /api/v1/wallet/top-up
+Idempotency-Key: "topup-uuid"
+{ "amount": 100.00, "currency": "USD", "source": "bank_transfer", "source_ref": "bank-txn-id" }
+? 200 { "transaction_id": "txn-uuid", "new_balance": 150.00, "status": "pending" }
+
+POST /api/v1/wallet/transfer
+Idempotency-Key: "transfer-uuid"
+{ "to_user_id": "bob-uuid", "amount": 50.00, "currency": "USD", "note": "Lunch" }
+? 200 { "transaction_id": "txn-uuid", "new_balance": 100.00 }
+
+POST /api/v1/wallet/withdraw
+Idempotency-Key: "withdraw-uuid"
+{ "amount": 200.00, "currency": "USD", "bank_account_id": "ba-uuid" }
+? 200 { "transaction_id": "txn-uuid", "new_balance": 75.00, "status": "pending" }
+
+GET /api/v1/wallet/balance
+? { "balances": [{"currency": "USD", "available": 75.00, "pending": 0.00}] }`;
+
+const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
+  PostgreSQL transaction wraps BOTH operations:
+    BEGIN; UPDATE alice balance; INSERT ledger; UPDATE bob balance; INSERT ledger; COMMIT;
+    If any step fails ? entire transaction rolls back.
+
+CROSS-SHARD (Alice on shard 1, Bob on shard 2):
+  Cannot use single DB transaction across shards. Use saga pattern:
+  
+  Step 1: Debit Alice (shard 1)
+    BEGIN; UPDATE alice balance -= 50; INSERT ledger; INSERT txn status='debit_done'; COMMIT;
+  
+  Step 2: Credit Bob (shard 2)
+    BEGIN; UPDATE bob balance += 50; INSERT ledger; UPDATE txn status='completed'; COMMIT;
+  
+  If Step 2 fails:
+    Compensating transaction on shard 1:
+    BEGIN; UPDATE alice balance += 50; INSERT reversal ledger; UPDATE txn status='reversed'; COMMIT;`;
+
+const pgVsDynamo = `PostgreSQL ?:
+  - ACID with serializable isolation for critical paths
+  - CHECK(balance >= 0): database rejects any update that would violate this
+  - Multi-row atomic: debit Alice + credit Bob + 2 ledger entries + outbox = 1 commit
+  - Rich query support for compliance and reconciliation
+  - Partitioning: ledger_entries partitioned by month for fast queries
+
+DynamoDB:
+  - Has transactions (up to 100 items in TransactWriteItems)
+  - No CHECK constraints ? application must enforce balance >= 0
+  - No JOINs ? reconciliation queries become application-level nightmares
+
+Cassandra ? (critically inappropriate):
+  - No multi-row transactions ? CANNOT atomically debit + credit
+  - Eventual consistency ? two reads might show different balances
+  ? Financial regulators would reject this architecture`;
+
+const transactionalOutbox = `Direct Kafka publish (naive approach):
+  1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
+  2. kafka.send("txn-events", event)  // ? this can fail!
+  ? No atomicity between DB commit and event publish.
+
+Transactional Outbox ? (recommended):
+  1. BEGIN;
+       UPDATE balance; INSERT ledger; INSERT INTO outbox (event_payload);
+     COMMIT;  // all-or-nothing, including the outbox row
+  2. Background poller: SELECT * FROM outbox WHERE published = FALSE ORDER BY created_at;
+  3. For each: kafka.send(event) ? on success: UPDATE outbox SET published = TRUE;
+  
+  ? Atomicity: outbox row committed with the transaction
+  ? At-least-once delivery: poller retries until published = TRUE`;
+
+export const content: ProblemContent = {
+  slug: "74-digital-wallet-system",
+  title: "Design a Digital Wallet System",
+  order: 74,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Wallet balance</strong>: Maintain a monetary balance per user</li>
+          <li><strong>Top-up</strong>: Add funds via bank transfer, credit card, or external payment</li>
+          <li><strong>Send money (P2P)</strong>: Transfer funds between wallet users instantly</li>
+          <li><strong>Pay merchants</strong>: Pay at checkout using wallet balance</li>
+          <li><strong>Transaction history</strong>: View all credits, debits, and transfers with details</li>
+          <li><strong>Withdraw</strong>: Cash out wallet balance to bank account</li>
+          <li><strong>Multi-currency</strong>: Hold balances in multiple currencies with conversion</li>
+          <li><strong>Rewards/cashback</strong>: Credit rewards directly to wallet</li>
+          <li><strong>Spending limits</strong>: Configurable daily/monthly transaction limits</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Strong Consistency (ACID)</strong>: Balance must NEVER go negative; no double-spend</li>
+          <li><strong>Exactly-once</strong>: Each transaction processed exactly once (idempotent)</li>
+          <li><strong>Low Latency</strong>: P2P transfer completes in &lt; 500 ms</li>
+          <li><strong>High Availability</strong>: 99.999% — wallet is the user's money</li>
+          <li><strong>Auditability</strong>: Every balance change has an immutable audit trail (double-entry ledger)</li>
+          <li><strong>Security</strong>: PCI DSS, encryption at rest/transit, fraud detection</li>
+          <li><strong>Scale</strong>: 100M+ wallets, 50M+ transactions/day</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "?",
+      content: (
+        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "?",
+      content: (
+        <p className="diagram-placeholder">Digital Wallet Architecture — see graph.ts for the component diagram.</p>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Double-Entry Ledger — The Foundation</h3>
+            <CodeBlock language="text" code={doubleEntryLedger} />
+            <p><strong>Why double-entry?</strong> Self-validating (SUM=0), complete audit trail, regulatory requirement, reconciliation.</p>
+          </section>
+
+          <section>
+            <h3>Atomic Balance Update — Preventing Double-Spend</h3>
+            <CodeBlock language="text" code={atomicUpdate} />
+          </section>
+
+          <section>
+            <h3>Idempotent Transactions</h3>
+            <CodeBlock language="text" code={idempotentTxn} />
+            <p><strong>Three layers of defense:</strong> (1) Redis fast-path &lt; 1ms, (2) PostgreSQL UNIQUE constraint, (3) Application-level FOR UPDATE within transaction.</p>
+          </section>
+
+          <section>
+            <h3>Multi-Currency Wallet</h3>
+            <p>User can hold balances in multiple currencies (USD, EUR, GBP, INR). <code>wallet_balances</code> table has ONE row per (user_id, currency) pair. Cross-currency transfers use FX rate service cached in Redis with 30s TTL.</p>
+          </section>
+
+          <section>
+            <h3>Settlement and Reconciliation</h3>
+            <p>Daily batch process: Net position calculation, bank settlement via ACH/SEPA, reconciliation matching bank confirmations against ledger, merchant settlement weekly/daily.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <CodeBlock language="http" code={topUpApi} />
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>PostgreSQL — Source of Truth</h3>
+            <CodeBlock language="sql" code={walletsSchema} />
+          </section>
+          <section>
+            <h3>Redis</h3>
+            <CodeBlock language="text" code={redisKeys} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
+
+          <section>
+            <h3>Partial Failure in P2P Transfer</h3>
+            <CodeBlock language="text" code={crossShardSaga} />
+          </section>
+
+          <section>
+            <h3>Transactional Outbox vs Direct Kafka Publish</h3>
+            <CodeBlock language="text" code={transactionalOutbox} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Regulatory Compliance (KYC / AML / CTR)</h3>
+            <ul>
+              <li>KYC: Level 1 (email+phone ? $500/day), Level 2 (govt ID ? $5K/day), Level 3 (address+income ? $50K/day)</li>
+              <li>AML: Transaction monitoring, SAR filing, sanctions screening (OFAC/EU), PEP screening</li>
+              <li>CTR: Required for cash transactions &gt; $10,000/day</li>
+              <li>Data retention: 7 years minimum (BSA requirement)</li>
+              <li>Money transmitter license required per US state; e-money license for EU (EMD2)</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Fraud Detection — Real-Time + Batch</h3>
+            <p><strong>Tier 1 (Real-time):</strong> Rule-based checks: velocity, amount anomaly, geo-anomaly, device fingerprint, recipient risk, time anomaly. Redis-backed with sliding window counters.</p>
+            <p><strong>Tier 2 (Batch):</strong> ML model + graph analysis: network analysis (mule accounts), circular transfer detection, behavioral profiling. Spark + Kafka + ClickHouse.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Deep Dive: Engineering Trade-offs",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Why PostgreSQL (Not DynamoDB/Cassandra) for Wallets</h3>
+            <CodeBlock language="text" code={pgVsDynamo} />
+          </section>
+
+          <section>
+            <h3>Sharding Strategy</h3>
+            <p>Shard key: user_id (hash-based). With 64 shards, ~98.5% of P2P transfers are cross-shard ? saga pattern is the common case. Saga adds ~50ms latency — well within 500ms SLA.</p>
+          </section>
+
+          <section>
+            <h3>Idempotency: The Most Critical Pattern for Wallets</h3>
+            <p>At 50M txns/day × 2% retry rate = 1M retries/day. Without idempotency: 1M potential double-charges per day. Three layers: Redis fast-path, PostgreSQL UNIQUE, application FOR UPDATE.</p>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

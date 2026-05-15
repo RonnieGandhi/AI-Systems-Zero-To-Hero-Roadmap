@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
+import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
+import { getContent, getGraph } from "@/content/registry";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -31,7 +33,8 @@ export default async function ProblemDetailPage({ params }: Props) {
     notFound();
   }
 
-  const markdown = getProblemMarkdown(problem);
+  const tsxContent = getContent(slug);
+  const tsxGraph = getGraph(slug);
 
   return (
     <SiteShell showSectionSwitcher={false}>
@@ -58,7 +61,11 @@ export default async function ProblemDetailPage({ params }: Props) {
         </div>
 
         <article>
-          <ProblemRenderer markdown={markdown} />
+          {tsxContent ? (
+            <TSXProblemContent content={tsxContent} graph={tsxGraph} />
+          ) : (
+            <ProblemRenderer markdown={getProblemMarkdown(problem)} />
+          )}
         </article>
       </section>
     </SiteShell>

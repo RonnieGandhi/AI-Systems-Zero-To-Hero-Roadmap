@@ -1,0 +1,288 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+
+const capacityRows = [
+  { metric: "Total PoPs", value: "300" },
+  { metric: "Servers per PoP", value: "50-500 (varies by PoP size)" },
+  { metric: "Total edge servers", value: "50,000" },
+  { metric: "Peak bandwidth", value: "200 Tbps" },
+  { metric: "Requests / sec", value: "50M (globally)" },
+  { metric: "Cache storage per PoP", value: "100 TB" },
+  { metric: "Total cached content", value: "300 \u00d7 100 TB = 30 PB" },
+  { metric: "Origin requests (10% miss rate)", value: "5M/sec" },
+];
+
+const ftRows = [
+  { concern: "PoP failure", solution: "DNS/Anycast routes to next closest PoP. Health checks every 10s" },
+  { concern: "Edge server failure", solution: "Load balancer within PoP routes to healthy servers; consistent hashing rebalances" },
+  { concern: "Origin failure", solution: "Serve stale content from cache (stale-while-revalidate, stale-if-error directives)" },
+  { concern: "Cache stampede", solution: "Request coalescing: only one request to origin; all other waiters served from the same response" },
+  { concern: "DDoS at edge", solution: "Rate limiting, WAF rules, TCP SYN cookies, challenge pages (CAPTCHA) at edge" },
+  { concern: "Cable cut (region offline)", solution: "Anycast reroutes globally; regional failover to adjacent PoPs" },
+];
+
+export const content: ProblemContent = {
+  slug: "17-cdn",
+  title: "Design a Content Delivery Network (CDN)",
+  order: 17,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "\u2726",
+      content: (
+        <ul>
+          <li>Cache and serve static content (images, videos, CSS, JS, fonts) from edge servers closest to the user</li>
+          <li>Route user requests to the optimal edge server (lowest latency)</li>
+          <li>If content not cached at edge, fetch from origin server ("cache miss")</li>
+          <li>Support cache invalidation / purge on demand</li>
+          <li>Support SSL/TLS termination at the edge</li>
+          <li>Provide analytics: bandwidth usage, cache hit ratio, latency by region</li>
+          <li>Support custom cache rules (TTL, cache key customization, query string handling)</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "\u25C8",
+      content: (
+        <ul>
+          <li><strong>Low Latency</strong>: Serve content in {'<'} 50 ms from edge (vs 200+ ms from origin)</li>
+          <li><strong>High Availability</strong>: 99.99% — CDN failure degrades user experience globally</li>
+          <li><strong>Massive Scale</strong>: Serve 100+ Tbps of bandwidth globally</li>
+          <li><strong>Global Coverage</strong>: 200+ Points of Presence (PoPs) worldwide</li>
+          <li><strong>Cache Efficiency</strong>: {'>'} 90% cache hit ratio for popular content</li>
+          <li><strong>Fault Tolerant</strong>: Individual PoP failures should be transparent to users</li>
+          <li><strong>DDoS Resilient</strong>: Absorb volumetric attacks at the edge</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "\u229E",
+      content: (
+        <ContentTable
+          headers={["Metric", "Value"]}
+          rows={capacityRows}
+        />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "\u2B21",
+      content: (
+        <AsciiDiagram diagram={architectureAscii} />
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "\u21CC",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>DNS-Based Routing (GeoDNS)</h3>
+            <ul>
+              <li>User's DNS resolver sends query for cdn.example.com</li>
+              <li>CDN's authoritative DNS server looks up the resolver's IP location</li>
+              <li>Returns the IP address of the closest/fastest PoP</li>
+              <li><strong>Pros</strong>: Simple, widely supported</li>
+              <li><strong>Cons</strong>: DNS TTL caching means slow failover; resolver IP {'\u2260'} user IP</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Anycast Routing (Alternative/Complementary)</h3>
+            <ul>
+              <li>Multiple PoPs announce the same IP address via BGP</li>
+              <li>Network routing naturally sends packets to the closest PoP</li>
+              <li><strong>Pros</strong>: Instant failover, immune to DNS TTL issues</li>
+              <li><strong>Cons</strong>: No per-user control, relies on ISP routing tables</li>
+              <li><strong>Real-world</strong>: Cloudflare uses Anycast; AWS CloudFront uses GeoDNS</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Edge Server (Cache Node)</h3>
+            <ul>
+              <li><strong>Reverse proxy</strong> (NGINX / custom): Handles TLS, request routing, caching</li>
+              <li><strong>Cache storage</strong>: Memory (RAM) for hot content (64 GB), SSD for warm content (2-10 TB), HDD for cold content (50+ TB)</li>
+              <li><strong>Cache lookup</strong>: Hash(cache_key) {'\u2192'} check memory {'\u2192'} check SSD {'\u2192'} check HDD {'\u2192'} cache miss</li>
+              <li><strong>LRU eviction</strong>: Least Recently Used items evicted when cache is full</li>
+              <li><strong>Consistent hashing</strong>: Within a PoP, requests are routed to specific servers based on content hash {'\u2192'} avoids duplicate caching</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Origin Shield (Mid-Tier Cache)</h3>
+            <ul>
+              <li><strong>Why</strong>: Without it, 300 PoPs each cache-miss independently {'\u2192'} origin gets hammered with 300 requests for the same content</li>
+              <li><strong>How</strong>: Intermediate cache between PoPs and origin. All PoPs in a region route cache misses through the shield</li>
+              <li><strong>Benefit</strong>: Origin sees 3-5 cache-miss requests instead of 300</li>
+              <li><strong>Placement</strong>: 3-5 regional shields (US-East, US-West, Europe, Asia)</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Cache Key</h3>
+            <CodeBlock language="text" code={"Default cache key:  scheme + host + path + query_string\n  https://cdn.example.com/images/logo.png?v=2\n\nCustomizable:\n  - Ignore query string (for static assets)\n  - Include cookies (for personalized content)\n  - Include headers (Accept-Encoding, Accept-Language)\n  - Include device type (mobile vs desktop)"} />
+          </section>
+          <section>
+            <h3>Cache Control Headers</h3>
+            <CodeBlock language="http" code={"Cache-Control: public, max-age=86400, s-maxage=604800\n  public:    CDN can cache\n  max-age:   Browser cache TTL (1 day)\n  s-maxage:  CDN/shared cache TTL (7 days)\n\nCache-Control: private, no-store\n  Don't cache at CDN (personalized content)\n\nVary: Accept-Encoding\n  Cache different versions for gzip vs brotli"} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Cache Purge</h3>
+            <CodeBlock language="http" code={"POST /api/v1/purge\n{\n  \"urls\": [\"https://cdn.example.com/images/logo.png\"],\n  \"pattern\": \"https://cdn.example.com/css/*\"\n}\nResponse: 202 Accepted\n{\n  \"purge_id\": \"purge-uuid\",\n  \"status\": \"propagating\",\n  \"estimated_completion\": \"30 seconds\"\n}"} />
+          </section>
+          <section>
+            <h3>Cache Warm</h3>
+            <CodeBlock language="http" code={"POST /api/v1/warm\n{\n  \"urls\": [\"https://cdn.example.com/videos/new-release.mp4\"],\n  \"regions\": [\"us-east\", \"eu-west\", \"ap-south\"]\n}"} />
+          </section>
+          <section>
+            <h3>Get Analytics</h3>
+            <CodeBlock language="http" code={"GET /api/v1/analytics?domain=cdn.example.com&period=24h\nResponse: 200 OK\n{\n  \"total_requests\": 50000000,\n  \"cache_hit_ratio\": 0.93,\n  \"bandwidth_gb\": 15000,\n  \"latency_p50_ms\": 12,\n  \"latency_p99_ms\": 45,\n  \"by_region\": [...]\n}"} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "\u25EB",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Edge Server Cache Entry</h3>
+            <CodeBlock language="text" code={"Cache Key:  \"https://cdn.example.com/images/logo.png\"\nMetadata:\n  content_type:   \"image/png\"\n  content_length: 45678\n  etag:           \"abc123\"\n  last_modified:  \"2026-03-13T00:00:00Z\"\n  cache_control:  \"public, max-age=86400\"\n  expires_at:     \"2026-03-14T00:00:00Z\"\n  created_at:     \"2026-03-13T00:00:00Z\"\n  hit_count:      1523\n  last_accessed:  \"2026-03-13T10:30:00Z\"\nBody:\n  [binary content stored in SSD/memory]"} />
+          </section>
+          <section>
+            <h3>DNS Routing Table</h3>
+            <CodeBlock language="text" code={"Region    PoP           IP Addresses         Health\nUS-East   NYC           [203.0.113.1, ...]   healthy\nUS-East   IAD           [203.0.113.5, ...]   healthy\nEU-West   LDN           [198.51.100.1, ...]  healthy\nAP-South  MUM           [192.0.2.1, ...]     degraded"} />
+          </section>
+          <section>
+            <h3>Purge Propagation</h3>
+            <CodeBlock language="json" code={"Kafka Topic: cache-purge\n{\n  \"purge_id\": \"uuid\",\n  \"pattern\": \"https://cdn.example.com/css/*\",\n  \"initiated_at\": \"2026-03-13T10:00:00Z\",\n  \"target_pops\": [\"all\"]\n}"} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "\u26E8",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Concern", "Solution"]}
+            rows={ftRows}
+          />
+          <section>
+            <h3>Specific: Cache Stampede / Thundering Herd</h3>
+            <p>When a popular cached item expires, hundreds of concurrent requests trigger simultaneous origin fetches:</p>
+            <ol>
+              <li><strong>Request coalescing</strong>: First request triggers origin fetch; subsequent requests wait for the result</li>
+              <li><strong>Stale-while-revalidate</strong>: Serve stale content while fetching fresh content in background</li>
+              <li><strong>Jittered TTL</strong>: Add random {'\u00b1'}10% jitter to TTL {'\u2192'} different PoPs expire at different times</li>
+            </ol>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "\u25CE",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Push vs Pull CDN</h3>
+            <p><strong>Pull CDN</strong>: Edge fetches from origin on first request (cache miss) — best for dynamic sites, user-generated content.</p>
+            <p><strong>Push CDN</strong>: Origin proactively pushes content to edge servers — best for known popular content (video, software updates).</p>
+          </section>
+          <section>
+            <h3>Multi-CDN Strategy</h3>
+            <ul>
+              <li>Use multiple CDN providers (Akamai + CloudFront + Fastly)</li>
+              <li>Benefits: Redundancy, cost optimization, best performance per region</li>
+              <li>Real-time switching: Traffic management layer routes to the best-performing CDN per user</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Edge Computing</h3>
+            <ul>
+              <li>Run application logic at the edge (Cloudflare Workers, AWS Lambda@Edge)</li>
+              <li>Use cases: A/B testing, header manipulation, authentication, image resizing, personalization</li>
+              <li>Reduces round trips to origin</li>
+            </ul>
+          </section>
+          <section>
+            <h3>TLS at Edge</h3>
+            <ul>
+              <li>SSL/TLS terminated at edge server (not origin)</li>
+              <li>Certificate management: Automatic certificate provisioning (Let's Encrypt) or customer certificate</li>
+              <li>Edge-to-origin connection: Can be HTTP (internal network) or HTTPS (security)</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Image Optimization at Edge</h3>
+            <ul>
+              <li>Automatic format conversion (WebP/AVIF for supported browsers)</li>
+              <li>Responsive sizing (resize based on Accept header or query param)</li>
+              <li>Quality adjustment based on network speed</li>
+              <li>Reduces bandwidth by 30-50%</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Monitoring</h3>
+            <ul>
+              <li>Real-time dashboards: requests/sec, bandwidth, cache hit ratio, error rate by PoP</li>
+              <li>Alert on: cache hit ratio {'<'} 80%, origin error rate {'>'} 5%, latency p99 {'>'} 100ms</li>
+              <li>Origin health monitoring: synthetic probes from each region</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Engineering Trade-offs",
+      icon: "\u21C6",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Detailed Cache Miss Flow (Edge {'\u2192'} Shield {'\u2192'} Origin)</h3>
+            <p>Total cold-miss latency: ~106 ms (DNS 0ms + TLS 0ms + Edge L1/L2/L3 miss 6ms + Consistent Hash 0.1ms + Origin Shield 15ms + Origin 80ms + backfill 5ms). Subsequent requests (cache hit): ~5 ms (RAM) or ~6 ms (SSD). Performance impact: 20x latency difference between hit and miss — this is why cache hit ratio (target {'>'} 90%) is the most critical CDN metric.</p>
+          </section>
+          <section>
+            <h3>TLS 1.3 Handshake at Edge (Why Edge Termination Matters)</h3>
+            <p>Without CDN: TLS to origin at 200ms RTT = 400ms before first byte (2 RTT). With CDN: TLS at edge at 5ms RTT = 10ms (cache hit). With TLS 1.3 0-RTT resumption: 5ms! Saving: 400ms {'\u2192'} 5ms = 80x faster TLS. OCSP stapling at edge avoids client's separate OCSP check, saving another RTT.</p>
+          </section>
+          <section>
+            <h3>Consistent Hashing Within a PoP</h3>
+            <p>With 100 edge servers per PoP, without coordination the same URL could be cached on ALL 100 servers = 100x wasted storage. Consistent hashing maps URLs to specific servers via a hash ring with virtual nodes. Each URL is cached on exactly ONE server within the PoP. On server failure, only ~1/N keys need to re-cache.</p>
+          </section>
+          <section>
+            <h3>Cache Invalidation Propagation Flow</h3>
+            <p>Admin triggers purge {'\u2192'} Purge Service validates {'\u2192'} Kafka topic cache-purge {'\u2192'} each PoP's purge consumer reads {'\u2192'} fans out to all edge servers {'\u2192'} each edge server deletes matching entries. Total propagation: {'<'} 1 second for exact URLs, {'<'} 5 seconds for glob patterns. Optimization: prefix tree index on cache keys for O(prefix_len) glob lookup, or tag-based purge for O(1) lookup.</p>
+          </section>
+          <section>
+            <h3>Cache Warming vs On-Demand</h3>
+            <p>On-Demand (Pull, default): first user request triggers cache miss, zero wasted cache space but first user in each PoP sees slow response. Pre-Warming (Push): proactively push content to edge, zero cold-start latency but wastes cache if content isn't popular. Recommended: hybrid — default on-demand pull + selective warm for known-popular content pre-launch.</p>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

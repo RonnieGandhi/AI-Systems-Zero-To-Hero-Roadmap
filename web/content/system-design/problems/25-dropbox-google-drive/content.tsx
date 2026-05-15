@@ -1,0 +1,308 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
+
+const capacityRows = [
+  { metric: "Users", value: "500M" },
+  { metric: "Avg files per user", value: "200" },
+  { metric: "Total files", value: "100B" },
+  { metric: "Avg file size", value: "500 KB" },
+  { metric: "Total storage", value: "100B \u00d7 500 KB = 50 PB" },
+  { metric: "With replication (3\u00d7)", value: "150 PB" },
+  { metric: "DAU", value: "100M" },
+  { metric: "Files synced / day", value: "1B" },
+  { metric: "Uploads / sec", value: "~12K" },
+  { metric: "Reads / sec", value: "~50K" },
+  { metric: "Avg file change (delta)", value: "50 KB (10% of file)" },
+];
+
+const ftRows = [
+  { concern: "Chunk loss in S3", solution: "S3 provides 11 nines durability. Cross-region replication for DR" },
+  { concern: "Metadata DB loss", solution: "PostgreSQL with synchronous replication to standby. Daily backups to S3" },
+  { concern: "Partial upload failure", solution: "Resumable uploads — client retries only failed chunks" },
+  { concern: "Sync conflict", solution: "Conflicted copy created; no data loss" },
+  { concern: "Client crash mid-sync", solution: "On restart, client compares local state with server {'\u2192'} resync delta" },
+  { concern: "Dedup reference counting", solution: "Chunk's reference_count decremented on file delete. Chunk deleted only when count = 0 (background GC)" },
+];
+
+export const content: ProblemContent = {
+  slug: "25-dropbox-google-drive",
+  title: "Design Dropbox / Google Drive (File Storage + Sync)",
+  order: 25,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "\u2726",
+      content: (
+        <ul>
+          <li><strong>Upload files</strong>: Upload files of any type and size (up to 50 GB)</li>
+          <li><strong>Download files</strong>: Download any stored file</li>
+          <li><strong>Sync</strong>: Automatically sync files across multiple devices (desktop, mobile, web)</li>
+          <li><strong>File versioning</strong>: Maintain version history; rollback to previous versions</li>
+          <li><strong>Sharing</strong>: Share files/folders with other users via link or email (view/edit permissions)</li>
+          <li><strong>Offline access</strong>: Work offline; sync changes when reconnected</li>
+          <li><strong>Conflict resolution</strong>: Handle simultaneous edits of the same file by multiple users</li>
+          <li><strong>Notifications</strong>: Notify users when shared files are modified</li>
+          <li><strong>Folder structure</strong>: Support hierarchical folder organization</li>
+          <li><strong>Deduplication</strong>: Don't store duplicate files/chunks multiple times</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "\u25C8",
+      content: (
+        <ul>
+          <li><strong>Durability</strong>: 99.999999999% (11 nines) — files must NEVER be lost</li>
+          <li><strong>High Availability</strong>: 99.99%</li>
+          <li><strong>Consistency</strong>: Strong consistency for metadata (file exists or doesn't); eventual consistency for sync propagation</li>
+          <li><strong>Low Latency Sync</strong>: Changes propagated to other devices within seconds</li>
+          <li><strong>Bandwidth Efficiency</strong>: Minimize data transfer (send only changed portions of files)</li>
+          <li><strong>Scalability</strong>: 500M+ users, billions of files, exabytes of storage</li>
+          <li><strong>Security</strong>: End-to-end encryption, access control</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "\u229E",
+      content: (
+        <ContentTable
+          headers={["Metric", "Value"]}
+          rows={capacityRows}
+        />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "\u2B21",
+      content: (
+        <AsciiDiagram diagram={architectureAscii} />
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "\u21CC",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Chunking — The Key Innovation</h3>
+            <p><strong>Why chunk files?</strong> Delta sync (if a 1 GB file changes slightly, only upload the changed chunks), Deduplication (identical chunks across files/users stored only once), Parallel upload (multiple chunks simultaneously), Resumable upload (restart from last successful chunk).</p>
+            <p><strong>Chunking Algorithm — Content-Defined Chunking (CDC)</strong> ({'\u2B50'}): Fixed-size chunks have a problem — inserting 1 byte at the beginning shifts all chunk boundaries. CDC uses a rolling hash (Rabin fingerprint) to find content-defined boundaries that are stable: inserting data only affects the chunk where insertion happened. Hash each chunk with SHA-256 for content-addressable storage. Before uploading, check if chunk hash already exists {'\u2192'} skip upload.</p>
+            <CodeBlock language="python" code={"def chunk_file(data):\n    chunks = []\n    window_size = 48  # bytes\n    min_chunk = 256 * 1024    # 256 KB minimum\n    max_chunk = 8 * 1024 * 1024  # 8 MB maximum\n    target_chunk = 4 * 1024 * 1024  # 4 MB target\n    \n    position = 0\n    chunk_start = 0\n    \n    while position < len(data):\n        hash = rabin_hash(data[position:position+window_size])\n        chunk_size = position - chunk_start\n        \n        if (hash % target_chunk == 0 and chunk_size >= min_chunk) or chunk_size >= max_chunk:\n            chunks.append(data[chunk_start:position])\n            chunk_start = position\n        \n        position += 1\n    \n    chunks.append(data[chunk_start:])\n    return chunks"} />
+          </section>
+          <section>
+            <h3>Desktop Sync Agent (Client-Side)</h3>
+            <ul>
+              <li><strong>File system watcher</strong>: Monitors local folder for changes (inotify/FSEvents/ReadDirectoryChangesW)</li>
+              <li><strong>On file change</strong>: Chunk file using CDC, hash each chunk, compare with known hashes, upload only new chunks to Block Server, send updated metadata to Metadata Service</li>
+              <li><strong>On remote change notification</strong>: Receive notification, fetch new metadata, compare chunk lists, download only missing/changed chunks, reconstruct file locally</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Block Server</h3>
+            <ul>
+              <li><strong>Upload flow</strong>: Receive chunk data + SHA-256 hash {'\u2192'} verify hash {'\u2192'} compress (LZ4/zstd) {'\u2192'} encrypt (AES-256) {'\u2192'} upload to S3 {'\u2192'} return chunk reference</li>
+              <li><strong>Download flow</strong>: Reverse — fetch from S3 {'\u2192'} decrypt {'\u2192'} decompress {'\u2192'} verify hash {'\u2192'} return to client</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Metadata Service</h3>
+            <ul>
+              <li>Manages file/folder tree, chunk references, sharing permissions, version history</li>
+              <li>Database: PostgreSQL (ACID transactions for file operations)</li>
+              <li>Cache: Redis (frequently accessed file metadata)</li>
+              <li><strong>On file update</strong>: Begin transaction, create new version entry, update chunk list, commit, publish file-changed event to Kafka</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Notification Service</h3>
+            <ul>
+              <li>Purpose: Notify other devices and shared users when a file changes</li>
+              <li>WebSocket/Long Polling: Each connected client maintains a persistent connection</li>
+              <li>Kafka consumer receives file-changed event {'\u2192'} looks up all devices/users {'\u2192'} push via WebSocket</li>
+              <li>Offline devices: When reconnecting, query Metadata Service for all changes since last_sync_timestamp</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Conflict Resolution</h3>
+            <p><strong>Dropbox approach</strong> ({'\u2B50'}): Save both versions — report.docx and report (Alice's conflicted copy).docx. User manually resolves. Simple, no data loss, user resolves.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Upload File</h3>
+            <CodeBlock language="http" code={"POST /api/v1/files/upload/init\n{\n  \"file_name\": \"report.pdf\",\n  \"file_size\": 10485760,\n  \"parent_folder_id\": \"folder-uuid\",\n  \"chunk_hashes\": [\"sha256:abc...\", \"sha256:def...\", \"sha256:ghi...\"]\n}\nResponse: 200 OK\n{\n  \"file_id\": \"file-uuid\",\n  \"upload_id\": \"upload-uuid\",\n  \"chunks_needed\": [\"sha256:def...\"],    // only chunks not already stored (dedup!)\n  \"upload_urls\": {\n    \"sha256:def...\": \"https://s3.presigned-url...\"\n  }\n}"} />
+          </section>
+          <section>
+            <h3>Upload Chunk</h3>
+            <CodeBlock language="http" code={"PUT {presigned_upload_url}\nContent-Type: application/octet-stream\nBody: [chunk binary data]"} />
+          </section>
+          <section>
+            <h3>Complete Upload</h3>
+            <CodeBlock language="http" code={"POST /api/v1/files/upload/complete\n{\n  \"upload_id\": \"upload-uuid\",\n  \"chunk_hashes_ordered\": [\"sha256:abc...\", \"sha256:def...\", \"sha256:ghi...\"]\n}"} />
+          </section>
+          <section>
+            <h3>Download File</h3>
+            <CodeBlock language="http" code={"GET /api/v1/files/{file_id}/download\nResponse: 200 OK\n{\n  \"chunks\": [\n    {\"hash\": \"sha256:abc...\", \"url\": \"https://s3.presigned...\", \"size\": 4194304},\n    {\"hash\": \"sha256:def...\", \"url\": \"https://s3.presigned...\", \"size\": 4194304},\n    ...\n  ]\n}"} />
+          </section>
+          <section>
+            <h3>Share File</h3>
+            <CodeBlock language="http" code={"POST /api/v1/files/{file_id}/share\n{\n  \"user_email\": \"alice@example.com\",\n  \"permission\": \"edit\"     // \"view\" or \"edit\"\n}"} />
+          </section>
+          <section>
+            <h3>Get Changes Since</h3>
+            <CodeBlock language="http" code={"GET /api/v1/sync/changes?since=1710320000&cursor=abc123"} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "\u25EB",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>PostgreSQL — File Metadata</h3>
+            <CodeBlock language="sql" code={"CREATE TABLE files (\n    file_id         UUID PRIMARY KEY,\n    owner_id        UUID NOT NULL,\n    name            VARCHAR(256) NOT NULL,\n    parent_id       UUID,                   -- parent folder\n    is_folder       BOOLEAN DEFAULT FALSE,\n    size            BIGINT,\n    mime_type       VARCHAR(128),\n    current_version INT DEFAULT 1,\n    is_deleted      BOOLEAN DEFAULT FALSE,  -- soft delete\n    created_at      TIMESTAMP,\n    updated_at      TIMESTAMP,\n    UNIQUE (parent_id, name, owner_id),     -- no duplicate names in same folder\n    INDEX idx_owner (owner_id),\n    INDEX idx_parent (parent_id)\n);"} />
+          </section>
+          <section>
+            <h3>PostgreSQL — File Versions</h3>
+            <CodeBlock language="sql" code={"CREATE TABLE file_versions (\n    version_id      UUID PRIMARY KEY,\n    file_id         UUID REFERENCES files,\n    version_number  INT,\n    size            BIGINT,\n    chunk_hashes    TEXT[],                  -- ordered list of chunk hashes\n    modified_by     UUID,\n    created_at      TIMESTAMP,\n    UNIQUE (file_id, version_number)\n);"} />
+          </section>
+          <section>
+            <h3>PostgreSQL — Chunks (Content-Addressable)</h3>
+            <CodeBlock language="sql" code={"CREATE TABLE chunks (\n    chunk_hash      VARCHAR(64) PRIMARY KEY, -- SHA-256\n    size            INT,\n    storage_path    TEXT,                     -- S3 key\n    reference_count INT DEFAULT 1,           -- for garbage collection\n    compressed_size INT,\n    created_at      TIMESTAMP\n);"} />
+          </section>
+          <section>
+            <h3>PostgreSQL — Sharing</h3>
+            <CodeBlock language="sql" code={"CREATE TABLE sharing (\n    share_id        UUID PRIMARY KEY,\n    file_id         UUID REFERENCES files,\n    shared_with     UUID,                    -- user_id\n    permission      ENUM('view', 'edit'),\n    shared_by       UUID,\n    created_at      TIMESTAMP,\n    UNIQUE (file_id, shared_with)\n);"} />
+          </section>
+          <section>
+            <h3>S3 — Chunk Storage</h3>
+            <CodeBlock language="text" code={"Bucket: file-chunks\nKey:    chunks/{sha256_hash_prefix_2chars}/{full_sha256_hash}\nValue:  encrypted, compressed chunk binary data"} />
+          </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={"Topic: file-events      (created, updated, deleted, shared)\nTopic: sync-events      (per-user sync notifications)"} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "\u26E8",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Concern", "Solution"]}
+            rows={ftRows}
+          />
+          <section>
+            <h3>Specific: Data Integrity</h3>
+            <ol>
+              <li><strong>End-to-end checksums</strong>: SHA-256 computed client-side before upload {'\u2192'} verified server-side after upload {'\u2192'} verified again on download</li>
+              <li><strong>Encryption</strong>: Client-side encryption (optional, user holds keys) or server-side AES-256 with per-user keys managed by KMS</li>
+              <li><strong>Immutable chunk storage</strong>: Chunks are write-once, never modified {'\u2192'} eliminates corruption risk</li>
+            </ol>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "\u25CE",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Bandwidth Optimization</h3>
+            <ul>
+              <li><strong>Delta sync</strong>: Only upload changed chunks (CDC ensures minimal chunks change)</li>
+              <li><strong>Compression</strong>: LZ4 (fast) or zstd (better ratio) applied to each chunk</li>
+              <li><strong>Deduplication</strong>: Same file uploaded by 1000 users {'\u2192'} stored once. Cross-user dedup: hash-based. Storage savings: 30-50%</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Storage Tiering</h3>
+            <ul>
+              <li>Hot storage (SSD-backed S3): Files accessed in last 30 days</li>
+              <li>Warm storage (S3 Standard): Files accessed in last 90 days</li>
+              <li>Cold storage (S3 Glacier): Files not accessed in 90+ days</li>
+              <li>Automatic tiering based on last access timestamp</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Quota Management</h3>
+            <ul>
+              <li>Free tier: 15 GB; Paid tiers: 100 GB, 2 TB, unlimited</li>
+              <li>Track usage: user_storage_used = sum(unique chunks owned by user)</li>
+              <li>Shared files: storage counted against the file owner, not the viewer</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Team/Enterprise Features</h3>
+            <ul>
+              <li>Admin console, audit log, DLP (scan files for sensitive content)</li>
+              <li>Legal hold (prevent deletion under legal investigation)</li>
+              <li>Single Sign-On (SSO) with SAML/OIDC integration</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Real-Time Collaborative Editing (Google Docs Extension)</h3>
+            <ul>
+              <li>Beyond file-level sync: character-level real-time collaboration</li>
+              <li><strong>Operational Transform (OT)</strong>: Central server transforms concurrent operations</li>
+              <li><strong>CRDT</strong>: Each character has unique ID, merge operations are commutative and idempotent — no central coordination needed</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Engineering Trade-offs",
+      icon: "\u21C6",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Fixed-Size Chunking vs Content-Defined Chunking (CDC)</h3>
+            <p>Fixed-size chunks: inserting 1 byte at position 0 shifts all chunk boundaries — ALL chunks appear changed. CDC with Rabin fingerprint: boundaries are content-defined and stable — only 1 chunk changes. Savings in practice: For a 100 MB file with a 1 KB edit, CDC uploads ~4 MB (one chunk) vs 100 MB with fixed-size. 25x less bandwidth.</p>
+          </section>
+          <section>
+            <h3>Why PostgreSQL for Metadata (Not MongoDB/Cassandra)?</h3>
+            <p>File metadata access patterns require relational queries: list files in a folder with B-tree index on parent_id + name, UNIQUE constraint preventing duplicate names, ACID transactions for atomic version creation, relational JOINs for permission checks, recursive CTEs for folder tree traversal. MongoDB has no real transactions. Cassandra has no JOINs, no transactions, no unique constraints — terrible fit.</p>
+          </section>
+          <section>
+            <h3>Conflict Resolution: OT vs CRDT vs Last-Write-Wins</h3>
+            <p>Dropbox uses Last-Write-Wins with conflicted copies — simple, no data loss, user resolves manually, best for file-level sync. Google Docs uses Operational Transform for real-time character-level collaboration but requires central coordination. Figma uses CRDT with no central server needed but higher memory overhead.</p>
+          </section>
+          <section>
+            <h3>Deduplication: Within-User vs Cross-User</h3>
+            <p>Within-User dedup is always safe (same file uploaded twice {'\u2192'} stored once). Cross-User dedup saves 30-50% storage but has privacy concerns (can infer another user has the same file). Dropbox's actual approach: cross-user dedup on chunk hashes, accepting the minor privacy trade-off for massive storage savings.</p>
+          </section>
+          <section>
+            <h3>Upload Strategy: Whole File vs Chunked vs Streaming</h3>
+            <p>Whole file upload: if 1 GB fails at 999 MB {'\u2192'} restart from scratch. Chunked upload ({'\u2B50'}): resumable (chunk 47 fails, restart only chunk 47), parallel upload, dedup, delta sync. For a 100 MB file with 1 KB change: uploads ~4 MB (1 chunk) instead of 100 MB.</p>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

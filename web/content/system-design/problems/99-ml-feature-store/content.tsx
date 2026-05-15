@@ -1,0 +1,319 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+
+const capacityRows = [
+  { metric: "Feature definitions", value: "10,000" },
+  { metric: "Entities (users, items, etc.)", value: "1B" },
+  { metric: "Features per entity", value: "50-200" },
+  { metric: "Online feature retrievals / sec", value: "1M" },
+  { metric: "Online store size", value: "2 TB (fits in Redis cluster)" },
+  { metric: "Offline store size", value: "~100 TB (S3/Parquet)" },
+  { metric: "Batch ingestion (daily)", value: "2 TB" },
+  { metric: "Streaming ingestion", value: "100K events/sec ? feature updates" },
+];
+
+const trainingServingSkew = `What it is: Features computed differently in training vs serving ? model performs worse
+
+Example:
+  Training: avg_purchase computed with pandas (Python float64)
+  Serving: avg_purchase computed in Java (Java double, different rounding)
+  Result: 0.1% difference ? model accuracy degrades
+
+Prevention:
+  1. Single transformation definition: same code for batch AND streaming
+  2. Validation job: compute features both ways, compare ? alert on divergence
+  3. Feature logging: log online features at serving time ? use THESE for training`;
+
+const pointInTimeCorrectness = `Wrong approach:
+  Join training data (March 1 prediction) with current features (March 14)
+  ? Model sees "future" information ? fails in production
+
+Correct approach:
+  For training example at time T:
+    feature_value = latest(feature WHERE timestamp <= T)
+
+Implementation:
+  1. Store features as (entity_id, timestamp, value) triples
+  2. Training join: AS OF JOIN on timestamp
+  3. Delta Lake / Apache Iceberg support time-travel queries natively`;
+
+const freshness = `Batch (Spark, daily/hourly):
+  user_age_bucket, user_avg_purchase_value_30d: recomputed daily
+  ? Cheap
+  ? Stale: feature value may be 24 hours old
+
+Streaming (Flink, near real-time):
+  user_clicks_last_5min, user_cart_total: updated every event
+  ? Fresh (seconds latency)
+  ? More infrastructure, higher cost
+
+On-demand (at inference time):
+  "Does this user follow the seller of this product?"
+  ? Always fresh
+  ? Adds latency to inference pipeline
+
+Prioritization:
+  Historical purchase categories ? weekly batch
+  Average order value last 30 days ? daily batch
+  Recent search queries ? 5-minute streaming
+  Current cart contents ? on-demand (< 100ms)`;
+
+const onlineStore = `Redis (most common choice):
+  ? Sub-millisecond latency (memory-only, < 0.5ms p99)
+  ? Flexible data types (Hash, String, List)
+  ? TTL natively (features expire automatically)
+  ? Memory-only: 10M users × 50 features × 50B = 25 GB RAM
+  Best for: < 100M active users
+
+DynamoDB (AWS managed):
+  ? Auto-scaling, zero ops overhead
+  ? Latency: 5-10ms without DAX
+  Best for: AWS ecosystem, medium scale
+
+Aerospike (Uber, Criteo, Twitter):
+  ? NVMe SSD-optimized, < 1ms latency
+  ? 10-100× cheaper than Redis for same data volume
+  ? More complex to operate
+  Best for: 1B+ entities where RAM is too expensive`;
+
+const featuresApi = `# Feature definition
+POST /api/features
+{
+  "name": "user_avg_purchase_30d",
+  "entity": "user", "value_type": "FLOAT",
+  "description": "Average purchase amount in last 30 days",
+  "source": "transactions_table",
+  "freshness_sla": "1h"
+}
+
+# Online serving
+GET /api/features/online?entity=user&entity_id=123,456&features=avg_purchase_30d,click_rate_7d
+
+# Training data generation (batch)
+POST /api/features/historical
+{
+  "entity": "user",
+  "entity_ids_with_timestamps": [
+    {"entity_id": "123", "timestamp": "2026-03-01T10:00:00Z"}
+  ],
+  "features": ["avg_purchase_30d", "click_rate_7d"]
+}`;
+
+const pgSchema = `CREATE TABLE features (
+    feature_id    UUID PRIMARY KEY,
+    name          TEXT UNIQUE NOT NULL,
+    entity_type   TEXT NOT NULL,
+    value_type    TEXT NOT NULL,
+    description   TEXT,
+    transformation_code TEXT,
+    freshness_sla INTERVAL,
+    owner_team    TEXT,
+    deprecated    BOOLEAN DEFAULT FALSE
+);`;
+
+const onlineFailure = `Redis cluster failure ? feature retrieval fails ? inference fails
+
+Mitigations:
+1. Redis Cluster with replicas (6-node: 3 masters + 3 replicas)
+2. Local feature cache on inference servers (LRU, 5-min TTL)
+3. Default values: if Redis unavailable, use population median for each feature
+   (degrades accuracy, preserves availability)
+4. Feature importance: top 10 features provide 80% of model accuracy
+   ? cache only critical features locally`;
+
+const skewDeepDive = `Common causes of training-serving skew:
+
+1. Different code paths:
+   Training: SQL in Spark
+   Serving: Python application code with different time window
+   Fix: Feature Store shares ONE feature definition
+
+2. Timestamp handling:
+   Training: uses order creation time
+   Serving: uses current time
+   Fix: point-in-time joins (as-of join on timestamp)
+
+3. Missing value handling:
+   Training: NaN ? fill with 0
+   Serving: missing key ? return None (not 0)
+   Fix: feature store enforces consistent default values
+
+4. Type mismatches:
+   Training: integer feature [1, 2, 3]
+   Serving: string feature ["1", "2", "3"]
+   Fix: feature store enforces schema with type validation
+
+Monitoring: Log feature values at serving time ? compare distribution to training
+KS test between training and serving distributions ? alert on significant shift`;
+
+export const content: ProblemContent = {
+  slug: "99-ml-feature-store",
+  title: "Design an ML Feature Store",
+  order: 99,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Register feature definitions</strong> (name, type, entity, description, owner, SLA)</li>
+          <li><strong>Ingest features</strong> from batch (Spark/Hive) and streaming (Flink/Kafka) sources</li>
+          <li><strong>Serve features</strong> at low latency for online inference (&lt; 5ms p99)</li>
+          <li><strong>Serve features in batch</strong> for model training (point-in-time correct joins)</li>
+          <li><strong>Feature versioning</strong>: track schema changes, backward compatibility</li>
+          <li><strong>Feature sharing</strong>: discover and reuse features across teams</li>
+          <li><strong>Point-in-time correctness</strong>: no data leakage</li>
+          <li><strong>Feature monitoring</strong>: drift detection, freshness alerts</li>
+          <li><strong>Feature lineage</strong>: trace from raw data source ? transformation ? feature</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "?",
+      content: (
+        <ul>
+          <li><strong>Ultra-Low Latency (Online)</strong>: &lt; 5ms p99 for feature retrieval during inference</li>
+          <li><strong>High Throughput (Online)</strong>: 1M+ feature lookups/sec</li>
+          <li><strong>Training Correctness</strong>: Point-in-time joins must be exact (no future data leakage)</li>
+          <li><strong>Freshness</strong>: Online features reflect latest state (&lt; 1 minute for streaming)</li>
+          <li><strong>Consistency</strong>: Online and offline features must compute identically (no training-serving skew)</li>
+          <li><strong>Scalability</strong>: 10K+ feature definitions, 1B+ entity rows</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "?",
+      content: (
+        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "?",
+      content: (
+        <p className="diagram-placeholder">ML Feature Store Architecture — see graph.ts for the component diagram.</p>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Training-Serving Skew — The #1 Problem</h3>
+            <CodeBlock language="text" code={trainingServingSkew} />
+          </section>
+
+          <section>
+            <h3>Point-in-Time Correctness</h3>
+            <CodeBlock language="text" code={pointInTimeCorrectness} />
+          </section>
+
+          <section>
+            <h3>Feature Freshness: Batch vs Streaming vs On-Demand</h3>
+            <CodeBlock language="text" code={freshness} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <CodeBlock language="http" code={featuresApi} />
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Models",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Online Store (Redis)</h3>
+            <CodeBlock language="text" code={`HSET user:123
+  avg_purchase_30d "45.20"
+  click_rate_7d "0.032"
+  last_login_hours "2.5"
+  _updated_at "2026-03-14T10:05:00Z"
+EXPIRE user:123 86400`} />
+          </section>
+          <section>
+            <h3>Offline Store (S3 / Delta Lake / Parquet)</h3>
+            <CodeBlock language="text" code={`Path: s3://feature-store/user/avg_purchase_30d/
+Partitioned by date: date=2026-03-14/part-00000.parquet
+Schema: entity_id, timestamp, value, created_at`} />
+          </section>
+          <section>
+            <h3>Feature Registry (PostgreSQL)</h3>
+            <CodeBlock language="sql" code={pgSchema} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Online Store Failure</h3>
+            <CodeBlock language="text" code={onlineFailure} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Popular Feature Store Systems</h3>
+            <ContentTable headers={["System", "Type", "Key Trait"]} rows={[
+              { system: "Feast", type: "Open source", trait: "Most popular OSS, Redis/DynamoDB + S3/BigQuery" },
+              { system: "Tecton", type: "SaaS", trait: "Founded by Uber Michelangelo team" },
+              { system: "Hopsworks", type: "Open source", trait: "Feature pipeline as first-class citizen" },
+              { system: "Vertex AI", type: "GCP managed", trait: "Integrated with Vertex AI" },
+              { system: "SageMaker", type: "AWS managed", trait: "Integrated with SageMaker" },
+            ]} />
+          </section>
+          <section>
+            <h3>When You Need a Feature Store</h3>
+            <p><strong>DON'T need:</strong> &lt; 10 features, 1 model, 1 team ? inline feature computation is fine. Batch-only ML ? just use SQL views.</p>
+            <p><strong>DO need:</strong> Real-time serving (&lt; 10ms), multiple teams sharing features, training-serving skew issues, point-in-time correctness matters, streaming features.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Deep Dive: Engineering Trade-offs",
+      icon: "?",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Online Store: Redis vs DynamoDB vs Aerospike</h3>
+            <CodeBlock language="text" code={onlineStore} />
+          </section>
+
+          <section>
+            <h3>Training-Serving Skew: The Silent Killer</h3>
+            <CodeBlock language="text" code={skewDeepDive} />
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

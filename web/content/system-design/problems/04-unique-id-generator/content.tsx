@@ -1,0 +1,528 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+
+const capacityRows = [
+  { metric: "Total ID generation rate", value: "10M IDs/sec (system-wide)" },
+  { metric: "Number of nodes", value: "1024 (10 bits)" },
+  { metric: "IDs per node per ms", value: "~10K" },
+  { metric: "Sequence bits (12)", value: "4096 per millisecond per node" },
+  { metric: "Epoch lifespan (41 bits)", value: "2^41 ms â‰ˆ 69.7 years" },
+  { metric: "Storage per ID", value: "8 bytes" },
+];
+
+const approachRows = [
+  { approach: "UUID (v4)", pros: "No coordination, simple", cons: "128 bits, not sortable, poor index performance" },
+  { approach: "DB Auto-Increment", pros: "Simple, ordered", cons: "Single point of failure, not scalable" },
+  { approach: "DB with Ranges", pros: "Scalable", cons: "Requires coordination to assign ranges" },
+  { approach: "Twitter Snowflake â­", pros: "64-bit, sortable, no coordination, fast", cons: "Requires clock synchronization" },
+  { approach: "MongoDB ObjectId", pros: "96-bit, sortable", cons: "Larger than 64-bit" },
+];
+
+const idBitLayout = `
+| Field | Bits | Range | Purpose |
+|---|---|---|---|
+| Sign | 1 | 0 | Always positive |
+| Timestamp | 41 | 0 â€“ 2,199,023,255,551 ms (~69 years) | Time ordering |
+| Datacenter ID | 5 | 0 â€“ 31 | 32 data centers |
+| Worker ID | 5 | 0 â€“ 31 | 32 workers per DC |
+| Sequence | 12 | 0 â€“ 4095 | 4096 IDs per ms per worker |
+`;
+
+const snowflakeImpl = `class SnowflakeIdGenerator {
+    private final long epoch = 1577836800000L; // 2020-01-01 UTC
+    private final long datacenterIdBits = 5L;
+    private final long workerIdBits = 5L;
+    private final long sequenceBits = 12L;
+
+    private final long maxDatacenterId = ~(-1L << datacenterIdBits); // 31
+    private final long maxWorkerId = ~(-1L << workerIdBits);         // 31
+    private final long maxSequence = ~(-1L << sequenceBits);         // 4095
+
+    private final long workerIdShift = sequenceBits;                 // 12
+    private final long datacenterIdShift = sequenceBits + workerIdBits; // 17
+    private final long timestampShift = sequenceBits + workerIdBits + datacenterIdBits; // 22
+
+    private final long datacenterId;
+    private final long workerId;
+    private long sequence = 0L;
+    private long lastTimestamp = -1L;
+
+    public synchronized long nextId() {
+        long timestamp = currentTimeMillis();
+
+        // Clock moved backwards â€” refuse to generate
+        if (timestamp < lastTimestamp) {
+            throw new RuntimeException(
+                "Clock moved backwards by " + (lastTimestamp - timestamp) + "ms");
+        }
+
+        if (timestamp == lastTimestamp) {
+            // Same millisecond â€” increment sequence
+            sequence = (sequence + 1) & maxSequence;
+            if (sequence == 0) {
+                // Sequence exhausted â€” wait for next millisecond
+                timestamp = waitNextMillis(lastTimestamp);
+            }
+        } else {
+            // New millisecond â€” reset sequence
+            sequence = 0L;
+        }
+
+        lastTimestamp = timestamp;
+
+        return ((timestamp - epoch) << timestampShift)
+             | (datacenterId << datacenterIdShift)
+             | (workerId << workerIdShift)
+             | sequence;
+    }
+
+    private long waitNextMillis(long lastTs) {
+        long ts = currentTimeMillis();
+        while (ts <= lastTs) {
+            ts = currentTimeMillis();
+        }
+        return ts;
+    }
+}`;
+
+const apiExample = `// Core API â€” typically an in-process library call
+long nextId()
+
+// Decompose an ID back to its components (for debugging)
+IdComponents parse(long id)
+// Returns: {timestamp, datacenterId, workerId, sequence}
+
+// Batch generation for efficiency
+long[] nextIds(int count)`;
+
+const workerSchema = `CREATE TABLE worker_assignments (
+    datacenter_id  SMALLINT NOT NULL,
+    worker_id      SMALLINT NOT NULL,
+    hostname       VARCHAR(256),
+    assigned_at    TIMESTAMP,
+    heartbeat_at   TIMESTAMP,
+    PRIMARY KEY (datacenter_id, worker_id)
+);`;
+
+const altBitRows = [
+  { variant: "Standard Snowflake", ts: "41", dc: "5", worker: "5", seq: "12", tradeoff: "Balanced" },
+  { variant: "High Throughput", ts: "39", dc: "4", worker: "5", seq: "15", tradeoff: "32K IDs/ms, 17 year lifespan" },
+  { variant: "Many Workers", ts: "41", dc: "0", worker: "12", seq: "10", tradeoff: "4096 workers, 1K IDs/ms" },
+  { variant: "Long Lifespan", ts: "43", dc: "5", worker: "5", seq: "10", tradeoff: "278 years, 1K IDs/ms" },
+];
+
+export const content: ProblemContent = {
+  slug: "04-unique-id-generator",
+  title: "Design a Unique ID Generator (Twitter Snowflake)",
+  order: 4,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "âœ¦",
+      content: (
+        <ul>
+          <li>Generate globally unique IDs across a distributed system</li>
+          <li>IDs must be <strong>64-bit integers</strong> (fit in a long)</li>
+          <li>IDs must be <strong>roughly sortable by time</strong> (IDs generated later are larger)</li>
+          <li>Generate IDs with extremely high throughput (100K+ IDs/sec per node)</li>
+          <li>No coordination between nodes required for ID generation</li>
+          <li>IDs should not expose sensitive information (e.g., exact count of objects)</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "â—ˆ",
+      content: (
+        <ul>
+          <li><strong>Uniqueness</strong>: No two IDs are ever the same across all nodes and all time</li>
+          <li><strong>High Availability</strong>: ID generation must never block (no single point of failure)</li>
+          <li><strong>Low Latency</strong>: &lt; 1 ms per ID generation (ideally sub-microsecond)</li>
+          <li><strong>Scalability</strong>: Support 1000+ nodes generating IDs concurrently</li>
+          <li><strong>Time-Ordered</strong>: IDs generated at time T1 &lt; IDs generated at time T2 (within same node, guaranteed; across nodes, approximately)</li>
+          <li><strong>Compact</strong>: 64-bit (not UUIDs which are 128-bit)</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "âŠž",
+      content: (
+        <>
+          <ContentTable
+            headers={["Metric", "Value"]}
+            rows={capacityRows}
+          />
+        </>
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "â¬¡",
+      content: (
+        <>
+          <h3>Approaches Compared</h3>
+          <ContentTable
+            headers={["Approach", "Pros", "Cons"]}
+            rows={approachRows}
+          />
+          <h3>Snowflake ID Structure (64 bits)</h3>
+          <p><em>Architecture diagram placeholder â€” will render via ReactFlow.</em></p>
+        </>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "â‡Œ",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Snowflake Engine (In-Process Library)</h3>
+            <ul>
+              <li><strong>Why in-process</strong>: Zero network latency. Each app server has the Snowflake library embedded</li>
+              <li><strong>How it works</strong>:
+                <ol>
+                  <li>Get current timestamp in milliseconds since custom epoch (e.g., 2020-01-01)</li>
+                  <li>If same millisecond as last ID â†’ increment sequence counter</li>
+                  <li>If sequence overflows (&gt; 4095) â†’ <strong>wait</strong> until next millisecond</li>
+                  <li>If timestamp moved backward (clock skew) â†’ <strong>reject</strong> or wait</li>
+                  <li>Combine: <code>(timestamp &lt;&lt; 22) | (datacenter_id &lt;&lt; 17) | (worker_id &lt;&lt; 12) | sequence</code></li>
+                </ol>
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>ZooKeeper / etcd (Worker ID Assignment)</h3>
+            <ul>
+              <li><strong>Why</strong>: Need to assign unique <code>(datacenter_id, worker_id)</code> pairs to each node</li>
+              <li><strong>How</strong>:
+                <ul>
+                  <li>On startup, each node creates an ephemeral sequential znode in ZooKeeper</li>
+                  <li>The znode's sequence number becomes the worker ID</li>
+                  <li>If the node dies, the ephemeral znode is deleted â†’ worker ID can be reused</li>
+                </ul>
+              </li>
+              <li><strong>Alternative</strong>: Store worker ID mappings in a simple DB or config file (less dynamic but simpler)</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>NTP Synchronization</h3>
+            <ul>
+              <li><strong>Why</strong>: Snowflake depends on clock timestamps. Clocks must be reasonably synchronized</li>
+              <li><strong>How</strong>: All servers run NTP daemon synced to the same NTP server pool</li>
+              <li><strong>Tolerance</strong>: Clocks within 10ms of each other is acceptable (IDs are time-sorted within a node, approximately sorted across nodes)</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Core API</h3>
+            <CodeBlock language="java" code={apiExample} />
+          </section>
+          <section>
+            <h3>Snowflake Implementation (Java-like pseudocode)</h3>
+            <CodeBlock language="java" code={snowflakeImpl} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "â—«",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>ID Bit Layout</h3>
+            <ContentTable
+              headers={["Field", "Bits", "Range", "Purpose"]}
+              rows={[
+                { field: "Sign", bits: "1", range: "0", purpose: "Always positive" },
+                { field: "Timestamp", bits: "41", range: "0 â€“ 2,199,023,255,551 ms (~69 years)", purpose: "Time ordering" },
+                { field: "Datacenter ID", bits: "5", range: "0 â€“ 31", purpose: "32 data centers" },
+                { field: "Worker ID", bits: "5", range: "0 â€“ 31", purpose: "32 workers per DC" },
+                { field: "Sequence", bits: "12", range: "0 â€“ 4095", purpose: "4096 IDs per ms per worker" },
+              ]}
+            />
+          </section>
+          <section>
+            <h3>Custom Epoch Choice</h3>
+            <CodeBlock language="text" code={`Standard Epoch:  1970-01-01 (Unix)
+Custom Epoch:    2020-01-01 00:00:00 UTC = 1577836800000 ms
+
+Why custom? Extends the 41-bit lifespan. Starting from 2020 gives us until ~2089.
+Starting from 1970 would only last until ~2039.`} />
+          </section>
+          <section>
+            <h3>Worker ID Assignment Table (ZooKeeper / DB)</h3>
+            <CodeBlock language="sql" code={workerSchema} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "â›¨",
+      content: (
+        <div className="stack-md">
+          <h3>General</h3>
+          <ContentTable
+            headers={["Issue", "Solution"]}
+            rows={[
+              { issue: "Single node failure", solution: "No impact on other nodes â€” each generates IDs independently" },
+              { issue: "No SPOF", solution: "ID generation is decentralized; no central service needed at runtime" },
+              { issue: "Worker ID reuse", solution: "ZooKeeper ephemeral nodes auto-cleanup; new instance gets a fresh ID" },
+            ]}
+          />
+
+          <h3>Problem-Specific Fault Tolerance</h3>
+
+          <section>
+            <h4>1. Clock Backward Jump (NTP Adjustment)</h4>
+            <ul>
+              <li>NTP can adjust clock backward (e.g., -5ms correction)</li>
+              <li><strong>If small (&lt; 5ms)</strong>: Wait until clock catches up to <code>lastTimestamp</code></li>
+              <li><strong>If large (&gt; 5ms)</strong>: Throw exception, alert ops team, refuse to generate IDs until clock is fixed</li>
+              <li><strong>Prevention</strong>: Configure NTP for slew mode (gradually adjust, never jump)</li>
+            </ul>
+          </section>
+
+          <section>
+            <h4>2. Sequence Exhaustion (&gt; 4096 IDs in 1ms)</h4>
+            <ul>
+              <li><strong>Solution</strong>: Spin-wait until the next millisecond (waitNextMillis)</li>
+              <li>In practice, 4096/ms = 4M IDs/sec per node â€” rarely a bottleneck</li>
+              <li>If needed: Use 13 sequence bits (8192/ms) by reducing worker bits</li>
+            </ul>
+          </section>
+
+          <section>
+            <h4>3. Worker ID Exhaustion</h4>
+            <ul>
+              <li>10 bits = 1024 unique workers (5 DC bits Ã— 5 worker bits)</li>
+              <li><strong>If not enough</strong>: Reduce timestamp bits by 1 (still ~34 years) â†’ use 11 bits for worker (2048)</li>
+              <li>Or: Dynamic worker ID assignment with lease renewal</li>
+            </ul>
+          </section>
+
+          <section>
+            <h4>4. ZooKeeper Failure</h4>
+            <ul>
+              <li>Worker IDs are assigned once on startup and cached locally</li>
+              <li>ZooKeeper being down doesn't affect running generators</li>
+              <li>Only affects new node registration</li>
+            </ul>
+          </section>
+
+          <section>
+            <h4>5. Duplicate IDs After Crash/Restart</h4>
+            <ul>
+              <li>Node crashes, restarts within the same millisecond with sequence=0</li>
+              <li><strong>Solution</strong>: On startup, wait 1ms or persist lastTimestamp to disk and read on startup</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "â—Ž",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Alternative Bit Allocations</h3>
+            <ContentTable
+              headers={["Variant", "Timestamp", "DC", "Worker", "Sequence", "Trade-off"]}
+              rows={altBitRows}
+            />
+          </section>
+
+          <section>
+            <h3>Comparison with Other Approaches</h3>
+            <h4>UUID v4</h4>
+            <ul>
+              <li>128 bits, truly random, no ordering</li>
+              <li>B-tree index performance is poor (random inserts)</li>
+              <li>Good when ordering doesn't matter and 128 bits is acceptable</li>
+            </ul>
+            <h4>ULID (Universally Unique Lexicographically Sortable Identifier)</h4>
+            <ul>
+              <li>128 bits: 48-bit timestamp + 80-bit randomness</li>
+              <li>Lexicographically sortable (string comparison works)</li>
+              <li>No worker coordination needed</li>
+              <li>Collision probability: negligible for &lt; 2^80 IDs per millisecond</li>
+            </ul>
+            <h4>Database Ticket Server (Flickr approach)</h4>
+            <ul>
+              <li>Two MySQL servers, one generates odd IDs, one generates even</li>
+              <li>Simple but limited scalability, requires network round-trip</li>
+              <li>Use <code>auto_increment_increment=2</code> and <code>auto_increment_offset=1/2</code></li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>ID as Database Primary Key</h3>
+            <ul>
+              <li>Snowflake IDs are monotonically increasing within a node â†’ excellent B-tree insert performance</li>
+              <li>Across nodes, IDs are roughly time-ordered â†’ much better than random UUIDs</li>
+              <li>64-bit fits in a <code>BIGINT</code> column â†’ half the storage of UUID</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Embedding Metadata in IDs</h3>
+            <CodeBlock language="text" code={`| Timestamp | Service Type (4 bits) | Shard ID (8 bits) | Sequence |`} />
+            <p>This allows routing a request to the correct shard just by looking at the ID â€” no separate lookup needed.</p>
+          </section>
+
+          <section>
+            <h3>Monitoring</h3>
+            <ul>
+              <li>Track IDs generated per second per node</li>
+              <li>Alert if clock skew detected (lastTimestamp &gt; currentTimestamp)</li>
+              <li>Monitor sequence utilization (if consistently hitting 4095, need more capacity)</li>
+              <li>Dashboard showing worker ID assignments across datacenters</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Engineering Trade-offs",
+      icon: "â‡†",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Why Snowflake Over UUID? The Critical Trade-off</h3>
+            <CodeBlock language="text" code={`UUID v4 (128-bit random):
+  ID: 550e8400-e29b-41d4-a716-446655440000
+
+  âœ“ Zero coordination (generate anywhere, anytime)
+  âœ“ Collision probability: ~10^-18 even at 1B IDs (effectively zero)
+  âœ— 128 bits â†’ 16 bytes per ID (vs 8 bytes for Snowflake)
+  âœ— NOT sortable by time â†’ terrible as DB primary key:
+    - Random UUIDs cause B-tree page splits on INSERT
+    - Index fragmentation â†’ 5-10Ã— worse write performance vs sequential IDs
+    - No natural ordering for "get recent records"
+  âœ— 36-character string representation (ugly in URLs, logs)
+
+Snowflake (64-bit, time-ordered):
+  ID: 1541815603606036480
+
+  âœ“ 64 bits â†’ 8 bytes â†’ fits in BIGINT column (half UUID's storage)
+  âœ“ Time-sortable â†’ EXCELLENT B-tree performance (sequential inserts)
+  âœ“ Embeds timestamp â†’ "when was this created?" from ID alone
+  âœ“ Compact: 19-digit decimal, 11-char Base62
+  âœ— Requires worker ID coordination (ZooKeeper or similar)
+  âœ— Clock-dependent (must handle clock skew)
+  âœ— 4096 IDs/ms/worker limit (enough for most, but a ceiling)
+
+Benchmark (PostgreSQL, 1M INSERTs):
+  UUID v4 as PK:      ~45 seconds (random inserts, page splits)
+  Snowflake as PK:    ~12 seconds (sequential inserts, no splits)
+  Auto-increment:     ~10 seconds (perfectly sequential, but centralized)
+
+Use Snowflake when: Performance matters, time-ordering is useful,
+                     and you can coordinate worker IDs
+Use UUID when: Simplicity > performance, or in serverless/stateless
+               environments where worker ID coordination is impractical`} />
+          </section>
+
+          <section>
+            <h3>Clock Skew: The Hardest Problem in Snowflake</h3>
+            <CodeBlock language="text" code={`Problem:
+  Snowflake depends on wall clock for the timestamp component.
+  If the clock jumps BACKWARD (NTP correction, VM migration, leap second):
+
+  T=1000: Generate ID with timestamp 1000
+  T=1001: Clock jumps back to 999
+  T=999:  Generate ID with timestamp 999 â†’ DUPLICATE possible!
+           Also: IDs are now OUT OF ORDER (999 < 1000)
+
+Solutions:
+
+1. Wait/Block â­ (Twitter's original approach):
+   if currentTimestamp < lastTimestamp:
+       sleep(lastTimestamp - currentTimestamp)  // wait for clock to catch up
+   Pro: Simple, guaranteed correctness
+   Con: Blocks ID generation during skew (could be seconds)
+
+2. Throw Exception:
+   if currentTimestamp < lastTimestamp:
+       throw ClockMovedBackwardException()
+   Pro: Caller decides how to handle
+   Con: Caller must implement retry logic
+
+3. Logical Clock Fallback:
+   if currentTimestamp < lastTimestamp:
+       use lastTimestamp, increment sequence
+   Pro: No blocking, no exceptions
+   Con: Timestamp in ID is slightly wrong (acceptable for ordering purposes)
+
+4. Hybrid Logical Clock (HLC):
+   Combine wall clock with a logical counter
+   When clock moves backward, increment the logical counter instead
+   HLC provides causal ordering even with clock skew
+   Used by CockroachDB, TiDB
+
+Prevention:
+  - Use hardware clock sources (GPS, PTP) instead of NTP
+  - Monitor clock drift with alerting (alert if drift > 100ms)
+  - AWS: use ClockBound service for bounded clock uncertainty`} />
+          </section>
+
+          <section>
+            <h3>Worker ID Assignment: Coordination Strategies</h3>
+            <CodeBlock language="text" code={`Option 1: ZooKeeper / etcd (Persistent Coordination)
+  Each worker acquires a unique sequential ID from ZK
+  âœ“ Guaranteed unique across restarts
+  âœ— Dependency on ZK (SPOF if ZK cluster fails)
+  âœ— Operational complexity of maintaining ZK
+  Used by: Twitter Snowflake (original)
+
+Option 2: Database Sequence
+  Each worker claims an ID from a DB table at startup
+  âœ“ Simple, uses existing infrastructure
+  âœ— DB is a bottleneck at startup (many workers starting at once)
+
+Option 3: MAC Address / IP Hash
+  worker_id = hash(mac_address) % max_workers
+  âœ“ No external coordination
+  âœ— MAC collisions possible (VMs, containers)
+  âœ— Worker ID changes if machine moves
+
+Option 4: Kubernetes Pod Ordinal
+  In StatefulSet: pod-0, pod-1, pod-2 â†’ worker_id = ordinal
+  âœ“ Natural for K8s environments
+  âœ“ No external service needed
+  âœ— Only works with StatefulSets
+  Used by: Many modern microservice deployments
+
+Option 5: Pre-assigned Range (Instagram approach)
+  Each shard has a fixed worker_id embedded in its configuration
+  âœ“ No runtime coordination
+  âœ— Static, doesn't scale dynamically`} />
+          </section>
+        </div>
+      ),
+    },
+  ],
+};
+

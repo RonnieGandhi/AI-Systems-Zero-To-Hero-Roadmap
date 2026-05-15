@@ -1,0 +1,401 @@
+﻿import type { ProblemContent } from "@/content/content-types";
+import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { architectureAscii } from "./ascii";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+const capacityRows = [
+  { metric: "Total SKUs", value: "100M" },
+  { metric: "Warehouses / fulfillment centers", value: "1,000" },
+  { metric: "SKU-warehouse combinations", value: "~500M (not every SKU in every warehouse)" },
+  { metric: "Stock check queries / sec", value: "200K (product page views trigger stock check)" },
+  { metric: "Reservation requests / sec", value: "10K (add to cart / checkout)" },
+  { metric: "Confirmed decrements / sec", value: "5K (orders placed)" },
+  { metric: "Flash sale peak", value: "500K stock ops/sec for hot SKUs" },
+  { metric: "Stock record size", value: "~200 bytes" },
+  { metric: "Total data", value: "500M Ã— 200B = 100 GB" },
+];
+
+const checkStockApi = `GET /api/v1/inventory/{sku_id}/stock?warehouse_id=WH-NYC
+Response: 200 OK
+{
+  "sku_id": "SKU-123",
+  "warehouse_id": "WH-NYC",
+  "available": 50,
+  "reserved": 5,
+  "sellable": 45,
+  "low_stock": false,
+  "reorder_point": 10
+}`;
+
+const reserveStockApi = `POST /api/v1/inventory/reserve
+Idempotency-Key: "order-uuid-abc"
+{
+  "items": [
+    {"sku_id": "SKU-123", "quantity": 2, "warehouse_id": "WH-NYC"}
+  ],
+  "ttl_seconds": 600,
+  "user_id": "user-uuid"
+}
+Response: 200 OK
+{
+  "reservation_id": "res-uuid",
+  "status": "reserved",
+  "expires_at": "2026-03-14T11:10:00Z",
+  "items": [{"sku_id": "SKU-123", "reserved_qty": 2, "warehouse_id": "WH-NYC"}]
+}`;
+
+const confirmReservationApi = `POST /api/v1/inventory/confirm
+{
+  "reservation_id": "res-uuid",
+  "order_id": "order-uuid"
+}
+Response: 200 OK
+{ "status": "confirmed" }`;
+
+const bulkUpdateApi = `POST /api/v1/inventory/bulk-update
+{
+  "warehouse_id": "WH-NYC",
+  "updates": [
+    {"sku_id": "SKU-123", "available": 200, "reason": "supplier_shipment"},
+    {"sku_id": "SKU-456", "available": 0, "reason": "discontinued"}
+  ]
+}
+Response: 200 OK
+{ "updated": 2, "failed": 0 }`;
+
+const pgInventory = `CREATE TABLE inventory (
+    sku_id          VARCHAR(50) NOT NULL,
+    warehouse_id    VARCHAR(50) NOT NULL,
+    available       INT NOT NULL DEFAULT 0 CHECK (available >= 0),
+    reserved        INT NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+    reorder_point   INT DEFAULT 10,
+    max_stock       INT DEFAULT 1000,
+    last_replenished TIMESTAMP,
+    updated_at      TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (sku_id, warehouse_id),
+    CHECK (reserved <= available)
+);
+
+CREATE TABLE reservations (
+    reservation_id  UUID PRIMARY KEY,
+    sku_id          VARCHAR(50) NOT NULL,
+    warehouse_id    VARCHAR(50) NOT NULL,
+    user_id         UUID NOT NULL,
+    order_id        UUID,
+    quantity        INT NOT NULL,
+    status          ENUM('active', 'confirmed', 'released', 'expired') DEFAULT 'active',
+    expires_at      TIMESTAMPTZ NOT NULL,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW(),
+    INDEX idx_status_expires (status, expires_at) WHERE status = 'active',
+    INDEX idx_sku (sku_id, warehouse_id)
+);
+
+CREATE TABLE stock_audit_log (
+    log_id          BIGSERIAL PRIMARY KEY,
+    sku_id          VARCHAR(50) NOT NULL,
+    warehouse_id    VARCHAR(50) NOT NULL,
+    change_type     ENUM('reserve', 'confirm', 'release', 'adjust', 'replenish', 'return'),
+    quantity_change INT NOT NULL,
+    previous_available INT,
+    new_available   INT,
+    reason          TEXT,
+    actor_id        VARCHAR(50),
+    idempotency_key VARCHAR(64),
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    INDEX idx_sku_time (sku_id, created_at DESC)
+);`;
+
+const redisInventory = `# Sellable stock cache (read path)
+stock:{sku_id}:{warehouse_id}  â†’ INT (sellable = available - reserved)
+TTL: 60 seconds (refreshed from PostgreSQL)
+
+# Flash sale atomic counters
+flash_stock:{sale_id}:{sku_id}  â†’ INT
+No TTL (managed explicitly)
+
+# Reservation TTL keys
+reservation:{reservation_id}   â†’ JSON { sku_id, warehouse_id, quantity, user_id }
+TTL: 600 (10 minutes)
+
+# Idempotency (prevent duplicate reserve/confirm)
+idempotency:{key}  â†’ response JSON
+TTL: 86400`;
+
+const kafkaInventory = `Topic: stock-changes         (every mutation â†’ consumed by channel sync, analytics, alerts)
+Topic: reservation-events    (reserved, confirmed, released â†’ consumed by order service)
+Topic: low-stock-alerts      (sku dropped below reorder point â†’ notify procurement)`;
+
+const ftRows = [
+  { concern: "Overselling", solution: "Reservation pattern + PostgreSQL CHECK constraint + Redis DECR atomic" },
+  { concern: "Reservation leak (never confirmed/released)", solution: "TTL-based expiry + cron cleanup job every 1 min" },
+  { concern: "Redis â†” PostgreSQL divergence", solution: "Periodic reconciliation (every 5 min); Redis is cache, PostgreSQL is truth" },
+  { concern: "Double decrement (retry)", solution: "Idempotency key on every reserve/confirm request" },
+  { concern: "Warehouse system offline", solution: "Queue updates in Kafka; apply when system recovers; use last-known stock" },
+  { concern: "Flash sale thundering herd", solution: "Redis absorbs all traffic; PostgreSQL writes batched asynchronously" },
+  { concern: "Database failover", solution: "PostgreSQL synchronous replication; promote standby on primary failure" },
+];
+
+export const content: ProblemContent = {
+  slug: "66-inventory-management-system",
+  title: "Design an Inventory Management System",
+  order: 66,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "âœ¦",
+      content: (
+        <ul>
+          <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
+          <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
+          <li><strong>Stock decrement</strong>: Atomically reduce stock on confirmed purchase; prevent overselling</li>
+          <li><strong>Multi-warehouse</strong>: Track inventory per warehouse/fulfillment center with inter-warehouse transfers</li>
+          <li><strong>Replenishment alerts</strong>: Notify when stock falls below reorder point (low-stock threshold)</li>
+          <li><strong>Batch updates</strong>: Bulk ingest from suppliers, warehouse scans, POS systems</li>
+          <li><strong>Stock adjustments</strong>: Manual adjustments for damage, theft, counting discrepancies</li>
+          <li><strong>Inventory holds</strong>: Reserve stock for flash sales, bundles, pre-orders before they go live</li>
+          <li><strong>Multi-channel sync</strong>: Sync available stock across website, mobile app, marketplace (Amazon, eBay), and physical stores</li>
+          <li><strong>Audit trail</strong>: Immutable log of every stock change with reason, actor, and timestamp</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "â—ˆ",
+      content: (
+        <ul>
+          <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate â€” overselling is unacceptable</li>
+          <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
+          <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
+          <li><strong>Availability</strong>: 99.99% â€” inventory service is in the critical path for every checkout</li>
+          <li><strong>Durability</strong>: Stock data never lost; every mutation is logged</li>
+          <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
+          <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "âŠž",
+      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design",
+      icon: "â¬¡",
+      content: <AsciiDiagram diagram={architectureAscii} />,
+    },
+    {
+      type: "component-deep-dive",
+      title: "Stock Reservation Flow â€” Two-Phase Pattern",
+      icon: "â‡Œ",
+      content: (
+        <>
+          <p>Two-phase reservation prevents overselling: Phase 1 reserves stock at checkout with a TTL, Phase 2a confirms on payment, Phase 2b releases on failure. A cleanup cron runs every minute for expired reservations.</p>
+          <CodeBlock code={`Why two phases? Because payment takes time (30 sec â€“ 5 min).
+Without reservation, two users could both see "1 in stock" and both try to buy.
+
+Phase 1: RESERVE (at checkout initiation)
+  User clicks "Buy Now" â†’ Reserve 1 unit of SKU-123 at Warehouse-NYC
+
+  BEGIN TRANSACTION;
+    SELECT available, reserved FROM inventory 
+    WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC' FOR UPDATE;
+    
+    -- Check: available - reserved >= requested_quantity
+    IF (available - reserved) >= 1 THEN
+      UPDATE inventory SET reserved = reserved + 1 
+      WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
+      
+      INSERT INTO reservations (reservation_id, sku_id, warehouse_id, 
+                                quantity, user_id, expires_at, status)
+      VALUES (uuid, 'SKU-123', 'WH-NYC', 1, 'user-1', NOW() + '10 min', 'active');
+    ELSE
+      RAISE 'Insufficient stock';
+    END IF;
+  COMMIT;
+
+  Reservation has a TTL (10 minutes). If user doesn't complete payment â†’ auto-release.
+
+Phase 2a: CONFIRM (payment successful)
+  UPDATE inventory SET available = available - 1, reserved = reserved - 1
+  WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
+  
+  UPDATE reservations SET status = 'confirmed' WHERE reservation_id = ?;
+
+Phase 2b: RELEASE (payment failed / timeout / user abandoned cart)
+  UPDATE inventory SET reserved = reserved - 1
+  WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
+  
+  UPDATE reservations SET status = 'released' WHERE reservation_id = ?;
+
+Key fields in inventory table:
+  available:  total physical stock (what warehouse actually has)
+  reserved:   temporarily held for pending orders
+  sellable:   available - reserved (what new customers can buy)`} />
+        </>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Flash Sale Concurrency â€” Redis Counter",
+      icon: "â‡Œ",
+      content: (
+        <CodeBlock code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
+  PostgreSQL: SELECT ... FOR UPDATE â†’ row-level lock â†’ 500K waiting â†’ timeout/crash
+
+Solution: Use Redis as the fast path for stock decrements.
+
+Pre-sale setup:
+  SET flash_stock:{sku_id} 1000
+
+On purchase attempt:
+  local remaining = redis.call('DECR', 'flash_stock:SKU-FLASH-1')
+  if remaining >= 0 then
+    -- SUCCESS: user got one
+    -- Async: write to PostgreSQL, create order
+    return 'reserved'
+  else
+    -- SOLD OUT
+    redis.call('INCR', 'flash_stock:SKU-FLASH-1')  -- undo the DECR
+    return 'sold_out'
+  end
+
+Why this works:
+  Redis DECR is atomic (single-threaded) â†’ no race conditions
+  500K DECR operations/sec â†’ Redis handles easily (100K ops/sec per shard)
+  After Redis confirms â†’ async write to PostgreSQL (no lock contention)`} />
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Multi-Warehouse Stock Allocation",
+      icon: "â‡Œ",
+      content: (
+        <CodeBlock code={`User orders SKU-123. It's available in 3 warehouses:
+  WH-NYC: 50 units (200 miles from user)
+  WH-CHI: 30 units (700 miles)  
+  WH-LAX: 100 units (2500 miles)
+
+Allocation strategies:
+
+1. Nearest warehouse (minimize shipping cost + time):
+   Sort warehouses by distance to delivery address
+   Pick closest with stock â†’ WH-NYC âœ“
+
+2. Load-balanced (prevent one warehouse from depleting):
+   Pick warehouse with highest stock level â†’ WH-LAX
+
+3. Cost-optimized (minimize total fulfillment cost):
+   cost = shipping_cost + handling_cost + last_mile_cost
+   Consider: shipping zone, carrier rates, warehouse labor cost
+   Pick minimum cost
+
+4. Hybrid â­ (Amazon's approach):
+   score = w1 Ã— (1 / distance) + w2 Ã— stock_level + w3 Ã— (1 / cost) 
+           + w4 Ã— delivery_speed_guarantee
+   Pick highest score
+
+Split shipment:
+  Order has 3 items: SKU-A (only in WH-NYC), SKU-B (only in WH-LAX), SKU-C (both)
+  â†’ Split into 2 shipments: {SKU-A, SKU-C} from WH-NYC, {SKU-B} from WH-LAX
+  â†’ Minimize number of shipments while respecting stock constraints
+  â†’ NP-hard problem at scale â†’ greedy heuristic: maximize items per shipment`} />
+      ),
+    },
+    {
+      type: "api-design",
+      title: "API Design",
+      icon: "{ }",
+      content: (
+        <>
+          <h4>Check Stock</h4>
+          <CodeBlock code={checkStockApi} />
+          <h4>Reserve Stock</h4>
+          <CodeBlock code={reserveStockApi} />
+          <h4>Confirm Reservation</h4>
+          <CodeBlock code={confirmReservationApi} />
+          <h4>Bulk Stock Update</h4>
+          <CodeBlock code={bulkUpdateApi} />
+        </>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "â—«",
+      content: (
+        <>
+          <h4>PostgreSQL â€” Source of Truth (Sharded by sku_id)</h4>
+          <CodeBlock code={pgInventory} />
+          <h4>Redis â€” Hot Path Cache + Flash Sale</h4>
+          <CodeBlock code={redisInventory} />
+          <h4>Kafka Topics</h4>
+          <CodeBlock code={kafkaInventory} />
+        </>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "â›¨",
+      content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "trade-offs",
+      title: "Engineering Trade-offs",
+      icon: "â‡†",
+      content: (
+        <>
+          <h4>PostgreSQL vs DynamoDB for Inventory</h4>
+          <CodeBlock code={`PostgreSQL â­:
+  âœ“ ACID transactions: critical for reserve â†’ confirm atomicity
+  âœ“ CHECK constraints: available >= 0, reserved <= available
+  âœ“ SELECT ... FOR UPDATE: row-level locking for safe concurrent updates
+  âœ“ Rich queries for analytics: "total stock across all warehouses"
+  âœ— Single-writer bottleneck for hot SKUs (millions of updates to same row)
+  
+  Scaling: shard by sku_id hash â†’ each shard handles subset of SKUs
+  Hot SKU (flash sale): Redis fronts the hot path; PostgreSQL is async
+
+DynamoDB:
+  âœ“ Horizontal scalability (no sharding management)
+  âœ“ Conditional writes: UpdateExpression with ConditionExpression
+    SET available = available - 1 WHERE available >= 1
+  âœ“ Auto-scaling for burst traffic
+  âœ— No multi-row transactions (25-item limit)
+  âœ— Eventual consistency by default (need strongly consistent reads)
+  âœ— More expensive at high write throughput
+
+Decision: PostgreSQL for most e-commerce (ACID is critical).
+  DynamoDB if: AWS-native, massive scale (100M+ SKUs), can tolerate 25-item txn limit.
+  Both: Redis in front for read-heavy + flash-sale write-heavy paths.`} />
+          <h4>Inventory: Push vs Pull for Channel Sync</h4>
+          <CodeBlock code={`Push (event-driven) â­:
+  Stock changes â†’ Kafka event â†’ Channel Sync Service â†’ update Amazon/eBay/Shopify
+  Latency: 1-5 seconds from stock change to channel update
+  âœ“ Near real-time; prevents overselling across channels
+  âœ— Requires reliable event delivery (Kafka at-least-once)
+
+Pull (polling):
+  Each channel polls our API every 30 seconds for stock updates
+  âœ“ Simple; channel controls frequency
+  âœ— 30-second stale window â†’ overselling risk
+  âœ— Wasteful: 90% of polls return "no change"
+
+Hybrid:
+  Push for critical changes (stock < 10 â†’ urgent)
+  Pull as fallback reconciliation (every 5 minutes)
+  
+  For safety buffer: when stock < 5, set channel stock = 0
+    Prevents overselling during push delivery lag
+    "Phantom out-of-stock" is better than overselling`} />
+        </>
+      ),
+    },
+  ],
+};
+

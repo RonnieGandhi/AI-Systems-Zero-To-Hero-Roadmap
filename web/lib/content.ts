@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
+import { getAllSlugs, getContent } from "@/content/registry";
 
-const PROBLEMS_DIR = path.resolve(process.cwd(), "..", "system-design", "Problems");
 const CORE_CONCEPTS_DIR = path.resolve(process.cwd(), "..", "system-design", "Core");
 const ROOT_README_PATH = path.resolve(process.cwd(), "..", "system-design", "Readme.md");
 
@@ -68,8 +68,8 @@ const ARCH25_IDS = [
   "17",
   "3",
   "27",
-  "31_1",
-  "31_2",
+  "31",
+  "32",
   "5",
   "6",
   "8",
@@ -83,65 +83,65 @@ const ARCH25_IDS = [
   "22",
   "15",
   "28",
-  "32",
-  "47",
-  "83",
+  "33",
+  "48",
+  "84",
 ] as const;
 
 const ARCH50_ADDITIONAL_IDS = [
   "25",
-  "33",
+  "34",
   "29",
   "16",
   "14",
-  "42",
+  "43",
   "21",
-  "67",
-  "86",
-  "85",
-  "81",
-  "82",
-  "53",
-  "56",
-  "74",
-  "75",
-  "77",
-  "76",
-  "79",
-  "80",
-  "88",
+  "68",
   "87",
-  "84",
-  "101",
+  "86",
+  "82",
+  "83",
+  "54",
+  "57",
+  "75",
+  "76",
+  "78",
+  "77",
+  "80",
+  "81",
+  "89",
+  "88",
+  "85",
   "102",
+  "103",
 ] as const;
 
 const ARCH75_ADDITIONAL_IDS = [
   "9",
-  "44",
+  "45",
   "10",
+  "51",
   "50",
-  "49",
+  "36",
   "35",
-  "34",
-  "54",
   "55",
-  "58",
-  "18",
-  "60",
+  "56",
   "59",
+  "18",
   "61",
+  "60",
   "62",
-  "65",
-  "68",
-  "73",
-  "78",
-  "89",
-  "97",
-  "91",
+  "63",
+  "66",
+  "69",
+  "74",
+  "79",
+  "90",
   "98",
-  "100",
   "92",
+  "99",
+  "101",
+  "93",
 ] as const;
 
 const ARCH50_IDS = [...ARCH25_IDS, ...ARCH50_ADDITIONAL_IDS] as const;
@@ -352,13 +352,6 @@ const FOUNDATION_KEYWORDS = [
   "tracing",
   "event_sourcing",
 ];
-
-function listProblemFiles(): string[] {
-  return fs
-    .readdirSync(PROBLEMS_DIR)
-    .filter((file) => file.endsWith(".md"))
-    .sort((a, b) => parseOrder(a) - parseOrder(b));
-}
 
 function parseOrder(fileName: string): number {
   const match = fileName.match(/^(\d+)(?:_(\d+))?_/);
@@ -702,32 +695,35 @@ function computeSheets(problems: Problem[]): Record<SheetKey, string[]> {
 }
 
 const loadProblemData = cache(() => {
-  const files = listProblemFiles();
+  const slugs = getAllSlugs();
   const { categoryMap, difficultyMap, starsMap, conceptsMap } = extractReadmeMetadataFromReadme();
-  const rebalancedDifficultyMap = rebalanceDifficultyMap(files, difficultyMap);
+  const rebalancedDifficultyMap = rebalanceDifficultyMap(slugs, difficultyMap);
 
-  const baseProblems = files.map((fileName, index) => {
-    const sourcePath = path.join(PROBLEMS_DIR, fileName);
-    const markdown = fs.readFileSync(sourcePath, "utf8");
-    const identity = parseIdentity(fileName);
-    const title = extractHeading(markdown, fileName);
-    const category = inferCategory(fileName, title, categoryMap);
-    const tags = inferTags(fileName, title, markdown, conceptsMap.get(fileName));
-    const difficulty = inferDifficulty(identity.order, fileName, rebalancedDifficultyMap);
-    const stars = starsMap.get(fileName) ?? 0;
-    const keyConcepts = conceptsMap.get(fileName) ?? "";
+  const baseProblems = slugs.map((slug, index) => {
+    const content = getContent(slug);
+    if (!content) {
+      throw new Error(`Content not found for slug: ${slug}`);
+    }
+
+    const id = content.order.toString();
+    const title = content.title;
+    const category = inferCategory(slug, title, categoryMap);
+    const tags = inferTags(slug, title, "", conceptsMap.get(slug));
+    const difficulty = inferDifficulty(content.order, slug, rebalancedDifficultyMap);
+    const stars = starsMap.get(slug) ?? 0;
+    const keyConcepts = conceptsMap.get(slug) ?? "";
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 
     return {
-      id: identity.id,
-      order: identity.order,
-      major: identity.major,
-      minor: identity.minor,
-      slug: identity.slug,
+      id,
+      order: content.order,
+      major: content.order,
+      minor: 0,
+      slug: content.slug,
       title,
-      fileName,
-      sourcePath,
+      fileName: `${slug}.tsx`,
+      sourcePath: `content/system-design/problems/${slug}`,
       batch,
       category,
       stars,

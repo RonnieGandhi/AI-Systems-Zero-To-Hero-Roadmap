@@ -513,14 +513,16 @@ p {
 }
 
 .home-outcome-icon {
-  width: 1.35rem;
-  height: 1.35rem;
+  width: 1.8rem;
+  height: 1.8rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  display: inline-grid;
-  place-items: center;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   color: var(--accent-2);
-  font-size: 0.84rem;
+  font-size: 1rem;
   background: color-mix(in srgb, var(--bg-panel), transparent 6%);
 }
 
@@ -611,7 +613,7 @@ p {
 
 .home-bottom-card {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.65rem;
   border: 1px solid var(--line);
   border-radius: 14px;

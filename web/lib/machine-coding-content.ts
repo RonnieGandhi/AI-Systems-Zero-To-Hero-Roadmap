@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
 import { getAllPatterns, getPattern } from "@/content/machine-coding/design-patterns/registry";
+import { getAllProblems, getProblem } from "@/content/machine-coding/problems/registry";
 
 const MACHINE_CODING_DIR = path.resolve(process.cwd(), "..", "machine-coding");
 const MACHINE_CODING_PROBLEMS_DIR = path.join(MACHINE_CODING_DIR, "problems");
@@ -260,7 +261,19 @@ function comparePatternPriority(a: string, b: string): number {
 }
 
 export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
-  return buildItems(MACHINE_CODING_PROBLEMS_DIR);
+  return getAllProblems().map((problem, index) => {
+    return {
+      id: problem.slug,
+      slug: problem.slug,
+      title: problem.title,
+      summary: problem.summary,
+      category: problem.category,
+      difficulty: problem.difficulty,
+      keyFocus: problem.keyFocus,
+      sourcePath: "",
+      order: index + 1,
+    };
+  });
 });
 
 export const getAllMachineCodingDesignPatterns = cache((): MachineCodingItem[] => {
@@ -288,8 +301,7 @@ export const getMachineCodingDesignPatternBySlug = cache((slug: string): Machine
 });
 
 export const getMachineCodingProblemMarkdown = cache((item: MachineCodingItem): string => {
-  const raw = fs.readFileSync(item.sourcePath, "utf8");
-  return parseFrontmatter(raw).body;
+  return getProblem(item.slug)?.content ?? "";
 });
 
 export const getMachineCodingDesignPatternMarkdown = cache((item: MachineCodingItem): string => {

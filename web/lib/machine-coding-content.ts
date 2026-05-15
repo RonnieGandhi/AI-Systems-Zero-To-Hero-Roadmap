@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
+import { getAllPatterns, getPattern } from "@/content/machine-coding/design-patterns/registry";
 
 const MACHINE_CODING_DIR = path.resolve(process.cwd(), "..", "machine-coding");
 const MACHINE_CODING_PROBLEMS_DIR = path.join(MACHINE_CODING_DIR, "problems");
@@ -263,7 +264,19 @@ export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
 });
 
 export const getAllMachineCodingDesignPatterns = cache((): MachineCodingItem[] => {
-  return buildItems(MACHINE_CODING_PATTERNS_DIR);
+  return getAllPatterns().map((pattern, index) => {
+    return {
+      id: pattern.slug,
+      slug: pattern.slug,
+      title: pattern.title,
+      summary: pattern.summary,
+      category: inferPatternCategory(pattern.slug),
+      difficulty: 0,
+      keyFocus: "",
+      sourcePath: "",
+      order: index + 1,
+    };
+  });
 });
 
 export const getMachineCodingProblemBySlug = cache((slug: string): MachineCodingItem | undefined => {
@@ -280,8 +293,7 @@ export const getMachineCodingProblemMarkdown = cache((item: MachineCodingItem): 
 });
 
 export const getMachineCodingDesignPatternMarkdown = cache((item: MachineCodingItem): string => {
-  const raw = fs.readFileSync(item.sourcePath, "utf8");
-  return parseFrontmatter(raw).body;
+  return getPattern(item.slug)?.content ?? "";
 });
 
 export function getAllMachineCodingSheets(): MachineCodingSheet[] {

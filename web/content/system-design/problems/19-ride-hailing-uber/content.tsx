@@ -1,7 +1,9 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import { DrawioDiagram } from "@/components/drawio-diagram";
 import { architectureAscii } from "./ascii";
+import { architectureXml } from "./drawio-xml";
 
 const capacityRows = [
   { metric: "Active drivers at any time", value: "2M" },
@@ -80,7 +82,7 @@ export const content: ProblemContent = {
       title: "High-Level Design (HLD)",
       icon: "\u2B21",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <DrawioDiagram xml={architectureXml} />
       ),
     },
     {

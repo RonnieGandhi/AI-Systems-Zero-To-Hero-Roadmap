@@ -1926,6 +1926,7 @@ p {
   background: #1e1e1e;
   position: relative;
   transition: all 0.3s ease;
+  width: 100%;
 }
 
 /* Native fullscreen — browser handles the viewport takeover */

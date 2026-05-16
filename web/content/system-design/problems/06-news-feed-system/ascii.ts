@@ -9,19 +9,19 @@ export const architectureAscii = `
 └──────┬───────┘
        │
        ├──────────────────────────────────────────────────────┐
-       │ WRITE PATH (create post)               READ PATH    │
-       │                                        (get feed)   │
-┌──────▼───────┐                          ┌──────────────────▼──┐
-│  Post Service│                          │   Feed Service      │
-│              │                          │                     │
-│ • Validate   │                          │  1. Fetch from Redis│
-│ • Store post │                          │     (pre-computed)  │
-│ • Upload     │                          │  2. Fetch celebrity │
-│   media → S3 │                          │     posts (on-read) │
-│ • Publish    │                          │  3. Merge + Rank    │
-│   event      │                          │  4. Hydrate post    │
-│              │                          │     objects         │
-└──────┬───────┘                          └──────┬──────┬──────┘
+       │ WRITE PATH (create post)               READ PATH     │
+       │                                        (get feed)    │
+┌──────▼───────┐                          ┌───────────────────▼──┐
+│  Post Service│                          │   Feed Service       │
+│              │                          │                      │
+│ • Validate   │                          │  1. Fetch from Redis │
+│ • Store post │                          │     (pre-computed)   │
+│ • Upload     │                          │  2. Fetch celebrity  │
+│   media → S3 │                          │     posts (on-read)  │ 
+│ • Publish    │                          │  3. Merge + Rank     │
+│   event      │                          │  4. Hydrate post     │
+│              │                          │     objects          │
+└──────┬───────┘                          └──────┬──────┬────────┘
        │                                         │      │
 ┌──────▼───────┐                          ┌──────▼──┐   │
 │  Post DB     │                          │  Feed   │   │
@@ -32,20 +32,20 @@ export const architectureAscii = `
        │                                  │ user    │   │
 ┌──────▼───────┐                          └─────────┘   │
 │    Kafka     │                                        │
-│ (new-posts)  │                          ┌─────────────▼──┐
-└──────┬───────┘                          │ Ranking Service│
-       │                                  │ (ML model)     │
-┌──────▼───────────────────┐              │                │
-│  Fan-Out Service         │              │ Score = α×recency│
-│                          │              │  + β×engagement │
-│  For each post:          │              │  + γ×affinity   │
-│  1. Query Social Graph   │              │  + δ×content    │
-│     for follower list    │              │                │
-│  2. If followers < 10K:  │              │ Re-rank top 500│
-│     → ZADD to each       │              │ → return top 20│
-│       follower's Redis   │              └────────────────┘
+│ (new-posts)  │                          ┌─────────────▼──────┐
+└──────┬───────┘                          │ Ranking Service    │
+       │                                  │ (ML model)         │
+┌──────▼───────────────────┐              │                    │
+│  Fan-Out Service         │              │ Score = α x recency│
+│                          │              │  + β x engagement  │
+│  For each post:          │              │  + γ x affinity    │
+│  1. Query Social Graph   │              │  + δ x content     │
+│     for follower list    │              │                    │
+│  2. If followers < 10K:  │              │ Re-rank top 500    │
+│     → ZADD to each       │              │ → return top 20    │
+│       follower's Redis   │              └────────────────────┘
 │       feed (fan-out on   │
-│       write) ⭐           │
+│       write)             │
 │  3. If followers ≥ 10K:  │
 │     → Skip (celebrity).  │
 │       Feed Service does  │

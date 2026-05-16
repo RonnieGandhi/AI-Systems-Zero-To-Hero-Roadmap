@@ -1,29 +1,29 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Metric Sources (500K Hosts)                      │
-│                                                                       │
+┌────────────────────────────────────────────────────────────────────┐
+│                     Metric Sources (500K Hosts)                    │
+│                                                                    │
 │  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
 │  │ Host Agent │  │ Host Agent │  │ K8s Pods   │  │ Cloud        │  │
 │  │ (StatsD /  │  │ (Prom      │  │ (OTel      │  │ Services     │  │
 │  │  OTel)     │  │  Exporter) │  │  sidecar)  │  │ (CloudWatch) │  │
 │  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘  └──────┬───────┘  │
-└────────┼────────────────┼────────────────┼───────────────┼──────────┘
-         │  Push           │  Pull          │  Push         │  Pull
-         ▼                 ▼                ▼               ▼
+└────────┼───────────────┼───────────────┼────────────────┼──────────┘
+         │  Push         │  Pull         │  Push          │  Pull
+         ▼               ▼               ▼                ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│                    Distributor / Ingestion Gateway                    │
+│                    Distributor / Ingestion Gateway                   │
 │  (Stateless, horizontally scaled)                                    │
-│                                                                       │
-│  1. Validate: reject malformed metrics, enforce label limits          │
+│                                                                      │
+│  1. Validate: reject malformed metrics, enforce label limits         │
 │  2. Rate limit: per-tenant quota (max series, max samples/sec)       │
-│  3. Hash: consistent hash(metric_labels) → select target Ingester   │
+│  3. Hash: consistent hash(metric_labels) → select target Ingester    │
 │  4. Replicate: write to N ingesters (RF=3) for durability            │
 │  5. HA dedup: if two distributors write same sample → dedup at query │
 └───────────────────────────┬──────────────────────────────────────────┘
                             │
          ┌──────────────────┼──────────────────┐
          │                  │                  │
-┌────────▼────────┐ ┌───────▼───────┐ ┌───────▼───────┐
+┌────────▼────────┐ ┌───────▼───────┐ ┌────────▼──────┐
 │  Ingester 1     │ │  Ingester 2   │ │  Ingester N   │
 │                 │ │               │ │               │
 │  In-memory:     │ │               │ │               │
@@ -45,11 +45,11 @@ export const architectureAscii = `
 │        │ every  │ │               │ │               │
 │        │ 2 hours│ │               │ │               │
 └────────┼────────┘ └───────┬───────┘ └───────┬───────┘
-         │                  │                  │
-         ▼                  ▼                  ▼
+         │                  │                 │
+         ▼                  ▼                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │                  Object Store (S3 / GCS)                             │
-│                                                                       │
+│                                                                      │
 │  Block format (Prometheus TSDB):                                     │
 │  ┌────────────────────┐                                              │
 │  │ Block: 2h window   │  Each block:                                 │
@@ -61,9 +61,9 @@ export const architectureAscii = `
 │  └────────────────────┘                                              │
 └───────────────────────────┬──────────────────────────────────────────┘
                             │
-              ┌─────────────┼─────────────┐
-              │             │             │
-     ┌────────▼───────┐ ┌──▼──────────┐  │
+              ┌─────────────┼────────────┐
+              │             │            │
+     ┌────────▼───────┐ ┌───▼─────────┐  │
      │  Compactor     │ │  Querier    │  │
      │                │ │             │  │
      │  Merges small  │ │  Receives   │  │

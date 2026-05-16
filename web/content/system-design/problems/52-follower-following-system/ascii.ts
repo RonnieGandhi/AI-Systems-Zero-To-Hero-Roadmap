@@ -1,11 +1,11 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────┘
-│                          API Layer                                  |
-│  POST /follow    DELETE /unfollow    GET /followers    GET /following|
-│  GET /mutual-friends    GET /suggestions                            |
-└────────────────────────────┬───────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────┐
+│                          API Layer                                    │
+│  POST /follow    DELETE /unfollow    GET /followers    GET /following │
+│  GET /mutual-friends    GET /suggestions                              │
+└────────────────────────────┬──────────────────────────────────────────┘
                              │
-                      ┌──────v──────┐
+                      ┌──────▼──────┐
                       │ Follow      │
                       │ Service     │
                       │ (Stateless) │
@@ -13,16 +13,16 @@ export const architectureAscii = `
                              │
         ┌────────────────────┼────────────────────┐
         │                    │                    │
-  ┌─────v──────┐     ┌──────v───────┐    ┌───────v──────┐
+  ┌─────▼──────┐     ┌───────▼──────┐    ┌────────▼─────┐
   │  Write     │     │  Read Path   │    │ Count        │
   │  Path      │     │              │    │ Service      │
   │            │     │ Redis cache  │    │              │
   │ 1.Validate │     │ for hot users│    │ Redis INCR/  │
   │ 2.Write to │     │              │    │ DECR atomic  │
-  |  Cassandra |     | Cassandra    |    |              |
-  |  (both     |     | for cold     |    | Hourly       |
-  |   tables)  |     | users        |    | reconcile    |
-  | 3.Update   |     |              |    | with DB      |
+  │  Cassandra │     │ Cassandra    │    │              │
+  │  (both     │     │ for cold     │    │ Hourly       │
+  │   tables)  │     │ users        │    │ reconcile    │
+  │ 3.Update   │     │              │    │ with DB      │
   │  Redis     │     │              │    │              │
   │ 4.INCR/DECR│     │              │    │              │
   │  count     │     │              │    │              │
@@ -30,7 +30,7 @@ export const architectureAscii = `
   │  event     │     │              │    │              │
   └─────┬──────┘     └──────────────┘    └──────────────┘
         │
-   ┌────v──────────────────────────────────────────────┘
+   ┌────▼───────────────────────────────────────────────┐
    │              Kafka (follow-events)                 │
    │                                                    │
    │  Consumers:                                        │
@@ -40,24 +40,24 @@ export const architectureAscii = `
    │  4. Analytics: follow/unfollow trends              │
    └────────────────────────────────────────────────────┘
 
-┌────────────────────────────────────────────────────────────────────┘
-│                    Storage Architecture                              |
-│                                                                      |
-│  ┌──────────────────┘  └──────────────────┘  └────────────────────┘ │
-│  │    Cassandra      │  │     Redis         │  │    MySQL (counts)  │ |
-│  │                   │  │                   │  │                    │ |
-│  │  following table  │  │  following:{uid}  │  │  user_counts table │ |
-│  │  PK: (user_id,    │  │  = Sorted Set     │  │  follower_count    │ |
-│  │      follows)     │  │  (hot users only) │  │  following_count   │ |
-|  |                   |  |                   |  |                    | |
-|  |  followers table  |  |  followers:{uid}  |  |  Source of truth   | |
-|  |  PK: (user_id,    |  |  = Sorted Set     |  |  for counts        | |
-|  |      bucket,      |  |  (hot users only) |  |                    | |
-│  │      follower)    │  │                   │  │                    │ |
-│  │                   │  │  is_following:     │  │                    │ |
-│  │  is_following     │  │  {uid}:{target}   │  │                    │ |
-│  │  PK: (follower,   │  │  = "1" (TTL 24h)  │  │                    │ |
-│  │      followee)    │  │                   │  │                    │ |
-│  └──────────────────┘  └──────────────────┘  └────────────────────┘ │
-└────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────┐
+│                    Storage Architecture                               │
+│                                                                       │
+│  ┌───────────────────┐  ┌───────────────────┐  ┌────────────────────┐ │
+│  │    Cassandra      │  │     Redis         │  │    MySQL (counts)  │ │
+│  │                   │  │                   │  │                    │ │
+│  │  following table  │  │  following:{uid}  │  │  user_counts table │ │
+│  │  PK: (user_id,    │  │  = Sorted Set     │  │  follower_count    │ │
+│  │      follows)     │  │  (hot users only) │  │  following_count   │ │
+│  │                   │  │                   │  │                    │ │
+│  │  followers table  │  │  followers:{uid}  │  │  Source of truth   │ │
+│  │  PK: (user_id,    │  │  = Sorted Set     │  │  for counts        │ │
+│  │      bucket,      │  │  (hot users only) │  │                    │ │
+│  │      follower)    │  │                   │  │                    │ │
+│  │                   │  │  is_following:    │  │                    │ │
+│  │  is_following     │  │  {uid}:{target}   │  │                    │ │
+│  │  PK: (follower,   │  │  = "1" (TTL 24h)  │  │                    │ │
+│  │      followee)    │  │                   │  │                    │ │
+│  └───────────────────┘  └───────────────────┘  └────────────────────┘ │
+└───────────────────────────────────────────────────────────────────────┘
 `;

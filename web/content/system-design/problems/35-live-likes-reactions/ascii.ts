@@ -1,22 +1,22 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────┐
-│                        Client Layer                               │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐        │
-│  │ Viewer 1 │  │ Viewer 2 │  │ Viewer 3 │  │ Viewer N │        │
-│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│        │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘        │
-└───────┼──────────────┼──────────────┼──────────────┼─────────────┘
-        │  HTTP POST   │              │              │ WebSocket
-        │  (reaction)  │              │              │ (receive updates)
-        ▼              ▼              ▼              ▼
+┌─────────────────────────────────────────────────────────────┐
+│                        Client Layer                         │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐     │
+│  │ Viewer 1 │  │ Viewer 2 │  │ Viewer 3 │  │ Viewer N │     │
+│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│  │ (WS conn)│     │
+│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘     │
+└───────┼─────────────┼─────────────┼─────────────┼───────────┘
+        │  HTTP POST  │             │             │ WebSocket
+        │  (reaction) │             │             │ (receive updates)
+        ▼             ▼             ▼             ▼
 ┌──────────────────────────────────────────────────────────────────┐
 │                     API Gateway / L7 LB                          │
-│  • Rate limit: 5 reactions/sec per user (sliding window)        │
+│  • Rate limit: 5 reactions/sec per user (sliding window)         │
 │  • Auth: JWT validation                                          │
-│  • Route: POST → Reaction Service; WS → WebSocket Gateway       │
+│  • Route: POST → Reaction Service; WS → WebSocket Gateway        │
 └───────┬──────────────────────────────────────┬───────────────────┘
-        │                                       │
-┌───────▼──────────────┐              ┌─────────▼──────────────┐
+        │                                      │
+┌───────▼──────────────┐              ┌────────▼────────────────┐
 │   Reaction Service   │              │  WebSocket Gateway      │
 │   (Stateless Pool)   │              │  (Stateful — per conn)  │
 │                      │              │                         │
@@ -28,23 +28,23 @@ export const architectureAscii = `
 │  4. Publish to Kafka │              │    to clients every     │
 │  5. Return ACK       │              │    500ms                │
 └───────┬──────────────┘              └───────┬─────────────────┘
-        │                                      │
+        │                                     │
   ┌─────┴──────┐                              │
   │            │                              │
-┌─▼────┐   ┌──▼──────┐                ┌──────▼──────────────┐
-│Redis │   │  Kafka  │                │   Redis Pub/Sub     │
+┌─▼─────┐   ┌──▼──────┐                ┌───────▼─────────────┐
+│Redis  │   │  Kafka  │                │   Redis Pub/Sub     │
 │Cluster│   │         │                │                     │
-│      │   │ Topic:  │                │ Channel per content:│
-│ Data:│   │reactions│                │ reactions:{cid}     │
-│ ─────│   │         │                │                     │
-│ Hash:│   │Partition│                │ Aggregator publishes│
-│ count│   │  by     │                │ batched deltas every│
-│ ─────│   │content_ │                │ 500ms               │
-│ Set: │   │  id     │                │                     │
-│ dedup│   │         │                └─────────────────────┘
-└──┬───┘   └──┬──────┘                         ▲
-   │          │                                 │
-   │     ┌────▼─────────────────────┐          │
+│       │   │ Topic:  │                │ Channel per content:│
+│ Data: │   │reactions│                │ reactions:{cid}     │
+│ ───── │   │         │                │                     │
+│ Hash: │   │Partition│                │ Aggregator publishes│
+│ count │   │  by     │                │ batched deltas every│
+│ ───── │   │content_ │                │ 500ms               │
+│ Set:  │   │  id     │                │                     │
+│ dedup │   │         │                └─────────────────────┘
+└──┬────┘   └──┬──────┘                        ▲
+   │           │                               │
+   │     ┌─────▼────────────────────┐          │
    │     │ Reaction Aggregator      │          │
    │     │ (Flink / Custom Worker)  │──────────┘
    │     │                          │  publishes batched deltas

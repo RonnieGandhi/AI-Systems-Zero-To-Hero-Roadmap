@@ -1,10 +1,10 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────────┐
 │                     Upload Client                 Viewer Client      │
-│                     ┌──────────┐                  ┌──────────┐       │
-│                     │ pre-signed│                  │ HLS/DASH │       │
-│                     │ S3 upload │                  │ player   │       │
-│                     └─────┬────┘                  └─────┬────┘       │
+│                     ┌───────────┐                  ┌──────────┐      │
+│                     │ pre-signed│                  │ HLS/DASH │      │
+│                     │ S3 upload │                  │ player   │      │
+│                     └─────┬─────┘                  └─────┬────┘      │
 └───────────────────────────┼──────────────────────────────┼───────────┘
                             │                              │
                      ┌──────▼───────┐               ┌──────▼───────┐
@@ -30,24 +30,24 @@ export const architectureAscii = `
                      │  uploaded)   │                      │
                      └──────┬───────┘                      │
                             │                              │
-┌───────────────────────────▼──────────────────────────────┤───────────┐
-│          Video Processing Pipeline (DAG Scheduler)       │           │
-│                                                          │           │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐ │           │
-│  │ Split    │  │Transcode │  │Transcode │  │Transcode │ │           │
-│  │ into     │─▶│ 240p     │  │ 720p     │  │ 4K       │ │           │
-│  │ segments │  │ 360p     │  │ 1080p    │  │ (if src  │ │           │
-│  │ (10s)    │  │ 480p     │  │          │  │  is 4K)  │ │           │
-│  └────┬─────┘  └──────────┘  └──────────┘  └──────────┘ │           │
-│       │                                                  │           │
-│       ├───▶ Thumbnail Gen ───┐                           │           │
-│       ├───▶ Content Moderation (ML: NSFW, violence) ─┐   │           │
-│       ├───▶ Audio Extraction → Audio Transcode ──┐   │   │           │
-│       └───▶ Subtitle (speech-to-text) ──┐        │   │   │           │
-│                                         │        │   │   │           │
-│  ┌──────────────────────────────────────▼────────▼───▼───▼┐          │
-│  │ Merge + HLS/DASH Packaging + DRM Encryption            │          │
-│  │ (.m3u8 manifest + .ts segments + Widevine/FairPlay)     │──upload─▶│
+┌───────────────────────────▼──────────────────────────────┤────────────┐
+│          Video Processing Pipeline (DAG Scheduler)       │            │
+│                                                          │            │ 
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │            │
+│  │ Split    │  │Transcode │  │Transcode │  │Transcode │  │            │
+│  │ into     │─►│ 240p     │  │ 720p     │  │ 4K       │  │            │
+│  │ segments │  │ 360p     │  │ 1080p    │  │ (if src  │  │            │
+│  │ (10s)    │  │ 480p     │  │          │  │  is 4K)  │  │            │
+│  └────┬─────┘  └──────────┘  └──────────┘  └──────────┘  │            │ 
+│       │                                                  │            │
+│       ├───► Thumbnail Gen ───┐                           │            │
+│       ├───► Content Moderation (ML: NSFW, violence) ─┐   │            │
+│       ├───► Audio Extraction → Audio Transcode ──┐   │   │            │
+│       └───► Subtitle (speech-to-text) ──┐        │   │   │            │
+│                                         │        │   │   │            │
+│  ┌──────────────────────────────────────▼────────▼───▼───▼─┐          │
+│  │ Merge + HLS/DASH Packaging + DRM Encryption             │          │
+│  │ (.m3u8 manifest + .ts segments + Widevine/FairPlay)     │──upload─►│
 │  └─────────────────────────────────────────────────────────┘          │
 │                                                                       │
 │  DAG Scheduler: Temporal / Airflow / Step Functions                   │
@@ -60,16 +60,16 @@ export const architectureAscii = `
                      │  view-events)│
                      └──────┬───────┘
                             │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-  ┌──────▼───────┐   ┌─────▼──────┐    ┌──────▼───────┐
-  │  Video       │   │ Search     │    │ View Count   │
-  │  Metadata DB │   │ Service    │    │ Aggregation  │
-  │  (MySQL)     │   │(Elasticsearch)  │ (Kafka→Flink │
-  │              │   │            │    │  →Redis INCR │
-  │  title, desc,│   │ full-text  │    │  →ClickHouse)│
-  │  tags, status│   │ + filters  │    │              │
-  └──────────────┘   └────────────┘    └──────────────┘
+         ┌──────────────────┼────────────────────┐
+         │                  │                    │
+  ┌──────▼───────┐   ┌──────▼────────┐    ┌──────▼───────┐
+  │  Video       │   │ Search        │    │ View Count   │
+  │  Metadata DB │   │ Service       │    │ Aggregation  │
+  │  (MySQL)     │   │(Elasticsearch)│    │ (Kafka→Flink │
+  │              │   │               │    │  →Redis INCR │
+  │  title, desc,│   │ full-text     │    │  →ClickHouse)│
+  │  tags, status│   │ + filters     │    │              │
+  └──────────────┘   └───────────────┘    └──────────────┘
                                        
   ┌──────────────┐
   │ Recommend.   │

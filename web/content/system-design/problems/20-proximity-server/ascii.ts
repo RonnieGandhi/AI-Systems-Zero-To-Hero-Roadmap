@@ -1,7 +1,7 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────────┐
-│                           Clients                                     │
-│                                                                       │
+│                           Clients                                    │
+│                                                                      │
 │  ┌─────────────────┐              ┌─────────────────┐                │
 │  │ Search Nearby   │              │ Nearby Friends  │                │
 │  │ Businesses      │              │ (Real-Time)     │                │
@@ -10,8 +10,8 @@ export const architectureAscii = `
 └───────────┼────────────────────────────────┼─────────────────────────┘
             │                                │
 ┌───────────▼────────────────────────────────▼─────────────────────────┐
-│                         API Gateway                                   │
-│  Auth, rate limiting, geo-routing                                     │
+│                         API Gateway                                  │
+│  Auth, rate limiting, geo-routing                                    │
 └───────────┬────────────────────────────────┬─────────────────────────┘
             │                                │
 ┌───────────▼──────────┐          ┌──────────▼───────────────┐
@@ -26,43 +26,43 @@ export const architectureAscii = `
 │  5. Enrich from cache│          │                          │
 └───────┬──────┬───────┘          └──────┬─────┬─────────────┘
         │      │                         │     │
-        │      │                    ┌────▼─────▼────┐
-        │      │                    │  Redis Geo    │
-        │      │                    │  (User Locs)  │
-        │      │                    │               │
-        │      │                    │  GEOADD       │
+        │      │                    ┌────▼─────▼─────┐
+        │      │                    │  Redis Geo     │
+        │      │                    │  (User Locs)   │
+        │      │                    │                │
+        │      │                    │  GEOADD        │
         │      │                    │  user_locations│
-        │      │                    │  {lng} {lat}  │
-        │      │                    │  {user_id}    │
-        │      │                    └───────────────┘
+        │      │                    │  {lng} {lat}   │
+        │      │                    │  {user_id}     │
+        │      │                    └────────────────┘
         │      │
 ┌───────▼──────┴───────┐
 │  Geospatial Index    │
 │                      │
-│  Option A: In-Memory │       ┌───────────────────┐
-│  QuadTree Servers    │       │  Redis            │
-│  (replicated, each   │       │  (Business Cache) │
-│   holds full tree:   │       │                   │
-│   200M biz × 32B     │       │  biz:{id} → Hash  │
-│   = 6.4 GB per node) │       │  { name, category,│
+│  Option A: In-Memory │       ┌────────────────────┐
+│  QuadTree Servers    │       │  Redis             │
+│  (replicated, each   │       │  (Business Cache)  │
+│   holds full tree:   │       │                    │
+│   200M biz × 32B     │       │  biz:{id} → Hash   │
+│   = 6.4 GB per node) │       │  { name, category, │
 │                      │       │    lat, lng,       │
 │  Option B: Redis     │       │    rating, ... }   │
-│  GeoIndex            │       │  TTL: 3600        │
-│  GEOADD businesses:  │       └───────────────────┘
+│  GeoIndex            │       │  TTL: 3600         │
+│  GEOADD businesses:  │       └────────────────────┘
 │  {category}          │
 │  {lng} {lat} {biz_id}│
 │  GEORADIUS 5km       │
 └──────────┬───────────┘
            │
-┌──────────▼───────────┐
-│  MySQL               │
-│  (Business Listings) │
-│                      │
+┌──────────▼────────────┐
+│  MySQL                │
+│  (Business Listings)  │
+│                       │
 │  Source of truth for  │
-│  all business data.  │
+│  all business data.   │
 │  QuadTree rebuilt     │
 │  from MySQL nightly.  │
-│  Incremental updates │
-│  via Kafka CDC.      │
-└──────────────────────┘
+│  Incremental updates  │
+│  via Kafka CDC.       │
+└───────────────────────┘
 `;

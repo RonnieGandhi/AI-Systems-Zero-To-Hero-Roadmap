@@ -1,29 +1,29 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────────┐
-│                          Clients                                     │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐                          │
-│  │ Web (SSR)│  │ Mobile   │  │ Google   │  ← SEO: Server-side     │
-│  │          │  │ App      │  │ Crawler  │    rendered HTML for     │
-│  │          │  │          │  │          │    search indexing        │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘                          │
-└───────┼──────────────┼──────────────┼───────────────────────────────┘
-        │              │              │
-        ▼              ▼              ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│  API Gateway + CDN (Cloudflare/CloudFront)                           │
+┌─────────────────────────────────────────────────────────────────┐
+│                          Clients                                │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐                       │
+│  │ Web (SSR)│  │ Mobile   │  │ Google   │  ← SEO: Server-side   │
+│  │          │  │ App      │  │ Crawler  │    rendered HTML for  │
+│  │          │  │          │  │          │    search indexing    │
+│  └────┬─────┘  └────┬─────┘  └────┬─────┘                       │
+└───────┼─────────────┼─────────────┼─────────────────────────────┘
+        │             │             │
+        ▼             ▼             ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  API Gateway + CDN (Cloudflare/CloudFront)                          │
 │  • Cache question/answer pages at edge (TTL: 5 min)                 │
 │  • SSR for SEO (pre-render full HTML for crawlers)                  │
-│  • Rate limiting                                                     │
-└───────┬──────────────┬────────────────┬──────────────────────────────┘
-        │              │                │
-┌───────▼──────┐ ┌─────▼─────��┐ ┌──────▼──────┐
-│ Question     │ │ Feed       │ │ Search      │
-│ & Answer     │ │ Service    │ │ Service     │
-│ Service      │ │            │ │             │
-└───────┬──────┘ └─────┬──────┘ └──────┬──────┘
-        │              │                │
-        │              │                │
-   ┌────▼────┐    ┌────▼────┐     ┌────▼────────┐
+│  • Rate limiting                                                    │
+└───────┬──────────────┬──────────────┬───────────────────────────────┘
+        │              │              │
+┌───────▼──────┐ ┌─────▼─────┐ ┌──────▼──────┐
+│ Question     │ │ Feed      │ │ Search      │
+│ & Answer     │ │ Service   │ │ Service     │
+│ Service      │ │           │ │             │
+└───────┬──────┘ └─────┬─────┘ └──────┬──────┘
+        │              │              │
+        │              │              │
+   ┌────▼────┐    ┌────▼────┐     ┌───▼─────────┐
    │ MySQL   │    │ Redis   │     │Elasticsearch│
    │ (Vitess)│    │ (Feed   │     │ (Full-text  │
    │         │    │  cache, │     │  search)    │
@@ -33,17 +33,17 @@ export const architectureAscii = `
    │ Follows │    │         │     │             │
    └─────────┘    └─────────┘     └─────────────┘
         │
-   ┌────▼────────────────────────────────────────┐
+   ┌────▼─────────────────────────────────────────┐
    │           Answer Ranking Service             │
    │                                              │
    │  Score(answer) =                             │
-   │    w1 × upvotes                              │
-   │    - w2 × downvotes                          │
-   │    + w3 × author_credibility                 │
-   │    + w4 × answer_length_score                │
-   │    + w5 × recency_decay                      │
-   │    + w6 × has_references                     │
-   │    - w7 × spam_probability                   │
+   │    w1 x upvotes                              │
+   │    - w2 x downvotes                          │
+   │    + w3 x author_credibility                 │
+   │    + w4 x answer_length_score                │
+   │    + w5 x recency_decay                      │
+   │    + w6 x has_references                     │
+   │    - w7 x spam_probability                   │
    │                                              │
    │  Wilson Score Interval for confidence:       │
    │  With few votes → rank lower (uncertain)     │

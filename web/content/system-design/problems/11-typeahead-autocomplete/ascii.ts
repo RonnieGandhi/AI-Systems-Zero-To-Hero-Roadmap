@@ -26,15 +26,15 @@ export const architectureAscii = `
 
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
 │  Search Logs │     │   Kafka      │     │  Flink /     │
-│  (raw query  │────▶│ (search-     │────▶│  Spark       │
+│  (raw query  │────►│ (search-     │────►│  Spark       │
 │   events)    │     │  events)     │     │ (Aggregate)  │
 └──────────────┘     └──────────────┘     └──────┬───────┘
-                                                  │
-                                          ┌───────▼───────┐
-                                          │  Aggregated   │
-                                          │  Query DB     │
-                                          │ (query→count) │
-                                          └───────┬───────┘
+                                                 │
+                                          ┌──────▼───────┐
+                                          │  Aggregated  │
+                                          │  Query DB    │
+                                          │ (query→count)│
+                                          └───────┬──────┘
                                                   │
                                           ┌───────▼───────┐
                                           │  Trie Builder │

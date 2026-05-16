@@ -48,8 +48,8 @@ export const architectureAscii = `
 │  │    efficient scans      │  │  Key design:                 │         │
 │  │                         │  │  HSET user:123               │         │
 │  │  Schema:                │  │    avg_purchase_30d "45.20"  │         │
-│  │  entity_id | timestamp  │  │    click_rate_7d "0.032"     │         │
-│  │  | feature_1 | feat_2.. │  │    last_login_hours "2.5"    │         │
+│  │  entity_id │ timestamp  │  │    click_rate_7d "0.032"     │         │
+│  │  │ feature_1 │ feat_2.. │  │    last_login_hours "2.5"    │         │
 │  └─────────────────────────┘  └──────────────────────────────┘         │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘

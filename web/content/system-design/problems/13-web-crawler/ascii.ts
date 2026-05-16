@@ -4,8 +4,8 @@ export const architectureAscii = `
 └──────┬───────┘
        │
 ┌──────▼───────────────────────────────────────────┐
-│                 URL Frontier                      │
-│  (Priority Queue + Politeness Queue per domain)   │
+│                 URL Frontier                     │
+│  (Priority Queue + Politeness Queue per domain)  │
 └──────┬───────────────────────────────────────────┘
        │
 ┌──────▼───────┐
@@ -33,8 +33,8 @@ export const architectureAscii = `
 │  Extractor   │
 └──────┬───────┘
        │
-       ├─────────────────────┐
-       │                     │
+       ├────────────────────┐
+       │                    │
 ┌──────▼───────┐     ┌──────▼───────┐
 │  URL Filter  │     │  Index       │
 │  + Dedup     │     │  Pipeline    │  ← Send to search engine indexer
@@ -44,7 +44,7 @@ export const architectureAscii = `
        │
        │ (new URLs discovered)
        │
-┌──────▼───────┐
-│  URL Frontier│  ← Back to the beginning (cycle)
-└──────────────┘
+┌──────▼────────┐
+│  URL Frontier │  ← Back to the beginning (cycle)
+└───────────────┘
 `;

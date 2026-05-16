@@ -28,11 +28,11 @@ export const architectureAscii = `
 │         │                │                  │                           │
 │         │  ┌─────────────▼──────────────┐  │                           │
 │         │  │   Log (append-only)         │  │                           │
-│         │  │   [1: set x=1 | term 40]   │  │                           │
-│         │  │   [2: set y=2 | term 40]   │  │                           │
-│         │  │   [3: del x   | term 41]   │  │                           │
-│         │  │   [4: set z=3 | term 42]   │  │ ← commit index = 3       │
-│         │  │   [5: set w=4 | term 42]   │  │ ← uncommitted            │
+│         │  │   [1: set x=1 │ term 40]   │  │                           │
+│         │  │   [2: set y=2 │ term 40]   │  │                           │
+│         │  │   [3: del x   │ term 41]   │  │                           │
+│         │  │   [4: set z=3 │ term 42]   │  │ ← commit index = 3       │
+│         │  │   [5: set w=4 │ term 42]   │  │ ← uncommitted            │
 │         │  └─────────────┬──────────────┘  │                           │
 │         │                │                  │                           │
 │         │  ┌─────────────▼──────────────┐  │                           │

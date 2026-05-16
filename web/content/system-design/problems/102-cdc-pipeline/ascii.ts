@@ -2,27 +2,27 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                         SOURCE DATABASES                                   │
 │                                                                            │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐   │
-│  │ PostgreSQL   │  │ MySQL        │  │ MongoDB      │  │ SQL Server   │   │
-│  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │   │
-│  │              │  │              │  │              │  │              │   │
-│  │ WAL (Write   │  │ Binlog       │  │ Oplog        │  │ CT / CDC     │   │
-│  │ Ahead Log)   │  │ (row-based)  │  │ (change      │  │ Tables       │   │
-│  │              │  │              │  │  stream)     │  │              │   │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘   │
-│         │                  │                  │                  │          │
-│    Logical                Binary             Change            Change      │
-│    Replication             Log               Stream            Tracking    │
-│    Slot                    Position           Resume            LSN         │
-│         │                  │                  │                  │          │
-└─────────│──────────────────│──────────────────│──────────────────│──────────┘
-          │                  │                  │                  │
-┌─────────▼──────────────────▼──────────────────▼──────────────────▼──────────┐
-│                    CAPTURE LAYER (Debezium + Kafka Connect)                  │
-│                                                                              │
-│  ┌────────────────────────────────────────────────────────────────────────┐  │
-│  │  Kafka Connect Cluster (Distributed Mode)                              │  │
-│  │                                                                        │  │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
+│  │ PostgreSQL   │  │ MySQL        │  │ MongoDB      │  │ SQL Server   │    │
+│  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │  │ (Primary)    │    │
+│  │              │  │              │  │              │  │              │    │
+│  │ WAL (Write   │  │ Binlog       │  │ Oplog        │  │ CT / CDC     │    │
+│  │ Ahead Log)   │  │ (row-based)  │  │ (change      │  │ Tables       │    │
+│  │              │  │              │  │  stream)     │  │              │    │
+│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘    │
+│         │                 │                 │                 │            │
+│     Logical            Binary            Change            Change          │
+│     Replication        Log               Stream            Tracking        │
+│     Slot               Position          Resume            LSN             │
+│         │                 │                │                  │            │
+└─────────│─────────────────│────────────────│──────────────────│────────────┘
+          │                 │                │                  │
+┌─────────▼─────────────────▼────────────────▼──────────────────▼─────────────┐
+│                    CAPTURE LAYER (Debezium + Kafka Connect)                 │
+│                                                                             │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │  Kafka Connect Cluster (Distributed Mode)                             │  │
+│  │                                                                       │  │
 │  │  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐           │  │
 │  │  │ Worker 1       │  │ Worker 2       │  │ Worker 3       │           │  │
 │  │  │                │  │                │  │                │           │  │
@@ -44,39 +44,39 @@ export const architectureAscii = `
 │  │  │ │Connector-2 │ │  │ │Connector   │ │  │                │           │  │
 │  │  │ └────────────┘ │  │ └────────────┘ │  │                │           │  │
 │  │  └────────────────┘  └────────────────┘  └────────────────┘           │  │
-│  │                                                                        │  │
-│  │  Offset storage: Kafka internal topic (__connect_offsets)              │  │
-│  │  Config storage: Kafka internal topic (__connect_configs)              │  │
-│  │  Status storage: Kafka internal topic (__connect_status)               │  │
-│  └────────────────────────────────────────────────────────────────────────┘  │
-│                                                                              │
-└──────────────────────────────────────┬───────────────────────────────────────┘
+│  │                                                                       │  │
+│  │  Offset storage: Kafka internal topic (__connect_offsets)             │  │
+│  │  Config storage: Kafka internal topic (__connect_configs)             │  │
+│  │  Status storage: Kafka internal topic (__connect_status)              │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+└──────────────────────────────────────┬──────────────────────────────────────┘
                                        │
-┌──────────────────────────────────────▼───────────────────────────────────────┐
-│                    STREAMING BACKBONE (Kafka)                                 │
-│                                                                              │
-│  Topic naming: {server_name}.{schema}.{table_name}                          │
-│                                                                              │
-│  ┌──────────────────────────────────────────────────────────────────────┐    │
-│  │ Kafka Cluster (RF=3, min.ISR=2)                                      │    │
-���  │                                                                      │    │
-│  │ Topic: pg-server1.public.orders        (partitioned by PK)          │    │
-│  │ Topic: pg-server1.public.users         (partitioned by PK)          │    │
-│  │ Topic: mysql-server2.ecommerce.products                             │    │
-│  │ Topic: mongo-server3.analytics.events                               │    │
-│  │ ...                                                                  │    │
-│  │                                                                      │    │
-│  │ Schema Registry (Confluent):                                         │    │
-│  │ - Stores Avro/Protobuf schemas per topic                            │    │
-│  │ - Backward compatibility check on schema change                     │    │
-│  │ - Schema ID embedded in each message → compact serialization        │    │
-│  └──────────────────────────────────────────────────────────────────────┘    │
-│                                                                              │
-└──────────────────────────────────────┬───────────────────────────────────────┘
+┌──────────────────────────────────────▼─────────────────────────────────────┐
+│                    STREAMING BACKBONE (Kafka)                              │
+│                                                                            │
+│  Topic naming: {server_name}.{schema}.{table_name}                         │
+│                                                                            │
+│  ┌─────────────────────────────────────────────────────────────────────┐   │
+│  │ Kafka Cluster (RF=3, min.ISR=2)                                     │   │
+│  │                                                                     │   │
+│  │ Topic: pg-server1.public.orders        (partitioned by PK)          │   │
+│  │ Topic: pg-server1.public.users         (partitioned by PK)          │   │
+│  │ Topic: mysql-server2.ecommerce.products                             │   │
+│  │ Topic: mongo-server3.analytics.events                               │   │
+│  │ ...                                                                 │   │
+│  │                                                                     │   │
+│  │ Schema Registry (Confluent):                                        │   │
+│  │ - Stores Avro/Protobuf schemas per topic                            │   │
+│  │ - Backward compatibility check on schema change                     │   │
+│  │ - Schema ID embedded in each message → compact serialization        │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
+│                                                                            │
+└──────────────────────────────────────┬─────────────────────────────────────┘
                                        │
-┌──────────────────────────────────────▼───────────────────────────────────────┐
-│                    CONSUME & PROCESS LAYER                                    │
-│                                                                              │
+┌──────────────────────────────────────▼──────────────────────────────────────┐
+│                    CONSUME & PROCESS LAYER                                  │
+│                                                                             │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐     │
 │  │ Flink Job    │  │ ES Sink      │  │ S3 Sink      │  │ Redis Cache  │     │
 │  │ (Stream      │  │ Connector    │  │ Connector    │  │ Invalidator  │     │
@@ -88,13 +88,13 @@ export const architectureAscii = `
 │  │ - Real-time  │  │   doc ID     │  │ - Partitioned│  │ - Cache-     │     │
 │  │   analytics  │  │              │  │   by date    │  │   aside      │     │
 │  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘     │
-│                                                                              │
-│  ┌──────────────┐  ┌──────────────┐                                          │
-│  │ ClickHouse   │  │ Downstream   │                                          │
-│  │ Materialized │  │ Microservice │                                          │
-│  │ View         │  │ (consume &   │                                          │
-│  │              │  │  react)      │                                          │
-│  └──────────────┘  └──────────────┘                                          │
-│                                                                              │
-└──────────────────────────────────────────────────────────────────────────────┘
+│                                                                             │
+│  ┌──────────────┐  ┌──────────────┐                                         │
+│  │ ClickHouse   │  │ Downstream   │                                         │
+│  │ Materialized │  │ Microservice │                                         │
+│  │ View         │  │ (consume &   │                                         │
+│  │              │  │  react)      │                                         │
+│  └──────────────┘  └──────────────┘                                         │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 `;

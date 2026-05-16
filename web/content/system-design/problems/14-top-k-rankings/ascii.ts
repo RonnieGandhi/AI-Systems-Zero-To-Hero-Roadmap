@@ -2,14 +2,14 @@ export const architectureAscii = `
 ┌──────────────┐     ┌──────────────┐
 │  Purchase    │     │  Download    │
 │  Service     │     │  Service     │
-└──────┬───────┘     └──────┬───────┘
+└──────┬───────┘     └───────┬──────┘
        │                     │
        └─────────┬───────────┘
                  │
           ┌──────▼───────┐
-          │    Kafka      │  ← ranking-events topic
-          │               │
-          └──────┬────────┘
+          │    Kafka     │  ← ranking-events topic
+          │              │
+          └──────┬───────┘
                  │
        ┌─────────┤
        │         │
@@ -31,8 +31,8 @@ export const architectureAscii = `
 │  (API)      │  │  │  (Spark)     │
 └─────────────┘  │  └──────┬───────┘
                  │         │
-                 │  ┌──────▼──────┐
-                 └──▶  Cassandra  │  ← Historical rankings + raw events
-                    │  / ClickHouse│
-                    └─────────────┘
+                 │  ┌──────▼────────┐
+                 └─►│  Cassandra    │  ← Historical rankings + raw events
+                    │  / ClickHouse │
+                    └───────────────┘
 `;

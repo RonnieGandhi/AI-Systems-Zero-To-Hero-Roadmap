@@ -1,9 +1,9 @@
 export const architectureAscii = `
-┌──────────────┐    ┌──────────────┐
-│  Video       │    │  Image       │
-│  Upload      │    │  Upload      │
-│  Service     │    │  Service     │
-└──────┬───────┘    └──────┬───────┘
+┌──────────────┐     ┌──────────────┐
+│  Video       │     │  Image       │
+│  Upload      │     │  Upload      │
+│  Service     │     │  Service     │
+└──────┬───────┘     └──────┬───────┘
        │                    │
        └─────────┬──────────┘
                  │
@@ -15,14 +15,14 @@ export const architectureAscii = `
                  │
     ┌────────────┼────────────┐
     │            │            │
-┌───▼────┐  ┌───▼────┐  ┌───▼────┐
-│ Video  │  │ Image  │  │ Doc    │
-│ Thumb  │  │ Thumb  │  │ Thumb  │
-│ Worker │  │ Worker │  │ Worker │
-│        │  │        │  │ (PDF,  │
-│ FFmpeg │  │ libvips│  │ PPTX)  │
-│ + ML   │  │        │  │        │
-└───┬────┘  └───┬────┘  └───┬────┘
+┌───▼────┐    ┌──▼─────┐  ┌───▼────┐
+│ Video  │    │ Image  │  │ Doc    │
+│ Thumb  │    │ Thumb  │  │ Thumb  │
+│ Worker │    │ Worker │  │ Worker │
+│        │    │        │  │ (PDF,  │
+│ FFmpeg │    │ libvips│  │ PPTX)  │
+│ + ML   │    │        │  │        │
+└───┬────┘    └──┬─────┘  └───┬────┘
     │            │            │
     └────────────┼────────────┘
                  │

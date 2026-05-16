@@ -1,17 +1,17 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────────┐
 │                      CLIENT (Mobile / Web)                           │
-│                                                                       │
+│                                                                      │
 │  ┌────────────────┐  ┌────────────────┐  ┌────────────────────────┐  │
-│  │ Map Renderer   │  │ Navigation    │  │ Search Bar             │  │
-│  │ (WebGL/OpenGL) │  │ (Turn-by-turn)│  │ (autocomplete,         │  │
-│  │                │  │               │  │  geocode)              │  │
-│  │ • Vector tile  │  │ • Route poly- │  │                        │  │
-│  │   rendering    │  │   line render │  │                        │  │
-│  │ • Style sheets │  │ • Voice prompts│ │                        │  │
-│  │ • Traffic      │  │ • Re-route on │  │                        │  │
-│  │   overlay      │  │   deviation   │  │                        │  │
-│  └───────┬────────┘  └───────┬────────┘  └────────┬───────────────┘  │
+│  │ Map Renderer   │  │ Navigation     │  │ Search Bar             │  │
+│  │ (WebGL/OpenGL) │  │ (Turn-by-turn) │  │ (autocomplete,         │  │
+│  │                │  │                │  │  geocode)              │  │
+│  │ • Vector tile  │  │ • Route poly-  │  │                        │  │
+│  │   rendering    │  │   line render  │  │                        │  │
+│  │ • Style sheets │  │ • Voice prompts│  │                        │  │
+│  │ • Traffic      │  │ • Re-route on  │  │                        │  │
+│  │   overlay      │  │   deviation    │  │                        │  │
+│  └───────┬────────┘  └───────┬────────┘  └─────────┬──────────────┘  │
 └──────────│───────────────────│─────────────────────│─────────────────┘
            │                   │                     │
            │ tile requests     │ route requests      │ search/geocode
@@ -27,11 +27,11 @@ export const architectureAscii = `
 └──────────┬──────────┘        │                     │
            │ miss              │                     │
            │                   │                     │
-┌──────────▼──────────────────▼─────────────────────▼──────────────────┐
+┌──────────▼───────────────────▼─────────────────────▼──────────────────┐
 │                         API Gateway                                   │
-└──────────┬──────────────────┬─────────────────────┬──────────────────┘
-           │                  │                     │
-┌──────────▼────────┐ ┌──────▼───────┐    ┌────────▼────────┐
+└──────────┬───────────────────┬─────────────────────┬──────────────────┘
+           │                   │                     │
+┌──────────▼────────┐ ┌────────▼─────┐    ┌──────────▼──────┐
 │ Tile Service      │ │ Routing      │    │ Search / POI    │
 │                   │ │ Service      │    │ Service         │
 │ • Pre-rendered    │ │              │    │                 │
@@ -71,18 +71,18 @@ export const architectureAscii = `
          │            │  Phone GPS (speed, lat, lng, heading)        │
          │            │    → Kafka topic: traffic-telemetry          │
          │            │    → Flink:                                  │
-         │            │      1. HMM map-match GPS → road segment    │
+         │            │      1. HMM map-match GPS → road segment     │
          │            │      2. Aggregate speed per segment (60s)    │
          │            │      3. Compare to free-flow → congestion    │
          │            │    → Redis: traffic:{segment_id} → speed     │
-         │            │    → Trigger traffic tile regeneration        │
+         │            │    → Trigger traffic tile regeneration       │
          │            │                                              │
          │            │  Also: incident reports, construction alerts │
          │            └──────────────────────────────────────────────┘
          │
 ┌────────▼────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                   │
-│                                                                       │
+│                         DATA LAYER                                  │
+│                                                                     │
 │ ┌──────────────┐  ┌──────────────┐  ┌─────────────┐  ┌────────────┐ │
 │ │ PostgreSQL   │  │ S3 (Tile     │  │    Redis    │  │   Kafka    │ │
 │ │ + PostGIS    │  │  Storage)    │  │             │  │            │ │
@@ -100,5 +100,5 @@ export const architectureAscii = `
 │ │   one-way,   │  │              │  │             │  │            │ │
 │ │   toll)      │  │              │  │             │  │            │ │
 │ └──────────────┘  └──────────────┘  └─────────────┘  └────────────┘ │
-└──────────────────────────────────────────────────────────────────────┘
+└─────────────────────────────────────────────────────────────────────┘
 `;

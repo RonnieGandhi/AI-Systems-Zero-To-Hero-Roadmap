@@ -16,7 +16,7 @@ export const architectureAscii = `
 │  Auth (JWT), rate limiting, geo-routing to nearest DC                   │
 └─────────────┬──────────────┬──────────────────────┬─────────────────────┘
               │              │                      │
-┌─────────────▼────┐  ┌──────▼──────────┐   ┌──────▼─────────────────┐
+┌─────────────▼────┐  ┌──────▼──────────┐   ┌───────▼────────────────┐
 │  Ride Service    │  │ Location        │   │ Matching Service       │
 │  (Trip State     │  │ Service         │   │                        │
 │   Machine)       │  │                 │   │ 1. Query geo-index for │
@@ -38,7 +38,7 @@ export const architectureAscii = `
 └────────┬─────────┘  │                 │   └────────────────────────┘
          │            │ In-Memory:      │
          │            │ QuadTree / H3   │          ┌──────────────────┐
-         │            │ (2M drivers ×   │          │ Pricing Service  │
+         │            │ (2M drivers x   │          │ Pricing Service  │
          │            │  64B = 128 MB)  │          │                  │
          │            │                 │          │ • Surge: demand/ │
          │            │ Per-city shard  │          │   supply per H3  │
@@ -47,7 +47,7 @@ export const architectureAscii = `
          │                                         │   Google Maps    │
          │                                         │ • Fare: base +   │
          │                                         │   time + dist    │
-         │                                         │   × surge        │
+         │                                         │   x surge        │
          │                                         └──────────────────┘
          │
          ├──────────────────────┬───────────────────────┐

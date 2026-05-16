@@ -2,8 +2,8 @@ export const architectureAscii = `
 ┌──────────────┐    ┌──────────────┐
 │  Web Client  │    │  Mobile App  │
 └──────┬───────┘    └──────┬───────┘
-       │                    │
-       └─────────┬──────────┘
+       │                   │
+       └─────────┬─────────┘
                  │
           ┌──────▼───────┐
           │  API Gateway │
@@ -19,8 +19,8 @@ export const architectureAscii = `
           │  - Promo     │
           └──────┬───────┘
                  │
-     ┌───────────┼───────────┐
-     │           │           │
+     ┌───────────┼──────────┐
+     │           │          │
 ┌────▼────┐ ┌───▼────┐ ┌────▼────────┐
 │  Redis  │ │ Product│ │ Inventory   │
 │ (Cart   │ │ Catalog│ │ Service     │
@@ -29,7 +29,7 @@ export const architectureAscii = `
 └────┬────┘ └────────┘ └─────────────┘
      │
      │ (Async backup for durability)
-┌────▼────┐
+┌────▼─────┐
 │PostgreSQL│
 │(Cart     │
 │ backup / │

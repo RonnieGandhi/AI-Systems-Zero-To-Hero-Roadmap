@@ -26,13 +26,13 @@ export const architectureAscii = `
 ═══════════════ Offline: Crawl & Index Pipeline ═══════════════
 
 ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
-│  Web     │──▶│  URL     │──▶│  Crawler │──▶│  Content │
+│  Web     │──►│  URL     │──►│  Crawler │──►│  Content │
 │  (WWW)   │   │ Frontier │   │  Workers │   │  Store   │
 └──────────┘   └──────────┘   └──────────┘   │ (GFS/S3) │
-                                              └────┬─────┘
-                                                   │
-                                    ┌──────────────┼──────────────┐
-                                    │              │              │
+                                             └────┬─────┘
+                                                  │
+                                    ┌─────────────┼─────────────┐
+                                    │             │             │
                               ┌─────▼────┐  ┌─────▼────┐  ┌─────▼────┐
                               │ Parser / │  │ PageRank │  │ Index    │
                               │ Extractor│  │ Computer │  │ Builder  │

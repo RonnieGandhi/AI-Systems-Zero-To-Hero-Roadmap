@@ -1,8 +1,8 @@
 export const architectureAscii = `
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  E-Commerce  │    │  Marketplace │    │  POS / Store │
-│  Website     │    │  Channels    │    │  System      │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│  E-Commerce  │     │  Marketplace │     │  POS / Store │
+│  Website     │     │  Channels    │     │  System      │
+└──────┬───────┘     └──────┬───────┘     └──────┬───────┘
        │                    │                    │
        └────────────────────┼────────────────────┘
                             │
@@ -11,18 +11,18 @@ export const architectureAscii = `
                      └──────┬───────┘
                             │
          ┌──────────────────┼──────────────────┐
-         │                  │                   │
-  ┌──────▼──────┐   ┌──────▼──────┐   ┌────────▼────────┐
+         │                  │                  │
+  ┌──────▼──────┐   ┌───────▼─────┐   ┌────────▼────────┐
   │  Stock      │   │ Reservation │   │  Channel Sync   │
   │  Query      │   │ Service     │   │  Service        │
   │  Service    │   │ (Reserve /  │   │  (Publish avail │
   │  (Read)     │   │  Confirm /  │   │   to all        │
   │             │   │  Release)   │   │   channels)     │
-  └──────┬──────┘   └──────┬──────┘   └────────┬────────┘
-         │                  │                    │
+  └──────┬──────┘   └──────┬──────┘   └─────────┬───────┘
+         │                 │                    │
     ┌────▼────┐      ┌─────▼─────┐              │
-    │  Redis  │      │ PostgreSQL│◀─────────────┘
-    │ (Stock  │◀────▶│ (Source   │
+    │  Redis  │      │ PostgreSQL│◄─────────────┘
+    │ (Stock  │◄────►│ (Source   │
     │  Cache) │      │  of Truth)│
     └─────────┘      └─────┬─────┘
                            │
@@ -33,8 +33,8 @@ export const architectureAscii = `
                     └──────┬───────┘
                            │
          ┌─────────────────┼─────────────────┐
-         │                 │                  │
-  ┌──────▼──────┐  ┌──────▼──────┐  ┌────────▼────────┐
+         │                 │                 │
+  ┌──────▼──────┐  ┌───────▼─────┐  ┌────────▼────────┐
   │ Replenish-  │  │  Audit Log  │  │  Analytics /    │
   │ ment Alert  │  │  Writer     │  │  Forecasting    │
   │ Service     │  │ (ClickHouse)│  │  Service        │

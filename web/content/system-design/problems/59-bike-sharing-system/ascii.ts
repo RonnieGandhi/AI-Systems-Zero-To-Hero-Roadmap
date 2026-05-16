@@ -1,8 +1,8 @@
 export const architectureAscii = `
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Mobile App  │    │  Kiosk       │    │  RFID Card   │
-│  (User)      │    │  (Station)   │    │  Tap         │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│  Mobile App  │     │  Kiosk       │     │  RFID Card   │
+│  (User)      │     │  (Station)   │     │  Tap         │
+└──────┬───────┘     └──────┬───────┘     └──────┬───────┘
        │                    │                    │
        └────────────────────┼────────────────────┘
                             │
@@ -11,15 +11,15 @@ export const architectureAscii = `
                      └──────┬───────┘
                             │
         ┌───────────────────┼───────────────────┐
-        │                   │                    │
- ┌──────▼──────┐    ┌──────▼──────┐    ┌────────▼────────┐
+        │                   │                   │
+ ┌──────▼──────┐    ┌───────▼─────┐    ┌────────▼─────────┐
  │  Trip       │    │  Station    │    │  User/Member     │
  │  Service    │    │  Service    │    │  Service         │
  │  (Rent,     │    │  (Avail-    │    │  (Auth, billing, │
  │  Return,    │    │  ability,   │    │   membership)    │
  │  Pricing)   │    │  Status)    │    │                  │
- └──────┬──────┘    └──────┬──────┘    └─────────────────┘
-        │                   │
+ └──────┬──────┘    └──────┬──────┘    └──────────────────┘
+        │                  │
  ┌──────▼──────┐    ┌──────▼──────┐
  │  Bike       │    │  Dock       │
  │  Service    │    │  Controller │ ← Communication with physical docks
@@ -27,7 +27,7 @@ export const architectureAscii = `
  │  Unlock,    │    │             │
  │  GPS, E-    │    │             │
  │  bike)      │    │             │
- └──────┬──────┘    └──────┬──────┘
+ └──────┬──────┘    └───────┬─────┘
         │                   │
         └───────────┬───────┘
                     │
@@ -40,7 +40,7 @@ export const architectureAscii = `
                     │
      ┌──────────────┼──────────────┐
      │              │              │
-┌────▼────┐  ┌─────▼─────┐  ┌────▼──────┐
+┌────▼────┐  ┌──────▼────┐  ┌──────▼────┐
 │Rebalance│  │ Billing   │  │ Analytics │
 │ Service │  │ Service   │  │ (Click-   │
 │ (Fleet  │  │ (Charge   │  │  House)   │

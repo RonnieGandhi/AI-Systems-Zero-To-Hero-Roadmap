@@ -11,18 +11,18 @@ export const architectureAscii = `
        │ S3 Event / Kafka
        │
 ┌──────▼─────────────────────────────────────────────────┐
-│              Image Processing Pipeline                  │
-│                                                         │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐│
-│  │ Validate │  │  Format  │  │  Resize  │  │Content ││
-│  │ + Probe  │→ │  Convert │→ │ Generate │→ │Moder-  ││
-│  │          │  │  (WebP,  │  │ Variants │  │ation   ││
-│  │ Decode,  │  │  AVIF)   │  │          │  │        ││
-│  │ EXIF     │  │          │  │ thumb,   │  │ NSFW,  ││
-│  │ extract  │  │          │  │ sm, md,  │  │ face   ││
-│  │          │  │          │  │ lg       │  │ detect ││
-│  └──────────┘  └──────────┘  └──────────┘  └────────┘│
-│                                                         │
+│              Image Processing Pipeline                 │
+│                                                        │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐  │
+│  │ Validate │  │  Format  │  │  Resize  │  │Content │  │
+│  │ + Probe  │→ │  Convert │→ │ Generate │→ │Moder-  │  │
+│  │          │  │  (WebP,  │  │ Variants │  │ation   │  │
+│  │ Decode,  │  │  AVIF)   │  │          │  │        │  │
+│  │ EXIF     │  │          │  │ thumb,   │  │ NSFW,  │  │
+│  │ extract  │  │          │  │ sm, md,  │  │ face   │  │
+│  │          │  │          │  │ lg       │  │ detect │  │
+│  └──────────┘  └──────────┘  └──────────┘  └────────┘  │
+│                                                        │
 │  Orchestrated by: Temporal / SQS + Lambda / K8s Jobs   │
 └──────┬─────────────────────────────────────────────────┘
        │

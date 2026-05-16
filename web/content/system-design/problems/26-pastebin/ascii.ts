@@ -20,16 +20,16 @@ export const architectureAscii = `
                                      │
                   ┌──────────────────┼──────────────────┐
                   │                  │                  │
-           ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
+           ┌──────▼──────┐   ┌───────▼─────┐   ┌────────▼────┐
            │ Write       │   │ Read        │   │ Delete/     │
            │ Service     │   │ Service     │   │ Expiry Svc  │
            └──────┬──────┘   └──────┬──────┘   └──────┬──────┘
-                  │                  │                  │
+                  │                 │                 │
            ┌──────▼──────┐   ┌──────▼──────┐          │
            │  Key Gen    │   │   Redis     │          │
            │  Service    │   │   Cluster   │  ← Cache hot pastes; TTL aligned to expiry
            │  (KGS)      │   │   (Cache)   │
-           └──────┬──────┘   └──────┬──────┘
+           └──────┬──────┘   └───────┬─────┘
                   │                  │ (cache miss)
                   │           ┌──────▼──────┐
                   │           │  MySQL      │  ← Paste metadata (key, expiry, user, lang)
@@ -44,7 +44,7 @@ export const architectureAscii = `
                               └─────────────┘
 
            ┌─────────────────────────────────────────┐
-           │            Background Workers            │
+           │            Background Workers           │
            │  ┌──────────────┐   ┌──────────────┐    │
            │  │ Cleanup      │   │ Analytics    │    │
            │  │ Worker       │   │ Worker       │    │

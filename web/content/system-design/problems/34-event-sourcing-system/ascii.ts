@@ -1,35 +1,35 @@
 export const architectureAscii = `
-                    ┌──────────────────────────────────────┐
+                    ┌───────────────────────────────────────┐
                     │         Write Path (Commands)         │
                     │                                       │
-                    │  ┌──────────────┐                    │
-                    │  │  Client      │                    │
-                    │  │  POST /orders│                    │
-                    │  └──────┬───────┘                    │
+                    │  ┌──────────────┐                     │
+                    │  │  Client      │                     │
+                    │  │  POST /orders│                     │
+                    │  └──────┬───────┘                     │
                     │         │                             │
-                    │  ┌──────▼───────┐                    │
-                    │  │ Command      │                    │
-                    │  │ Validator    │                    │
-                    │  │ (API Layer)  │                    │
-                    │  └──────┬───────┘                    │
+                    │  ┌──────▼───────┐                     │
+                    │  │ Command      │                     │
+                    │  │ Validator    │                     │
+                    │  │ (API Layer)  │                     │
+                    │  └──────┬───────┘                     │
                     │         │                             │
-                    │  ┌──────▼───────────────────────┐    │
-                    │  │ Aggregate Root (Domain Logic) │    │
-                    │  │                               │    │
-                    │  │ 1. Load current state:        │    │
-                    │  │    a) Load snapshot (v100)     │    │
-                    │  │    b) Replay events v101-v105  │    │
-                    │  │    c) Current state = v105     │    │
-                    │  │                               │    │
-                    │  │ 2. Validate business rules:    │    │
-                    │  │    "Can this order be shipped?"│    │
-                    │  │    assert(status == 'paid')    │    │
-                    │  │                               │    │
-                    │  │ 3. Generate new event:         │    │
-                    │  │    OrderShipped{tracking:"X"}  │    │
-                    │  └──────┬───────────────────────┘    │
+                    │  ┌──────▼─────────────────────────┐   │
+                    │  │ Aggregate Root (Domain Logic)  │   │
+                    │  │                                │   │
+                    │  │ 1. Load current state:         │   │
+                    │  │    a) Load snapshot (v100)     │   │
+                    │  │    b) Replay events v101-v105  │   │
+                    │  │    c) Current state = v105     │   │
+                    │  │                                │   │
+                    │  │ 2. Validate business rules:    │   │
+                    │  │    "Can this order be shipped?"│   │
+                    │  │    assert(status == 'paid')    │   │
+                    │  │                                │   │
+                    │  │ 3. Generate new event:         │   │
+                    │  │    OrderShipped{tracking:"X"}  │   │
+                    │  └──────┬─────────────────────────┘   │
                     │         │                             │
-                    │  ┌──────▼─────────────────────────┐  │
+                    │  ┌──────▼──────────────────────────┐  │
                     │  │ Event Store (PostgreSQL)        │  │
                     │  │                                 │  │
                     │  │ INSERT INTO events              │  │
@@ -40,22 +40,22 @@ export const architectureAscii = `
                     │  │ UNIQUE(stream_id, version)      │  │
                     │  │ If version 106 exists → CONFLICT│  │
                     │  │ → Retry: re-load, re-validate   │  │
-                    │  └──────┬─────────────────────────┘  │
+                    │  └──────┬──────────────────────────┘  │
                     └─────────┼─────────────────────────────┘
                               │
                               │ CDC (Change Data Capture) or
                               │ Outbox Pattern → publish to Kafka
                               ▼
                     ┌─────────────────────────────────────┐
-                    │           Kafka Event Bus            │
-                    │  Topic: domain-events                │
-                    │  Partitioned by: aggregate_id        │
-                    │  Retention: forever (compacted)      │
+                    │           Kafka Event Bus           │
+                    │  Topic: domain-events               │
+                    │  Partitioned by: aggregate_id       │
+                    │  Retention: forever (compacted)     │
                     └─────────┬───────────────────────────┘
                               │
-              ┌───────────────┼──────────────────┐
-              │               │                  │
-    ┌─────────▼────┐  ┌──────▼──────┐  ┌────────▼──────┐
+              ┌───────────────┼─────────────────┐
+              │               │                 │
+    ┌─────────▼────┐  ┌───────▼─────┐  ┌────────▼──────┐
     │ Projection   │  │ Projection  │  │ Downstream    │
     │ Builder:     │  │ Builder:    │  │ Services      │
     │ Order View   │  │ Analytics   │  │ Notifications │

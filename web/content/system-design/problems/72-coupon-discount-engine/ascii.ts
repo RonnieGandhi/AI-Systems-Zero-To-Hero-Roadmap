@@ -3,36 +3,36 @@ export const architectureAscii = `
 │                        SERVING PATH                                  │
 │                                                                      │
 │  Client (Checkout) ──> API Gateway ──> Coupon Service (stateless)    │
-│                                            |                         │
+│                                            │                         │
 │           ┌────────────────────────────────┴──────────────────┐      │
-│           |                |                |                 |      │
+│           │                │                │                 │      │
 │   ┌───────v──────┐ ┌──────v───────┐ ┌──────v──────┐ ┌───────v────┐ │
-│   | Rule Engine  | | Redis        | | PostgreSQL  | | User       | │
-│   | (in-process, | | (usage       | | (coupon     | | Segment    | │
-│   |  evaluate    | |  counters,   | |  definitions| | Service    | │
-│   |  conditions  | |  per-user    | |  redemption | | (check     | │
-│   |  against     | |  limits,     | |  history)   | |  membership| │
-│   |  cart JSON)  | |  coupon      | |             | |  first-time| │
-│   |              | |  cache)      | |             | |  buyer)    | │
+│   │ Rule Engine  │ │ Redis        │ │ PostgreSQL  │ │ User       │ │
+│   │ (in-process, │ │ (usage       │ │ (coupon     │ │ Segment    │ │
+│   │  evaluate    │ │  counters,   │ │  definitions│ │ Service    │ │
+│   │  conditions  │ │  per-user    │ │  redemption │ │ (check     │ │
+│   │  against     │ │  limits,     │ │  history)   │ │  membership│ │
+│   │  cart JSON)  │ │  coupon      │ │             │ │  first-time│ │
+│   │              │ │  cache)      │ │             │ │  buyer)    │ │
 │   └──────────────┘ └──────────────┘ └──────┬──────┘ └────────────┘ │
-│                                            |                         │
+│                                            │                         │
 │                                     ┌──────v──────┐                  │
-│                                     |    Kafka    |                  │
-│                                     | (coupon-    |                  │
-│                                     |  events)    |                  │
+│                                     │    Kafka    │                  │
+│                                     │ (coupon-    │                  │
+│                                     │  events)    │                  │
 │                                     └──────┬──────┘                  │
-│                                            |                         │
+│                                            │                         │
 │                          ┌─────────────────┼──────────────────┐      │
-│                          |                 |                  |      │
+│                          │                 │                  │      │
 │                   ┌──────v──────┐   ┌──────v──────┐   ┌──────v────┐ │
-│                   | Analytics   |   | Fraud       |   | Auto-Apply| │
-│                   | Pipeline    |   | Detection   |   | Service   | │
-│                   | (ClickHouse:|   | (multi-acct |   | (evaluate | │
-│                   |  redemption |   |  same IP,   |   |  all auto-| │
-│                   |  rates,     |   |  velocity,  |   |  promos   | │
-│                   |  revenue    |   |  coupon     |   |  against  | │
-│                   |  impact,    |   |  aggregator |   |  cart at  | │
-│                   |  A/B test)  |   |  detection) |   |  page load| │
+│                   │ Analytics   │   │ Fraud       │   │ Auto-Apply│ │
+│                   │ Pipeline    │   │ Detection   │   │ Service   │ │
+│                   │ (ClickHouse:│   │ (multi-acct │   │ (evaluate │ │
+│                   │  redemption │   │  same IP,   │   │  all auto-│ │
+│                   │  rates,     │   │  velocity,  │   │  promos   │ │
+│                   │  revenue    │   │  coupon     │   │  against  │ │
+│                   │  impact,    │   │  aggregator │   │  cart at  │ │
+│                   │  A/B test)  │   │  detection) │   │  page load│ │
 │                   └─────────────┘   └─────────────┘   └───────────┘ │
 └──────────────────────────────────────────────────────────────────────┘
 

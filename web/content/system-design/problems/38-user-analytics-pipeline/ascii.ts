@@ -1,9 +1,9 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────────┐
+┌───────────────────────────────────────────────────────────────────────┐
 │                     Client Instrumentation Layer                      │
 │                                                                       │
-│  ┌───────────────────┐   ┌───────────────────┐                       │
-│  │   Web SDK (JS)    │   │  Mobile SDK       │                       │
+│  ┌───────────────────┐   ┌────────────────────┐                       │
+│  │   Web SDK (JS)    │   │  Mobile SDK        │                       │
 │  │                   │   │  (iOS/Android)     │                       │
 │  │ • Auto-capture:   │   │                    │                       │
 │  │   page views,     │   │ • Lifecycle events │                       │
@@ -16,12 +16,12 @@ export const architectureAscii = `
 │  │ • localStorage    │   │                    │                       │
 │  │   fallback queue  │   │                    │                       │
 │  └────────┬──────────┘   └────────┬───────────┘                       │
-└───────────┼────────────────────────┼──────────────────────────────────┘
-            │   HTTPS POST /collect  │
-            ▼                        ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│              Edge Collector Cluster (Multi-Region)                    │
-│                                                                       │
+└───────────┼───────────────────────┼───────────────────────────────────┘
+            │   HTTPS POST /collect │
+            ▼                       ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│              Edge Collector Cluster (Multi-Region)                  │
+│                                                                     │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                  │
 │  │ Collector   │  │ Collector   │  │ Collector   │                  │
 │  │ us-east     │  │ eu-west     │  │ ap-south    │                  │
@@ -41,15 +41,15 @@ export const architectureAscii = `
 │  │ 6. Publish  │  │             │  │             │                  │
 │  │    to Kafka │  │             │  │             │                  │
 │  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘                  │
-└─────────┼────────────────┼────────────────┼──────────────────────────┘
+└─────────┼────────────────┼────────────────┼─────────────────────────┘
           │                │                │
           ▼                ▼                ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│                    Kafka Cluster (Central)                            │
-│                                                                       │
-│  Topics:                                                              │
+│                    Kafka Cluster (Central)                           │
+│                                                                      │
+│  Topics:                                                             │
 │  ┌─────────────────────────────────────────────────────────────────┐ │
-│  │ raw-events          (partitioned by site_id, RF=3)             │ │
+│  │ raw-events          (partitioned by site_id, RF=3)              │ │
 │  │ enriched-events     (after processing, ready for storage)       │ │
 │  │ session-events      (session-stitched events)                   │ │
 │  └─────────────────────────────────────────────────────────────────┘ │
@@ -57,7 +57,7 @@ export const architectureAscii = `
                             │
          ┌──────────────────┼──────────────────┐
          │                  │                  │
-┌────────▼────────┐ ┌───────▼───────┐ ┌───────▼───────┐
+┌────────▼────────┐ ┌───────▼───────┐ ┌────────▼──────┐
 │  Real-Time      │ │  Batch ETL    │ │  Alert        │
 │  Pipeline       │ │  Pipeline     │ │  Pipeline     │
 │  (Flink)        │ │  (Spark)      │ │  (Flink)      │

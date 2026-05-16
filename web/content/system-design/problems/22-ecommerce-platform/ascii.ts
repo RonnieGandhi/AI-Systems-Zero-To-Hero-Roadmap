@@ -12,18 +12,18 @@ export const architectureAscii = `
 │ API Gateway  │  ← Auth, rate limiting, routing
 └──────┬───────┘
        │
-       ├───────────┬───────────┬───────────┬───────────┬──────────┐
-       │           │           │           │           │          │
-┌──────▼──┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐ ┌────▼───┐ ┌───▼──────┐
-│Product  │ │ Search   │ │ Cart   │ │ User   │ │Recommend│ │Notif     │
-│Catalog  │ │ Service  │ │ Service│ │Service │ │ation   │ │Service   │
-│Service  │ │          │ │        │ │        │ │Service │ │(email,   │
-│         │ │          │ │        │ │        │ │(collab │ │ push,    │
-│         │ │          │ │        │ │        │ │filter, │ │ SMS)     │
-│         │ │          │ │        │ │        │ │content)│ │          │
-└────┬────┘ └────┬─────┘ └───┬────┘ └────┬───┘ └───┬────┘ └──────────┘
-     │           │           │           │         │
-┌────▼────┐ ┌────▼────┐ ┌───▼───┐  ┌────▼────┐ ┌──▼──────┐
+       ├──────────┬───────────┬───────────┬──────────┬──────────┐
+       │          │           │           │          │          │
+┌──────▼──┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐ ┌────▼────┐ ┌───▼──────┐
+│Product  │ │ Search   │ │ Cart    │ │ User   │ │Recommend│ │Notif     │
+│Catalog  │ │ Service  │ │ Service │ │Service │ │ation    │ │Service   │
+│Service  │ │          │ │         │ │        │ │Service  │ │(email,   │
+│         │ │          │ │         │ │        │ │(collab  │ │ push,    │
+│         │ │          │ │         │ │        │ │filter,  │ │ SMS)     │
+│         │ │          │ │         │ │        │ │content) │ │          │
+└────┬────┘ └────┬─────┘ └───┬─────┘ └────┬───┘ └───┬─────┘ └──────────┘
+     │           │           │            │         │
+┌────▼────┐ ┌────▼────┐ ┌───▼───┐  ┌──────▼───┐ ┌───▼─────┐
 │MongoDB/ │ │Elastic  │ │ Redis │  │PostgreSQL│ │ ML      │
 │DynamoDB │ │Search   │ │(cart  │  │(Users,   │ │Pipeline │
 │(Catalog)│ │(full-   │ │ data, │  │ Addresses│ │(Spark)  │
@@ -36,9 +36,9 @@ export const architectureAscii = `
 │                                                                    │
 │  Client places order → Order Service (orchestrator)                │
 │                              │                                     │
-│     Step 1                   │              Step 2                  │
+│     Step 1                   │              Step 2                 │
 │  ┌──────────────────┐        │        ┌──────────────────┐         │
-│  │ Inventory Service│◄───────┼───────▶│ Payment Service  │         │
+│  │ Inventory Service│◄───────┼───────►│ Payment Service  │         │
 │  │ (reserve stock:  │        │        │ (authorize charge│         │
 │  │  SELECT...FOR    │        │        │  via PSP:        │         │
 │  │  UPDATE, atomic  │        │        │  Stripe/Adyen)   │         │
@@ -46,16 +46,16 @@ export const architectureAscii = `
 │  │  Compensate:     │        │        │  Compensate:     │         │
 │  │   release stock  │        │        │   void auth      │         │
 │  └────────┬─────────┘        │        └────────┬─────────┘         │
-│           │                  │                 │                    │
-│           │            ┌─────▼─────┐           │                   │
-│           │            │ Order     │           │                   │
-│           └───────────▶│ Service   │◄──────────┘                   │
-│                        │ (PostgreSQL│                               │
-│                        │  orders,   │     Step 3                    │
+│           │                  │                 │                   │
+│           │            ┌─────▼──────┐          │                   │
+│           │            │ Order      │          │                   │
+│           └───────────►│ Service    │◄─────────┘                   │
+│                        │ (PostgreSQL│                              │
+│                        │  orders,   │     Step 3                   │
 │                        │  state     │  ┌──────────────────┐        │
-│                        │  machine)  │─▶│ Notification     │        │
+│                        │  machine)  │─►│ Notification     │        │
 │                        └─────┬──────┘  │ (order confirm,  │        │
-│                              │         │  shipping update) │        │
+│                              │         │  shipping update)│        │
 │                              ▼         └──────────────────┘        │
 │                        ┌────────────┐                              │
 │                        │ Inventory  │                              │
@@ -65,11 +65,11 @@ export const architectureAscii = `
 │                        └────────────┘                              │
 └────────────────────────────────────────────────────────────────────┘
 
-┌────────────────────────────────────────────────────────────────────┐
-│                  ASYNC EVENT PIPELINE                               │
-│                                                                    │
+┌───────────────────────────────────────────────────────────────────┐
+│                  ASYNC EVENT PIPELINE                             │
+│                                                                   │
 │  ┌──────────┐     ┌──────────────┐     ┌──────────────┐           │
-│  │  Kafka   │────▶│ Consumers:   │────▶│ Downstream:  │           │
+│  │  Kafka   │────►│ Consumers:   │────►│ Downstream:  │           │
 │  │(order-   │     │ • ES indexer │     │ • ClickHouse │           │
 │  │ events,  │     │ • Analytics  │     │   (analytics)│           │
 │  │ product- │     │ • Recommend  │     │ • Data Lake  │           │
@@ -77,5 +77,5 @@ export const architectureAscii = `
 │  │ inventory│     │ • Fraud check│     │              │           │
 │  │ -events) │     │ • Notify     │     │              │           │
 │  └──────────┘     └──────────────┘     └──────────────┘           │
-└────────────────────────────────────────────────────────────────────┘
+└───────────────────────────────────────────────────────────────────┘
 `;

@@ -5,11 +5,11 @@ export const architectureAscii = `
 │  ┌────────────────────────────────────────────────────────────┐        │
 │  │  Desktop / Mobile Sync Agent                               │        │
 │  │                                                            │        │
-│  │  • File watcher: detects local file changes (OS events)   │        │
+│  │  • File watcher: detects local file changes (OS events)    │        │
 │  │  • Chunker: CDC (content-defined chunking) with Rabin hash │        │
 │  │  • Sync engine: compare local chunk list vs server metadata│        │
-│  │  • Delta upload: only send new/changed chunks             │        │
-│  │  • Dedup: skip chunks already in cloud (by SHA-256 hash)  │        │
+│  │  • Delta upload: only send new/changed chunks              │        │
+│  │  • Dedup: skip chunks already in cloud (by SHA-256 hash)   │        │
 │  │  • Offline queue: queue changes when disconnected          │        │
 │  └──────────────────────┬─────────────────────────────────────┘        │
 │                         │                                              │
@@ -20,7 +20,7 @@ export const architectureAscii = `
     Upload │       Metadata│changes               Receive│notifications
     chunks │              │                              │
            │              │                              │
-┌──────────▼──┐   ┌──────▼───────┐          ┌───────────▼──────────────┐
+┌──────────▼──┐   ┌───────▼──────┐          ┌────────────▼─────────────┐
 │ Block Server│   │ API Gateway  │          │ Notification Service     │
 │             │   └──────┬───────┘          │                          │
 │ • Receive   │          │                  │ • WebSocket / Long Poll  │
@@ -43,19 +43,19 @@ export const architectureAscii = `
        │          ┌──────▼───────────────────────────────────┐
 ┌──────▼──────┐   │  DATA LAYER                              │
 │ Object Store│   │                                          │
-│ (S3 / GCS)  │   │  ┌──────────────┐    ┌──────────────┐   │
-│             │   │  │ PostgreSQL   │    │ Redis        │   │
-│ /chunks/    │   │  │              │    │              │   │
-│  {sha256}/  │   │  │ • files      │    │ • file meta  │   │
-│  data       │   │  │ • versions   │    │ • user       │   │
-│             │   │  │ • chunk_refs │    │   session    │   │
-│ Content-    │   │  │ • shares     │    │ • dedup      │   │
-│ addressed:  │   │  │ • namespaces │    │   bloom      │   │
-│ same hash = │   │  │              │    │   filter     │   │
-│ same chunk  │   │  │ Source of    │    │              │   │
-│ (global     │   │  │ truth for    │    │              │   │
-│  dedup)     │   │  │ all metadata │    │              │   │
-└─────────────┘   │  └──────────────┘    └──────────────┘   │
+│ (S3 / GCS)  │   │  ┌──────────────┐    ┌──────────────┐    │
+│             │   │  │ PostgreSQL   │    │ Redis        │    │
+│ /chunks/    │   │  │              │    │              │    │
+│  {sha256}/  │   │  │ • files      │    │ • file meta  │    │
+│  data       │   │  │ • versions   │    │ • user       │    │
+│             │   │  │ • chunk_refs │    │   session    │    │
+│ Content-    │   │  │ • shares     │    │ • dedup      │    │
+│ addressed:  │   │  │ • namespaces │    │   bloom      │    │
+│ same hash = │   │  │              │    │   filter     │    │
+│ same chunk  │   │  │ Source of    │    │              │    │
+│ (global     │   │  │ truth for    │    │              │    │
+│  dedup)     │   │  │ all metadata │    │              │    │
+└─────────────┘   │  └──────────────┘    └──────────────┘    │
                   │                                          │
                   │  ┌──────────────┐                        │
                   │  │ Kafka        │                        │

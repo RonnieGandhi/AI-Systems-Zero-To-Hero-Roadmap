@@ -10,20 +10,20 @@ export const architectureAscii = `
                      │ Service     │
                      └──────┬──────┘
                             │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-  ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
-  │  Primary    │   │  Graph      │   │  Cache      │
-  │  Store      │   │  Index      │   │  Layer      │
-  │             │   │             │   │             │
-  │  MySQL      │   │  TAO /      │   │  Redis      │
-  │  (Vitess)   │   │  Neo4j /    │   │             │
-  │  or         │   │  Custom     │   │ followers:  │
-  │  Cassandra  │   │  adjacency  │   │  {uid} =    │
-  │             │   │  list store │   │  sorted set │
-  │  Source of  │   │             │   │             │
-  │  truth for  │   │  Optimized  │   │ following:  │
-  │  edges      │   │  for graph  │   │  {uid} =    │
-  │             │   │  traversals │   │  sorted set │
-  └─────────────┘   └─────────────┘   └─────────────┘
+         ┌──────────────────┼─────────────────┐
+         │                  │                 │
+  ┌──────▼──────┐    ┌──────▼──────┐   ┌──────▼──────┐
+  │  Primary    │    │  Graph      │   │  Cache      │
+  │  Store      │    │  Index      │   │  Layer      │
+  │             │    │             │   │             │
+  │  MySQL      │    │  TAO /      │   │  Redis      │
+  │  (Vitess)   │    │  Neo4j /    │   │             │
+  │  or         │    │  Custom     │   │ followers:  │
+  │  Cassandra  │    │  adjacency  │   │  {uid} =    │
+  │             │    │  list store │   │  sorted set │
+  │  Source of  │    │             │   │             │
+  │  truth for  │    │  Optimized  │   │ following:  │
+  │  edges      │    │  for graph  │   │  {uid} =    │
+  │             │    │  traversals │   │  sorted set │
+  └─────────────┘    └─────────────┘   └─────────────┘
 `;

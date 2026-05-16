@@ -10,37 +10,37 @@ export const architectureAscii = `
 │   /originals │
 └──────┬───────┘
        │ S3 Event Notification
-┌──────▼───────────────────────────────────────────────────┐
+┌──────▼─────────────────────────────────────────────────────┐
 │                    Pipeline Orchestrator                   │
 │              (Step Functions / Temporal / Airflow)         │
-│                                                           │
-│   ┌─────────┐    ┌──────────┐    ┌─────────┐    ┌──────┐│
-│   │  Pre-   │    │ Transcode│    │ Package │    │ Post ││
-│   │ process │───▶│ (Parallel│───▶│ HLS/    │───▶│ proc ││
-│   │         │    │  per     │    │ DASH    │    │      ││
-│   │ Probe,  │    │  reso-   │    │         │    │ DRM, ││
-│   │ Split   │    │  lution) │    │         │    │ thumb││
-│   └─────────┘    └──────────┘    └─────────┘    └──────┘│
-│                                                           │
-│   DAG Execution Engine                                    │
-└──────┬───────────────────────────────────────────────────┘
+│                                                            │
+│   ┌─────────┐    ┌──────────┐    ┌─────────┐    ┌──────┐   │
+│   │  Pre-   │    │ Transcode│    │ Package │    │ Post │   │
+│   │ process │───►│ (Parallel│───►│ HLS/    │───►│ proc │   │
+│   │         │    │  per     │    │ DASH    │    │      │   │
+│   │ Probe,  │    │  reso-   │    │         │    │ DRM, │   │
+│   │ Split   │    │  lution) │    │         │    │ thumb│   │
+│   └─────────┘    └──────────┘    └─────────┘    └──────┘   │
+│                                                            │
+│   DAG Execution Engine                                     │
+└──────┬─────────────────────────────────────────────────────┘
        │
        │ Parallel tasks distributed to:
        │
-┌──────▼───────────────────────────────────┐
+┌──────▼────────────────────────────────────┐
 │         Worker Pool (Auto-scaling)        │
 │                                           │
-│  ┌─────────────┐  ┌─────────────────────┐│
-│  │ CPU Workers │  │  GPU Workers        ││
-│  │ (H.264,    │  │  (H.265, AV1,      ││
-│  │  audio,    │  │   ML tasks)         ││
-│  │  thumbnail)│  │                     ││
-│  │            │  │  EC2 g5 / p4d       ││
-│  │ EC2 c6i   │  │  (GPU instances)     ││
-│  │ (compute   │  │                     ││
-│  │  optimized)│  │                     ││
-│  └─────────────┘  └─────────────────────┘│
-└──────────────────────────────────────────┘
+│  ┌─────────────┐  ┌─────────────────────┐ │
+│  │ CPU Workers │  │  GPU Workers        │ │
+│  │ (H.264,     │  │  (H.265, AV1,       │ │
+│  │  audio,     │  │   ML tasks)         │ │
+│  │  thumbnail) │  │                     │ │
+│  │             │  │  EC2 g5 / p4d       │ │
+│  │ EC2 c6i     │  │  (GPU instances)    │ │
+│  │ (compute    │  │                     │ │
+│  │  optimized) │  │                     │ │
+│  └─────────────┘  └─────────────────────┘ │
+└───────────────────────────────────────────┘
        │
 ┌──────▼───────┐    ┌──────────────┐    ┌──────────────┐
 │   Object     │    │  Metadata    │    │  CDN Origin  │

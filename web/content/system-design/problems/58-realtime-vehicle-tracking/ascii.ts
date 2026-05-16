@@ -1,19 +1,19 @@
 export const architectureAscii = `
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  Vehicle GPS │    │  OBD-II      │    │  Mobile      │
-│  Tracker     │    │  Device      │    │  Driver App  │
-└──────┬───────┘    └──────┬───────┘    └──────┬───────┘
+┌──────────────┐    ┌───────────────┐    ┌───────────────┐
+│  Vehicle GPS │    │  OBD-II       │    │  Mobile       │
+│  Tracker     │    │  Device       │    │  Driver App   │
+└──────┬───────┘    └───────┬───────┘    └───────┬───────┘
        │                    │                    │
        │  MQTT/TCP          │  MQTT              │  WebSocket
        └────────────────────┼────────────────────┘
                             │
-                     ┌──────▼───────────────────┐
+                     ┌──────▼────────────────────┐
                      │   Connection Gateway      │
                      │   (MQTT Broker / WS       │
-                     │    Server Cluster)         │
+                     │    Server Cluster)        │
                      │   - Protocol translation  │
                      │   - Auth + device registry│
-                     └──────┬───────────────────┘
+                     └──────┬────────────────────┘
                             │
                      ┌──────▼───────┐
                      │    Kafka     │ ← Core message bus
@@ -21,24 +21,24 @@ export const architectureAscii = `
                      │   updates)   │
                      └──────┬───────┘
                             │
-          ┌─────────────────┼─────────────────────────┐
+          ┌─────────────────┼──────────────────────────┐
           │                 │                          │
-   ┌──────▼──────┐   ┌─────▼──────┐   ┌──────────────▼───────┐
-   │ Location    │   │ Alert      │   │ Trail Writer         │
-   │ Processor   │   │ Engine     │   │ (Location History)   │
-   │ (Flink)     │   │ (Flink)    │   │                      │
-   │             │   │            │   │ Batch write to       │
-   │ Updates     │   │ Speed,     │   │ TimescaleDB /        │
-   │ Redis with  │   │ geofence,  │   │ Cassandra            │
-   │ latest loc  │   │ idle       │   │                      │
-   └──────┬──────┘   └─────┬──────┘   └──────────────────────┘
+   ┌──────▼──────┐    ┌─────▼──────┐    ┌──────────────▼───────┐
+   │ Location    │    │ Alert      │    │ Trail Writer         │
+   │ Processor   │    │ Engine     │    │ (Location History)   │
+   │ (Flink)     │    │ (Flink)    │    │                      │
+   │             │    │            │    │ Batch write to       │
+   │ Updates     │    │ Speed,     │    │ TimescaleDB /        │
+   │ Redis with  │    │ geofence,  │    │ Cassandra            │
+   │ latest loc  │    │ idle       │    │                      │
+   └──────┬──────┘    └─────┬──────┘    └──────────────────────┘
           │                 │
-   ┌──────▼──────┐   ┌─────▼──────┐
+   ┌──────▼──────┐   ┌──────▼──────┐
    │   Redis     │   │ Notification│
-   │ (Latest     │   │ Service    │
-   │  vehicle    │   │ (Push,     │
-   │  positions) │   │  Webhook)  │
-   └──────┬──────┘   └────────────┘
+   │ (Latest     │   │ Service     │
+   │  vehicle    │   │ (Push,      │
+   │  positions) │   │  Webhook)   │
+   └──────┬──────┘   └─────────────┘
           │
    ┌──────▼──────────────────────────┐
    │   Dashboard WebSocket Server    │

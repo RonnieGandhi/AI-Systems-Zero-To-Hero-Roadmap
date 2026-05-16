@@ -10,20 +10,20 @@ export const architectureAscii = `
        │
        ├───────────┬───────────┬───────────┬──────────┬──────────┐
        │           │           │           │          │          │
-┌──────▼──┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐ ┌───▼────┐ ┌──▼───────┐
-│ Post    │ │ Comment  │ │  Vote   │ │ Feed   │ │Search  │ │Subreddit │
-│ Service │ │ Service  │ │ Service │ │ Service│ │Service │ │ Service  │
-│         │ │          │ │         │ │        │ │        │ │          │
-│ • CRUD  │ │ • Nested │ │ • Dedup │ │ • Home │ │ • Full │ │ • Create │
-│ • Media │ │   tree   │ │   check │ │   feed │ │   text │ │ • Join / │
-│   upload│ │   (mat.  │ │   Redis │ │   merge│ │   posts│ │   leave  │
-│ → S3    │ │   path)  │ │ • Kafka │ │   from │ │ • Sub  │ │ • Rules  │
-│ • Flair │ │ • Sort:  │ │   buffer│ │   subs │ │   name │ │ • Mods   │
-│ • Publish│ │  best,   │ │ • Async │ │ • Rank │ │   search│ │ • Ban   │
-│   event │ │  top,    │ │   DB    │ │   by   │ │        │ │   users  │
-│         │ │  new,    │ │   write │ │   hot / │ │        │ │          │
-│         │ │  controv.│ │         │ │   top   │ │        │ │          │
-└────┬────┘ └────┬─────┘ └────┬────┘ └────┬───┘ └───┬────┘ └──────────┘
+┌──────▼───┐ ┌─────▼────┐ ┌────▼────┐ ┌────▼───┐  ┌───▼─────┐ ┌──▼───────┐
+│ Post     │ │ Comment  │ │  Vote   │ │ Feed   │  │Search   │ │Subreddit │
+│ Service  │ │ Service  │ │ Service │ │ Service│  │Service  │ │ Service  │
+│          │ │          │ │         │ │        │  │         │ │          │
+│ • CRUD   │ │ • Nested │ │ • Dedup │ │ • Home │  │ • Full  │ │ • Create │
+│ • Media  │ │   tree   │ │   check │ │   feed │  │   text  │ │ • Join / │
+│   upload │ │   (mat.  │ │   Redis │ │   merge│  │   posts │ │   leave  │
+│ → S3     │ │   path)  │ │ • Kafka │ │   from │  │ • Sub   │ │ • Rules  │
+│ • Flair  │ │ • Sort:  │ │   buffer│ │   subs │  │   name  │ │ • Mods   │
+│ • Publish│ │  best,   │ │ • Async │ │ • Rank │  │   search│ │ • Ban    │
+│   event  │ │  top,    │ │   DB    │ │   by   │  │         │ │   users  │
+│          │ │  new,    │ │   write │ │   hot /│  │         │ │          │
+│          │ │  controv.│ │         │ │   top  │  │         │ │          │
+└────┬─────┘ └───┬──────┘ └───┬─────┘ └────┬───┘  └──┬──────┘ └──────────┘
      │           │            │            │         │
      │           │            │            │    ┌────▼────┐
      │           │            │            │    │Elastic  │
@@ -40,7 +40,7 @@ export const architectureAscii = `
      │           │        └────────┘
      │           │            │
 ┌────▼───────────▼────────────▼────────────────────────────┐
-│                        Kafka                              │
+│                        Kafka                             │
 │  (post-events, comment-events, vote-events)              │
 └────┬───────────────────────┬─────────────────────────────┘
      │                       │
@@ -63,8 +63,8 @@ export const architectureAscii = `
 └────┬────┘
      │
 ┌────▼────────────────────────────────────────────────────┐
-│                     DATA LAYER                           │
-│                                                           │
+│                     DATA LAYER                          │
+│                                                         │
 │ ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
 │ │ PostgreSQL   │  │    Redis     │  │ Elasticsearch│    │
 │ │              │  │              │  │              │    │
@@ -80,5 +80,5 @@ export const architectureAscii = `
 │ │ truth        │  │   by hot/top/│  │              │    │
 │ │              │  │   new)       │  │              │    │
 │ └──────────────┘  └──────────────┘  └──────────────┘    │
-└──────────────────────────────────────────────────────────┘
+└─────────────────────────────────────────────────────────┘
 `;

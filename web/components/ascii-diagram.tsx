@@ -2,7 +2,32 @@
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { Check, Copy, Maximize2, Minimize2 } from "lucide-react";
-import Editor from "@monaco-editor/react";
+import Editor, { loader } from "@monaco-editor/react";
+
+// Define custom themes for the ASCII diagrams
+const defineThemes = (monaco: any) => {
+  monaco.editor.defineTheme("hld-dark", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [{ token: "", foreground: "70d2c5" }], // Teal accent
+    colors: {
+      "editor.background": "#22303d",
+      "editorLineNumber.foreground": "#4b5563",
+    },
+  });
+
+  monaco.editor.defineTheme("hld-light", {
+    base: "vs",
+    inherit: true,
+    rules: [{ token: "", foreground: "0c8f8b" }], // Deep teal
+    colors: {
+      "editor.background": "#fffaf0",
+      "editorLineNumber.foreground": "#9ca3af",
+    },
+  });
+};
+
+loader.init().then(defineThemes);
 
 type Props = {
   diagram: string;
@@ -16,17 +41,18 @@ const HEADER_PADDING = 40; // Horizontal padding in the container
 export function AsciiDiagram({ diagram }: Props) {
   const [copied, setCopied] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [theme, setTheme] = useState<"hld-dark" | "hld-light">("hld-dark");
   const containerRef = useRef<HTMLDivElement>(null);
   const [paddingSpaces, setPaddingSpaces] = useState(0);
 
   const lines = useMemo(() => diagram.split("\n"), [diagram]);
   const maxLineLen = useMemo(() => Math.max(...lines.map((l) => l.length)), [lines]);
-  
+
   // Construct the padded diagram
   const paddedDiagram = useMemo(() => {
     if (paddingSpaces <= 0) return diagram;
     const padding = " ".repeat(paddingSpaces);
-    return lines.map(line => padding + line).join("\n");
+    return lines.map((line) => padding + line).join("\n");
   }, [diagram, lines, paddingSpaces]);
 
   const handleCopy = () => {
@@ -53,7 +79,7 @@ export function AsciiDiagram({ diagram }: Props) {
     // In fullscreen, we use the entire window width
     const containerWidth = currentFs ? window.innerWidth : containerRef.current.clientWidth - HEADER_PADDING;
     const contentWidthPx = maxLineLen * CHAR_W + GUTTER_W;
-    
+
     if (containerWidth > contentWidthPx) {
       const extraSpacePx = containerWidth - contentWidthPx;
       // In fullscreen, center exactly (50%). In normal view, use 48% offset for a centered look.
@@ -66,16 +92,35 @@ export function AsciiDiagram({ diagram }: Props) {
   };
 
   useEffect(() => {
+    // Detect theme
+    const detectTheme = () => {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      setTheme(isDark ? "hld-dark" : "hld-light");
+    };
+
+    detectTheme();
     calculatePadding();
+
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        if (mutation.attributeName === "data-theme") {
+          detectTheme();
+        }
+      });
+    });
+
+    observer.observe(document.documentElement, { attributes: true });
     window.addEventListener("resize", calculatePadding);
+
     const onFsChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
       // Give browser time to update dimensions before recalculating
       setTimeout(calculatePadding, 100);
     };
     document.addEventListener("fullscreenchange", onFsChange);
-    
+
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", calculatePadding);
       document.removeEventListener("fullscreenchange", onFsChange);
     };
@@ -102,7 +147,7 @@ export function AsciiDiagram({ diagram }: Props) {
           height={isFullscreen ? "calc(100vh - 56px)" : `${Math.min(lines.length * 19 + 32, 800)}px`}
           defaultLanguage="plaintext"
           value={paddedDiagram}
-          theme="vs-dark"
+          theme={theme}
           options={{
             readOnly: true,
             minimap: { enabled: false },

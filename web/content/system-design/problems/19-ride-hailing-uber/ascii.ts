@@ -2,21 +2,21 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         CLIENTS                                        │
 │                                                                        │
-│  ┌─────────────────────┐              ┌─────────────────────┐          │
-│  │  Rider App           │              │  Driver App          │          │
-│  │  • Request ride      │              │  • GPS stream (4s)  │          │
-│  │  • Track driver      │              │  • Accept/decline   │          │
-│  │  • Rate + pay        │              │  • Navigation       │          │
-│  └──────────┬───────────┘              └──────────┬──────────┘          │
-│             │ REST + WebSocket                    │ WebSocket (loc)     │
-└─────────────│─────────────────────────────────────│─────────────────────┘
+│  ┌──────────────────────┐              ┌─────────────────────┐         │
+│  │  Rider App           │              │  Driver App         │         │
+│  │  • Request ride      │              │  • GPS stream (4s)  │         │
+│  │  • Track driver      │              │  • Accept/decline   │         │
+│  │  • Rate + pay        │              │  • Navigation       │         │
+│  └──────────┬───────────┘              └──────────┬──────────┘         │
+│             │ REST + WebSocket                    │ WebSocket (loc)    │
+└─────────────│─────────────────────────────────────│────────────────────┘
               │                                     │
 ┌─────────────▼─────────────────────────────────────▼─────────────────────┐
-│                         API Gateway                                      │
+│                         API Gateway                                     │
 │  Auth (JWT), rate limiting, geo-routing to nearest DC                   │
 └─────────────┬──────────────┬──────────────────────┬─────────────────────┘
               │              │                      │
-┌─────────────▼────┐  ┌──────▼──────────┐   ┌──────▼──────────────────┐
+┌─────────────▼────┐  ┌──────▼──────────┐   ┌───────▼────────────────┐
 │  Ride Service    │  │ Location        │   │ Matching Service       │
 │  (Trip State     │  │ Service         │   │                        │
 │   Machine)       │  │                 │   │ 1. Query geo-index for │
@@ -37,20 +37,20 @@ export const architectureAscii = `
 │                  │  │ Index           │   │ (prevent double-match) │
 └────────┬─────────┘  │                 │   └────────────────────────┘
          │            │ In-Memory:      │
-         │            │ QuadTree / H3   │          ┌──────────────────┐
-         │            │ (2M drivers ×   │          │ Pricing Service  │
-         │            │  64B = 128 MB)  │          │                  │
-         │            │                 │          │ • Surge: demand/ │
-         │            │ Per-city shard  │          │   supply per H3  │
-         │            │                 │          │   cell (every 30s│
-         │            └─────────────────┘          │ • ETA: OSRM /   │
-         │                                         │   Google Maps    │
-         │                                         │ • Fare: base +  │
-         │                                         │   time + dist   │
-         │                                         │   × surge       │
+         │            │ QuadTree / H3   │          ┌───────────────────┐
+         │            │ (2M drivers x   │          │ Pricing Service   │
+         │            │  64B = 128 MB)  │          │                   │
+         │            │                 │          │ • Surge: demand/  │
+         │            │ Per-city shard  │          │   supply per H3   │
+         │            │                 │          │   cell (every 30s)│
+         │            └─────────────────┘          │ • ETA: OSRM /     │
+         │                                         │   Google Maps     │
+         │                                         │ • Fare: base +    │
+         │                                         │   time + dist     │
+         │                                         │   x surge         │
          │                                         └──────────────────┘
          │
-         ├───────────────────────┬───────────────────────┐
+         ├──────────────────────┬───────────────────────┐
          │                      │                       │
 ┌────────▼──────┐  ┌────────────▼──────┐  ┌─────────────▼──────┐
 │ Payment       │  │ Notification      │  │ Map / Route        │
@@ -58,29 +58,29 @@ export const architectureAscii = `
 │               │  │                   │  │                    │
 │ • Charge rider│  │ • Push: "Driver   │  │ • OSRM / Google    │
 │   at trip end │  │   arriving in 3m" │  │   Maps Directions  │
-│ • Pay driver  │  │ • SMS: trip receipt│  │ • ETA computation  │
+│ • Pay driver  │  │ • SMS:trip receipt│  │ • ETA computation  │
 │   weekly      │  │ • Rider ↔ Driver  │  │ • Live traffic     │
 │ • Stripe/PSP  │  │   match notifs    │  │   from driver GPS  │
 │ • Refunds     │  │ • APNs + FCM      │  │   data aggregation │
 │ • Split fare  │  │                   │  │                    │
 └───────────────┘  └───────────────────┘  └────────────────────┘
 
-┌────────────────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                     │
-│                                                                        │
-│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐               │
-│  │ PostgreSQL   │   │    Redis     │   │   Kafka      │               │
-│  │              │   │              │   │              │               │
-│  │ • trips      │   │ • Driver loc │   │ • driver-    │               │
-│  │ • users      │   │   (GeoSet)   │   │   location   │               │
-│  │ • payments   │   │ • Session    │   │ • trip-events│               │
-│  │ • driver     │   │ • Surge      │   │ • payment-   │               │
-│  │   profiles   │   │   cache per  │   │   events     │               │
-│  │ • vehicles   │   │   H3 cell    │   │ • push-notif │               │
-│  │ • regions    │   │ • Driver     │   │              │               │
-│  │              │   │   lock       │   │ → Analytics  │               │
-│  │              │   │   (match     │   │ → Fraud      │               │
-│  │              │   │   guard)     │   │ → ETA model  │               │
-│  └──────────────┘   └──────────────┘   └──────────────┘               │
-└────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────┐
+│                         DATA LAYER                      │
+│                                                         │
+│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐ │
+│  │ PostgreSQL   │   │    Redis     │   │   Kafka      │ │
+│  │              │   │              │   │              │ │
+│  │ • trips      │   │ • Driver loc │   │ • driver-    │ │
+│  │ • users      │   │   (GeoSet)   │   │   location   │ │
+│  │ • payments   │   │ • Session    │   │ • trip-events│ │
+│  │ • driver     │   │ • Surge      │   │ • payment-   │ │
+│  │   profiles   │   │   cache per  │   │   events     │ │
+│  │ • vehicles   │   │   H3 cell    │   │ • push-notif │ │
+│  │ • regions    │   │ • Driver     │   │              │ │
+│  │              │   │   lock       │   │ → Analytics  │ │
+│  │              │   │   (match     │   │ → Fraud      │ │
+│  │              │   │   guard)     │   │ → ETA model  │ │
+│  └──────────────┘   └──────────────┘   └──────────────┘ │
+└─────────────────────────────────────────────────────────┘
 `;

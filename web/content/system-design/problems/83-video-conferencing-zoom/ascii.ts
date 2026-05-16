@@ -1,7 +1,7 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────────┐
+┌───────────────────────────────────────────────────────────────────────┐
 │                            CLIENTS                                    │
-│   Desktop App / Browser (WebRTC) / Mobile App / PSTN Phone           │
+│   Desktop App / Browser (WebRTC) / Mobile App / PSTN Phone            │
 │                                                                       │
 │   ┌───────────────────────────────────────────┐                       │
 │   │  Media Engine (per client)                │                       │
@@ -14,7 +14,7 @@ export const architectureAscii = `
 │   │  - Virtual background (local ML)          │                       │
 │   └──────────────────────┬────────────────────┘                       │
 │                          │ SRTP/DTLS (encrypted media)                │
-│                          │ + WebSocket (signaling)                     │
+│                          │ + WebSocket (signaling)                    │
 └──────────────────────────│────────────────────────────────────────────┘
                            │
 ┌──────────────────────────│────────────────────────────────────────────┐
@@ -22,7 +22,7 @@ export const architectureAscii = `
 │                          │                                            │
 │              ┌───────────▼───────────┐                                │
 │              │  Signaling Server     │  (Stateless, horizontally      │
-│              │                       │   scalable)                     │
+│              │                       │   scalable)                    │
 │              │  - SDP exchange       │                                │
 │              │    (offer/answer)     │                                │
 │              │  - ICE candidate      │                                │
@@ -37,10 +37,10 @@ export const architectureAscii = `
 │                          │                                            │
 └──────────────────────────│────────────────────────────────────────────┘
                            │
-┌──────────────────────────│────────────────────────────────────────────┐
-│              MEDIA LAYER  (Global Edge Network)                       │
-│                          │                                            │
-│    ┌─────────────────────▼─────────────────────┐                      │
+┌──────────────────────────│─────────────────────────────────────────────┐
+│              MEDIA LAYER  (Global Edge Network)                        │
+│                          │                                             │
+│    ┌─────────────────────▼──────────────────────┐                      │
 │    │          SFU (Selective Forwarding Unit)   │                      │
 │    │          One SFU cluster per meeting       │                      │
 │    │                                            │                      │
@@ -49,21 +49,21 @@ export const architectureAscii = `
 │    │  - SFU selectively forwards streams to     │                      │
 │    │    each participant based on:              │                      │
 │    │    · Layout (who's visible)                │                      │
-│    │    · Bandwidth (send lower quality to       │                      │
+│    │    · Bandwidth (send lower quality to      │                      │
 │    │      constrained clients)                  │                      │
-│    │    · Speaking (active speaker gets HD,      │                      │
+│    │    · Speaking (active speaker gets HD,     │                      │
 │    │      others get thumbnail)                 │                      │
 │    │  - Simulcast: sender encodes 3 qualities   │                      │
 │    │    (1080p, 720p, 180p) → SFU picks per     │                      │
 │    │    receiver                                │                      │
 │    │  - SVC: Scalable Video Coding — single     │                      │
-│    │    layered stream, SFU drops layers         │                      │
+│    │    layered stream, SFU drops layers        │                      │
 │    └──────────┬──────────────────┬──────────────┘                      │
-│               │                  │                                      │
-│    ┌──────────▼──────┐  ┌───────▼──────────┐                           │
+│               │                  │                                     │
+│    ┌──────────▼──────┐  ┌────────▼─────────┐                           │
 │    │  TURN/STUN      │  │  Cascaded SFU    │                           │
 │    │  Server         │  │  (for multi-     │                           │
-│    │                 │  │   region)         │                           │
+│    │                 │  │   region)        │                           │
 │    │  - NAT traversal│  │                  │                           │
 │    │  - Relay for    │  │  SFU in US-East  │                           │
 │    │    symmetric NAT│  │  ←── relay ──►   │                           │
@@ -79,29 +79,29 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    BACKEND SERVICES                                    │
 │                                                                        │
-│  ┌────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  │
-│  │ Meeting    │  │ Recording   │  │ Auth &       │  │ Analytics    │  │
-│  │ Service    │  │ Service     │  │ Identity     │  │ Service      │  │
-│  │            │  │             │  │              │  │              │  │
-│  │ - Create   │  │ - Composite │  │ - SSO/OAuth  │  │ - Call       │  │
-│  │   meeting  │  │   recording │  │ - JWT tokens │  │   quality    │  │
-│  │ - Schedule │  │   (mix all  │  │ - E2E key    │  │   metrics    │  │
-│  │ - Join/    │  │   streams)  │  │   exchange   │  │ - Usage      │  │
-│  │   leave    │  │ - Store to  │  │ - Meeting    │  │   stats      │  │
-│  │ - Controls │  │   S3/GCS    │  │   passwords  │  │ - Network    │  │
-│  │ - Breakout │  │ - Transcode │  │ - Waiting    │  │   quality    │  │
-│  │   rooms    │  │   to MP4    │  │   room auth  │  │   per region │  │
-│  └─────┬──────┘  └──────┬──────┘  └──────────────┘  └──────┬───────┘  │
-│        │                │                                    │          │
-│  ┌─────▼────────────────▼────────────────────────────────────▼───────┐  │
-│  │                     DATA LAYER                                    │  │
-│  │                                                                   │  │
-│  │  PostgreSQL          Redis              S3 / GCS      Kafka       │  │
-│  │  - Meetings          - Active rooms     - Recordings  - Call      │  │
-│  │  - Users             - Participants     - Shared      quality     │  │
-│  │  - Schedules         - TURN allocations   files       events     │  │
-│  │  - Chat history      - Rate limits                    - Chat      │  │
-│  │  - Billing           - Session tokens                   events    │  │
-│  └───────────────────────────────────────────────────────────────────┘  │
+│  ┌────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐   │
+│  │ Meeting    │  │ Recording   │  │ Auth &       │  │ Analytics    │   │
+│  │ Service    │  │ Service     │  │ Identity     │  │ Service      │   │
+│  │            │  │             │  │              │  │              │   │
+│  │ - Create   │  │ - Composite │  │ - SSO/OAuth  │  │ - Call       │   │
+│  │   meeting  │  │   recording │  │ - JWT tokens │  │   quality    │   │
+│  │ - Schedule │  │   (mix all  │  │ - E2E key    │  │   metrics    │   │
+│  │ - Join/    │  │   streams)  │  │   exchange   │  │ - Usage      │   │
+│  │   leave    │  │ - Store to  │  │ - Meeting    │  │   stats      │   │
+│  │ - Controls │  │   S3/GCS    │  │   passwords  │  │ - Network    │   │
+│  │ - Breakout │  │ - Transcode │  │ - Waiting    │  │   quality    │   │
+│  │   rooms    │  │   to MP4    │  │   room auth  │  │   per region │   │
+│  └─────┬──────┘  └──────┬──────┘  └──────┬───────┘  └──────┬───────┘   │
+│        │                │                │                 │           │
+│  ┌─────▼────────────────▼────────────────▼─────────────────▼─────────┐ │
+│  │                     DATA LAYER                                    │ │
+│  │                                                                   │ │
+│  │  PostgreSQL          Redis              S3 / GCS      Kafka       │ │
+│  │  - Meetings          - Active rooms     - Recordings  - Call      │ │
+│  │  - Users             - Participants     - Shared      quality     │ │
+│  │  - Schedules         - TURN allocations   files       events      │ │
+│  │  - Chat history      - Rate limits                    - Chat      │ │
+│  │  - Billing           - Session tokens                   events    │ │
+│  └───────────────────────────────────────────────────────────────────┘ │
 └────────────────────────────────────────────────────────────────────────┘
 `;

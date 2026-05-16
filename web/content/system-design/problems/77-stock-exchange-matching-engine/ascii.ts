@@ -1,46 +1,46 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────────────┐
-│                        ORDER ENTRY LAYER                                   │
-│                                                                            │
-│  Broker/Algo ──► FIX Gateway          Retail App ──► REST/WS Gateway      │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        ORDER ENTRY LAYER                                    │
+│                                                                             │
+│  Broker/Algo ──► FIX Gateway          Retail App ──► REST/WS Gateway        │
 │                    │                                     │                  │
-│                    └──────────────┬───────────────────────┘                  │
+│                    └─────────────┬───────────────────────┘                  │
 │                                  │                                          │
-│                           +──────v──────+                                   │
-│                           │   Order     │                                   │
-│                           │   Router    │                                   │
-│                           │  (validate  │                                   │
-│                           │   format,   │                                   │
-│                           │   auth,     │                                   │
-│                           │   normalize │                                   │
+│                           ┌──────▼───────┐                                  │
+│                           │   Order      │                                  │
+│                           │   Router     │                                  │
+│                           │  (validate   │                                  │
+│                           │   format,    │                                  │
+│                           │   auth,      │                                  │
+│                           │   normalize  │                                  │
 │                           │   to internal│                                  │
-│                           │   format)   │                                   │
-│                           +──────+──────+                                   │
+│                           │   format)    │                                  │
+│                           └──────┬───────┘                                  │
 │                                  │                                          │
-│                           +──────v──────+                                   │
-│                           │  Pre-Trade  │                                   │
-│                           │  Risk       │                                   │
-│                           │  Engine     │                                   │
-│                           │             │                                   │
-│                           │  - Fat-finger│ (qty > 100K or price > 2x last) │
-│                           │  - Position  │ (net exposure < limit per firm) │
+│                           ┌──────▼───────┐                                  │
+│                           │  Pre-Trade   │                                  │
+│                           │  Risk        │                                  │
+│                           │  Engine      │                                  │
+│                           │              │                                  │
+│                           │  - Fat-finger│ (qty > 100K or price > 2x last)  │
+│                           │  - Position  │ (net exposure < limit per firm)  │
 │                           │    limits    │                                  │
-│                           │  - Order rate│ (< 5K orders/sec per firm)      │
+│                           │  - Order rate│ (< 5K orders/sec per firm)       │
 │                           │    throttle  │                                  │
-│                           │  - Self-trade│ (prevent same firm buy+sell)    │
+│                           │  - Self-trade│ (prevent same firm buy+sell)     │
 │                           │    prevention│                                  │
 │                           │  - Kill      │                                  │
 │                           │    switch    │ (emergency halt per firm)        │
-│                           +──────+──────+                                   │
+│                           └──────┬───────┘                                  │
 │                                  │                                          │
-│                           REJECT │ (if risk check fails → immediate NAK)   │
+│                           REJECT │ (if risk check fails → immediate NAK)    │
 │                                  │                                          │
 └──────────────────────────────────│──────────────────────────────────────────┘
                                    │
 ┌──────────────────────────────────│──────────────────────────────────────────┐
 │                    CORE MATCHING LAYER                                      │
 │                                  │                                          │
-│                           +──────v──────+                                   │
+│                           ┌──────▼──────┐                                   │
 │                           │  Sequencer  │ (single-threaded per partition)   │
 │                           │             │                                   │
 │                           │  Assign     │                                   │
@@ -52,27 +52,27 @@ export const architectureAscii = `
 │                           │  WAL (NVMe) │                                   │
 │                           │  + replicate│                                   │
 │                           │  to standby │                                   │
-│                           +──────+──────+                                   │
+│                           └──────┬──────┘                                   │
 │                                  │                                          │
 │            ┌─────────────────────┼─────────────────────┐                    │
 │            │                     │                     │                    │
-│     +──────v──────+       +──────v──────+       +──────v──────+            │
-│     │  Matching   │       │  Matching   │       │  Matching   │            │
-│     │  Engine     │       │  Engine     │       │  Engine     │            │
-│     │  Partition 1│       │  Partition 2│       │  Partition N│            │
-│     │             │       │             │       │             │            │
-│     │  AAPL, MSFT │       │  GOOGL,AMZN │       │  SPY, QQQ  │            │
-│     │  TSLA, META │       │  NVDA, NFLX │       │  IWM, ...  │            │
-│     │             │       │             │       │             │            │
-│     │  Single-    │       │  Single-    │       │  Single-    │            │
-│     │  threaded   │       │  threaded   │       │  threaded   │            │
-│     │  per        │       │  per        │       │  per        │            │
-│     │  instrument │       │  instrument │       │  instrument │            │
-│     │             │       │             │       │             │            │
-│     │  Ring Buffer│       │  Ring Buffer│       │  Ring Buffer│            │
-│     │  (LMAX      │       │  (LMAX      │       │   Disruptor)│            │
-│     │   Disruptor)│       │   Disruptor)│       │   Disruptor)│            │
-│     +──────+──────+       +──────+──────+       +──────+──────+            │
+│     ┌──────▼──────┐       ┌──────▼──────┐       ┌──────▼──────┐             │
+│     │  Matching   │       │  Matching   │       │  Matching   │             │
+│     │  Engine     │       │  Engine     │       │  Engine     │             │
+│     │  Partition 1│       │  Partition 2│       │  Partition N│             │
+│     │             │       │             │       │             │             │
+│     │  AAPL, MSFT │       │  GOOGL,AMZN │       │  SPY, QQQ   │             │
+│     │  TSLA, META │       │  NVDA, NFLX │       │  IWM, ...   │             │
+│     │             │       │             │       │             │             │
+│     │  Single-    │       │  Single-    │       │  Single-    │             │
+│     │  threaded   │       │  threaded   │       │  threaded   │             │
+│     │  per        │       │  per        │       │  per        │             │ 
+│     │  instrument │       │  instrument │       │  instrument │             │
+│     │             │       │             │       │             │             │
+│     │  Ring Buffer│       │  Ring Buffer│       │  Ring Buffer│             │
+│     │  (LMAX      │       │  (LMAX      │       │   Disruptor)│             │
+│     │   Disruptor)│       │   Disruptor)│       │   Disruptor)│             │
+│     └──────┬──────┘       └──────┬──────┘       └──────┬──────┘             │
 │            │                     │                     │                    │
 │            └─────────────────────┼─────────────────────┘                    │
 │                                  │                                          │
@@ -83,45 +83,45 @@ export const architectureAscii = `
 │                                  │                                          │
 └──────────────────────────────────│──────────────────────────────────────────┘
                                    │
-┌──────────────────────────────────│──────────────────────────────────────────┐
-│                    OUTPUT / DOWNSTREAM LAYER                                │
-│                                  │                                          │
-│         ┌────────────────────────┼────────────────────┐                     │
-│         │                        │                    │                     │
-│  +──────v──────+          +──────v──────+      +──────v──────+             │
-│  │  Execution  │          │  Market     │      │  Trade      │             │
-│  │  Report     │          │  Data       │      │  Store      │             │
-│  │  Publisher  │          │  Publisher  │      │  (Write-    │             │
-│  │             │          │             │      │   Behind)   │             │
-│  │  FIX/WS    │          │  Multicast  │      │             │             │
-│  │  back to   │          │  UDP to all │      │  Batch WAL  │             │
-│  │  client    │          │  subscribers│      │  entries to │             │
-│  │  (< 1μs)   │          │             │      │  PostgreSQL │             │
-│  +─────────────+          │  L1: BBO    │      │  every 1s   │             │
-│                           │  L2: 10-deep│      │             │             │
-│                           │  L3: Full   │      │  Async:     │             │
+┌──────────────────────────────────│─────────────────────────────────────────┐
+│                    OUTPUT / DOWNSTREAM LAYER                               │
+│                                  │                                         │
+│         ┌────────────────────────┼────────────────────┐                    │
+│         │                        │                    │                    │
+│  ┌──────▼──────┐          ┌──────▼──────┐      ┌──────▼───────┐            │
+│  │  Execution  │          │  Market     │      │  Trade       │            │
+│  │  Report     │          │  Data       │      │  Store       │            │
+│  │  Publisher  │          │  Publisher  │      │  (Write-     │            │
+│  │             │          │             │      │   Behind)    │            │
+│  │  FIX/WS     │          │  Multicast  │      │              │            │
+│  │  back to    │          │  UDP to all │      │  Batch WAL   │            │
+│  │  client     │          │  subscribers│      │  entries to  │            │
+│  │  (< 1μs)    │          │             │      │  PostgreSQL  │            │
+│  └─────────────┘          │  L1: BBO    │      │  every 1s    │            │
+│                           │  L2: 10-deep│      │              │            │
+│                           │  L3: Full   │      │  Async:      │            │
 │                           │    book     │      │  non-critical│            │
-│                           │  Trades tape│      │  path       │             │
-│                           +──────+──────+      +──────+──────+             │
-│                                  │                    │                     │
-│                           +──────v──────+      +──────v──────+             │
+│                           │  Trades tape│      │  path        │            │
+│                           └──────┬──────┘      └──────┬───────┘            │
+│                                  │                    │                    │
+│                           ┌──────▼──────┐      ┌──────▼──────┐             │
 │                           │  Kafka      │      │  PostgreSQL │             │
 │                           │  (market-   │      │  (orders,   │             │
 │                           │   data for  │      │   trades,   │             │
 │                           │   analytics,│      │   audit log)│             │
 │                           │   compliance│      │             │             │
 │                           │   tape)     │      │             │             │
-│                           +─────────────+      +─────────────+             │
+│                           └─────────────┘      └─────────────┘             │
 │                                                                            │
-│  +─────────────+          +─────────────+      +─────────────+             │
-│  │  Clearing   │          │  Surveillance│     │  Drop Copy  │             │
-│  │  Service    │          │  Engine     │      │  Service    │             │
-│  │  (net       │          │  (detect    │      │  (real-time │             │
-│  │   positions,│          │   wash      │      │   trade copy│             │
-│  │   margin    │          │   trading,  │      │   to brokers│             │
-│  │   calc,     │          │   spoofing, │      │   for their │             │
-│  │   settlement│          │   layering) │      │   records)  │             │
-│  │   T+1)      │          │             │      │             │             │
-│  +─────────────+          +─────────────+      +─────────────+             │
+│  ┌─────────────┐          ┌──────────────┐      ┌─────────────┐            │
+│  │  Clearing   │          │  Surveillance│      │  Drop Copy  │            │
+│  │  Service    │          │  Engine      │      │  Service    │            │
+│  │  (net       │          │  (detect     │      │  (real-time │            │
+│  │   positions,│          │   wash       │      │   trade copy│            │
+│  │   margin    │          │   trading,   │      │   to brokers│            │
+│  │   calc,     │          │   spoofing,  │      │   for their │            │
+│  │   settlement│          │   layering)  │      │   records)  │            │
+│  │   T+1)      │          │              │      │             │            │
+│  └─────────────┘          └──────────────┘      └─────────────┘            │
 └────────────────────────────────────────────────────────────────────────────┘
 `;

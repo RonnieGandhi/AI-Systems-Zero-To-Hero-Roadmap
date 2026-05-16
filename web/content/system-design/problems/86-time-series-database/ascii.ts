@@ -1,8 +1,8 @@
 export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        DATA SOURCES                                    │
-│  Prometheus agents, Telegraf, StatsD, IoT devices, App metrics        │
-│  Write protocol: HTTP, gRPC, UDP (StatsD), Prometheus remote_write    │
+│  Prometheus agents, Telegraf, StatsD, IoT devices, App metrics         │
+│  Write protocol: HTTP, gRPC, UDP (StatsD), Prometheus remote_write     │
 └───────────────────────────┬────────────────────────────────────────────┘
                             │
 ┌───────────────────────────▼────────────────────────────────────────────┐
@@ -28,7 +28,7 @@ export const architectureAscii = `
 └─────────────────────────│──────────────────────────────────────────────┘
                           │
 ┌─────────────────────────│──────────────────────────────────────────────┐
-│                  STORAGE ENGINE LAYER                                   │
+│                  STORAGE ENGINE LAYER                                  │
 │                         │                                              │
 │    ┌────────────────────▼─────────────────────┐                        │
 │    │  Ingester / Storage Node                 │                        │
@@ -36,22 +36,22 @@ export const architectureAscii = `
 │    │                                          │                        │
 │    │  ┌──────────────────────────────────┐    │                        │
 │    │  │  In-Memory Buffer (Write Buffer) │    │                        │
-│    │  │  - Current 2-hour block           │    │                        │
-│    │  │  - Head chunk per series          │    │                        │
-│    │  │  - Gorilla-compressed in memory   │    │                        │
-│    │  │  - WAL for durability             │    │                        │
+│    │  │  - Current 2-hour block          │    │                        │
+│    │  │  - Head chunk per series         │    │                        │
+│    │  │  - Gorilla-compressed in memory  │    │                        │
+│    │  │  - WAL for durability            │    │                        │
 │    │  └──────────────┬───────────────────┘    │                        │
-│    │                 │ (every 2 hours)         │                        │
+│    │                 │ (every 2 hours)        │                        │
 │    │  ┌──────────────▼───────────────────┐    │                        │
-│    │  │  Block Compactor                  │    │                        │
-│    │  │  - Flush memory → immutable block │    │                        │
-│    │  │  - Compact: merge small blocks    │    │                        │
-│    │  │    into larger blocks             │    │                        │
-│    │  │  - Create index for block         │    │                        │
+│    │  │  Block Compactor                 │    │                        │
+│    │  │  - Flush memory → immutable block│    │                        │
+│    │  │  - Compact: merge small blocks   │    │                        │
+│    │  │    into larger blocks            │    │                        │
+│    │  │  - Create index for block        │    │                        │
 │    │  └──────────────┬───────────────────┘    │                        │
-│    │                 │                         │                        │
+│    │                 │                        │                        │
 │    │  ┌──────────────▼───────────────────┐    │                        │
-│    │  │  Block Storage (Local Disk/S3)    │    │                        │
+│    │  │  Block Storage (Local Disk/S3)   │    │                        │
 │    │  │                                  │    │                        │
 │    │  │  Block structure:                │    │                        │
 │    │  │  /block-001/                     │    │                        │
@@ -101,8 +101,8 @@ export const architectureAscii = `
 │    │  - Scatter query to relevant shards      │                        │
 │    │  - Each shard scans local blocks         │                        │
 │    │  - Merge results from all shards         │                        │
-│    │  - Apply aggregation functions            │                        │
-│    │  - Stream large results                   │                        │
+│    │  - Apply aggregation functions           │                        │
+│    │  - Stream large results                  │                        │
 │    └──────────────────────────────────────────┘                        │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘

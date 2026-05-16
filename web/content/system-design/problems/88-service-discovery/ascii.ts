@@ -1,7 +1,7 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────────┐
-│                    SERVICE INSTANCES                                    │
-│                                                                        │
+┌──────────────────────────────────────────────────────────────────────┐
+│                    SERVICE INSTANCES                                 │
+│                                                                      │
 │  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌────────────┐      │
 │  │ payment-svc│  │ payment-svc│  │ order-svc  │  │ user-svc   │      │
 │  │ instance-1 │  │ instance-2 │  │ instance-1 │  │ instance-1 │      │
@@ -13,16 +13,16 @@ export const architectureAscii = `
 │  │ Heartbeat  │  │            │  │            │  │            │      │
 │  │ every 10s  │  │            │  │            │  │            │      │
 │  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘  └──────┬─────┘      │
-│        │               │               │                 │            │
-└────────│───────────────│───────────────│─────────────────│────────────┘
-         │               │               │                 │
-         └───────────────┼───────────────┼─────────────────┘
+│        │               │               │                │            │
+└────────│───────────────│───────────────│────────────────│────────────┘
+         │               │               │                │
+         └───────────────┼───────────────┼────────────────┘
                          │               │
-┌────────────────────────▼───────────────▼──────────────────────────────┐
+┌────────────────────────▼───────────────▼───────────────────────────────┐
 │                SERVICE DISCOVERY CLUSTER                               │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────┐      │
-│  │  Service Registry (Consul / etcd / ZooKeeper / Eureka)      │      │
+│  │  Service Registry (Consul / etcd / ZooKeeper / Eureka)       │      │
 │  │                                                              │      │
 │  │  ┌────────────────────────────────────────────┐              │      │
 │  │  │  Consensus Layer (Raft / ZAB)              │              │      │
@@ -33,22 +33,22 @@ export const architectureAscii = `
 │  │  └────────────────────────────────────────────┘              │      │
 │  │                                                              │      │
 │  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Health Checker                             │              │      │
-│  │  │  - HTTP GET /healthz every 10s per instance │              │      │
+│  │  │  Health Checker                            │              │      │
+│  │  │  - HTTP GET /healthz every 10s per instance│              │      │
 │  │  │  - 3 consecutive failures → mark unhealthy │              │      │
 │  │  │  - Recovery: 2 consecutive passes → healthy│              │      │
 │  │  │  - Gossip-based distributed health (Consul)│              │      │
 │  │  └────────────────────────────────────────────┘              │      │
 │  │                                                              │      │
 │  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Watch / Push Manager                       │              │      │
+│  │  │  Watch / Push Manager                      │              │      │
 │  │  │  - Long-poll / gRPC streaming to clients   │              │      │
 │  │  │  - Push updates on service changes         │              │      │
 │  │  │  - Blocking query with index (Consul style)│              │      │
 │  │  └────────────────────────────────────────────┘              │      │
 │  │                                                              │      │
 │  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  DNS Interface                              │              │      │
+│  │  │  DNS Interface                             │              │      │
 │  │  │  - payment-svc.service.consul → A records  │              │      │
 │  │  │  - SRV records with port info              │              │      │
 │  │  │  - TTL: 0 or very short (5s)               │              │      │
@@ -65,19 +65,19 @@ export const architectureAscii = `
 │  │  Client Library / Sidecar Proxy                              │      │
 │  │                                                              │      │
 │  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Local Cache                                │              │      │
+│  │  │  Local Cache                               │              │      │
 │  │  │  - Cached service → instances mapping      │              │      │
 │  │  │  - Updated via watch/push or periodic poll │              │      │
 │  │  │  - If SD cluster unreachable → use cache   │              │      │
-│  │  │    (stale but available > nothing)          │              │      │
+│  │  │    (stale but available > nothing)         │              │      │
 │  │  └────────────────────────────────────────────┘              │      │
 │  │                                                              │      │
-│  │  ┌────────────────────────────────────────────┐              │      │
-│  │  │  Client-Side Load Balancer                  │              │      │
-│  │  │  - Round-robin / weighted / least-connections│             │      │
-│  │  │  - Circuit breaker per instance              │             │      │
-│  │  │  - Retry with different instance on failure  │             │      │
-│  │  └────────────────────────────────────────────┘              │      │
+│  │  ┌──────────────────────────────────────────────┐            │      │
+│  │  │  Client-Side Load Balancer                   │            │      │
+│  │  │  - Round-robin / weighted / least-connections│            │      │
+│  │  │  - Circuit breaker per instance              │            │      │
+│  │  │  - Retry with different instance on failure  │            │      │
+│  │  └──────────────────────────────────────────────┘            │      │
 │  └──────────────────────────────────────────────────────────────┘      │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘

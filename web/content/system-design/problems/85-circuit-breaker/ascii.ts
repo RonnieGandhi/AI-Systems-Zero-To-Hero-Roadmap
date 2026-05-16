@@ -13,36 +13,36 @@ export const architectureAscii = `
 │  └──────────────────────┬───────────────────────────────────┘          │
 │                         │                                              │
 │  ┌──────────────────────▼───────────────────────────────────┐          │
-│  │  Circuit Breaker (In-Process)                             │          │
+│  │  Circuit Breaker (In-Process)                            │          │
 │  │                                                          │          │
-│  │  ┌─────────┐    ┌───────────┐    ┌─────────┐            │          │
-│  │  │ CLOSED  │───►│   OPEN    │───►│HALF-OPEN│            │          │
-│  │  │         │    │           │    │         │            │          │
-│  │  │ Pass all│    │ Block all │    │ Allow   │            │          │
-│  │  │ requests│    │ requests  │    │ N probe │            │          │
-│  │  │         │    │ Return    │    │ requests│            │          │
-│  │  │ Track   │◄───│ fallback  │◄───│         │            │          │
-│  │  │ metrics │    │           │    │ If probe│            │          │
-│  │  │         │    │ Wait for  │    │ succeeds│            │          │
-│  │  │ If fail │    │ timeout   │    │ → CLOSED│            │          │
-│  │  │ rate >  │    │ then →    │    │ If fails│            │          │
-│  │  │ thresh  │    │ HALF-OPEN │    │ → OPEN  │            │          │
-│  │  │ → OPEN  │    │           │    │         │            │          │
-│  │  └─────────┘    └───────────┘    └─────────┘            │          │
+│  │  ┌─────────┐    ┌───────────┐    ┌─────────┐             │          │
+│  │  │ CLOSED  │───►│   OPEN    │───►│HALF-OPEN│             │          │
+│  │  │         │    │           │    │         │             │          │
+│  │  │ Pass all│    │ Block all │    │ Allow   │             │          │
+│  │  │ requests│    │ requests  │    │ N probe │             │          │
+│  │  │         │    │ Return    │    │ requests│             │          │
+│  │  │ Track   │◄───│ fallback  │◄───│         │             │          │
+│  │  │ metrics │    │           │    │ If probe│             │          │
+│  │  │         │    │ Wait for  │    │ succeeds│             │          │
+│  │  │ If fail │    │ timeout   │    │ → CLOSED│             │          │
+│  │  │ rate >  │    │ then →    │    │ If fails│             │          │
+│  │  │ thresh  │    │ HALF-OPEN │    │ → OPEN  │             │          │
+│  │  │ → OPEN  │    │           │    │         │             │          │
+│  │  └─────────┘    └───────────┘    └─────────┘             │          │
 │  │                                                          │          │
 │  │  Sliding Window:                                         │          │
-│  │  ┌──┬──┬──┬──┬──┬──┬──┬──┬──┬──┐                       │          │
-│  │  │✓ │✓ │✗ │✓ │✗ │✗ │✓ │✗ │✗ │✗ │  fail rate: 60%      │          │
-│  │  └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┘  threshold: 50%      │          │
-│  │  Last 10 calls (sliding window)     → TRIP OPEN!        │          │
+│  │  ┌─┬──┬─┬──┬─┬──┬─┬─┬──┬─┐                               │          │
+│  │  │✓│✓│✗│✓│✗│✗│✓│✗│✗│✗│  fail rate: 60%               │          │
+│  │  └──┴──┴──┴──┴──┴──┴──┴──┘   threshold: 50%              │          │
+│  │  Last 10 calls (sliding window)     → TRIP OPEN!         │          │
 │  └──────────────────────────────────────────────────────────┘          │
 │                         │                                              │
 │  ┌──────────────────────▼───────────────────────────────────┐          │
-│  │  Metrics Emitter                                          │          │
-│  │  - Circuit state transitions → Prometheus / StatsD        │          │
-│  │  - Call outcomes (success/failure/timeout/rejected)        │          │
-│  │  - Latency histogram                                      │          │
-│  │  - Fallback invocations count                             │          │
+│  │  Metrics Emitter                                         │          │
+│  │  - Circuit state transitions → Prometheus / StatsD       │          │
+│  │  - Call outcomes (success/failure/timeout/rejected)      │          │
+│  │  - Latency histogram                                     │          │
+│  │  - Fallback invocations count                            │          │
 │  └──────────────────────┬───────────────────────────────────┘          │
 │                         │                                              │
 └─────────────────────────│──────────────────────────────────────────────┘
@@ -51,7 +51,7 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
 │                   CONTROL PLANE (Optional)                             │
 │                                                                        │
-│  ┌────────────────────┐  ┌──────────────────┐  ┌──────────────────┐   │
+│  ┌────────────────────┐  ┌───────────────────┐  ┌──────────────────┐   │
 │  │ Config Service     │  │ Metrics Aggregator│  │ Dashboard        │   │
 │  │ (etcd / Consul)    │  │ (Prometheus)      │  │ (Grafana)        │   │
 │  │                    │  │                   │  │                  │   │
@@ -61,7 +61,7 @@ export const architectureAscii = `
 │  │ - Feature flags    │  │ - Alert on open   │  │   alerts         │   │
 │  │   for fallback     │  │   circuits        │  │ - Fallback rates │   │
 │  │   behavior         │  │                   │  │ - Latency trends │   │
-│  └────────────────────┘  └──────────────────┘  └──────────────────┘   │
+│  └────────────────────┘  └───────────────────┘  └──────────────────┘   │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────────┐    │
 │  │  Service Mesh Integration (Envoy / Istio)                      │    │

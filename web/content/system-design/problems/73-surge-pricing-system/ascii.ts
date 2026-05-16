@@ -5,15 +5,15 @@ export const architectureAscii = `
 │  Driver App                    Rider App                               │
 │  (GPS every 4s)                (ride request)                          │
 │       │                              │                                 │
-│  ┌────v─────────┐             ┌──────v─────────┐                       │
+│  ┌────▼─────────┐             ┌──────▼─────────┐                       │
 │  │ Location     │             │ Ride Request   │                       │
 │  │ Service      │             │ Service        │                       │
 │  │ (validate,   │             │ (validate,     │                       │
 │  │  H3 zone     │             │  geocode,      │                       │
-│  │  assignment)  │            │  H3 zone)      │                       │
+│  │  assignment) │             │  H3 zone)      │                       │
 │  └────┬─────────┘             └──────┬─────────┘                       │
 │       │                              │                                 │
-│  ┌────v───────────┐           ┌──────v───────────┐                     │
+│  ┌────▼───────────┐           ┌──────▼───────────┐                     │
 │  │ Kafka          │           │ Kafka            │                     │
 │  │ driver-        │           │ ride-requests    │                     │
 │  │ locations      │           │ (partitioned by  │                     │
@@ -26,7 +26,7 @@ export const architectureAscii = `
 ┌───────│──────────────────────────────│─────────────────────────────────┐
 │       │    SURGE COMPUTATION LAYER   │                                 │
 │       │                              │                                 │
-│  ┌────v──────────────────────────────v────┐                            │
+│  ┌────▼──────────────────────────────▼────┐                            │
 │  │         Apache Flink Pipeline          │                            │
 │  │                                        │                            │
 │  │  1. Sliding Window (5 min, slide 1 min)│                            │
@@ -42,14 +42,14 @@ export const architectureAscii = `
 │  │     - Apply cap from surge_cap:{city}  │                            │
 │  │                                        │                            │
 │  │  4. Exponential smoothing              │                            │
-│  │     - 0.7 * previous ┼ 0.3 * new      │                            │
+│  │     - 0.7 * previous + 0.3 * new       │                            │
 │  │     - Read previous from Redis         │                            │
 │  │                                        │                            │
 │  │  5. Neighbor blending                  │                            │
-│  │     - 0.6 * zone ┼ 0.4 * avg(6 nbrs)  │                            │
+│  │     - 0.6 * zone + 0.4 * avg(6 nbrs)   │                            │
 │  │     - Lookup neighbor zone IDs via H3  │                            │
 │  │                                        │                            │
-│  │  6. Write to Redis ┼ ClickHouse        │                            │
+│  │  6. Write to Redis + ClickHouse        │                            │
 │  └────┬───────────────────────────────────┘                            │
 │       │                                                                │
 └───────│────────────────────────────────────────────────────────────────┘
@@ -57,7 +57,7 @@ export const architectureAscii = `
 ┌───────│────────────────────────────────────────────────────────────────┐
 │       │              SERVING LAYER                                     │
 │       │                                                                │
-│  ┌────v─────────┐     ┌────────────────┐     ┌───────────────────┐     │
+│  ┌────▼─────────┐     ┌────────────────┐     ┌───────────────────┐     │
 │  │    Redis     │     │ Surge API      │     │ Driver Incentive  │     │
 │  │ surge:{zone} │<────│ Service        │     │ Service           │     │
 │  │ = multiplier │     │ (lat,lng -> H3 │     │ (push high-surge  │     │
@@ -66,7 +66,7 @@ export const architectureAscii = `
 │  │ surge_cap:   │     │  multiplier)   │     │                   │     │
 │  │ {city} = cap │     └───────┬────────┘     └────────┬──────────┘     │
 │  └──────────────┘             │                       │                │
-│                               v                       v                │
+│                               ▼                       ▼                │
 │                        Rider App              Driver App               │
 │                        (shows surge           (heatmap of              │
 │                         before booking)        high-demand zones)      │
@@ -82,7 +82,7 @@ export const architectureAscii = `
 │                         └────────────────────┘                         │
 │                                                                        │
 │  ┌────────────────────┐                                                │
-│  │ Monitoring ┼       │                                                │
+│  │ Monitoring +       │                                                │
 │  │ Alerting Service   │                                                │
 │  │ - surge > 5x for   │                                                │
 │  │   > 30 min: alert  │                                                │
@@ -90,7 +90,7 @@ export const architectureAscii = `
 │  │   zone: alert      │                                                │
 │  │ - emergency detect │                                                │
 │  │   (demand > 10x    │                                                │
-│  │   ┼ news API)      │                                                │
+│  │   + news API)      │                                                │
 │  └────────────────────┘                                                │
 └────────────────────────────────────────────────────────────────────────┘
 `;

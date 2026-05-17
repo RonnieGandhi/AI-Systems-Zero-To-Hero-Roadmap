@@ -1,6 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import Prism from "prismjs";
+
+// Import all core languages we support in correct dependency order
+import "prismjs/components/prism-markup";
+import "prismjs/components/prism-clike";
+import "prismjs/components/prism-c";
+import "prismjs/components/prism-cpp";
+import "prismjs/components/prism-python";
+import "prismjs/components/prism-sql";
+import "prismjs/components/prism-go";
+import "prismjs/components/prism-rust";
+import "prismjs/components/prism-bash";
+import "prismjs/components/prism-json";
+import "prismjs/components/prism-yaml";
+import "prismjs/components/prism-http";
+import "prismjs/components/prism-javascript";
+import "prismjs/components/prism-typescript";
+import "prismjs/components/prism-jsx";
+import "prismjs/components/prism-tsx";
 
 type Props = {
   language?: string;
@@ -9,6 +28,10 @@ type Props = {
 
 export function CodeBlock({ language, code }: Props) {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    Prism.highlightAll();
+  }, [code, language]);
 
   const handleCopy = async () => {
     try {
@@ -28,6 +51,8 @@ export function CodeBlock({ language, code }: Props) {
       </pre>
     );
   }
+
+  const normalizedLang = language.toLowerCase() === "c++" ? "cpp" : language.toLowerCase();
 
   return (
     <div className="code-block-wrap">
@@ -72,10 +97,9 @@ export function CodeBlock({ language, code }: Props) {
           )}
         </button>
       </div>
-      <pre className="code-block">
-        <code>{code}</code>
+      <pre className={`language-${normalizedLang}`}>
+        <code className={`language-${normalizedLang}`}>{code}</code>
       </pre>
     </div>
   );
 }
-

@@ -51,3 +51,40 @@ Data Stores:
 │              │  │   charts)    │  │              │  │              │
 └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘
 `;
+
+export const processingPipelineAscii = `
+Audio Processing Pipeline:
+
+┌──────────┐    ┌──────────┐    ┌─────────────┐    ┌────────────┐
+│ Upload   │───►│ Normalize│───►│ Transcode   │───►│ Generate   │
+│ (S3)     │    │ (-16LUFS)│    │ (Opus/AAC)  │    │ Waveform   │
+└──────────┘    └──────────┘    └──────┬──────┘    └────────────┘
+                                       │
+                                       ▼
+                                ┌─────────────┐    ┌────────────┐
+                                │ STT Trans-  │───►│ RSS Feed   │
+                                │ cription    │    │ Update     │
+                                └─────────────┘    └────────────┘
+`;
+
+export const rssDistributionAscii = `
+RSS Distribution & Polling Strategy:
+
+Aggregators (Spotify, Apple, Overcast)
+   │               │               │
+   ▼               ▼               ▼
+┌───────────────────────────────────────┐
+│            Global CDN Edge            │
+│  (Cache RSS feeds, handle ETag/304)   │
+└──────────────────┬────────────────────┘
+                   │ (Cache Miss)
+           ┌───────▼───────┐
+           │ Feed Service  │
+           │ (Pre-gen XML) │
+           └───────┬───────┘
+                   │
+           ┌───────▼───────┐
+           │   S3 Bucket   │
+           │ (Stable RSS)  │
+           └───────────────┘
+`;

@@ -125,3 +125,38 @@ export const architectureAscii = `
 │  └─────────────┘          └──────────────┘      └─────────────┘            │
 └────────────────────────────────────────────────────────────────────────────┘
 `;
+
+export const orderFlowSequenceAscii = `
+Order-to-Trade Sequence:
+
+Broker           FIX GW         Order Router     Risk Engine      Sequencer        Matching Engine    Exec Reporter    Mkt Data Pub
+  │                │                │                │                │                │                │                │
+  │── New Order ──►│                │                │                │                │                │                │
+  │  (AAPL, Buy    │                │                │                │                │                │                │
+  │   100@$150.10) │                │                │                │                │                │                │
+  │                │── parse FIX ──►│                │                │                │                │                │
+  │                │                │── validate ───►│                │                │                │                │
+  │                │                │   auth, format │                │                │                │                │
+  │                │                │                │── risk checks: │                │                │                │
+  │                │                │                │   (kill, fat,  │                │                │                │
+  │                │                │                │    rate, pos)  │                │                │                │
+  │                │                │                │                │                │                │                │
+  │                │                │  ◄── PASS ─────│                │                │                │                │
+  │                │                │                │                │                │                │                │
+  │                │                │────────────────────────────────►│                │                │                │
+  │                │                │                │                │── assign seq   │                │                │
+  │                │                │                │                │── write WAL    │                │                │
+  │                │                │                │                │── replicate    │                │                │
+  │                │                │                │                │── publish ────►│                │                │
+  │                │                │                │                │   ring buffer  │── lookup AAPL  │                │
+  │                │                │                │                │                │── match/fill   │                │
+  │                │                │                │                │                │── update book  │                │
+  │                │                │                │                │                │                │                │
+  │                │                │                │                │                │── exec report ►│                │
+  │◄───────────────│◄───────────────│────────────────│────────────────│────────────────│◄───────────────│── FIX to       │
+  │  Fill confirm  │                │                │                │                │                │   buyer/seller │
+  │  (< 10μs e2e)  │                │                │                │                │                │                │
+  │                │                │                │                │                │                │ (async)        │
+  │                │                │                │                │                │── book delta ──│───────────────►│
+  │                │                │                │                │                │                │   Multicast UDP│
+`;

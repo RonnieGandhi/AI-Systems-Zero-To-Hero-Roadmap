@@ -1,7 +1,7 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii, orderFlowSequenceAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Instruments", value: "10,000" },
@@ -11,27 +11,30 @@ const capacityRows = [
   { metric: "Cancels / sec", value: "500K" },
   { metric: "Order book depth", value: "~1,000 price levels per side" },
   { metric: "Market data updates / sec", value: "5M" },
-  { metric: "WAL write throughput", value: "1M events/sec Ã— ~200 bytes = 200 MB/sec" },
+  { metric: "WAL write throughput", value: "1M events/sec × ~200 bytes = 200 MB/sec" },
   { metric: "Daily trade records", value: "~500M" },
 ];
 
 const latencyBudgetRows = [
-  { step: "FIX parse + normalize", latency: "~1-2 Î¼s" },
-  { step: "Risk checks (shared memory)", latency: "~0.5 Î¼s" },
-  { step: "Sequencer (assign + NVMe WAL write)", latency: "~1-2 Î¼s" },
-  { step: "Ring buffer publish + consume", latency: "~0.1 Î¼s" },
-  { step: "Matching engine (lookup + match)", latency: "~0.5-1 Î¼s" },
-  { step: "Execution report publish", latency: "~0.5-1 Î¼s" },
-  { step: "FIX response serialize + send", latency: "~1-2 Î¼s" },
-  { step: "Total", latency: "~5-9 Î¼s" },
+  { step: "FIX parse + normalize", latency: "~1-2 μs" },
+  { step: "Risk checks (shared memory)", latency: "~0.5 μs" },
+  { step: "Sequencer (assign + NVMe WAL write)", latency: "~1-2 μs" },
+  { step: "Ring buffer publish + consume", latency: "~0.1 μs" },
+  { step: "Matching engine (lookup + match)", latency: "~0.5-1 μs" },
+  { step: "Execution report publish", latency: "~0.5-1 μs" },
+  { step: "FIX response serialize + send", latency: "~1-2 μs" },
+  { step: "Total", latency: "~5-9 μs" },
 ];
 
 const faultToleranceRows = [
   { concern: "Matching engine crash", solution: "Replay from sequencer WAL; rebuild order book deterministically; recovery < 1 second" },
-  { concern: "Sequencer failure", solution: "Hot standby with replicated WAL; automatic failover in < 1 sec" },
-  { concern: "Network partition", solution: "Reject orders during partition — CP, not AP" },
-  { concern: "Duplicate orders", solution: "Seq_num dedup; each order processed exactly once" },
-  { concern: "Split-brain", solution: "Fencing token: new sequencer epoch_id embedded in seq_num" },
+  { concern: "Sequencer failure", solution: "Hot standby with replicated WAL; automatic failover in < 1 sec; bounded event loss (~10μs)" },
+  { concern: "Network partition", solution: "Reject orders during partition (safety over availability during market hours) — CP, not AP" },
+  { concern: "Duplicate orders", solution: "Seq_num dedup; each order processed exactly once; ClOrdID dedup at gateway level" },
+  { concern: "Market data loss", solution: "Clients request snapshot + subscribe to stream; gap detection via seq_num; automatic re-sync" },
+  { concern: "Split-brain", solution: "Fencing token: new sequencer epoch_id embedded in seq_num; old sequencer's messages rejected" },
+  { concern: "Clock skew", solution: "PTP (Precision Time Protocol) for microsecond accuracy; GPS-synchronized clocks on all servers" },
+  { concern: "Data center failover", solution: "Active-passive DC pair; manual failover by ops during market hours; DR site replays WAL" },
   { concern: "Algo gone rogue", solution: "Kill switch per firm; circuit breaker per instrument (LULD); order rate throttle" },
 ];
 
@@ -65,7 +68,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Ultra-Low Latency</strong>: Order-to-acknowledgement in &lt; 10 microseconds</li>
+          <li><strong>Ultra-Low Latency</strong>: Order-to-acknowledgement in &lt; 10 microseconds (p99.9)</li>
           <li><strong>Deterministic</strong>: Same input sequence always produces same output (for regulatory replay)</li>
           <li><strong>Throughput</strong>: 1M+ orders/sec across all instruments; 10K+/sec per hot instrument</li>
           <li><strong>Fairness</strong>: Strict price-time priority (FIFO at each price level)</li>
@@ -98,9 +101,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Order-to-Trade Flow</h3>
-            <CodeBlock language="text" code={`Client → FIX Gateway → Pre-Trade Risk Engine → Sequencer (WAL + seq_num)
-  → Ring Buffer → Matching Engine (price-time priority) → Order Book
-  → Execution Report → FIX Response → Client`} />
+            <AsciiDiagram diagram={orderFlowSequenceAscii} />
           </section>
         </div>
       ),
@@ -112,7 +113,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Matching Algorithm — Price-Time Priority</h3>
+            <h3>1. Matching Algorithm — Price-Time Priority</h3>
+            <p>Order book is split into Bid and Ask sides. Within the same price level, priority is strictly determined by arrival time.</p>
             <CodeBlock language="text" code={`Order Book for AAPL:
 BUY (Bids)                          SELL (Asks)
 Price    Qty    Time                 Price    Qty    Time
@@ -128,22 +130,25 @@ Data structure:
           </section>
 
           <section>
-            <h3>Sequencer — Total Ordering of Events</h3>
+            <h3>2. Sequencer — Total Ordering of Events</h3>
+            <p>Fairness is paramount. The order that reaches the sequencer first must be processed first. Single-threaded assignment ensures exact sequencing.</p>
             <CodeBlock language="text" code={`Why total ordering? Fairness. The order that arrives first MUST be processed first.
 
 Implementation:
   All gateways → Sequencer (single thread, single machine per partition)
-  For each incoming order: 77 Assign seq_num = atomic_counter++
-    2. Write {seq_num, order_data} to WAL on local NVMe SSD (~1Î¼s)
-    3. Replicate WAL entry to hot standby
+  For each incoming order:
+    1. Assign seq_num = atomic_counter++
+    2. Write {seq_num, order_data} to WAL on local NVMe SSD (~1μs)
+    3. Replicate WAL entry to standby server
     4. Publish to ring buffer for matching engine consumption
 
 Throughput: ~10M seq assignments/sec
-Latency: ~1-2 Î¼s per assignment`} />
+Latency: ~1-2 μs per assignment`} />
           </section>
 
           <section>
-            <h3>Why Single-Threaded Matching (Not Multi-Threaded)</h3>
+            <h3>3. Why Single-Threaded Matching (Not Multi-Threaded)</h3>
+            <p>Rather than complex locking or CAS operations inside the hot path, single-threading per partition provides unmatched performance.</p>
             <CodeBlock language="text" code={`1. No locking overhead: Single-threaded = zero lock contention
 2. Deterministic replay: Same input → same output, always
 3. CPU cache efficiency: Hot order book data fits in L1/L2 cache
@@ -156,14 +161,45 @@ Per-instrument parallelism:
           </section>
 
           <section>
-            <h3>Pre-Trade Risk Engine — Sub-Microsecond Checks</h3>
+            <h3>4. Pre-Trade Risk Engine — Sub-Microsecond Checks</h3>
+            <p>Shared memory allows non-blocking, sub-100ns checks across gateway threads.</p>
             <ul>
-              <li><strong>Fat-Finger Detection</strong>: if order.price &gt; 2Ã— last_traded_price → REJECT</li>
-              <li><strong>Position Limit</strong>: per-firm per-instrument position counter in shared memory</li>
-              <li><strong>Order Rate Throttle</strong>: Token bucket per (firm_id, instrument_id)</li>
-              <li><strong>Self-Trade Prevention (STP)</strong>: Same firm can't trade with itself</li>
-              <li><strong>Kill Switch</strong>: Ops can instantly disable a firm — all orders rejected</li>
+              <li><strong>Fat-Finger Detection</strong>: if order.price &gt; 2× last_traded_price → REJECT</li>
+              <li><strong>Position Limit</strong>: net exposure tracker updated on every fill, validated on new orders</li>
+              <li><strong>Order Rate Throttle</strong>: token bucket per firm to prevent DDoS spikes</li>
+              <li><strong>Self-Trade Prevention (STP)</strong>: automatically skips or cancels matched same-firm orders</li>
+              <li><strong>Kill Switch</strong>: operational switch to halt all trading for an individual firm</li>
             </ul>
+          </section>
+
+          <section>
+            <h3>5. Deterministic Order Book Recovery</h3>
+            <p>If the engine crashes, we reboot from the last snapshot and replay the sequenced WAL. Pure in-memory replay hits up to 10M events/second.</p>
+            <CodeBlock language="text" code={`Matching engine crashes at 10:30:15 AM. How to recover?
+
+1. Sequencer WAL contains: every order, cancel, and amend event with seq_num
+   WAL persisted to local NVMe SSD + replicated to standby server.
+
+2. Recovery process:
+   a. Start fresh matching engine with empty order books
+   b. Replay ALL events from WAL starting from market open (9:30:00 AM)
+   c. Each event replayed in strict seq_num order
+   d. Same events → same state (deterministic guarantee)
+   e. Order book fully reconstructed to exact pre-crash state
+
+3. Recovery time:
+   1 hour of events ≈ 3.6M events (at 1K/sec per instrument)
+   Replay speed: 10M events/sec (pure in-memory, no I/O, no network)
+   Recovery time: < 1 second
+
+4. Gap detection:
+   After recovery, matching engine announces its last processed seq_num.
+   If any client's last seen seq_num > engine's → client detects gap → reconnects.
+
+5. Snapshot optimization:
+   Periodically (every 5 minutes): snapshot entire order book state to disk.
+   On recovery: load snapshot + replay only events SINCE snapshot.
+   Reduces replay from 6.5 hours (full day) to < 5 minutes of events.`} />
           </section>
         </div>
       ),
@@ -176,6 +212,7 @@ Per-instrument parallelism:
         <div className="stack-md">
           <section>
             <h3>FIX Protocol (Institutional / Algo)</h3>
+            <p>The standard protocol for low-latency institutional trading. Text-tag value pairs parsed at the gateway, or optimized via Simple Binary Encoding (SBE).</p>
             <CodeBlock language="text" code={`FIX 4.4 / 5.0 — Binary protocol for sub-millisecond communication.
   New Order: MsgType=D, ClOrdID, Symbol, Side, OrdType, Price, OrderQty, TimeInForce
   Cancel: MsgType=F, OrigClOrdID
@@ -184,6 +221,7 @@ Per-instrument parallelism:
 
           <section>
             <h3>REST/WebSocket (Retail)</h3>
+            <p>Gateways transform JSON/HTTP requests into the internal binary format before sending to the sequencer.</p>
             <CodeBlock language="http" code={`POST /api/v1/orders
 { "instrument": "AAPL", "side": "buy", "type": "limit", "price": 150.10, "quantity": 100 }
 → 201 { "order_id": "ord-uuid", "status": "new", "seq_num": 4523781 }
@@ -204,7 +242,8 @@ GET /api/v1/orderbook/AAPL?depth=10
       content: (
         <div className="stack-md">
           <section>
-            <h3>In-Memory Order Book (per instrument, hot path)</h3>
+            <h3>1. In-Memory Order Book (per instrument, hot path)</h3>
+            <p>Must be fully pre-allocated to avoid Garbage Collection (GC) pauses or memory allocation overhead on the hot path.</p>
             <CodeBlock language="text" code={`OrderBook {
   bids: TreeMap<PriceTicks, DoublyLinkedList<Order>>   // price DESC
   asks: TreeMap<PriceTicks, DoublyLinkedList<Order>>    // price ASC
@@ -225,7 +264,8 @@ Order {
           </section>
 
           <section>
-            <h3>PostgreSQL — Durable Store (async write-behind)</h3>
+            <h3>2. PostgreSQL — Durable Store (async write-behind)</h3>
+            <p>PostgreSQL partitions the trades and orders tables daily to handle high-write volumes without index fragmentation.</p>
             <CodeBlock language="sql" code={`CREATE TABLE orders (
     order_id UUID PRIMARY KEY, instrument VARCHAR(10),
     firm_id VARCHAR(20), side ENUM('buy','sell'),
@@ -234,7 +274,37 @@ Order {
     status ENUM('new','partial','filled','cancelled','expired','rejected'),
     seq_num BIGINT UNIQUE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL
+) PARTITION BY RANGE (created_at);
+
+CREATE TABLE trades (
+    trade_id UUID PRIMARY KEY, order_id_buy UUID NOT NULL, order_id_sell UUID NOT NULL,
+    instrument VARCHAR(10), price BIGINT, quantity INT,
+    seq_num BIGINT UNIQUE NOT NULL, created_at TIMESTAMPTZ NOT NULL
 ) PARTITION BY RANGE (created_at);`} />
+          </section>
+
+          <section>
+            <h3>3. Shared Memory — Risk Engine State</h3>
+            <p>Ensures Gateway threads access current position thresholds in lock-free, sub-100ns operations.</p>
+            <CodeBlock language="cpp" code={`struct FirmRiskState {
+  char firm_id[20];
+  std::atomic<long> position[10000];     // net shares per instrument (+buy, -sell)
+  std::atomic<long> order_count_window;  // order counter in current second
+  std::atomic<bool> kill_switch;         // emergency halt flag
+  long max_position;                      // configured net threshold
+  int max_order_rate;                     // max orders/sec limit
+};
+// Shared memory segment mapped across all Gateway process memory layouts.
+// Updated on every fill (atomic add). Checked on new orders (atomic read).`} />
+          </section>
+
+          <section>
+            <h3>4. Kafka — Async Downstream Fan-out</h3>
+            <p>Used strictly for non-blocking downstream processes. Kafka is never on the critical transaction path.</p>
+            <CodeBlock language="text" code={`Topic: market-data-raw       (raw order book changes, trades — analytics)
+Topic: trade-reports         (executed fills — clearing, settlement, drop copy)
+Topic: audit-trail           (comprehensive event records — SEC Rule 613 compliance)
+  Retention: 7 years. Tiered storage: recent in Kafka, archived in S3.`} />
           </section>
         </div>
       ),
@@ -248,17 +318,13 @@ Order {
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
 
           <section>
-            <h3>Deterministic Order Book Recovery</h3>
-            <CodeBlock language="text" code={`1. Sequencer WAL contains every order, cancel, amend event with seq_num
-2. Recovery: start fresh matching engine, replay ALL events from WAL
-3. Same events → same state (deterministic guarantee)
-4. Recovery time: 1 hour of events ≈ 3.6M events → replayed in < 1 second
-5. Periodic snapshot (every 5 min): reduce replay from 6.5 hours to < 5 min
-
-Why deterministic replay is non-negotiable:
-  SEC Rule 613 (Consolidated Audit Trail) mandates this capability.
-  Audit question: "What was the order book state at 10:15:23.456789 AM?"
-  Answer: replay WAL to that exact seq_num → exact state reproduced.`} />
+            <h3>Specific recovery detail: Deterministic Replay Guarantee</h3>
+            <p>Why deterministic replay is non-negotiable:</p>
+            <ul>
+              <li><strong>Regulatory requirement</strong>: Exchanges must prove any historical state can be reconstructed.</li>
+              <li><strong>Audit auditability</strong>: "What was the exact order book state at 10:15:23.456789 AM?" can be resolved by replaying the WAL to that exact seq_num.</li>
+              <li>SEC Rule 613 (Consolidated Audit Trail) strictly mandates this functionality.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -270,39 +336,43 @@ Why deterministic replay is non-negotiable:
       content: (
         <div className="stack-md">
           <section>
-            <h3>LMAX Disruptor Pattern</h3>
-            <CodeBlock language="text" code={`The gold standard for exchange matching engines.
-Single-threaded event processing with lock-free ring buffer.
-
-Ring buffer: pre-allocated circular array (power of 2 size)
-  Producer (sequencer): writes events to next slot
-  Consumer (matching engine): reads events in order, spins on sequence counter
-  No allocation, no GC, no locks, no system calls
-
-LMAX achieves: 6M transactions/sec with < 1 microsecond latency.`} />
+            <h3>1. Regulatory Compliance</h3>
+            <ul>
+              <li><strong>SEC Rule 613 (CAT)</strong>: Every single event must be logged with nanosecond timestamping, participant credentials, and absolute sequence numbers.</li>
+              <li><strong>Reg NMS</strong>: Quotations must be routed to the exchange displaying the National Best Bid/Offer (NBBO) or rejected/routed away.</li>
+              <li><strong>MiFID II (EU)</strong>: Enforces strict clock synchronization to 100μs granularity across all servers.</li>
+              <li><strong>Market Access Rule (15c3-5)</strong>: Brokers must have financial and regulatory pre-trade risk gates in place before orders reach the book.</li>
+            </ul>
           </section>
 
           <section>
-            <h3>Market Data Distribution — Multicast vs Kafka</h3>
-            <CodeBlock language="text" code={`Multicast UDP (what real exchanges use):
-  One copy per update to multicast group address
-  Network switches replicate to all subscribers
-  Reliability: sequence numbers + retransmission server + snapshot service
-  
-Kafka for async downstream (analytics, compliance, drop copy).
-Both running in parallel.`} />
+            <h3>2. Co-Location and Fairness</h3>
+            <p>High-Frequency Trading (HFT) firms co-locate their servers inside the exchange’s physical data center (e.g., Mahwah for NYSE). The exchange provides <strong>equal-length fiber cables</strong> to all racks to neutralize the physical speed-of-light advantage. Some venues (like IEX) introduce a 350-microsecond coiled fiber "speed bump" to neutralize latency arbitrage.</p>
           </section>
 
           <section>
-            <h3>Circuit Breakers — Market Halts</h3>
-            <CodeBlock language="text" code={`Market-wide (SEC-mandated):
-  Level 1: S&P 500 drops 7% → 15-min halt
-  Level 2: S&P 500 drops 13% → 15-min halt
-  Level 3: S&P 500 drops 20% → market closed for day
+            <h3>3. Dark Pools</h3>
+            <p>Off-exchange venues with zero pre-trade transparency. Matching operates via a midpoint priority model (matching bids and asks at the mid of the public NBBO) to prevent market impact for massive block trades.</p>
+          </section>
 
-Per-instrument LULD (Limit Up-Limit Down):
-  Price bands calculated every 5 min (5% for large-cap, 10% for small-cap)
-  If trade outside bands → Limit State → 15 sec → 5-min halt → reopen with auction`} />
+          <section>
+            <h3>4. Multi-Asset Class Support</h3>
+            <p>Equities run on standard Price-Time priority. Options include expiry, strike price, put/call tags, and complex multi-leg combinations. Futures require real-time margin adjustments and daily mark-to-market. The infrastructure keeps gateways and sequencers uniform, but runs dedicated, specialized matching logic containers per asset class.</p>
+          </section>
+
+          <section>
+            <h3>5. Market Making and Liquidity Programs</h3>
+            <p>Designated Market Makers (DMMs) receive trading fee rebates (~$0.002 per share) in exchange for maintaining continuous, two-sided bid/ask quotes within spread limits. Takers pay a fee (~$0.003 per share) to offset this rebate.</p>
+          </section>
+
+          <section>
+            <h3>6. Monitoring & Alerting</h3>
+            <p>Systems continuously track latency percentiles (p50, p99, p99.99) for order-to-ACK times. CPU core usage is pinned and kept under 30% to prevent dynamic frequency/thermal throttling, which would introduce microsecond jitter.</p>
+          </section>
+
+          <section>
+            <h3>7. End-of-Day and Corporate Actions</h3>
+            <p>At 4:00 PM, all resting DAY orders are systematically cancelled. overnight corporate actions (stock splits, ex-dividend price reductions) are processed while matching engines are offline between the closing and opening auctions.</p>
           </section>
         </div>
       ),
@@ -314,38 +384,123 @@ Per-instrument LULD (Limit Up-Limit Down):
       content: (
         <div className="stack-md">
           <section>
-            <h3>Why Not Kafka for Order Sequencing?</h3>
-            <CodeBlock language="text" code={`Kafka latency: 2-5 ms per message (99th percentile)
-Exchange requirement: < 10 microseconds
-Kafka is 500-5000Ã— too slow for the matching hot path.
+            <h3>1. The LMAX Disruptor Pattern</h3>
+            <p>The industry benchmark for trading architecture. Rather than multi-threaded queues with locks, LMAX utilizes a lock-free, single-threaded consumer spinning over a pre-allocated ring buffer.</p>
+            <CodeBlock language="text" code={`Pre-allocated ring buffer: Circular array of size 2^N (allows fast bitwise masking)
+  Slot index = seq_num & (buffer_size - 1)  // Bitwise masking instead of modulo
 
-Where Kafka IS used:
-  - Trade reporting to clearing house (async, 100ms OK)
-  - Market data distribution to analytics (async, seconds OK)
-  - Regulatory audit trail (async, minutes OK)
-  - NOT in the order-to-match critical path`} />
+Consumer features:
+  - Cache-line padding: prevents false sharing between thread cores
+  - Zero-allocation hot path: pre-instantiated event objects, no runtime GC
+  - Busy-spin wait: never yields to the OS scheduler, avoiding context switch lag
+  - sub-1μs delivery time in Java/C++`} />
           </section>
 
           <section>
-            <h3>Market Order Edge Case — Sweeping the Book</h3>
-            <CodeBlock language="text" code={`Protection mechanisms:
-1. Market order price collar: Stop execution at 5% from mid
-2. Synthetic limit: Convert market order to limit at 5% above mid
-3. Maximum notional value per market order
-4. Minimum book depth requirement for market orders`} />
+            <h3>2. Why Not Kafka for Order Sequencing?</h3>
+            <p>Kafka is designed for high throughput and durability, but its 2-5ms p99 latency profile is thousands of times too slow for a matching engine critical path requiring &lt;10μs bounds.</p>
+            <CodeBlock language="text" code={`Kafka Jitter Sources:
+  1. TCP round-trip and broker batching delay.
+  2. ISR (in-sync replicas) sync acknowledgments over WAN.
+  3. OS page cache flush cycles causing microsecond stalls.
+
+Strategy: Use custom Sequencer with NVMe storage for hot path. Use Kafka only for async downstream.`} />
           </section>
 
           <section>
-            <h3>Order Book Data Structure Trade-offs</h3>
-            <CodeBlock language="text" code={`TreeMap: O(log P) insert at new price, O(1) best price with cached pointer
-  ✓ Handles arbitrary price levels
-  ✗ Poor cache locality (pointer-heavy)
+            <h3>3. Circuit Breakers — LULD Mechanics</h3>
+            <p>A rogue algorithm or flash crash can wipe out billions. Limit Up-Limit Down (LULD) price bands protect market stability.</p>
+            <CodeBlock language="python" code={`def after_trade(trade):
+    # Band width: e.g. 5% for large-cap stocks
+    upper_band = reference_price * (1 + band_width)
+    lower_band = reference_price * (1 - band_width)
+    
+    if trade.price > upper_band or trade.price < lower_band:
+        set_instrument_state(LIMIT_STATE)
+        start_timer(15_seconds) # Halt if no clearance in 15 seconds
 
-Array indexed by price: O(1) everything with cached best pointer
-  ✓ Excellent cache locality
-  ✗ Wastes memory for sparse price ranges
+def on_timer_expire():
+    if still_in_limit_state:
+        set_instrument_state(HALTED)
+        start_timer(5_minutes) # 5-minute cooling-off halt`} />
+          </section>
 
-Recommended: TreeMap for general case. Array for hot instruments (AAPL).`} />
+          <section>
+            <h3>4. Market Order Edge Case — Sweeping the Book</h3>
+            <p>A thin order book combined with an aggressive market order can lead to disastrous execution prices (e.g. paying $200/share instead of $150).</p>
+            <ul>
+              <li><strong>Market Order Collar</strong>: Execution halts if the filled price deviates by more than 5% from the NBBO midpoint.</li>
+              <li><strong>Synthetic Limit Conversion</strong>: The exchange converts market orders internally to aggressive limit orders capped at the collar boundary.</li>
+              <li><strong>Notional Value Cap</strong>: Restricts market orders exceeding $1M, requiring explicit limit parameters.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>5. Order Cancel and Amend Race Conditions</h3>
+            <p>In a multi-threaded system, an incoming Cancel request and a matching execution Fill trigger complex race conditions. Single-threaded serialization resolves this cleanly.</p>
+            <CodeBlock language="text" code={`Race 1: Cancel arrives while Fill is executing
+  - Because sequencer enforces seq_num total ordering, whichever event receives the seq_num first wins.
+  - If Fill seq_num < Cancel seq_num: order is matched, and Cancel gets a NACK (too late to cancel).
+  - If Cancel seq_num < Fill seq_num: order is canceled, and incoming trade matches against the next level.
+
+Amend Price:
+  - Amending price always results in: Cancel old order + insert new order at new price.
+  - This loses time priority.
+  - Amending quantity down maintains the existing queue priority.`} />
+          </section>
+
+          <section>
+            <h3>6. Self-Trade Prevention (STP) Modes</h3>
+            <p>Algorithmic firms have hundreds of bots crossing bids/asks. Matching same-firm orders represents illegal wash trading.</p>
+            <ul>
+              <li><strong>Cancel Newest (CN)</strong>: The incoming order is instantly cancelled.</li>
+              <li><strong>Cancel Oldest (CO)</strong>: The resting order in the book is cancelled.</li>
+              <li><strong>Decrement and Cancel (DC)</strong>: Reduces both order quantities by the overlapping size, preserving priority on the remainder.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>7. Market Data Distribution — Multicast UDP vs TCP</h3>
+            <p>Distributing 5M updates/second to 10K clients requires optimized network routing.</p>
+            <CodeBlock language="text" code={`TCP Unicast:
+  5M updates × 10,000 clients = 50B packets/sec (overwhelming, doesn't scale).
+
+Multicast UDP:
+  - Exchange publishes 1 packet to a multicast group (e.g. 224.1.1.1 per partition).
+  - Network switches replicate the packet at the hardware layer.
+  - Clients detect gaps using sequential ITCH/SBE message numbers.
+  - Missed packets are recovered out-of-band via TCP retransmission servers.`} />
+          </section>
+
+          <section>
+            <h3>8. Why Java/C++ (Not Go/Rust/Python) for the Engine</h3>
+            <ul>
+              <li><strong>Python</strong>: GIL + dynamic memory allocation + interpreter overhead makes it ~1000x too slow.</li>
+              <li><strong>Go</strong>: Mandatory Garbage Collector pauses (even if sub-500μs) introduce unacceptable tail-latency jitter.</li>
+              <li><strong>Rust</strong>: Offers microsecond speed and memory safety, but suffers from a smaller pool of battle-tested financial libraries and HFT engineering talent.</li>
+              <li><strong>C++</strong>: The absolute standard. Provides kernel bypass (DPDK, Solarflare OpenOnload), manual struct cache alignment, and placement-new memory pools.</li>
+              <li><strong>Java</strong>: Utilized in custom environments (LMAX) with the Zing/Graal VM, off-heap buffers, and zero-allocation codebases to eliminate GC pauses entirely.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>9. Clearing and Settlement — T+1</h3>
+            <p>Clearing aggregates all executed trades from Kafka asynchronously, calculating net settlement positions at the end of the day. Because clearing occurs overnight, it resides entirely outside the microsecond critical path.</p>
+          </section>
+
+          <section>
+            <h3>10. Order Book Data Structure: TreeMap vs Array</h3>
+            <ul>
+              <li><strong>TreeMap (Red-Black Tree)</strong>: Offers O(log P) inserts for new price levels. Poor L1/L2 cache locality due to pointer chasing. Best for general instruments.</li>
+              <li><strong>Direct Array</strong>: Direct index mapping (\`Array[price_in_cents]\`). Provides absolute O(1) performance and contiguous cache alignment, but wastes gigabytes of memory on sparse order books.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>11. Storage Choice: NVMe WAL vs BBRAM vs PMEM</h3>
+            <CodeBlock language="text" code={`SATA SSD fsync: 50-200 μs (Unusable).
+NVMe SSD fsync: 5-20 μs (Intel Optane: 7-10 μs) — Good baseline.
+Battery-Backed RAM (BBRAM): 0.1-0.5 μs (Ideal, ultra-low latency, expensive).`} />
           </section>
         </div>
       ),

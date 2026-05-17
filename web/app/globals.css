@@ -374,6 +374,7 @@ p {
     opacity: 0;
     transform: translateY(12px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -647,15 +648,15 @@ p {
   font-size: 0.93rem;
 }
 
-.stack-sm > * + * {
+.stack-sm>*+* {
   margin-top: 0.5rem;
 }
 
-.stack-md > * + * {
+.stack-md>*+* {
   margin-top: 0.8rem;
 }
 
-.stack-lg > * + * {
+.stack-lg>*+* {
   margin-top: 1rem;
 }
 
@@ -946,7 +947,7 @@ p {
   white-space: nowrap;
 }
 
-.segment + .segment {
+.segment+.segment {
   border-left: 1px solid var(--line);
 }
 
@@ -1333,7 +1334,7 @@ p {
   background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 80%);
 }
 
-.prose-section-open > .prose-section-heading {
+.prose-section-open>.prose-section-heading {
   border-bottom: 1px solid var(--line);
 }
 
@@ -1371,7 +1372,7 @@ p {
   padding: 1.1rem 1.25rem 1.3rem;
 }
 
-.prose-section-body > * + * {
+.prose-section-body>*+* {
   margin-top: 0.7rem;
 }
 
@@ -1414,12 +1415,12 @@ p {
   line-height: 1.7;
 }
 
-.prose-section-body ul > li {
+.prose-section-body ul>li {
   padding-left: 1.4rem;
   position: relative;
 }
 
-.prose-section-body ul > li::before {
+.prose-section-body ul>li::before {
   content: "▸";
   position: absolute;
   left: 0.25rem;
@@ -1436,13 +1437,13 @@ p {
   list-style: none;
 }
 
-.prose-section-body ol > li {
+.prose-section-body ol>li {
   padding-left: 0.5rem;
   position: relative;
   counter-increment: ol-counter;
 }
 
-.prose-section-body ol > li::before {
+.prose-section-body ol>li::before {
   content: counter(ol-counter) ".";
   position: absolute;
   left: -1.1rem;
@@ -1451,12 +1452,12 @@ p {
   font-size: 0.82rem;
 }
 
-.prose-section-body li + li {
+.prose-section-body li+li {
   margin-top: 0.3rem;
 }
 
-.prose-section-body li > ul,
-.prose-section-body li > ol {
+.prose-section-body li>ul,
+.prose-section-body li>ol {
   margin-top: 0.3rem;
   margin-left: 0.75rem;
 }
@@ -1796,7 +1797,7 @@ p {
   overflow-x: auto;
 }
 
-.markdown > * + * {
+.markdown>*+* {
   margin-top: 0.8rem;
 }
 
@@ -1926,6 +1927,7 @@ p {
     grid-template-columns: 1fr;
   }
 }
+
 /* ========================================================================== */
 /* Code Viewer — Monaco IDE wrapper                                           */
 /* ========================================================================== */
@@ -1948,6 +1950,7 @@ p {
   width: 100vw;
   height: 100vh;
 }
+
 .code-viewer:fullscreen {
   border-radius: 0;
   background: #1e1e1e;
@@ -1956,6 +1959,7 @@ p {
   display: flex;
   flex-direction: column;
 }
+
 .code-viewer:fullscreen .code-viewer-editor-wrap {
   flex: 1;
 }
@@ -2079,12 +2083,9 @@ p {
   background: transparent !important;
   border: none !important;
   padding: 0.2rem 0 !important;
-  margin: 1.25rem 0 !important; /* Generous margin above and below as requested */
+  margin: 1.25rem 0 !important;
+  /* Generous margin above and below as requested */
   white-space: pre-wrap !important;
   overflow-wrap: break-word !important;
   border-radius: 0 !important;
 }
-
-
-
-

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { CircularProgressTracker } from "@/components/circular-progress-tracker";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -168,6 +169,7 @@ export function SiteShell({
       ) : null}
 
       <main>{children}</main>
+      <CircularProgressTracker />
     </div>
   );
 }

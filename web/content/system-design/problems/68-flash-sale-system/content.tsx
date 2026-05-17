@@ -125,7 +125,7 @@ const ftTableRows = [
   { concern: "Double purchase", solution: "Idempotency key + user_limit in Lua script" },
   { concern: "1M page loads", solution: "CDN pre-rendered static pages; zero origin load until Buy click" },
   { concern: "Bot sniping", solution: "Multi-layer: CAPTCHA, device fingerprint, rate limit, account age" },
-  { concern: "Queue fairness", solution: "Sorted set with timestamp score â€” strict FIFO ordering" },
+  { concern: "Queue fairness", solution: "Sorted set with timestamp score — strict FIFO ordering" },
 ];
 
 const queueVsNoQueue = `No Queue:
@@ -188,7 +188,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Scheduled sales</strong>: Admin schedules flash sale with start/end time, SKUs, quantities, discounted prices</li>
@@ -205,12 +205,12 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Extreme Throughput</strong>: Handle 1M+ concurrent users at T=0</li>
           <li><strong>Low Latency</strong>: Purchase decision in &lt; 100 ms</li>
-          <li><strong>Strong Consistency</strong>: No overselling â€” if 1,000 units, exactly 1,000 orders max</li>
+          <li><strong>Strong Consistency</strong>: No overselling — if 1,000 units, exactly 1,000 orders max</li>
           <li><strong>Availability</strong>: Graceful degradation under extreme load</li>
           <li><strong>Fairness</strong>: FIFO ordering guaranteed</li>
           <li><strong>Idempotent</strong>: Double-click must not create two orders</li>
@@ -220,7 +220,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -231,7 +231,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -239,18 +239,18 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>The Critical Purchase Path â€” Redis Lua Script</h3>
+            <h3>The Critical Purchase Path — Redis Lua Script</h3>
             <p>The entire purchase decision must be atomic and &lt; 1 ms:</p>
             <CodeBlock language="lua" code={luaScript} />
             <p><strong>Why Lua script and not separate commands?</strong> Entire script executes atomically in Redis. Separate DECR + check has a race window. 500K attempts/sec handled by single Redis node (single-threaded serialization).</p>
           </section>
 
           <section>
-            <h3>Virtual Queue â€” Handling 1M Concurrent Users</h3>
+            <h3>Virtual Queue — Handling 1M Concurrent Users</h3>
             <p>Problem: 1M users hit Buy at T=0. Even if Redis can handle it, API servers and load balancers collapse under 500K concurrent TCP connections.</p>
             <p>Solution: Virtual Queue (controlled admission)</p>
             <CodeBlock language="text" code={virtualQueue} />
@@ -287,15 +287,15 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Flash Sale State</h3>
+            <h3>Redis — Flash Sale State</h3>
             <CodeBlock language="text" code={redisKeys} />
           </section>
           <section>
-            <h3>PostgreSQL â€” Durable Records</h3>
+            <h3>PostgreSQL — Durable Records</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
         </div>
@@ -304,7 +304,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -313,7 +313,7 @@ export const content: ProblemContent = {
           />
           <section>
             <h3>Specific: Redis Data Loss Mid-Sale</h3>
-            <p>If primary crashes, replica may miss last 1-2 sec of DECRs â€” up to 10-20 items oversold.</p>
+            <p>If primary crashes, replica may miss last 1-2 sec of DECRs — up to 10-20 items oversold.</p>
             <p>Mitigations:</p>
             <ol>
               <li><strong>WAIT command</strong>: <code>WAIT 1 0</code> after Lua script ensures at least 1 replica ACKs before responding (+1ms latency)</li>
@@ -327,11 +327,11 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Pre-Rendered Static Pages â€” Surviving the Traffic Spike</h3>
+            <h3>Pre-Rendered Static Pages — Surviving the Traffic Spike</h3>
             <p>CDN serves static sale page to 1M users with zero origin load. JS countdown is client-side. At T=0 JS reveals Buy button. Only purchase API calls hit origin (gated by virtual queue to ~10K/sec). Without this: 1M simultaneous requests = origin crash.</p>
           </section>
 

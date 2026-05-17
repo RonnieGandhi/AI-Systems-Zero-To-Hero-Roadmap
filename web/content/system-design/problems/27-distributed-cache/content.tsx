@@ -14,12 +14,12 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements (FR)",
-      icon: "âœ§",
+      icon: "✦",
       content: (
         <ul>
-          <li><code>PUT(key, value, TTL)</code> â€” Store a key-value pair with optional time-to-live</li>
-          <li><code>GET(key)</code> â†’ value â€” Retrieve value by key; return null if not found or expired</li>
-          <li><code>DELETE(key)</code> â€” Remove a key-value pair</li>
+          <li><code>PUT(key, value, TTL)</code> — Store a key-value pair with optional time-to-live</li>
+          <li><code>GET(key)</code> → value — Retrieve value by key; return null if not found or expired</li>
+          <li><code>DELETE(key)</code> — Remove a key-value pair</li>
           <li>Support <strong>eviction policies</strong>: LRU, LFU, FIFO, Random</li>
           <li>Support <strong>data structures</strong> beyond strings: hashes, lists, sets, sorted sets (Redis-like)</li>
           <li>Support <strong>TTL/expiry</strong> on keys</li>
@@ -31,13 +31,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements (NFRs)",
-      icon: "â¬–",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 1 ms p99 for read/write operations</li>
           <li><strong>High Throughput</strong>: 1M+ operations/sec per node</li>
           <li><strong>High Availability</strong>: Cache should survive node failures without total loss</li>
-          <li><strong>Scalability</strong>: Horizontally scalable â€” add nodes to increase capacity</li>
+          <li><strong>Scalability</strong>: Horizontally scalable — add nodes to increase capacity</li>
           <li><strong>Consistency</strong>: Eventual consistency across replicas (cache is inherently best-effort)</li>
           <li><strong>Memory Efficient</strong>: Maximize useful data per GB of RAM</li>
           <li><strong>Partition Tolerant</strong>: Continue operating during network partitions</li>
@@ -47,7 +47,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -58,7 +58,7 @@ export const content: ProblemContent = {
             { metric: "Entry overhead (metadata)", value: "100 bytes per entry" },
             { metric: "Entries per node (64 GB RAM)", value: "~50M entries" },
             { metric: "Nodes needed", value: "10 TB / 64 GB = ~160 nodes (without replication)" },
-            { metric: "With replication (2Ã—)", value: "~320 nodes" },
+            { metric: "With replication (2x)", value: "~320 nodes" },
             { metric: "Operations / sec (total)", value: "100M" },
             { metric: "Operations / sec / node", value: "~600K" },
           ]}
@@ -68,7 +68,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -76,51 +76,51 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡‹",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
             <h3>L1: In-Process Cache (Caffeine / Guava)</h3>
             <ul>
-              <li>Local cache within each application server&apos;s JVM â€” no network hop, &lt; 0.1ms latency</li>
-              <li><strong>Size</strong>: ~100 MB per server (limited by JVM heap â€” don&apos;t starve the application)</li>
-              <li><strong>TTL</strong>: Short (30 seconds) to limit staleness â€” L1 has no cache invalidation from Redis</li>
-              <li><strong>Eviction</strong>: Window TinyLFU (Caffeine) â€” near-optimal hit rates, better than LRU for skewed workloads</li>
-              <li><strong>Use case</strong>: Hottest keys only â€” configuration data, user session, frequently accessed product data</li>
-              <li><strong>Trade-off</strong>: Each app server has its own L1 â†’ after an update, different servers may return different values for up to 30 seconds (TTL). Acceptable for most read-heavy workloads; NOT suitable for data requiring strong consistency</li>
+              <li>Local cache within each application server's JVM — no network hop, &lt; 0.1ms latency</li>
+              <li><strong>Size</strong>: ~100 MB per server (limited by JVM heap — don't starve the application)</li>
+              <li><strong>TTL</strong>: Short (30 seconds) to limit staleness — L1 has no cache invalidation from Redis</li>
+              <li><strong>Eviction</strong>: Window TinyLFU (Caffeine) — near-optimal hit rates, better than LRU for skewed workloads</li>
+              <li><strong>Use case</strong>: Hottest keys only — configuration data, user session, frequently accessed product data</li>
+              <li><strong>Trade-off</strong>: Each app server has its own L1 → after an update, different servers may return different values for up to 30 seconds (TTL). Acceptable for most read-heavy workloads; NOT suitable for data requiring strong consistency</li>
             </ul>
             <CodeBlock language="text" code={`Request flow:
-  1. Check L1 (in-process) â†’ hit? Return immediately (< 0.1ms)
-  2. L1 miss â†’ Check L2 (Redis) â†’ hit? Return + populate L1 (< 1ms)
-  3. L2 miss â†’ Read from Primary DB â†’ populate L2 + L1 (5-50ms)`} />
+  1. Check L1 (in-process) → hit? Return immediately (< 0.1ms)
+  2. L1 miss → Check L2 (Redis) → hit? Return + populate L1 (< 1ms)
+  3. L2 miss → Read from Primary DB → populate L2 + L1 (5-50ms)`} />
           </section>
 
           <section>
             <h3>Cache Client Library</h3>
-            <p>Embedded in each application server â€” handles routing, connections, and resilience:</p>
+            <p>Embedded in each application server — handles routing, connections, and resilience:</p>
             <ul>
-              <li><strong>Hash slot routing</strong>: Compute <code>CRC16(key) % 16384</code> â†’ look up slot-to-node mapping â†’ send directly to the responsible master node. No proxy overhead.</li>
-              <li><strong>Slot map cache</strong>: Client stores the full slotâ†’node mapping locally. Refreshed on MOVED redirects or periodically (every 60 seconds).</li>
+              <li><strong>Hash slot routing</strong>: Compute <code>CRC16(key) % 16384</code> → look up slot-to-node mapping → send directly to the responsible master node. No proxy overhead.</li>
+              <li><strong>Slot map cache</strong>: Client stores the full slot→node mapping locally. Refreshed on MOVED redirects or periodically (every 60 seconds).</li>
               <li><strong>Connection pooling</strong>: Persistent TCP connections to each cache node (pool of 10-20 connections per node). Avoids TCP handshake overhead per request.</li>
-              <li><strong>Pipelining</strong>: Batch multiple commands into a single network round-trip (e.g., fetch 50 keys in one pipeline call â†’ 50Ã— less latency than sequential GETs)</li>
+              <li><strong>Pipelining</strong>: Batch multiple commands into a single network round-trip (e.g., fetch 50 keys in one pipeline call → 50x less latency than sequential GETs)</li>
               <li><strong>Compression</strong>: For values &gt; 1 KB, compress with LZ4 before storing (reduces memory usage and network bandwidth). Transparent to the caller.</li>
-              <li><strong>Circuit breaker</strong>: Per-node circuit breaker â€” if a node fails 5 consecutive health checks, stop sending requests to it for 30 seconds (fallback to DB or return stale L1 data). Prevents cascading failures when a cache node is slow/down.</li>
-              <li><strong>Retry with timeout</strong>: 2ms timeout per request + 1 retry on failure. Don&apos;t let a slow cache node block the application thread (cache miss to DB is better than hanging).</li>
+              <li><strong>Circuit breaker</strong>: Per-node circuit breaker — if a node fails 5 consecutive health checks, stop sending requests to it for 30 seconds (fallback to DB or return stale L1 data). Prevents cascading failures when a cache node is slow/down.</li>
+              <li><strong>Retry with timeout</strong>: 2ms timeout per request + 1 retry on failure. Don't let a slow cache node block the application thread (cache miss to DB is better than hanging).</li>
             </ul>
           </section>
 
           <section>
-            <h3>Consistent Hashing â€” Data Distribution</h3>
+            <h3>Consistent Hashing — Data Distribution</h3>
             <p><strong>Why not simple modulo hashing?</strong></p>
             <ul>
-              <li><code>node = hash(key) % N</code> â†’ when N changes (node added/removed), almost ALL keys are remapped â†’ massive cache miss storm</li>
+              <li><code>node = hash(key) % N</code> → when N changes (node added/removed), almost ALL keys are remapped → massive cache miss storm</li>
             </ul>
             <p><strong>Consistent Hashing</strong>:</p>
             <ul>
               <li>Hash ring: Both keys and nodes are hashed to positions on a circular ring (0 to 2^32-1)</li>
               <li>Key assigned to the first node found clockwise from its hash position</li>
               <li><strong>Adding a node</strong>: Only keys between the new node and its predecessor are remapped (~1/N of keys)</li>
-              <li><strong>Removing a node</strong>: Only that node&apos;s keys move to the next node clockwise</li>
+              <li><strong>Removing a node</strong>: Only that node's keys move to the next node clockwise</li>
             </ul>
             <p><strong>Virtual Nodes</strong>:</p>
             <ul>
@@ -132,11 +132,11 @@ export const content: ProblemContent = {
   vnode_A1: 1000    vnode_B1: 2500    vnode_A2: 5000
   vnode_C1: 6000    vnode_B2: 7500    vnode_C2: 9000
   
-Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
+  Key "user:123" hashes to 3000 → assigned to vnode_A2 (position 5000)`} />
           </section>
 
           <section>
-            <h3>In-Memory Data Structure â€” Hash Map</h3>
+            <h3>In-Memory Data Structure — Hash Map</h3>
             <p><strong>Core storage</strong>: Hash table (like Java HashMap or C++ unordered_map)</p>
             <ul>
               <li><strong>Hash function</strong>: MurmurHash3 or xxHash (fast, low collision)</li>
@@ -152,10 +152,10 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
           </section>
 
           <section>
-            <h3>Eviction Policies â€” Deep Dive</h3>
-            <p><strong>LRU (Least Recently Used)</strong> â­:</p>
+            <h3>Eviction Policies — Deep Dive</h3>
+            <p><strong>LRU (Least Recently Used)</strong> (⭐):</p>
             <ul>
-              <li>Evict the entry that hasn&apos;t been accessed for the longest time</li>
+              <li>Evict the entry that hasn't been accessed for the longest time</li>
               <li>Implementation: Hash map + Doubly linked list
                 <ul>
                   <li>On GET: Move entry to head of list (most recently used)</li>
@@ -166,8 +166,8 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
             </ul>
             <p><strong>Approximated LRU (Redis approach)</strong>:</p>
             <ul>
-              <li>True LRU requires maintaining a linked list â†’ memory overhead</li>
-              <li>Redis samples 5 random keys â†’ evicts the one with the oldest access time</li>
+              <li>True LRU requires maintaining a linked list → memory overhead</li>
+              <li>Redis samples 5 random keys → evicts the one with the oldest access time</li>
               <li>Nearly as effective as true LRU with less memory overhead</li>
             </ul>
             <p><strong>LFU (Least Frequently Used)</strong>:</p>
@@ -180,7 +180,7 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
             <p><strong>TTL-Based Eviction</strong>:</p>
             <ul>
               <li><strong>Lazy expiration</strong>: Check TTL on access; if expired, delete and return miss</li>
-              <li><strong>Active expiration</strong>: Background thread periodically samples keys â†’ deletes expired ones</li>
+              <li><strong>Active expiration</strong>: Background thread periodically samples keys → deletes expired ones</li>
               <li>Redis uses both: lazy + periodic sampling (10 times/sec, sample 20 keys)</li>
             </ul>
           </section>
@@ -191,11 +191,11 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
             <ul>
               <li>Each master node has 1+ replica nodes</li>
               <li>Replication is <strong>asynchronous</strong> (eventual consistency)</li>
-              <li>Writes go to master â†’ asynchronously replicated to replicas</li>
-              <li>If master fails â†’ replica promoted to master (automatic failover)</li>
+              <li>Writes go to master → asynchronously replicated to replicas</li>
+              <li>If master fails → replica promoted to master (automatic failover)</li>
             </ul>
-            <p><strong>Write flow</strong>: Client â†’ Master â†’ ACK to client â†’ async replicate to replicas<br/>
-            <strong>Read flow</strong>: Reads from master (default) or replicas (for read scaling, with READONLY command)</p>
+            <p><strong>Write flow</strong>: Client → Master → ACK to client → async replicate to replicas<br />
+              <strong>Read flow</strong>: Reads from master (default) or replicas (for read scaling, with READONLY command)</p>
             <p><strong>Trade-off</strong>: Async replication means a write ACKed by master might be lost if master crashes before replicating. Acceptable for cache (data can be re-fetched from source of truth).</p>
           </section>
 
@@ -205,8 +205,8 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
               <li><strong>Hash slots</strong>: 16,384 hash slots distributed across masters</li>
               <li><code>slot = CRC16(key) % 16384</code></li>
               <li>Each master owns a range of slots (e.g., Master A: 0-5460, Master B: 5461-10922, Master C: 10923-16383)</li>
-              <li>Client library knows the slotâ†’master mapping â†’ sends directly to correct master</li>
-              <li><strong>MOVED redirect</strong>: If client sends to wrong node, node responds with <code>MOVED</code> â†’ client updates its mapping</li>
+              <li>Client library knows the slot→master mapping → sends directly to correct master</li>
+              <li><strong>MOVED redirect</strong>: If client sends to wrong node, node responds with <code>MOVED</code> → client updates its mapping</li>
             </ul>
           </section>
         </div>
@@ -220,36 +220,36 @@ Key "user:123" hashes to 3000 â†’ assigned to vnode_A2 (position 5000)`} />
         <div className="stack-md">
           <section>
             <h3>Core Operations</h3>
-            <CodeBlock language="text" code={`GET(key) â†’ value | null
-PUT(key, value, ttl_seconds) â†’ OK
-DELETE(key) â†’ OK | NOT_FOUND
+            <CodeBlock language="text" code={`GET(key) → value | null
+PUT(key, value, ttl_seconds) → OK
+DELETE(key) → OK | NOT_FOUND
 
 // Atomic operations
-INCR(key) â†’ new_value
-DECR(key) â†’ new_value
-CAS(key, expected_value, new_value) â†’ OK | CONFLICT`} />
+INCR(key) → new_value
+DECR(key) → new_value
+CAS(key, expected_value, new_value) → OK | CONFLICT`} />
           </section>
           <section>
             <h3>Data Structure Operations (Redis-like)</h3>
             <CodeBlock language="text" code={`// Hash
 HSET(key, field, value)
-HGET(key, field) â†’ value
-HGETALL(key) â†’ {'{'}field: value, ...{'}'}
+HGET(key, field) → value
+HGETALL(key) → {field: value, ...}
 
 // List
 LPUSH(key, value)
-RPOP(key) â†’ value
-LRANGE(key, start, stop) â†’ [values]
+RPOP(key) → value
+LRANGE(key, start, stop) → [values]
 
 // Set
 SADD(key, member)
-SMEMBERS(key) â†’ [members]
-SISMEMBER(key, member) â†’ bool
+SMEMBERS(key) → [members]
+SISMEMBER(key, member) → bool
 
 // Sorted Set
 ZADD(key, score, member)
-ZRANGE(key, start, stop) â†’ [members]
-ZRANGEBYSCORE(key, min, max) â†’ [members]`} />
+ZRANGE(key, start, stop) → [members]
+ZRANGEBYSCORE(key, min, max) → [members]`} />
           </section>
         </div>
       ),
@@ -257,7 +257,7 @@ ZRANGEBYSCORE(key, min, max) â†’ [members]`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -278,8 +278,8 @@ ZRANGEBYSCORE(key, min, max) â†’ [members]`} />
           <section>
             <h3>Slab Allocator (Memcached)</h3>
             <CodeBlock language="text" code={`Slab Classes:
-  Class 1:  64-byte chunks   â†’ for values â‰¤ 64 bytes
-  Class 2:  128-byte chunks  â†’ for values â‰¤ 128 bytes
+  Class 1:  64-byte chunks   → for values ≤ 64 bytes
+  Class 2:  128-byte chunks  → for values ≤ 128 bytes
   Class 3:  256-byte chunks
   Class 4:  512-byte chunks
   Class 5:  1 KB chunks
@@ -301,14 +301,14 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={[
               { concern: "Node failure", solution: "Replica promoted to master; client library redirected" },
-              { concern: "Data loss on failure", solution: "Acceptable â€” cache is a secondary store. Data can be re-populated from primary DB" },
+              { concern: "Data loss on failure", solution: "Acceptable — cache is a secondary store. Data can be re-populated from primary DB" },
               { concern: "Cache stampede", solution: "Singleflight pattern: one thread fetches from DB; others wait" },
               { concern: "Hot key", solution: "Local in-process cache (L1) in front of distributed cache (L2)" },
               { concern: "Network partition", solution: "Nodes on both sides continue serving. Inconsistency resolved when partition heals" },
@@ -323,8 +323,8 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
               { strategy: "TTL-based", how: "Key auto-expires after N seconds", when: "Most common; simple" },
               { strategy: "Write-through", how: "Update cache on every DB write", when: "Strong consistency needed" },
               { strategy: "Write-behind", how: "Update cache first, async write to DB", when: "Write-heavy, tolerance for stale DB" },
-              { strategy: "Cache-aside â­", how: "App reads from cache; on miss, reads from DB and populates cache", when: "Default strategy" },
-              { strategy: "Pub/Sub invalidation", how: "DB change â†’ publish event â†’ all cache nodes invalidate the key", when: "Multi-node, near-real-time consistency" },
+              { strategy: "Cache-aside (⭐)", how: "App reads from cache; on miss, reads from DB and populates cache", when: "Default strategy" },
+              { strategy: "Pub/Sub invalidation", how: "DB change → publish event → all cache nodes invalidate the key", when: "Multi-node, near-real-time consistency" },
             ]}
           />
         </div>
@@ -333,7 +333,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -350,7 +350,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
             <ul>
               <li><strong>Hit ratio</strong> (target &gt; 90%): <code>hits / (hits + misses)</code></li>
               <li><strong>Memory usage</strong>: Per node, per slab class</li>
-              <li><strong>Eviction rate</strong>: High eviction rate â†’ need more memory or better TTLs</li>
+              <li><strong>Eviction rate</strong>: High eviction rate → need more memory or better TTLs</li>
               <li><strong>Latency percentiles</strong>: p50, p95, p99 per operation type</li>
               <li><strong>Connection count</strong>: Per client, per node</li>
               <li><strong>Replication lag</strong>: Delay between master write and replica receiving it</li>
@@ -375,10 +375,10 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
 
           <section>
             <h3>Multi-Level Caching</h3>
-            <CodeBlock language="text" code={`L1: In-process cache (Caffeine/Guava)    â†’ ~1 ms, 100 MB
-L2: Distributed cache (Redis)             â†’ ~1-5 ms, 100 GB
-L3: CDN cache                             â†’ ~10-50 ms
-L4: Database                              â†’ ~10-100 ms`} />
+            <CodeBlock language="text" code={`L1: In-process cache (Caffeine/Guava)    → ~1 ms, 100 MB
+L2: Distributed cache (Redis)             → ~1-5 ms, 100 GB
+L3: CDN cache                             → ~10-50 ms
+L4: Database                              → ~10-100 ms`} />
           </section>
 
           <section>
@@ -386,9 +386,9 @@ L4: Database                              â†’ ~10-100 ms`} />
             <ContentTable
               headers={["Problem", "Description", "Solution"]}
               rows={[
-                { problem: "Penetration", desc: "Query for key that will NEVER exist â†’ always hits DB", sol: "Bloom filter; cache null result with short TTL" },
-                { problem: "Breakdown", desc: "Hot key expires â†’ thousands of requests simultaneously hit DB", sol: "Mutex lock (singleflight); never expire hot keys" },
-                { problem: "Avalanche", desc: "Many keys expire at the same time â†’ massive DB load", sol: "Jittered TTL (random Â±10%); staggered cache warming" },
+                { problem: "Penetration", desc: "Query for key that will NEVER exist → always hits DB", sol: "Bloom filter; cache null result with short TTL" },
+                { problem: "Breakdown", desc: "Hot key expires → thousands of requests simultaneously hit DB", sol: "Mutex lock (singleflight); never expire hot keys" },
+                { problem: "Avalanche", desc: "Many keys expire at the same time → massive DB load", sol: "Jittered TTL (random ±10%); staggered cache warming" },
               ]}
             />
           </section>
@@ -398,47 +398,47 @@ L4: Database                              â†’ ~10-100 ms`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡„",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
             <h3>Write-Through vs Write-Behind vs Cache-Aside: The Critical Pattern Choice</h3>
-            <CodeBlock language="text" code={`Cache-Aside (Lazy Loading) â­ (Most Common):
-  Read:  App checks cache â†’ miss â†’ read DB â†’ write to cache â†’ return
-  Write: App writes to DB â†’ invalidate cache (or do nothing)
+            <CodeBlock language="text" code={`Cache-Aside (Lazy Loading) ⭐ (Most Common):
+  Read:  App checks cache → miss → read DB → write to cache → return
+  Write: App writes to DB → invalidate cache (or do nothing)
   
-  âœ“ Simple to implement
-  âœ“ Only requested data is cached (no unnecessary data in cache)
-  âœ“ Cache failure doesn't prevent reads (just slower â€” goes to DB)
-  âœ— First request is always a cache miss (cold start)
-  âœ— Data can become stale if DB is updated without invalidating cache
+  ✓ Simple to implement
+  ✓ Only requested data is cached (no unnecessary data in cache)
+  ✓ Cache failure doesn't prevent reads (just slower — goes to DB)
+  ✗ First request is always a cache miss (cold start)
+  ✗ Data can become stale if DB is updated without invalidating cache
   Best for: General purpose caching (most applications)
 
 Write-Through:
-  Write: App writes to cache â†’ cache synchronously writes to DB â†’ return
+  Write: App writes to cache → cache synchronously writes to DB → return
   Read:  Always from cache (guaranteed fresh)
   
-  âœ“ Cache always has the latest data
-  âœ“ Reads are always fast
-  âœ— Every write has double latency (cache + DB)
-  âœ— Newly written data may never be read â†’ wasted cache space
+  ✓ Cache always has the latest data
+  ✓ Reads are always fast
+  ✗ Every write has double latency (cache + DB)
+  ✗ Newly written data may never be read → wasted cache space
   Best for: Read-heavy workloads where consistency is critical
 
 Write-Behind (Write-Back):
-  Write: App writes to cache â†’ return immediately â†’ cache async writes to DB
+  Write: App writes to cache → return immediately → cache async writes to DB
   
-  âœ“ Lowest write latency (just cache write)
-  âœ“ Can batch DB writes (1000 cache writes â†’ 1 bulk DB insert)
-  âœ— DATA LOSS risk: if cache crashes before async write â†’ data lost forever
-  âœ— Complex failure handling
+  ✓ Lowest write latency (just cache write)
+  ✓ Can batch DB writes (1000 cache writes → 1 bulk DB insert)
+  ✗ DATA LOSS risk: if cache crashes before async write → data lost forever
+  ✗ Complex failure handling
   Best for: Write-heavy workloads where some data loss is acceptable (metrics, counters)
 
 Read-Through:
-  Read:  App reads from cache â†’ cache auto-fetches from DB on miss â†’ returns
+  Read:  App reads from cache → cache auto-fetches from DB on miss → returns
   (Like cache-aside but cache handles the DB fetch, not the application)
   
-  âœ“ Application code is simpler
-  âœ— Cache must know how to talk to DB (coupling)`} />
+  ✓ Application code is simpler
+  ✗ Cache must know how to talk to DB (coupling)`} />
           </section>
 
           <section>
@@ -468,54 +468,54 @@ Why:
 When multi-threading helps (Memcached advantage):
   - Very large values (> 1 KB): CPU time for serialization/copying becomes significant
   - Very high connection count (> 100K): I/O thread pool handles more connections
-  - Simple GET/SET only: No complex data structures â†’ locking is simpler`} />
+  - Simple GET/SET only: No complex data structures → locking is simpler`} />
           </section>
 
           <section>
-            <h3>Consistent Hashing: Why It&apos;s Non-Negotiable</h3>
+            <h3>Consistent Hashing: Why It's Non-Negotiable</h3>
             <CodeBlock language="text" code={`Without consistent hashing (simple modulo):
   node = hash(key) % N
   
-  N = 3 servers: key "user:123" â†’ hash=7 â†’ 7 % 3 = 1 â†’ Server 1
+  N = 3 servers: key "user:123" → hash=7 → 7 % 3 = 1 → Server 1
   
   Add a 4th server (N = 4):
-  key "user:123" â†’ hash=7 â†’ 7 % 4 = 3 â†’ Server 3 (MOVED!)
+  key "user:123" → hash=7 → 7 % 4 = 3 → Server 3 (MOVED!)
   
-  Result: ~75% of all keys are remapped â†’ MASSIVE cache miss storm
-  All keys hit the database simultaneously â†’ database crashes
+  Result: ~75% of all keys are remapped → MASSIVE cache miss storm
+  All keys hit the database simultaneously → database crashes
   
 With consistent hashing:
   Adding Server 4 only moves ~1/N = 25% of keys
-  The other 75% stay on their current servers â†’ no cache miss
+  The other 75% stay on their current servers → no cache miss
   
   Cost of getting this wrong:
-    1M keys Ã— 75% remapped Ã— $0.001 per DB query = $750 in DB load
+    1M keys x 75% remapped x $0.001 per DB query = $750 in DB load
     ... and that's for a small system. At 1B keys, it's catastrophic.`} />
           </section>
 
           <section>
-            <h3>Eviction Policy: LRU vs LFU â€” When Each Wins</h3>
+            <h3>Eviction Policy: LRU vs LFU — When Each Wins</h3>
             <CodeBlock language="text" code={`LRU (Least Recently Used):
   Evict the key that hasn't been accessed for the longest time
   Assumption: "Recently accessed keys will be accessed again soon"
   
-  âœ“ Works well for temporal locality (web sessions, recent pages)
-  âœ— One-time scan pollutes cache: scanning 1M keys once pushes out hot data
-  âœ— Doesn't consider frequency (a key accessed 1000Ã—/day but not in last second 
+  ✓ Works well for temporal locality (web sessions, recent pages)
+  ✗ One-time scan pollutes cache: scanning 1M keys once pushes out hot data
+  ✗ Doesn't consider frequency (a key accessed 1000x/day but not in last second 
      gets evicted over a key accessed once 0.5 seconds ago)
 
 LFU (Least Frequently Used):
   Evict the key with the lowest access count
   Assumption: "Frequently accessed keys are more important"
   
-  âœ“ Better for skewed workloads (80/20 rule: 20% of keys get 80% of requests)
-  âœ“ One-time scans don't pollute cache
-  âœ— "Frequency aging" problem: a key popular last month but not now stays forever
-  âœ— New keys start with low frequency â†’ evicted immediately before proving value
+  ✓ Better for skewed workloads (80/20 rule: 20% of keys get 80% of requests)
+  ✓ One-time scans don't pollute cache
+  ✗ "Frequency aging" problem: a key popular last month but not now stays forever
+  ✗ New keys start with low frequency → evicted immediately before proving value
   
   Redis's LFU solution:
-    - Logarithmic counter (8-bit) â†’ reduces by 50% every 10 minutes
-    - New keys start with count = 5 (not 0) â†’ get a fair chance
+    - Logarithmic counter (8-bit) → reduces by 50% every 10 minutes
+    - New keys start with count = 5 (not 0) → get a fair chance
     - This handles both the aging and cold-start problems
 
 Recommendation:
@@ -526,50 +526,50 @@ Recommendation:
 
           <section>
             <h3>Cache Warming: Cold Start Problem</h3>
-            <CodeBlock language="text" code={`Scenario: Deploy new cache cluster â†’ all empty â†’ 100% miss rate â†’ 
-          all traffic hits DB â†’ DB overwhelmed â†’ cascading failure
+            <CodeBlock language="text" code={`Scenario: Deploy new cache cluster → all empty → 100% miss rate → 
+          all traffic hits DB → DB overwhelmed → cascading failure
 
 Solution 1: Lazy warming (do nothing)
   Let misses populate the cache organically
-  âœ— 5-30 minutes of high DB load during warmup
-  âœ— Latency spike visible to users
+  ✗ 5-30 minutes of high DB load during warmup
+  ✗ Latency spike visible to users
   
-Solution 2: Pre-warming â­
+Solution 2: Pre-warming ⭐
   Before routing traffic to new cache:
   1. Query access logs: identify top 10K most-accessed keys
-  2. Fetch those keys from DB â†’ populate cache
+  2. Fetch those keys from DB → populate cache
   3. Route traffic to the new cache (70%+ hit rate from minute 1)
   
 Solution 3: Cache replication
   Instead of cold start, replicate from existing cache cluster
-  Redis: SLAVEOF â†’ full sync â†’ promote to master
-  âœ“ Zero cold start
-  âœ— Requires existing cache to be available
+  Redis: SLAVEOF → full sync → promote to master
+  ✓ Zero cold start
+  ✗ Requires existing cache to be available
 
 Solution 4: Gradual traffic shift
-  Route 10% traffic to new cache â†’ warm up â†’ increase to 25% â†’ 50% â†’ 100%
-  âœ“ Controlled load on DB
-  âœ— Slower rollout`} />
+  Route 10% traffic to new cache → warm up → increase to 25% → 50% → 100%
+  ✓ Controlled load on DB
+  ✗ Slower rollout`} />
           </section>
 
           <section>
-            <h3>The Thundering Herd / Cache Stampede â€” Deep Dive</h3>
+            <h3>The Thundering Herd / Cache Stampede — Deep Dive</h3>
             <CodeBlock language="text" code={`Timeline:
   T=0:     Hot key "product:123" cached (TTL = 60s)
-  T=0-59:  1000 requests/sec â†’ all served from cache âœ“
+  T=0-59:  1000 requests/sec → all served from cache ✓
   T=60:    Key expires
-  T=60.001: 1000 requests arrive simultaneously â†’ ALL miss cache â†’ ALL hit DB
+  T=60.001: 1000 requests arrive simultaneously → ALL miss cache → ALL hit DB
   T=60.050: DB overwhelmed, response time spikes to 5 seconds
-  T=60.100: DB connection pool exhausted â†’ errors for all users
-  T=65:    One response comes back â†’ cache populated â†’ cache works again
+  T=60.100: DB connection pool exhausted → errors for all users
+  T=65:    One response comes back → cache populated → cache works again
   
   The damage: 5 seconds of downtime from ONE key expiring.
 
 Solutions:
 
-1. Singleflight / Request Coalescing â­
-   First request: acquires a mutex lock on the key â†’ fetches from DB â†’ populates cache
-   Remaining 999 requests: wait for the lock â†’ get the cached result
+1. Singleflight / Request Coalescing ⭐
+   First request: acquires a mutex lock on the key → fetches from DB → populates cache
+   Remaining 999 requests: wait for the lock → get the cached result
    Only 1 DB query instead of 1000.
    
    Implementation (Go singleflight pattern):
@@ -585,15 +585,15 @@ Solutions:
 2. Stale-While-Revalidate
    Cache returns STALE data immediately while fetching fresh data in background
    User gets fast (slightly stale) response; cache refreshes asynchronously
-   
+
 3. Jittered TTL
-   Instead of TTL = 60s for all keys, use TTL = 60 Â± random(0, 10)s
-   Keys expire at different times â†’ no synchronized stampede
-   
+   Instead of TTL = 60s for all keys, use TTL = 60 ± random(0, 10)s
+   Keys expire at different times → no synchronized stampede
+
 4. Never Expire + Background Refresh
    Set no TTL. Background worker refreshes popular keys every 30 seconds.
-   âœ— Stale data for up to 30 seconds
-   âœ“ Zero cache misses ever`} />
+   ✗ Stale data for up to 30 seconds
+   ✓ Zero cache misses ever`} />
           </section>
         </div>
       ),

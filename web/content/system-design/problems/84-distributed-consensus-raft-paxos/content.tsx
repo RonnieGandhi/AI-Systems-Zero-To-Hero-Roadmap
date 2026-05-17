@@ -5,13 +5,13 @@ import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Cluster size", value: "3 (dev), 5 (prod), 7 (highly critical)" },
-  { metric: "Writes / sec", value: "10Kâ€“100K" },
+  { metric: "Writes / sec", value: "10K–100K" },
   { metric: "Read / sec", value: "100K+ (with read-only followers)" },
-  { metric: "Log entry size", value: "~100â€“500 bytes" },
+  { metric: "Log entry size", value: "~100–500 bytes" },
   { metric: "Log growth", value: "100K entries/sec Ã— 200 bytes = 20 MB/sec" },
   { metric: "Snapshot interval", value: "Every 10K entries or 100 MB" },
-  { metric: "Leader election time", value: "150â€“300ms (Raft election timeout)" },
-  { metric: "Heartbeat interval", value: "50â€“100ms" },
+  { metric: "Leader election time", value: "150–300ms (Raft election timeout)" },
+  { metric: "Heartbeat interval", value: "50–100ms" },
 ];
 
 const comparisonRows = [
@@ -31,7 +31,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Implement a replicated state machine across N nodes (typically 3, 5, or 7)</li>
@@ -47,22 +47,22 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Safety</strong>: Never return incorrect results, even during partitions (no split-brain)</li>
           <li><strong>Liveness</strong>: System makes progress as long as majority of nodes are alive (N/2 + 1)</li>
-          <li><strong>Latency</strong>: Write committed in 1 round-trip (leader â†’ majority followers)</li>
+          <li><strong>Latency</strong>: Write committed in 1 round-trip (leader → majority followers)</li>
           <li><strong>Durability</strong>: Committed entries never lost (persisted to stable storage before ACK)</li>
           <li><strong>Availability</strong>: Tolerate (N-1)/2 node failures (e.g., 2 of 5)</li>
-          <li><strong>Deterministic</strong>: Same log â†’ same state machine state on all nodes</li>
+          <li><strong>Deterministic</strong>: Same log → same state machine state on all nodes</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -88,8 +88,8 @@ Leader failure:
   4. Includes: candidate's term, last log index, last log term
   5. Other nodes vote YES if: candidate's term >= voter's term, voter hasn't voted,
      candidate's log is at least as up-to-date
-  6. If candidate gets majority â†’ becomes LEADER
-  7. If another leader discovered (higher term) â†’ revert to FOLLOWER`} />
+  6. If candidate gets majority → becomes LEADER
+  7. If another leader discovered (higher term) → revert to FOLLOWER`} />
           </section>
 
           <section>
@@ -98,8 +98,8 @@ Leader failure:
 2. Leader appends entry to local log: {term, index, command}
 3. Leader sends AppendEntries RPC to all followers
 4. Follower checks log consistency at prev_log_index + prev_log_term
-5. If mismatch â†’ follower rejects; leader backtracks until logs match
-6. When majority reply success â†’ leader commits entry, applies to state machine
+5. If mismatch → follower rejects; leader backtracks until logs match
+6. When majority reply success → leader commits entry, applies to state machine
 7. Commit index propagated to followers in next heartbeat`} />
           </section>
         </div>
@@ -133,12 +133,12 @@ message LogEntry {
 
           <section>
             <h3>Client API</h3>
-            <CodeBlock language="text" code={`PUT    /api/kv/{key}           â†’ Write key-value (linearizable)
-GET    /api/kv/{key}           â†’ Read key-value (linearizable or stale)
-DELETE /api/kv/{key}           â†’ Delete key
-GET    /api/cluster/status     â†’ Cluster health, leader info
-POST   /api/cluster/add_node   â†’ Add node (membership change)
-POST   /api/cluster/remove_node â†’ Remove node`} />
+            <CodeBlock language="text" code={`PUT    /api/kv/{key}           → Write key-value (linearizable)
+GET    /api/kv/{key}           → Read key-value (linearizable or stale)
+DELETE /api/kv/{key}           → Delete key
+GET    /api/cluster/status     → Cluster health, leader info
+POST   /api/cluster/add_node   → Add node (membership change)
+POST   /api/cluster/remove_node → Remove node`} />
           </section>
         </div>
       ),
@@ -146,16 +146,16 @@ POST   /api/cluster/remove_node â†’ Remove node`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>WAL (Write-Ahead Log) â€” On-Disk Format</h3>
+            <h3>WAL (Write-Ahead Log) — On-Disk Format</h3>
             <CodeBlock language="text" code={`File: wal-segment-00042.log
 Each entry (binary, protobuf-encoded):
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚ Length(4B)â”‚ CRC32(4B)â”‚ Term(8B) â”‚ Index(8B)    â”‚ Data(var)â”‚
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+┌──────────┬──────────┬──────────┬──────────────┬──────────┐
+│ Length(4B)│ CRC32(4B)│ Term(8B) │ Index(8B)    │ Data(var)│
+└──────────┴──────────┴──────────┴──────────────┴──────────┘
 
 - CRC32 for corruption detection
 - fsync after every append (safety) or batch fsync (performance)
@@ -181,7 +181,7 @@ Each entry (binary, protobuf-encoded):
     {
       type: "fault-tolerance",
       title: "Fault Tolerance & Deep Dives",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -208,7 +208,7 @@ KEY GUARANTEE: At most ONE leader at any time
           <section>
             <h3>Read Scalability</h3>
             <CodeBlock language="text" code={`1. Follower Reads (stale, simplest): Read from any follower
-2. Read Index (linearizable, no disk I/O): Leader records commit index â†’ confirms leadership
+2. Read Index (linearizable, no disk I/O): Leader records commit index → confirms leadership
 3. Lease-Based Reads (linearizable, lowest latency): Leader uses time-limited lease
 4. Follower Reads with Read Index: Follower asks leader for commit index, waits to catch up`} />
           </section>
@@ -222,7 +222,7 @@ KEY GUARANTEE: At most ONE leader at any time
     - Now only new config rules apply
 
 Single-server changes (used in practice by etcd, CockroachDB):
-  Only add or remove ONE node at a time (3â†’4â†’5 or 5â†’4â†’3)`} />
+  Only add or remove ONE node at a time (3→4→5 or 5→4→3)`} />
           </section>
         </div>
       ),
@@ -230,7 +230,7 @@ Single-server changes (used in practice by etcd, CockroachDB):
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -246,7 +246,7 @@ Single-server changes (used in practice by etcd, CockroachDB):
             <h3>Where Raft/Paxos Is Used</h3>
             <ul>
               <li>etcd (Kubernetes config store): <strong>Raft</strong></li>
-              <li>ZooKeeper (Kafka, HBase): <strong>ZAB â‰ˆ Paxos</strong></li>
+              <li>ZooKeeper (Kafka, HBase): <strong>ZAB ≈ Paxos</strong></li>
               <li>CockroachDB, TiKV: <strong>Multi-Raft</strong></li>
               <li>Google Spanner: <strong>Multi-Paxos</strong></li>
               <li>Kafka (KRaft mode): <strong>Raft</strong></li>
@@ -257,10 +257,10 @@ Single-server changes (used in practice by etcd, CockroachDB):
 
           <section>
             <h3>Multi-Raft</h3>
-            <CodeBlock language="text" code={`Single Raft group: all data on 3-5 nodes â†’ limited by single node's disk/CPU
+            <CodeBlock language="text" code={`Single Raft group: all data on 3-5 nodes → limited by single node's disk/CPU
 
 Multi-Raft (CockroachDB, TiKV):
-  - Data split into ranges/regions (e.g., key range [a-f] â†’ one Raft group)
+  - Data split into ranges/regions (e.g., key range [a-f] → one Raft group)
   - Each range has its own Raft group (3-5 replicas)
   - Hundreds of Raft groups per node
   
@@ -273,7 +273,7 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -288,18 +288,18 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
             <h3>Leader Election Trade-offs</h3>
             <CodeBlock language="text" code={`Election timeout tuning:
   Too short (e.g., 50ms):
-    âœ“ Fast re-election â†’ high availability
-    âœ— Network hiccup causes false elections
+    ✓ Fast re-election → high availability
+    ✗ Network hiccup causes false elections
   
   Too long (e.g., 5 seconds):
-    âœ“ Stable leadership, no false elections
-    âœ— Leader fails â†’ 5s unavailability for writes
+    ✓ Stable leadership, no false elections
+    ✗ Leader fails → 5s unavailability for writes
 
   Typical sweet spot: 150-300ms election timeout, 50-100ms heartbeat
 
 The "unavailability window" on leader failure:
   Worst case: ~500ms total write unavailability
-  Accepted trade-off vs. allowing multiple leaders â†’ data corruption`} />
+  Accepted trade-off vs. allowing multiple leaders → data corruption`} />
           </section>
 
           <section>
@@ -328,8 +328,8 @@ Sequential consistency: Ops appear in a sequence consistent with program order.
 Eventual consistency: All nodes converge eventually. No timing guarantees.
 
 For Raft: Linearizable reads via leader.
-  Optimization: Lease-based reads (time-limited lease â†’ local reads without consensus).
-  Risk: Clock skew â†’ stale reads. Use monotonic clocks + conservative lease timing.`} />
+  Optimization: Lease-based reads (time-limited lease → local reads without consensus).
+  Risk: Clock skew → stale reads. Use monotonic clocks + conservative lease timing.`} />
           </section>
         </div>
       ),

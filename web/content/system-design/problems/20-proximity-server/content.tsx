@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Search QPS", value: "100K" },
   { metric: "Business updates / day", value: "1M (low frequency)" },
   { metric: "Nearby Friends: Active users streaming location", value: "10M" },
-  { metric: "Location updates / sec", value: "2.5M (10M users Ã— 1 per 4s)" },
+  { metric: "Location updates / sec", value: "2.5M (10M users × 1 per 4s)" },
 ];
 
 export const content: ProblemContent = {
@@ -24,7 +24,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Search nearby places</strong>: Given user's location and radius, return nearby businesses/places</li>
@@ -40,7 +40,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Nearby search results in &lt; 100 ms</li>
@@ -55,7 +55,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -66,7 +66,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "▲",
       content: (
         <>
           <p><em>The proximity server uses a QuadTree in-memory index for fast geospatial search, backed by MySQL for persistent storage, Redis for caching, and Kafka CDC for incremental index updates.</em></p>
@@ -77,7 +77,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -85,7 +85,7 @@ export const content: ProblemContent = {
             <h4>Approach 1: GeoHash</h4>
             <p>Divide the world into 2 halves alternately (longitude, latitude), encode as Base32. Nearby locations share a common GeoHash prefix. Search: compute user's GeoHash at precision 5 (4.9 km cells), find businesses in cell + 8 neighboring cells, filter by actual distance. Pros: simple, works with B-tree indexes. Cons: edge cases at cell boundaries, uneven cell sizes near poles.</p>
             <h4>Approach 2: QuadTree â­ (recommended for in-memory)</h4>
-            <p>Start with entire world as root, recursively divide into 4 quadrants until each node has â‰¤ K businesses (e.g., 100). Query: traverse from root to matching leaf in O(log N) â€” typically 4-6 levels. If not enough results, expand to parent's sibling leaves. Building: O(N log N). Search: O(log N + M). Memory: 200M businesses Ã— 32 bytes = ~6.4 GB (fits in a single server). Rebuild nightly.</p>
+            <p>Start with entire world as root, recursively divide into 4 quadrants until each node has ≤ K businesses (e.g., 100). Query: traverse from root to matching leaf in O(log N) — typically 4-6 levels. If not enough results, expand to parent's sibling leaves. Building: O(N log N). Search: O(log N + M). Memory: 200M businesses × 32 bytes = ~6.4 GB (fits in a single server). Rebuild nightly.</p>
             <h4>Approach 3: Google S2 Geometry</h4>
             <p>Uses Hilbert curve space-filling curve to map 2D to 1D. Each cell has a 64-bit Cell ID. More uniform cell sizes than GeoHash. Used by Google Maps, Foursquare.</p>
           </section>
@@ -103,8 +103,8 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Kafka CDC â€” Incremental QuadTree Updates</h3>
-            <p>Full QuadTree rebuild from MySQL runs nightly (~5 minutes). During the day, Debezium CDC on MySQL captures row-level changes â†’ publishes to Kafka topic <code>business-changes</code>. QuadTree server consumes: insert (add to leaf, split if exceeds K=100), update location (remove from old leaf, insert into new), update metadata (in-place), delete (remove from leaf). Lag: business changes reflected within ~2 seconds.</p>
+            <h3>Kafka CDC — Incremental QuadTree Updates</h3>
+            <p>Full QuadTree rebuild from MySQL runs nightly (~5 minutes). During the day, Debezium CDC on MySQL captures row-level changes → publishes to Kafka topic <code>business-changes</code>. QuadTree server consumes: insert (add to leaf, split if exceeds K=100), update location (remove from old leaf, insert into new), update metadata (in-place), delete (remove from leaf). Lag: business changes reflected within ~2 seconds.</p>
           </section>
         </div>
       ),
@@ -138,10 +138,10 @@ Response: 200 OK
           </section>
           <section>
             <h3>Nearby Friends (WebSocket)</h3>
-            <CodeBlock language="json" code={`// Client â†’ Server
+            <CodeBlock language="json" code={`// Client → Server
 { "type": "location_update", "lat": 37.7749, "lng": -122.4194 }
 
-// Server â†’ Client
+// Server → Client
 { "type": "nearby_friends", "friends": [
   {"user_id": "...", "name": "Alice", "distance_meters": 120, "last_updated": "10s ago"}
 ]}`} />
@@ -152,11 +152,11 @@ Response: 200 OK
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL â€” Business Listings</h3>
+            <h3>MySQL — Business Listings</h3>
             <CodeBlock language="sql" code={`CREATE TABLE businesses (
     business_id     BIGINT PRIMARY KEY,
     name            VARCHAR(256),
@@ -193,9 +193,9 @@ class Business {
 }`} />
           </section>
           <section>
-            <h3>Redis â€” Business Cache & Nearby Friends</h3>
+            <h3>Redis — Business Cache & Nearby Friends</h3>
             <CodeBlock language="text" code={`# Business details cache
-biz:{business_id} â†’ Hash { name, category, lat, lng, rating, ... } TTL: 3600
+biz:{business_id} → Hash { name, category, lat, lng, rating, ... } TTL: 3600
 
 # Redis GeoIndex
 GEOADD businesses:restaurant {lng} {lat} {business_id}
@@ -211,7 +211,7 @@ GEODIST user_locations {user_id} {friend_id} m`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -228,12 +228,12 @@ GEODIST user_locations {user_id} {friend_id} m`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Scaling the QuadTree</h3>
-            <p>200M businesses Ã— 32 bytes â‰ˆ 6.4 GB â†’ fits on a single server. For redundancy: replicate to multiple servers. For extremely large datasets: shard by region (US, Europe, Asia).</p>
+            <p>200M businesses × 32 bytes ≈ 6.4 GB → fits on a single server. For redundancy: replicate to multiple servers. For extremely large datasets: shard by region (US, Europe, Asia).</p>
           </section>
           <section>
             <h3>Density-Based Search Radius</h3>
@@ -249,7 +249,7 @@ GEODIST user_locations {user_id} {friend_id} m`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -263,18 +263,18 @@ GEODIST user_locations {user_id} {friend_id} m`} />
                 { approach: "Google S2", scale: "Unlimited", pros: "Most accurate, hierarchical, Hilbert curve", cons: "Application-level library, no built-in DB", best: "Complex geo queries" },
               ]}
             />
-            <p><strong>Rule of thumb</strong>: Static data (businesses, POIs) â†’ QuadTree or GeoHash. Moving data (users, vehicles, drivers) â†’ Redis GeoSet.</p>
+            <p><strong>Rule of thumb</strong>: Static data (businesses, POIs) → QuadTree or GeoHash. Moving data (users, vehicles, drivers) → Redis GeoSet.</p>
           </section>
 
           <section>
             <h3>Grid Search vs Pure Radius Trade-off</h3>
             <p><strong>Cell-based</strong> (GeoHash/QuadTree): Fast single index lookup, but returns rectangular area (must post-filter with Haversine distance). <strong>Sorted distance</strong> (brute force): Only works if candidates are well-bounded (&lt; 100K). <strong>Best practice</strong>: Cell query for candidate set (~1K businesses), then exact Haversine distance filter, sort by distance, paginate.</p>
-            <p>For short distances (&lt; 50 km): flat-earth approximation works with 0.1% accuracy: <code>d = sqrt((Î”lat)Â² + (Î”lng Ã— cos(lat))Â²) Ã— 111 km/degree</code> â€” much faster than Haversine.</p>
+            <p>For short distances (&lt; 50 km): flat-earth approximation works with 0.1% accuracy: <code>d = sqrt((Δlat)² + (Δlng × cos(lat))²) × 111 km/degree</code> — much faster than Haversine.</p>
           </section>
 
           <section>
             <h3>Nearby Friends: Location Privacy</h3>
-            <p>Privacy concern: sharing exact GPS exposes home/work. Solution: precision-reduced location sharing. Level 1 (exact): share full GPS â€” reveals exact building (avoid). Level 2 â­ (fuzzy): truncate to 3 decimal places (~100m radius) â€” "Alice is about 500m away." Level 3 (GeoHash cell): 4.9 km cells â€” "in the area." Backend stores precise location in Redis (TTL: 5 min), but API returns only distance in meters, never raw coordinates.</p>
+            <p>Privacy concern: sharing exact GPS exposes home/work. Solution: precision-reduced location sharing. Level 1 (exact): share full GPS — reveals exact building (avoid). Level 2 â­ (fuzzy): truncate to 3 decimal places (~100m radius) — "Alice is about 500m away." Level 3 (GeoHash cell): 4.9 km cells — "in the area." Backend stores precise location in Redis (TTL: 5 min), but API returns only distance in meters, never raw coordinates.</p>
           </section>
         </div>
       ),

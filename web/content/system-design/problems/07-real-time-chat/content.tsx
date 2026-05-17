@@ -116,13 +116,13 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>1:1 messaging</strong>: Send and receive text messages between two users in real-time</li>
           <li><strong>Group messaging</strong>: Support group chats with up to 256 members (WhatsApp) or thousands (Slack channels)</li>
           <li><strong>Online/Offline presence</strong>: Show whether a user is online, offline, or last seen</li>
-          <li><strong>Read receipts</strong>: Show sent ?, delivered ??, and read (blue ??) status</li>
+          <li><strong>Read receipts</strong>: Show sent ✓, delivered ??, and read (blue ??) status</li>
           <li><strong>Media sharing</strong>: Send images, videos, documents, voice messages</li>
           <li><strong>Message history</strong>: Persist messages and allow history retrieval with pagination</li>
           <li><strong>Push notifications</strong>: Notify offline users of new messages</li>
@@ -133,7 +133,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: Message delivered in &lt; 100 ms between online users</li>
@@ -149,7 +149,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -160,7 +160,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -168,7 +168,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -210,7 +210,7 @@ export const content: ProblemContent = {
               <li><strong>Solution 1 — Redis Pub/Sub</strong>:
                 <ul>
                   <li>Each chat server subscribes to a Redis channel named after its server_id</li>
-                  <li>To route a message: look up recipient's server_id in Session Service ? publish to that server's channel</li>
+                  <li>To route a message: look up recipient's server_id in Session Service → publish to that server's channel</li>
                   <li><strong>Pros</strong>: Simple, low latency</li>
                   <li><strong>Cons</strong>: Redis Pub/Sub is fire-and-forget (no persistence). If the subscriber is slow, messages can be lost</li>
                 </ul>
@@ -266,13 +266,13 @@ export const content: ProblemContent = {
                 <ul>
                   <li>When user connects ? set <code>presence:{'\u007b'}user_id{'\u007d'}</code> = "online" in Redis (with TTL 60s)</li>
                   <li>Heartbeat every 30s resets the TTL</li>
-                  <li>If no heartbeat ? key expires ? user is "offline"</li>
+                  <li>If no heartbeat → key expires → user is "offline"</li>
                   <li>Last seen = <code>last_active</code> timestamp from session entry</li>
                 </ul>
               </li>
               <li><strong>Fan-out</strong>: When user's presence changes, notify their contacts who are online
                 <ul>
-                  <li>For users with many contacts, this is expensive ? batch and throttle presence updates</li>
+                  <li>For users with many contacts, this is expensive → batch and throttle presence updates</li>
                   <li>Only show presence for active conversations (Slack approach)</li>
                 </ul>
               </li>
@@ -287,7 +287,7 @@ export const content: ProblemContent = {
                 <ol>
                   <li>Sender sends message to group</li>
                   <li>Group Service fetches member list</li>
-                  <li>For each member: look up session ? route message to their chat server</li>
+                  <li>For each member: look up session → route message to their chat server</li>
                   <li>Store one copy of the message in DB (not N copies)</li>
                 </ol>
               </li>
@@ -314,7 +314,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Push Notification Service</h3>
             <ul>
-              <li><strong>When triggered</strong>: Chat Server detects recipient is OFFLINE (no session in Redis) ? publishes to Kafka topic <code>push-notifications</code></li>
+              <li><strong>When triggered</strong>: Chat Server detects recipient is OFFLINE (no session in Redis) → publishes to Kafka topic <code>push-notifications</code></li>
               <li><strong>Consumer</strong> picks up the event and sends via:
                 <ul>
                   <li><strong>APNs</strong> (Apple Push Notification Service) for iOS</li>
@@ -338,10 +338,10 @@ export const content: ProblemContent = {
                   <li>Alice fetches Bob's pre-key bundle from Key Service</li>
                   <li>Alice performs X3DH to derive a shared secret</li>
                   <li>Alice encrypts the first message with this shared secret</li>
-                  <li>Bob receives the message + Alice's ephemeral public key ? derives the same shared secret</li>
+                  <li>Bob receives the message + Alice's ephemeral public key → derives the same shared secret</li>
                 </ol>
               </li>
-              <li><strong>Pre-key rotation</strong>: One-time pre-keys are consumed on use. Client periodically uploads new batches (100 pre-keys at a time). If exhausted ? fall back to signed pre-key (less forward secrecy)</li>
+              <li><strong>Pre-key rotation</strong>: One-time pre-keys are consumed on use. Client periodically uploads new batches (100 pre-keys at a time). If exhausted → fall back to signed pre-key (less forward secrecy)</li>
               <li><strong>Double Ratchet</strong>: After initial key exchange, each message derives a new key — so compromise of one key doesn't expose other messages</li>
             </ul>
           </section>
@@ -392,7 +392,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -436,7 +436,7 @@ Topic: push-notifications`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -445,7 +445,7 @@ Topic: push-notifications`} />
             rows={[
               { technique: "Message persistence before ack", application: "Message written to Cassandra before server sends 'sent' ack to sender" },
               { technique: "Client-side retry", application: "Client retries sending if no ack received within timeout" },
-              { technique: "Idempotent writes", application: "message_id generated by client ? duplicate sends are idempotent" },
+              { technique: "Idempotent writes", application: "message_id generated by client → duplicate sends are idempotent" },
               { technique: "Multi-DC replication", application: "Cassandra + Redis replicated across data centers" },
             ]}
           />
@@ -484,7 +484,7 @@ Topic: push-notifications`} />
               <li>Message is persisted in Cassandra</li>
               <li><code>unread_count</code> incremented in <code>user_conversations</code></li>
               <li>Push notification sent via APNs/FCM</li>
-              <li>When User B comes online ? sync: fetch all messages with <code>message_id &gt; last_seen_message_id</code></li>
+              <li>When User B comes online → sync: fetch all messages with <code>message_id &gt; last_seen_message_id</code></li>
             </ul>
           </section>
 
@@ -499,7 +499,7 @@ Topic: push-notifications`} />
           <section>
             <h4>5. Presence Thundering Herd</h4>
             <ul>
-              <li>User with 10,000 contacts comes online ? must notify all 10K contacts</li>
+              <li>User with 10,000 contacts comes online → must notify all 10K contacts</li>
               <li><strong>Solution</strong>:
                 <ul>
                   <li>Only notify contacts who have an active conversation open with this user</li>
@@ -523,7 +523,7 @@ Topic: push-notifications`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -585,7 +585,7 @@ Topic: push-notifications`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -619,15 +619,15 @@ Topic: push-notifications`} />
 Cassandra ?:
   - Partition key = conversation_id ? all messages for a conversation on same node
   - Clustering key = message_id (time-sorted) ? efficient range reads
-  - LSM-tree storage ? optimized for high write throughput (50K msgs/sec easily)
-  - TTL support ? auto-expire messages after retention period
-  - Linear horizontal scaling ? add nodes as message volume grows
-  - Multi-DC replication built-in ? low latency reads globally
+  - LSM-tree storage → optimized for high write throughput (50K msgs/sec easily)
+  - TTL support → auto-expire messages after retention period
+  - Linear horizontal scaling → add nodes as message volume grows
+  - Multi-DC replication built-in → low latency reads globally
 
 MySQL/PostgreSQL ?:
-  - Single-writer primary ? write bottleneck at scale
+  - Single-writer primary → write bottleneck at scale
   - Sharding required (by conversation_id) — Cassandra gives this natively
-  - No built-in TTL ? need cron jobs for data cleanup
+  - No built-in TTL → need cron jobs for data cleanup
 
 MongoDB:
   - Could work (document model, sharding, TTL indexes)
@@ -640,27 +640,27 @@ MongoDB:
           <section>
             <h3>E2EE: Why Signal Protocol (Not PGP/TLS)?</h3>
             <CodeBlock language="text" code={`Option 1: TLS only (transport encryption)
-  ? Simple — HTTPS encrypts in transit
-  ? Server sees plaintext ? compromised server exposes all messages
-  ? Government subpoena ? server can hand over messages
+  ✓ Simple — HTTPS encrypts in transit
+  ✗ Server sees plaintext → compromised server exposes all messages
+  ✗ Government subpoena → server can hand over messages
 
 Option 2: PGP (Pretty Good Privacy)
-  ? End-to-end encrypted
-  ? No forward secrecy (one key compromise exposes ALL past messages)
-  ? Manual key management (user must manage public/private keys)
-  ? No key ratcheting ? same key for all messages in a session
+  ✓ End-to-end encrypted
+  ✗ No forward secrecy (one key compromise exposes ALL past messages)
+  ✗ Manual key management (user must manage public/private keys)
+  ? No key ratcheting → same key for all messages in a session
 
-Option 3: Signal Protocol ? (Double Ratchet)
-  ? End-to-end encrypted
-  ? Forward secrecy (new ephemeral key per message ? past messages safe)
+Option 3: Signal Protocol ⭐ (Double Ratchet)
+  ✓ End-to-end encrypted
+  ✓ Forward secrecy (new ephemeral key per message → past messages safe)
   ? Post-compromise security (future messages safe after recovery)
   ? Transparent key exchange (Diffie-Hellman, no manual key sharing)
-  ? Complex implementation
-  ? Server cannot index/search message content (search must be client-side)
+  ✗ Complex implementation
+  ✗ Server cannot index/search message content (search must be client-side)
 
 Why Signal Protocol wins:
   - Forward secrecy is critical: leaked key only compromises ONE message, not all history
-  - Double Ratchet derives a new key per message ? each message has a unique encryption key
+  - Double Ratchet derives a new key per message → each message has a unique encryption key
   - Used by: WhatsApp, Signal, Facebook Messenger (secret conversations), Skype`} />
           </section>
 
@@ -670,9 +670,9 @@ Why Signal Protocol wins:
   Due to network delays, "How are you?" might arrive at the server BEFORE "Hello"
 
 Solutions:
-  1. Client-generated timestamp ? but clocks are not synchronized across devices
+  1. Client-generated timestamp → but clocks are not synchronized across devices
 
-  2. Snowflake ID ? (recommended):
+  2. Snowflake ID ⭐ (recommended):
      - Server assigns a monotonically increasing ID on receipt
      - Within a single server: guaranteed ordered
      - Across servers: approximately ordered (Snowflake embeds timestamp)
@@ -685,7 +685,7 @@ Solutions:
 
   4. Client sequence number:
      - Each client maintains a per-conversation sequence counter
-     - Server detects gaps: "Got seq 5, missing seq 4" ? requests retransmission
+     - Server detects gaps: "Got seq 5, missing seq 4" → requests retransmission
      - Useful for offline-first sync`} />
           </section>
 
@@ -694,25 +694,25 @@ Solutions:
             <CodeBlock language="text" code={`Problem: 500M WebSocket connections. Each connection is stateful (tied to one server).
 
 Solution 1: Sticky Load Balancing
-  - L4 LB hashes client IP ? always routes to same WS server
-  - ? Simple
-  - ? Uneven distribution; server failure drops all its clients
+  - L4 LB hashes client IP → always routes to same WS server
+  - ✓ Simple
+  - ✗ Uneven distribution; server failure drops all its clients
 
-Solution 2: Connection Registry (Redis) ?
+Solution 2: Connection Registry (Redis) ⭐
   - Redis stores: user_id ? {ws_server_id, device_id}
   - When message needs to be delivered:
     1. Lookup recipient's WS server from Redis
     2. Send message to that server via internal RPC
     3. Server pushes to client over existing WebSocket
-  - ? Decoupled: any server can route to any other
-  - ? Server failure: client reconnects to any server, Redis updated
-  - ? Extra hop (Redis lookup + internal RPC)
+  - ✓ Decoupled: any server can route to any other
+  - ✓ Server failure: client reconnects to any server, Redis updated
+  - ✗ Extra hop (Redis lookup + internal RPC)
 
 Solution 3: Pub/Sub Fan-Out
   - Each WS server subscribes to user-specific Redis Pub/Sub channels
-  - Message for user X ? PUBLISH to channel "user:X" ? reaches the right server
-  - ? Simpler than direct RPC routing
-  - ? Redis Pub/Sub doesn't persist ? if server is down, message lost
+  - Message for user X → PUBLISH to channel "user:X" → reaches the right server
+  - ✓ Simpler than direct RPC routing
+  - ? Redis Pub/Sub doesn't persist → if server is down, message lost
 
 Production approach:
   Redis for connection registry + internal gRPC for message delivery +
@@ -724,7 +724,7 @@ Production approach:
             <CodeBlock language="text" code={`Small Groups (< 256 members, WhatsApp-style):
   - Store members list in a Redis SET
   - Message delivery: iterate members, send to each connected user
-  - Fan-out is small (< 256) ? done synchronously
+  - Fan-out is small (< 256) → done synchronously
   - Every member gets every message (no threading)
 
 Large Channels (1000+ members, Slack/Discord-style):

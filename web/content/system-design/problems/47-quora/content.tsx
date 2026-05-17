@@ -18,15 +18,15 @@ const askQuestionApi = `POST /api/v1/questions
 { "title": "What is the best database for analytics?", 
   "details": "I'm comparing ClickHouse, BigQuery, and Redshift...",
   "topics": ["databases", "analytics", "data-engineering"] }
-â†’ 201 Created { "question_id": "q-uuid", "url": "/q/what-is-the-best-database-for-analytics" }`;
+→ 201 Created { "question_id": "q-uuid", "url": "/q/what-is-the-best-database-for-analytics" }`;
 
 const postAnswerApi = `POST /api/v1/questions/{question_id}/answers
 { "body": "I'd recommend ClickHouse for self-hosted and BigQuery for managed..." }
-â†’ 201 Created { "answer_id": "a-uuid" }`;
+→ 201 Created { "answer_id": "a-uuid" }`;
 
 const voteApi = `POST /api/v1/votes
 { "target_type": "answer", "target_id": "a-uuid", "vote": "up" }
-â†’ 200 OK { "upvotes": 153, "downvotes": 4 }`;
+→ 200 OK { "upvotes": 153, "downvotes": 4 }`;
 
 const pgQuora = `CREATE TABLE questions (
     question_id     BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -67,9 +67,9 @@ CREATE TABLE votes (
     PRIMARY KEY (user_id, target_type, target_id)
 );`;
 
-const redisQuora = `vote_count:{type}:{id}    â†’ Hash {up: 153, down: 4}
-answer_order:{question_id} â†’ Sorted Set (score = wilson_score, member = answer_id)
-feed:{user_id}            â†’ List of content_ids (TTL: 5 min)`;
+const redisQuora = `vote_count:{type}:{id}    → Hash {up: 153, down: 4}
+answer_order:{question_id} → Sorted Set (score = wilson_score, member = answer_id)
+feed:{user_id}            → List of content_ids (TTL: 5 min)`;
 
 const ftRows = [
   { concern: "Vote manipulation", solution: "Rate limit + only count votes from accounts > 7 days old" },
@@ -87,7 +87,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Ask questions</strong>: Users post questions (with topics/tags)</li>
@@ -106,11 +106,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Feed and search in &lt; 500 ms</li>
-          <li><strong>SEO Friendly</strong>: Questions/answers are the core value â€” must be crawlable and indexable</li>
+          <li><strong>SEO Friendly</strong>: Questions/answers are the core value — must be crawlable and indexable</li>
           <li><strong>Scalability</strong>: 300M+ MAU, 500M+ questions</li>
           <li><strong>Quality Ranking</strong>: Best answers surfaced at top (not just newest)</li>
           <li><strong>Availability</strong>: 99.99%</li>
@@ -121,45 +121,45 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
-      title: "Answer Ranking â€” Wilson Score",
-      icon: "â‡Œ",
+      title: "Answer Ranking — Wilson Score",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Simple upvote - downvote:
-  Answer A: 100 up, 2 down â†’ score = 98
-  Answer B: 5 up, 0 down â†’ score = 5
+  Answer A: 100 up, 2 down → score = 98
+  Answer B: 5 up, 0 down → score = 5
   A ranks higher. Seems correct.
 
 But what about:
-  Answer C: 1 up, 0 down â†’ score = 1
-  Answer D: 500 up, 400 down â†’ score = 100
+  Answer C: 1 up, 0 down → score = 1
+  Answer D: 500 up, 400 down → score = 100
   D ranks higher, but it's controversial (44% downvote rate!)
-  C has 100% approval but only 1 vote â†’ low confidence
+  C has 100% approval but only 1 vote → low confidence
 
-Wilson Score Interval â­ (Reddit's approach):
+Wilson Score Interval ⭐ (Reddit's approach):
   Considers BOTH the ratio of upvotes AND the sample size.
-  Low confidence (few votes) â†’ lower bound of score is low â†’ ranks lower
-  High confidence (many votes, high upvote ratio) â†’ ranks higher
+  Low confidence (few votes) → lower bound of score is low → ranks lower
+  High confidence (many votes, high upvote ratio) → ranks higher
   
   Formula (lower bound of 95% confidence interval):
-  score = (p + zÂ²/2n - zâˆš(p(1-p)/n + zÂ²/4nÂ²)) / (1 + zÂ²/n)
+  score = (p + zÂ²/2n - z√(p(1-p)/n + zÂ²/4nÂ²)) / (1 + zÂ²/n)
   where p = upvotes/total, n = total votes, z = 1.96 (95% CI)`} />
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Feed Generation â€” Hybrid Push/Pull",
-      icon: "â‡Œ",
+      title: "Feed Generation — Hybrid Push/Pull",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Sources for a user's feed:
   1. New answers to questions they follow
@@ -168,21 +168,21 @@ Wilson Score Interval â­ (Reddit's approach):
   4. Trending/recommended content
   
 For normal users (pull):
-  On feed load â†’ query for recent activity from followed entities
+  On feed load → query for recent activity from followed entities
   Merge, rank, return top 50
   Cache in Redis: feed:{user_id} (TTL: 5 min)
 
 For prolific authors (fan-out):
   When a popular author writes an answer:
-  â†’ Don't fan out to 10M followers (too expensive)
-  â†’ Instead: add to trending/recommended pool
-  â†’ Followers discover it via periodic feed refresh`} />
+  → Don't fan out to 10M followers (too expensive)
+  → Instead: add to trending/recommended pool
+  → Followers discover it via periodic feed refresh`} />
       ),
     },
     {
       type: "component-deep-dive",
       title: "Question Deduplication",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`User types: "What is the best programming language for beginners?"
 Similar existing questions:
@@ -192,11 +192,11 @@ Similar existing questions:
 Detection pipeline:
   1. On question submit: compute sentence embedding (BERT/sentence-transformers)
   2. ANN search against index of existing question embeddings (Faiss/Milvus)
-  3. If top match has similarity > 0.85 â†’ suggest: "Similar question already exists"
+  3. If top match has similarity > 0.85 → suggest: "Similar question already exists"
   4. User can: merge into existing question OR confirm theirs is distinct
   
-If merged: new question redirects to existing â†’ concentrates answers
-  â†’ Better than 50 identical questions with 1 answer each
+If merged: new question redirects to existing → concentrates answers
+  → Better than 50 identical questions with 1 answer each
 
 Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
   Search time: ~10ms for top-5 similar questions`} />
@@ -220,10 +220,10 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>MySQL (Vitess) â€” Core Data</h4>
+          <h4>MySQL (Vitess) — Core Data</h4>
           <CodeBlock code={pgQuora} />
           <h4>Redis</h4>
           <CodeBlock code={redisQuora} />
@@ -233,15 +233,15 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <>
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
           <h4>Vote Count vs Wilson Score Drift</h4>
           <CodeBlock code={`Multiple users vote simultaneously:
   T=0: upvotes=100, downvotes=4
-  Thread A: reads (100,4) â†’ votes up â†’ writes upvotes=101
-  Thread B: reads (100,4) â†’ votes up â†’ writes upvotes=101 (LOST UPDATE!)
+  Thread A: reads (100,4) → votes up → writes upvotes=101
+  Thread B: reads (100,4) → votes up → writes upvotes=101 (LOST UPDATE!)
 
 Solution: Atomic increment
   UPDATE answers SET upvotes = upvotes + 1 WHERE answer_id = ?;
@@ -253,36 +253,36 @@ Solution: Atomic increment
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>SEO: Server-Side Rendering vs Client-Side</h4>
           <CodeBlock code={`CSR (Single Page App):
-  Google crawler loads page â†’ sees empty div â†’ JavaScript runs â†’ content appears
-  âœ— Google may not execute JS properly â†’ pages not indexed â†’ zero SEO traffic
+  Google crawler loads page → sees empty div → JavaScript runs → content appears
+  ✗ Google may not execute JS properly → pages not indexed → zero SEO traffic
   
-SSR â­ (Quora's approach):
+SSR ⭐ (Quora's approach):
   Server renders full HTML with question/answer content
-  Crawler sees complete content â†’ indexes properly â†’ SEO traffic
+  Crawler sees complete content → indexes properly → SEO traffic
   
-  Implementation: Next.js / Nuxt.js â†’ render on server â†’ send HTML
-  Cache: Full HTML cached at CDN edge (CloudFront) â†’ TTL 5 min
+  Implementation: Next.js / Nuxt.js → render on server → send HTML
+  Cache: Full HTML cached at CDN edge (CloudFront) → TTL 5 min
   Dynamic content (vote counts): client-side hydration after page load
   
-  Result: Quora gets 50%+ of traffic from Google â†’ SSR is non-negotiable`} />
+  Result: Quora gets 50%+ of traffic from Google → SSR is non-negotiable`} />
           <h4>MySQL vs MongoDB for Q&A Data</h4>
-          <CodeBlock code={`MySQL â­ (Quora's actual choice):
-  âœ“ Relational: question â†’ answers â†’ votes (natural joins)
-  âœ“ Strong consistency for vote counts
-  âœ“ FULLTEXT index for basic search
-  âœ“ Vitess for horizontal sharding
-  âœ— Schema changes require migrations
+          <CodeBlock code={`MySQL ⭐ (Quora's actual choice):
+  ✓ Relational: question → answers → votes (natural joins)
+  ✓ Strong consistency for vote counts
+  ✓ FULLTEXT index for basic search
+  ✓ Vitess for horizontal sharding
+  ✗ Schema changes require migrations
 
 MongoDB:
-  âœ“ Flexible schema (answers can have varying metadata)
-  âœ“ Embed answers inside question document (one read)
-  âœ— Embedded answers grow unbounded (16 MB document limit!)
-  âœ— No joins â†’ vote aggregation is application-level`} />
+  ✓ Flexible schema (answers can have varying metadata)
+  ✓ Embed answers inside question document (one read)
+  ✗ Embedded answers grow unbounded (16 MB document limit!)
+  ✗ No joins → vote aggregation is application-level`} />
           <h4>Search Ranking</h4>
           <CodeBlock code={`User searches: "best database for analytics"
 

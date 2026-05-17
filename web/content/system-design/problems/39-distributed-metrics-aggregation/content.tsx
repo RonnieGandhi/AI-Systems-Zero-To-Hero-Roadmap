@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
@@ -29,12 +29,12 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Ingest metrics</strong>: Receive time-series metrics from thousands of hosts</li>
           <li><strong>Aggregate</strong>: Sum, avg, p50/p95/p99, min, max across dimensions</li>
-          <li><strong>Downsample</strong>: Auto-downsample old data (1s â†’ 1m â†’ 1h â†’ 1d)</li>
+          <li><strong>Downsample</strong>: Auto-downsample old data (1s → 1m → 1h → 1d)</li>
           <li><strong>Query</strong>: "Average CPU across region=us-east for last 6 hours at 1-minute granularity"</li>
           <li><strong>Alerting integration</strong>: Feed metrics to alerting rules</li>
           <li><strong>Dashboarding</strong>: Low-latency queries for Grafana-style dashboards</li>
@@ -44,14 +44,14 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Throughput</strong>: 10M+ data points/sec ingested</li>
           <li><strong>Low Latency Queries</strong>: Dashboard queries in &lt; 500 ms</li>
           <li><strong>Long Retention</strong>: Raw data 30 days, downsampled data 2 years</li>
-          <li><strong>Scalability</strong>: Thousands of metrics Ã— thousands of hosts = billions of time series</li>
-          <li><strong>High Availability</strong>: 99.99% â€” metrics drive alerting</li>
+          <li><strong>Scalability</strong>: Thousands of metrics × thousands of hosts = billions of time series</li>
+          <li><strong>High Availability</strong>: 99.99% — metrics drive alerting</li>
           <li><strong>Cardinality Handling</strong>: Support high-cardinality labels without explosion</li>
         </ul>
       ),
@@ -59,7 +59,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -78,7 +78,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -87,36 +87,36 @@ export const content: ProblemContent = {
               headers={["Model", "How", "Pros", "Cons"]}
               rows={[
                 { model: "Pull (Prometheus)", how: "Central server scrapes targets every 15s", pros: "Server controls pace; discovers targets via service discovery", cons: "Doesn't scale to millions of targets; need federation" },
-                { model: "Push (StatsD/OTEL) â­", how: "Agents push metrics to gateway", pros: "Scales to millions of agents; works for ephemeral workloads", cons: "Must handle ingestion spikes; agents need gateway address" },
+                { model: "Push (StatsD/OTEL) ⭐", how: "Agents push metrics to gateway", pros: "Scales to millions of agents; works for ephemeral workloads", cons: "Must handle ingestion spikes; agents need gateway address" },
               ]}
             />
           </section>
           <section>
-            <h3>Time-Series Database â€” Why Specialized?</h3>
+            <h3>Time-Series Database — Why Specialized?</h3>
             <CodeBlock language="text" code={`Regular DB (PostgreSQL):
-  At 10M inserts/sec â†’ PostgreSQL dies
-  Query "avg cpu for last 6 hours across 1000 hosts" â†’ full table scan â†’ minutes
+  At 10M inserts/sec → PostgreSQL dies
+  Query "avg cpu for last 6 hours across 1000 hosts" → full table scan → minutes
 
 Time-Series DB (VictoriaMetrics / InfluxDB / Mimir):
   1. High write throughput (append-only, LSM-tree / columnar)
   2. Time-range queries (data organized by time)
-  3. Compression (delta-of-delta + XOR â†’ 10Ã— compression)
+  3. Compression (delta-of-delta + XOR → 10× compression)
   4. Downsampling (automatic resolution reduction for old data)`} />
           </section>
           <section>
             <h3>Downsampling Strategy</h3>
             <CodeBlock language="text" code={`Resolution tiers:
   Raw (10s):   retained for 30 days
-  1-min avg:   retained for 6 months  â†’ 6Ã— reduction
-  1-hour avg:  retained for 2 years   â†’ 360Ã— reduction
-  1-day avg:   retained for 5 years   â†’ 8,640Ã— reduction
+  1-min avg:   retained for 6 months  → 6× reduction
+  1-hour avg:  retained for 2 years   → 360× reduction
+  1-day avg:   retained for 5 years   → 8,640× reduction
 
 Total: ~485 TB (vs 10 PB without downsampling)`} />
           </section>
           <section>
-            <h3>Cardinality Explosion â€” The #1 Operational Problem</h3>
+            <h3>Cardinality Explosion — The #1 Operational Problem</h3>
             <CodeBlock language="text" code={`Each unique request_id creates a NEW time series.
-10K requests/sec Ã— 86400 sec/day = 864M unique time series per day
+10K requests/sec × 86400 sec/day = 864M unique time series per day
 
 Impact: Ingester OOM, index grows unbounded, query timeout
 
@@ -149,7 +149,7 @@ Solutions:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -165,12 +165,12 @@ Stored as:
           </section>
           <section>
             <h3>Label Index (Inverted Index)</h3>
-            <CodeBlock language="text" code={`Label "region=us-east" â†’ Series IDs: [0xABCD1234, 0xDEF56789, ...]
-Label "host=h1" â†’ Series IDs: [0xABCD1234, ...]
+            <CodeBlock language="text" code={`Label "region=us-east" → Series IDs: [0xABCD1234, 0xDEF56789, ...]
+Label "host=h1" → Series IDs: [0xABCD1234, ...]
 
 Query: cpu_usage{region="us-east", host="h1"}
-  â†’ Intersect postings lists â†’ Series ID 0xABCD1234
-  â†’ Fetch chunks for that series in the queried time range`} />
+  → Intersect postings lists → Series ID 0xABCD1234
+  → Fetch chunks for that series in the queried time range`} />
           </section>
         </div>
       ),
@@ -178,7 +178,7 @@ Query: cpu_usage{region="us-east", host="h1"}
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -188,7 +188,7 @@ Query: cpu_usage{region="us-east", host="h1"}
             { concern: "Data loss", solution: "Write-ahead log on ingesters; replay on restart" },
             { concern: "High cardinality", solution: "Limit labels (reject metrics with >100K unique series per metric name)" },
             { concern: "Query overload", solution: "Query concurrency limits; query timeout (30s max); caching layer" },
-            { concern: "Clock skew", solution: "Accept data within Â±5 minute window; reject future timestamps" },
+            { concern: "Clock skew", solution: "Accept data within ±5 minute window; reject future timestamps" },
           ]}
         />
       ),
@@ -196,7 +196,7 @@ Query: cpu_usage{region="us-east", host="h1"}
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -204,14 +204,14 @@ Query: cpu_usage{region="us-east", host="h1"}
             <CodeBlock language="text" code={`You CANNOT compute global p99 by averaging p99 of each server!
 
 Solutions:
-  1. Histogram buckets â­: Pre-define buckets, count per bucket, merge across servers
+  1. Histogram buckets ⭐: Pre-define buckets, count per bucket, merge across servers
   2. T-Digest: Streaming algorithm, mergeable, ~1% error
   3. DDSketch: Deterministic error bound, constant memory`} />
           </section>
           <section>
-            <h3>Write-Ahead Log (WAL) â€” Ingester Crash Recovery</h3>
-            <CodeBlock language="text" code={`Every sample â†’ appended to WAL (sequential write, negligible latency)
-On crash: new ingester replays WAL â†’ resumes operation
+            <h3>Write-Ahead Log (WAL) — Ingester Crash Recovery</h3>
+            <CodeBlock language="text" code={`Every sample → appended to WAL (sequential write, negligible latency)
+On crash: new ingester replays WAL → resumes operation
 Recovery time: ~30 seconds for 2-hour WAL
 Data loss: 0`} />
           </section>
@@ -229,13 +229,13 @@ Tenant-aware sharding + query isolation + usage tracking + cost estimation`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>VictoriaMetrics vs Prometheus vs InfluxDB vs Mimir</h3>
             <ContentTable
-              headers={["Feature", "Prometheus", "VictoriaMetrics â­", "InfluxDB", "Mimir"]}
+              headers={["Feature", "Prometheus", "VictoriaMetrics ⭐", "InfluxDB", "Mimir"]}
               rows={[
                 { feature: "Scalability", prom: "Single node", vm: "Clustered", influx: "Clustered (paid)", mimir: "Horizontally scalable" },
                 { feature: "Ingestion", prom: "Pull only", vm: "Push + Pull", influx: "Push", mimir: "Push (remote write)" },

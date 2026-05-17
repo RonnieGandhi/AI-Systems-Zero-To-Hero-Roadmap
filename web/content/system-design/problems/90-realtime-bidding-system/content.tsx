@@ -5,7 +5,7 @@ import { architectureAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Auctions / sec", value: "10M" },
-  { metric: "DSPs per auction", value: "5Ã¢â‚¬â€œ20" },
+  { metric: "DSPs per auction", value: "5Ã¢€“20" },
   { metric: "Bid requests / sec (outbound)", value: "100M" },
   { metric: "Bid response time SLA", value: "< 50ms" },
   { metric: "Win notifications / sec", value: "5M" },
@@ -30,7 +30,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "Ã¢Å“Â¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Real-time auction in &lt; 100ms when user loads a webpage with ad slots</li>
@@ -49,7 +49,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "Ã¢â€”Ë†",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: End-to-end auction in &lt; 100ms</li>
@@ -64,7 +64,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "Ã¢Å Å¾",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -72,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "Ã¢Â¬Â¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -80,7 +80,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "Ã¢â€¡Å’",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -163,7 +163,7 @@ GET  /api/analytics/spend?campaign=...&date=...  -> Spend analytics`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "Ã¢â€”Â«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -198,7 +198,7 @@ ORDER BY (publisher_id, timestamp);`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "Ã¢â€ºÂ¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Technique", "Application"]} rows={ftRows} />
@@ -218,7 +218,7 @@ ORDER BY (publisher_id, timestamp);`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "Ã¢â€”Å½",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -237,11 +237,11 @@ ORDER BY (publisher_id, timestamp);`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "Ã¢â€¡â€ ",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Second-Price Auction Ã¢â‚¬â€ How the Winner Is Selected</h3>
+            <h3>Second-Price Auction Ã¢€” How the Winner Is Selected</h3>
             <CodeBlock language="text" code={`Bid request goes to 5 DSPs. Responses:
   DSP A: $3.20, DSP B: $2.80, DSP C: no-bid, DSP D: $4.10, DSP E: $1.50
 
@@ -256,7 +256,7 @@ Second-price auction:
     Most exchanges are now first-price -> DSPs use bid-shaping ML models`} />
           </section>
           <section>
-            <h3>Budget Pacing Ã¢â‚¬â€ Don't Spend Everything by Noon</h3>
+            <h3>Budget Pacing Ã¢€” Don't Spend Everything by Noon</h3>
             <CodeBlock language="text" code={`Target hourly spend = daily_budget / 24
 
 Pacing algorithm:
@@ -271,7 +271,7 @@ Implementation: probabilistic throttling
 Why this matters: $100M annual spend with 5% pacing inefficiency = $5M wasted`} />
           </section>
           <section>
-            <h3>Budget Race Condition Ã¢â‚¬â€ Budget Slicing</h3>
+            <h3>Budget Race Condition Ã¢€” Budget Slicing</h3>
             <CodeBlock language="text" code={`Problem: Campaign budget = $5,000/day, 10 edge servers each bidding
   Without coordination: all 10 edges see $5,000 -> 10x overspend
 

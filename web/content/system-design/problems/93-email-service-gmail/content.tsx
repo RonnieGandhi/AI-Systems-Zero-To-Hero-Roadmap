@@ -125,7 +125,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Send and receive emails</strong> (SMTP) with attachments (up to 25 MB)</li>
@@ -144,7 +144,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99% — email is mission-critical</li>
@@ -159,7 +159,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -167,7 +167,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -175,7 +175,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -216,7 +216,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -237,7 +237,7 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -259,7 +259,7 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -272,7 +272,7 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

@@ -1,7 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, playbackRoyaltyAscii, rangeRequestsAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Total users", value: "500M" },
@@ -138,27 +138,28 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Audio Streaming Architecture</h3>
-            <p>Client requests song â†’ API returns metadata + CDN URL. Client downloads audio in chunks via HTTP Range Requests. Gapless playback prefetches next song's first 5 seconds. Audio format: OGG Vorbis at multiple bitrates (24, 96, 160, 320 kbps).</p>
+            <p>Client requests song → API returns metadata + CDN URL. Client downloads audio in chunks via HTTP Range Requests. Gapless playback prefetches next song's first 5 seconds. Audio format: OGG Vorbis at multiple bitrates (24, 96, 160, 320 kbps).</p>
           </section>
           <section>
             <h3>Music Catalog Service</h3>
-            <p>Master database of all songs, albums, artists, metadata. MySQL sharded by artist_id or song_id. Relationships: Song â†’ Album â†’ Artist, Song â†’ Genre.</p>
+            <p>Master database of all songs, albums, artists, metadata. MySQL sharded by artist_id or song_id. Relationships: Song → Album → Artist, Song → Genre.</p>
           </section>
           <section>
             <h3>Search Service (Elasticsearch)</h3>
-            <p>Full-text search with fuzzy matching, autocomplete, did-you-mean. Ranking: BM25 text relevance Ã— popularity Ã— recency.</p>
+            <p>Full-text search with fuzzy matching, autocomplete, did-you-mean. Ranking: BM25 text relevance × popularity × recency.</p>
           </section>
           <section>
             <h3>Recommendation Engine</h3>
-            <p>Collaborative filtering (ALS matrix factorization) + content-based filtering (audio features: tempo, key, energy). Spotify's approach: audio embeddings via CNN, NLP on playlists (Word2Vec), graph-based artist/song knowledge graph. Pre-compute top 100 per user via Spark â†’ Redis cache.</p>
+            <p>Collaborative filtering (ALS matrix factorization) + content-based filtering (audio features: tempo, key, energy). Spotify's approach: audio embeddings via CNN, NLP on playlists (Word2Vec), graph-based artist/song knowledge graph. Pre-compute top 100 per user via Spark → Redis cache.</p>
           </section>
           <section>
             <h3>Spotify Connect (Cross-Device)</h3>
-            <p>Each device registers with Device Session Service. Current device sends "transfer" command â†’ server notifies target device â†’ target device starts streaming from same position. Uses MQTT or WebSocket for real-time communication.</p>
+            <p>Each device registers with Device Session Service. Current device sends "transfer" command → server notifies target device → target device starts streaming from same position. Uses MQTT or WebSocket for real-time communication.</p>
           </section>
           <section>
             <h3>Playback & Royalty Pipeline</h3>
-            <p>Client reports playback via Kafka. Flink streaming job performs deduplication, validation (â‰¥30 sec to count as stream), fraud filtering, enrichment. Outputs to PostgreSQL (stream counts), ClickHouse (analytics), Royalty Ledger DB.</p>
+            <p>Client reports playback via Kafka. Flink streaming job performs deduplication, validation (≥30 sec to count as stream), fraud filtering, enrichment. Outputs to PostgreSQL (stream counts), ClickHouse (analytics), Royalty Ledger DB.</p>
+            <AsciiDiagram diagram={playbackRoyaltyAscii} />
           </section>
         </div>
       ),
@@ -191,15 +192,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL â€” Song Metadata</h3>
+            <h3>MySQL — Song Metadata</h3>
             <CodeBlock language="sql" code={tracksSchema} />
           </section>
           <section>
-            <h3>Cassandra â€” User Library & Listen History</h3>
+            <h3>Cassandra — User Library & Listen History</h3>
             <CodeBlock language="sql" code={userLibrarySchema} />
           </section>
           <section>
-            <h3>S3 â€” Audio Files</h3>
+            <h3>S3 — Audio Files</h3>
             <CodeBlock language="text" code={`Bucket: spotify-audio
 Path: /{track_id}/
 Files: 24.ogg, 96.ogg, 160.ogg, 320.ogg`} />
@@ -210,7 +211,7 @@ Files: 24.ogg, 96.ogg, 160.ogg, 320.ogg`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -233,7 +234,7 @@ Files: 24.ogg, 96.ogg, 160.ogg, 320.ogg`} />
           <li><strong>Audio fingerprinting</strong>: Detect duplicates, covers, unauthorized uploads</li>
           <li><strong>Offline downloads</strong>: Encrypted audio, license check every 30 days</li>
           <li><strong>Adaptive bitrate</strong>: Auto-downgrade quality when bandwidth drops</li>
-          <li><strong>Shuffle algorithm</strong>: Dithered shuffle â€” group by artist, spread evenly, add jitter</li>
+          <li><strong>Shuffle algorithm</strong>: Dithered shuffle — group by artist, spread evenly, add jitter</li>
         </ul>
       ),
     },
@@ -244,8 +245,9 @@ Files: 24.ogg, 96.ogg, 160.ogg, 320.ogg`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Audio Streaming â€” HTTP Range Requests</h3>
+            <h3>Audio Streaming — HTTP Range Requests</h3>
             <p>Instead of full download, clients request byte ranges. Enables instant playback (first 256 KB), seek support, bandwidth savings on skip, and resumable downloads.</p>
+            <AsciiDiagram diagram={rangeRequestsAscii} />
           </section>
           <section>
             <h3>Pre-encoded vs Dynamic Transcoding</h3>

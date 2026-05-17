@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Active locks", value: "1M" },
@@ -40,7 +40,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Acquire lock</strong>: A process acquires a named lock with a timeout (lease duration)</li>
@@ -57,7 +57,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Correctness</strong>: The lock MUST provide mutual exclusion — this is the primary requirement</li>
@@ -72,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <>
           <p>Distributed locks are lightweight — the challenge is <strong>correctness</strong>, not scale.</p>
@@ -83,7 +83,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -91,7 +91,7 @@ export const content: ProblemContent = {
             <h3>Approach 1: Single Redis Node (Fastest but Weakest)</h3>
             <CodeBlock language="text" code={`ACQUIRE:  SET lock:{name} {owner_id} NX EX {ttl_seconds}
   NX = only set if Not eXists (atomic), EX = expire after ttl_seconds
-  Returns "OK" ? lock acquired, nil ? lock held by someone else
+  Returns "OK" → lock acquired, nil → lock held by someone else
 
 RELEASE:  (must be atomic — use Lua script)
   if redis.call("GET", key) == owner_id then
@@ -106,7 +106,7 @@ RELEASE:  (must be atomic — use Lua script)
             <CodeBlock language="text" code={`Redlock — 5 Independent Redis Nodes:
 1. Record start time
 2. Attempt SET key uuid NX PX ttl on all 5 nodes (in parallel)
-3. Count successes: if >= 3 nodes succeed AND elapsed time < TTL ? lock held
+3. Count successes: if >= 3 nodes succeed AND elapsed time < TTL → lock held
 4. If quorum not reached, release on all nodes immediately
 
 Survives up to 2 out of 5 Redis instances failing`} />
@@ -118,9 +118,9 @@ Survives up to 2 out of 5 Redis instances failing`} />
 Algorithm:
 1. Create ephemeral sequential znode under /locks/{resource}/
 2. Get all children
-3. If your znode has the lowest sequence number ? you hold the lock
-4. If not ? set a watch on the znode with the next-lower sequence number
-5. When that znode is deleted ? you're notified ? recheck
+3. If your znode has the lowest sequence number → you hold the lock
+4. If not → set a watch on the znode with the next-lower sequence number
+5. When that znode is deleted → you're notified → recheck
 6. To release: delete your znode
 7. If client crashes: ephemeral znode auto-deleted`} />
           </section>
@@ -142,21 +142,21 @@ _, err := client.Put(ctx, "/locks/resource", "owner-id", clientv3.WithLease(leas
           <section>
             <h3>Acquire Lock</h3>
             <CodeBlock language="text" code={`acquire(lock_name: string, owner_id: string, ttl_ms: int)
-  ? {acquired: bool, lock_token: string, expires_at: timestamp}
+  → {acquired: bool, lock_token: string, expires_at: timestamp}
 
 // With blocking wait
 acquire_blocking(lock_name, owner_id, ttl_ms, wait_timeout_ms)
 
 // Non-blocking try
 try_acquire(lock_name, owner_id, ttl_ms)
-  ? {acquired: bool} (returns immediately)`} />
+  → {acquired: bool} (returns immediately)`} />
           </section>
 
           <section>
             <h3>Release / Extend / Info</h3>
-            <CodeBlock language="text" code={`release(lock_name, lock_token) ? {released: bool}
-extend(lock_name, lock_token, additional_ttl_ms) ? {extended: bool, new_expires_at}
-info(lock_name) ? {held, owner, acquired_at, expires_at}`} />
+            <CodeBlock language="text" code={`release(lock_name, lock_token) → {released: bool}
+extend(lock_name, lock_token, additional_ttl_ms) → {extended: bool, new_expires_at}
+info(lock_name) → {held, owner, acquired_at, expires_at}`} />
           </section>
         </div>
       ),
@@ -164,7 +164,7 @@ info(lock_name) ? {held, owner, acquired_at, expires_at}`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -199,7 +199,7 @@ When making the protected operation (e.g., writing to DB):
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -210,13 +210,13 @@ When making the protected operation (e.g., writing to DB):
 3. Lock auto-expires at 30s
 4. Client B acquires the lock
 5. Client A wakes up, thinks it still holds the lock
-6. BOTH A and B operate on the shared resource ? DATA CORRUPTION
+6. BOTH A and B operate on the shared resource → DATA CORRUPTION
 
 Solution: Fencing Tokens
   T=0:   Client A acquires lock, gets fencing_token = 33
   T=31:  Client B acquires lock, gets fencing_token = 34
   T=60:  Client A wakes up, sends write with fencing_token = 33
-  Storage server: "fencing_token 33 < last_seen 34 ? REJECT"`} />
+  Storage server: "fencing_token 33 < last_seen 34 → REJECT"`} />
           </section>
 
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -238,14 +238,14 @@ Solution: Fencing Tokens
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Lock Renewal / Heartbeat Pattern</h3>
             <CodeBlock language="text" code={`Lock acquired with TTL = 30s
 Background thread: Every 10s, extend lock by 30s
-If holder crashes ? thread stops ? lock expires naturally
+If holder crashes → thread stops → lock expires naturally
 (Redisson implements this as RLock)`} />
           </section>
 
@@ -260,7 +260,7 @@ If holder crashes ? thread stops ? lock expires naturally
 
           <section>
             <h3>Distributed Semaphore</h3>
-            <p>Generalization: Allow N concurrent holders (not just 1). ZooKeeper: Allow lock if count of existing children &lt; N. Redis: <code>DECR semaphore:{'\u007b'}name{'\u007d'}; if result &gt;= 0 ? acquired</code>.</p>
+            <p>Generalization: Allow N concurrent holders (not just 1). ZooKeeper: Allow lock if count of existing children &lt; N. Redis: <code>DECR semaphore:{"{name}"}; if result &gt;= 0 → acquired</code>.</p>
           </section>
 
           <section>
@@ -277,7 +277,7 @@ If holder crashes ? thread stops ? lock expires naturally
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -294,24 +294,24 @@ If holder crashes ? thread stops ? lock expires naturally
   Generate: lock_key = "lock:inventory:item-42", owner_id = UUID "abc-123", ttl = 10s
   
   Send SET lock_key abc-123 NX PX 10000 to ALL 5 Redis instances (in parallel)
-  3 out of 5 respond OK ? majority ?
+  3 out of 5 respond OK → majority →
   
   Compute validity: elapsed = 50ms, validity = ttl - elapsed - clock_drift_bound
-  validity > 0 ? LOCK ACQUIRED ?`} />
+  validity > 0 → LOCK ACQUIRED`} />
           </section>
 
           <section>
             <h3>ZooKeeper Lock — Why It's Stronger (and Slower)</h3>
             <CodeBlock language="text" code={`Why ZK is correct:
-  - ZAB consensus: CREATE is linearizable ? total order guaranteed
-  - Ephemeral: if client crashes ? session expires ? znode deleted ? lock released
+  - ZAB consensus: CREATE is linearizable → total order guaranteed
+  - Ephemeral: if client crashes → session expires → znode deleted → lock released
   - No TTL needed: session heartbeat (not wall clock) determines liveness
   - No clock drift problem: ZK uses logical ordering, not timestamps
 
 Performance:
-  Acquire: 2 ZK operations ? ~15-20ms
-  Release: 1 ZK operation ? ~5-10ms
-  Compare: Redis SET NX ? ~0.5ms`} />
+  Acquire: 2 ZK operations → ~15-20ms
+  Release: 1 ZK operation → ~5-10ms
+  Compare: Redis SET NX → ~0.5ms`} />
           </section>
 
           <section>
@@ -331,21 +331,21 @@ renewal_thread (runs every 10 seconds):
           <section>
             <h3>Decision Tree: When to Use Each Approach</h3>
             <CodeBlock language="text" code={`Is correctness critical (financial, inventory)?
-  YES ? ZooKeeper or etcd + fencing tokens
-  NO ? Continue below
+  YES → ZooKeeper or etcd + fencing tokens
+  NO → Continue below
 
 Is latency critical (< 1ms)?
-  YES ? Single Redis SET NX (if operations are idempotent)
-  NO ? Continue below
+  YES → Single Redis SET NX (if operations are idempotent)
+  NO → Continue below
 
 Do you need to survive Redis failover?
-  YES ? Redlock (5 independent Redis) + fencing tokens for critical ops
-  NO ? Single Redis SET NX is sufficient
+  YES → Redlock (5 independent Redis) + fencing tokens for critical ops
+  NO → Single Redis SET NX is sufficient
 
 Summary:
-  "This is just to avoid redundant work" ? Single Redis, no fencing
-  "This protects a database write" ? Redlock + fencing token
-  "This involves money" ? ZooKeeper/etcd + fencing token, always`} />
+  "This is just to avoid redundant work" → Single Redis, no fencing
+  "This protects a database write" → Redlock + fencing token
+  "This involves money" → ZooKeeper/etcd + fencing token, always`} />
           </section>
         </div>
       ),

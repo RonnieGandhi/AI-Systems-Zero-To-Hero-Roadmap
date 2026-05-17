@@ -127,7 +127,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Write reviews</strong>: Text reviews with 1-5 star rating for products/services</li>
@@ -146,7 +146,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Aggregate ratings in &lt; 50 ms (shown on every product page)</li>
@@ -160,19 +160,19 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
-      title: "Aggregate Rating â€” Pre-Computed",
-      icon: "â‡Œ",
+      title: "Aggregate Rating — Pre-Computed",
+      icon: "⇌",
       content: (
         <>
           <p>Pre-computed aggregates in PostgreSQL + Redis cache. On new review, atomically update product_ratings via Kafka consumer. 500K reads/sec hit Redis with TTL=300s.</p>
@@ -201,7 +201,7 @@ Why not COUNT/AVG on reviews table?
     {
       type: "component-deep-dive",
       title: "Bayesian Average",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Product A: 1 review, 5.0 avg. Product B: 10K reviews, 4.5 avg.
 Simple average ranks A higher. That's statistically wrong.
@@ -222,7 +222,7 @@ Bayesian Average (what Amazon/IMDB actually use):
     {
       type: "component-deep-dive",
       title: "Fake Review Detection",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Signals for ML fraud detection:
 
@@ -276,14 +276,14 @@ ML Model (XGBoost):
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL â€” Reviews</h4>
+          <h4>PostgreSQL — Reviews</h4>
           <CodeBlock code={pgReviews} />
           <h4>Redis</h4>
           <CodeBlock code={redisReviews} />
-          <h4>Elasticsearch â€” Review Search</h4>
+          <h4>Elasticsearch — Review Search</h4>
           <CodeBlock code={esReviewMapping} />
         </>
       ),
@@ -291,13 +291,13 @@ ML Model (XGBoost):
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Review Ordering: Wilson Score Interval</h4>

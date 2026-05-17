@@ -209,7 +209,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Wallet balance</strong>: Maintain a monetary balance per user</li>
@@ -227,7 +227,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Strong Consistency (ACID)</strong>: Balance must NEVER go negative; no double-spend</li>
@@ -243,7 +243,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -251,7 +251,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -259,7 +259,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -304,7 +304,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -321,7 +321,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -341,7 +341,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -366,7 +366,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

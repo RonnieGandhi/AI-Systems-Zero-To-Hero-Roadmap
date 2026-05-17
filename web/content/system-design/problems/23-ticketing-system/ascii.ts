@@ -54,3 +54,42 @@ export const architectureAscii = `
 │ (Real-time updates) │
 └─────────────────────┘
 `;
+
+export const bookingFlowAscii = `
+Booking & Hold Sequence:
+
+User                 API GW           VirtualQ         BookingSvc         Redis            PostgreSQL       PaymentSvc
+ │                     │                 │                │                 │                  │                │
+ │─── "Book Tickets" ─►│── isHotEvent? ─►│                │                 │                  │                │
+ │◄── "Queue pos #42" ─│◄────────────────│                │                 │                  │                │
+ │◄── "Your turn!" ────│◄─ issue JWT ────│                │                 │                  │                │
+ │                     │                 │                │                 │                  │                │
+ │─── POST /hold ─────►│─── validate JWT ────────────────►│                 │                  │                │
+ │                     │                 │                │── SET NX EX ───►│                  │                │
+ │                     │                 │                │◄── OK ──────────│                  │                │
+ │                     │                 │                │── UPDATE status ──────────────────►│                │
+ │◄── hold confirmed ──│◄─────────────────────────────────│                 │                  │                │
+ │                     │                 │                │                 │                  │                │
+ │─── POST /confirm ──►│─────────────────────────────────►│                 │                  │                │
+ │                     │                 │                │── verify hold──►│                  │                │
+ │                     │                 │                │────────────────── auth payment ────────────────────►│
+ │                     │                 │                │◄─────────────────── payment OK ─────────────────────│
+ │                     │                 │                │── BEGIN TXN ──────────────────────►│                │
+ │                     │                 │                │   BOOKING RECORD                   │                │
+ │                     │                 │                │── COMMIT ─────────────────────────►│                │
+ │◄── booking success ─│◄─────────────────────────────────│                 │                  │                │
+`;
+
+export const seatStatesAscii = `
+Seat Lifecycle:
+
+  ┌───────────┐    hold acquired     ┌───────────┐    payment OK       ┌───────────┐
+  │ AVAILABLE │ ──────────────────►  │   HELD    │ ──────────────────► │  BOOKED   │
+  └───────────┘                      └─────┬─────┘                     └─────┬─────┘
+       ▲                                   │                                 │
+       │              hold expired /       │                          cancel/refund
+       │              payment failed       │                                 │
+       └───────────────────────────────────┘                                 │
+       ▲                                                                     │
+       └─────────────────────────────────────────────────────────────────────┘
+`;

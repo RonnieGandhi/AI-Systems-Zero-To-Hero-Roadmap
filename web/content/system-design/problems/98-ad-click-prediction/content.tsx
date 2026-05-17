@@ -7,9 +7,9 @@ const capacityRows = [
   { metric: "Predictions / sec", value: "50M" },
   { metric: "Feature lookup latency budget", value: "< 2ms" },
   { metric: "Model inference latency budget", value: "< 5ms" },
-  { metric: "Features per prediction", value: "100â€“200" },
+  { metric: "Features per prediction", value: "100–200" },
   { metric: "Training data / day", value: "~10 TB" },
-  { metric: "Model size", value: "100 MB â€“ 2 GB" },
+  { metric: "Model size", value: "100 MB – 2 GB" },
   { metric: "Feature store (online)", value: "~2 TB (Redis cluster)" },
   { metric: "Training data (offline)", value: "~100 TB (S3/Parquet)" },
 ];
@@ -31,7 +31,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Predict probability a user will click an ad (CTR prediction) in &lt; 10ms</li>
@@ -47,7 +47,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 10ms p99 for prediction</li>
@@ -60,7 +60,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -68,7 +68,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -76,18 +76,18 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Key Design Decisions & Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Model Choice</h3>
             <CodeBlock language="text" code={`LightGBM (gradient boosted trees):
-  âœ… Fast inference (< 1ms), interpretable, handles sparse features
-  âŒ Can't learn complex interactions automatically
+  ✅ Fast inference (< 1ms), interpretable, handles sparse features
+  ❌ Can't learn complex interactions automatically
 
 Deep & Cross Network (DCN):
-  âœ… Automatically learns feature interactions (crossing layers)
-  âŒ Slower inference (~5ms), needs GPU for serving
+  ✅ Automatically learns feature interactions (crossing layers)
+  ❌ Slower inference (~5ms), needs GPU for serving
 
 Practice: Two-stage
   Stage 1: LightGBM for candidate scoring (fast, high recall)
@@ -145,7 +145,7 @@ POST /api/models/rollback     -> Revert to previous model`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -180,7 +180,7 @@ Topic: ad-clicks (partitioned by user_id, RF=3)
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
@@ -205,7 +205,7 @@ Both models score EVERY request (dual scoring):
     {
       type: "additional-considerations",
       title: "Scalability: Feature Store at Scale",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -242,7 +242,7 @@ Race 2: Two Flink workers updating same user
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

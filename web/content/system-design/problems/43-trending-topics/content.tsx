@@ -14,27 +14,27 @@ const capacityRows = [
 
 const velocityFormula = `Why velocity, not raw count?
 
-  "Taylor Swift" always has 500K mentions/hour â†’ NOT trending (normal)
-  "#ObscureEvent" normally has 10/hour, today has 5000 â†’ TRENDING!
+  "Taylor Swift" always has 500K mentions/hour → NOT trending (normal)
+  "#ObscureEvent" normally has 10/hour, today has 5000 → TRENDING!
 
 Formula:
   velocity = (V_current - V_baseline) / max(V_baseline, min_floor=10)
   
   Example:
-    Topic A: V_current=200K, V_baseline=100K â†’ velocity = 1.0  (2Ã— normal)
-    Topic B: V_current=5000,  V_baseline=10  â†’ velocity = 499  (500Ã— normal!)
+    Topic A: V_current=200K, V_baseline=100K → velocity = 1.0  (2Ã— normal)
+    Topic B: V_current=5000,  V_baseline=10  → velocity = 499  (500Ã— normal!)
     
   Topic B ranks higher despite lower absolute count.
   This surfaces genuinely surprising/newsworthy events.
 
-Decay: After spike, V_baseline catches up â†’ velocity drops naturally
-  Lifecycle: Emerging â†’ Peak â†’ Decaying â†’ Normal`;
+Decay: After spike, V_baseline catches up → velocity drops naturally
+  Lifecycle: Emerging → Peak → Decaying → Normal`;
 
 const spamDetection = `Signals computed per topic in the Flink pipeline:
 
-  1. Account age: >30% from accounts <7 days old â†’ score Ã—0.2
-  2. Account diversity: >50% from <100 unique accounts â†’ suppress
-  3. Content similarity (SimHash): >60% near-duplicate text â†’ suppress
+  1. Account age: >30% from accounts <7 days old → score Ã—0.2
+  2. Account diversity: >50% from <100 unique accounts → suppress
+  3. Content similarity (SimHash): >60% near-duplicate text → suppress
   4. Velocity shape: organic = gradual ramp; bots = instant step function
   5. Geographic anomaly: claimed region doesn't match account timezones`;
 
@@ -47,13 +47,13 @@ const baselineMgmt = `Seasonality model: day-of-week Ã— hour-of-day
   Example: "#MondayMotivation"
     Monday 8am baseline: 50K (always spikes)
     Tuesday 8am baseline: 2K
-    â†’ Monday 55K â†’ velocity=0.1 â†’ NOT trending (normal Monday)
-    â†’ Tuesday 20K â†’ velocity=9.0 â†’ TRENDING (unusual for Tuesday!)
+    → Monday 55K → velocity=0.1 → NOT trending (normal Monday)
+    → Tuesday 20K → velocity=9.0 → TRENDING (unusual for Tuesday!)
 
 Cold-start (new topic, no history): min_floor=10 as baseline`;
 
 const getTrendsApi = `GET /api/v1/trends?region=US&count=20
-â†’ 200 OK
+→ 200 OK
 {
   "trends": [
     { "rank": 1, "topic": "#WorldCup2026", "volume": "2.3M",
@@ -65,9 +65,9 @@ const getTrendsApi = `GET /api/v1/trends?region=US&count=20
   "as_of": "2026-03-14T10:05:00Z"
 }`;
 
-const redisModel = `trending:{region}                    â†’ Sorted Set (score=velocity, member=topic)
-topic_ctx:{topic}                    â†’ Hash {volume, started_at, category, samples}
-baseline:{topic}:{day_of_week}:{hour} â†’ Integer (rolling avg)`;
+const redisModel = `trending:{region}                    → Sorted Set (score=velocity, member=topic)
+topic_ctx:{topic}                    → Hash {volume, started_at, category, samples}
+baseline:{topic}:{day_of_week}:{hour} → Integer (rolling avg)`;
 
 const flinkState = `Per (topic, region):
   current_window_count:  int
@@ -95,24 +95,24 @@ const ftTableRows = [
 ];
 
 const windowBoundary = `Tumbling window: [10:00, 10:05), [10:05, 10:10)
-Spike at 10:04â†’10:06 â†’ each window sees only HALF
+Spike at 10:04→10:06 → each window sees only HALF
 
-Fix: Sliding window (5 min wide, 1 min slide) â­
+Fix: Sliding window (5 min wide, 1 min slide) ⭐
   At T=10:06: window [10:01, 10:06] captures both halves
   Cost: 5Ã— more state (5 overlapping windows). Worth it.`;
 
-const hotKey = `Super Bowl â†’ US region has 10Ã— more events â†’ consumer partition lags
+const hotKey = `Super Bowl → US region has 10Ã— more events → consumer partition lags
 
 Fix: Sub-partition hot regions (US-east, US-west, US-central)
   Merge in a second Flink stage.
-  Or: key by (region, topic_hash % 100) â†’ 100 sub-partitions`;
+  Or: key by (region, topic_hash % 100) → 100 sub-partitions`;
 
 const staleTrend = `"#MondayMotivation" spikes every Monday morning (expected).
 But if baseline hasn't been updated in 2 weeks (Spark job failed):
-  â†’ Old baseline is too low â†’ appears as trending every Monday â†’ wrong!
+  → Old baseline is too low → appears as trending every Monday → wrong!
 
 Detection: Monitor baseline freshness
-  If baseline is > 14 days old â†’ use conservative fallback:
+  If baseline is > 14 days old → use conservative fallback:
     fallback_baseline = max(V_baseline, V_current Ã— 0.5)
     This prevents anything from appearing as more than 2Ã— "normal"
 
@@ -122,42 +122,42 @@ const checkpointReplay = `Flink checkpoints at T=10:00 (offset=1000)
 Processes events 1001-1500
 Crashes at T=10:03 before next checkpoint
 
-Recovery: restart from offset 1000 â†’ events 1001-1500 replayed!
-  â†’ Counts for topics in those events are DOUBLED
+Recovery: restart from offset 1000 → events 1001-1500 replayed!
+  → Counts for topics in those events are DOUBLED
 
 Solution: Flink's exactly-once guarantee with Kafka transactions
   Flink writes to Kafka output topic + commits checkpoint atomically
-  If crash â†’ events re-consumed but duplicates detected via transaction
+  If crash → events re-consumed but duplicates detected via transaction
   
   For Redis output: idempotent ZADD (same score overwritten, not doubled)
   For counting: use Flink's managed state (restored from checkpoint, not Redis)`;
 
-const trendSuppression = `Breaking news: mass shooting â†’ topic trends instantly
+const trendSuppression = `Breaking news: mass shooting → topic trends instantly
 Problem: Surfacing this as "trending" feels exploitative
 
 Content sensitivity pipeline:
   1. Keyword blocklist: certain terms auto-suppressed from trending
   2. Sentiment analysis: if topic sentiment is overwhelmingly negative
-     AND contains sensitive keywords â†’ flag for review
+     AND contains sensitive keywords → flag for review
   3. Human review: on-call Trust & Safety team can manually suppress trends
   4. Editorial override: trending list can be manually curated during crises
   
 Twitter's approach: "Trending with context"
-  Instead of just "#shooting" â†’ show "Mass shooting at X: law enforcement responding"
+  Instead of just "#shooting" → show "Mass shooting at X: law enforcement responding"
   Adds responsible context rather than raw hashtag`;
 
-const exactVsApprox = `Exact HashMap: O(N) memory, N=10M unique topics â†’ 2 GB per worker
+const exactVsApprox = `Exact HashMap: O(N) memory, N=10M unique topics → 2 GB per worker
 Count-Min Sketch: Fixed 200 KB, approximate (overestimates only)
 
-Hybrid "Sketch + Promote" â­:
+Hybrid "Sketch + Promote" ⭐:
   1. CMS for ALL topics (200 KB)
-  2. If CMS estimate > threshold â†’ promote to exact HashMap
+  2. If CMS estimate > threshold → promote to exact HashMap
   3. Only ~10K promoted topics tracked exactly
-  4. Top-K from exact counters â†’ accurate ranking
-  Memory: 2.2 MB total vs 2 GB â†’ 1000Ã— reduction`;
+  4. Top-K from exact counters → accurate ranking
+  Memory: 2.2 MB total vs 2 GB → 1000Ã— reduction`;
 
-const flinkVsSpark = `Feature              Flink â­          Spark Streaming     Kafka Streams
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+const flinkVsSpark = `Feature              Flink ⭐          Spark Streaming     Kafka Streams
+────────────────────────────────────────────────────────────────
 Latency              True streaming    Micro-batch (seconds)  True streaming (ms)
                      (ms)
 Windowing            Rich (sliding,    Basic                  Basic
@@ -179,9 +179,9 @@ Implementation:
   Final_rank = w1 Ã— velocity + w2 Ã— relevance
   
   Example: User follows #Tech and #AI
-    #WorldCup trending (velocity=15, relevance=0.1) â†’ final=1.6
-    #GPT5Release trending (velocity=5, relevance=0.9) â†’ final=2.3
-    â†’ User sees #GPT5Release higher (personalized!)
+    #WorldCup trending (velocity=15, relevance=0.1) → final=1.6
+    #GPT5Release trending (velocity=5, relevance=0.9) → final=2.3
+    → User sees #GPT5Release higher (personalized!)
 
   Pre-computed: user interest embeddings updated daily via Spark
   Real-time: re-rank top 50 regional trends using user embedding (< 10ms)`;
@@ -189,12 +189,12 @@ Implementation:
 const categoryClassification = `Categorize trending topics automatically: Sports, Politics, Entertainment, Tech, etc.
 
 Approach:
-  1. Named Entity Recognition (NER): "Taylor Swift" â†’ entity type = PERSON
+  1. Named Entity Recognition (NER): "Taylor Swift" → entity type = PERSON
   2. Topic model: LDA / BERTopic on sample tweets mentioning the topic
-  3. Knowledge graph lookup: "Taylor Swift" â†’ Wikidata â†’ category = musician
-  4. Hashtag taxonomy: #WorldCup â†’ manually curated mapping â†’ Sports
+  3. Knowledge graph lookup: "Taylor Swift" → Wikidata → category = musician
+  4. Hashtag taxonomy: #WorldCup → manually curated mapping → Sports
   
-  Fallback: If no category detected â†’ "Trending" (uncategorized)
+  Fallback: If no category detected → "Trending" (uncategorized)
   
   Used for: filtering ("show only Sports trends"), display context`;
 
@@ -208,8 +208,8 @@ Approach: Entity-based merging
   2. Merge counts across language variants
   3. Display: use the user's language variant but aggregate volume
 
-Without merging: Same event appears 3 times in trending â†’ redundant
-With merging: One entry showing "2.3M tweets" (across all languages) â†’ cleaner
+Without merging: Same event appears 3 times in trending → redundant
+With merging: One entry showing "2.3M tweets" (across all languages) → cleaner
 
 Implementation: entity_id as the trend key, not the raw hashtag text
   Flink: group by entity_id (resolved via a pre-built entity dictionary)`;
@@ -222,7 +222,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Detect trends</strong>: Identify topics/hashtags/keywords with abnormal surge in volume</li>
@@ -238,7 +238,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Trend detection within 1-5 minutes of surge start</li>
@@ -252,7 +252,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -263,7 +263,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -271,11 +271,11 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Velocity Over Volume â€” The Core Algorithm</h3>
+            <h3>Velocity Over Volume — The Core Algorithm</h3>
             <CodeBlock language="text" code={velocityFormula} />
           </section>
 
@@ -307,7 +307,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -328,7 +328,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -341,11 +341,11 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={windowBoundary} />
             <h4>Hot Key Problem</h4>
             <CodeBlock language="text" code={hotKey} />
-            <h4>Stale Trend â€” Topic That Should Have Decayed But Didn't</h4>
+            <h4>Stale Trend — Topic That Should Have Decayed But Didn't</h4>
             <CodeBlock language="text" code={staleTrend} />
-            <h4>Flink Checkpoint Recovery â€” Events Replayed Twice</h4>
+            <h4>Flink Checkpoint Recovery — Events Replayed Twice</h4>
             <CodeBlock language="text" code={checkpointReplay} />
-            <h4>Trend Suppression â€” Sensitive Content</h4>
+            <h4>Trend Suppression — Sensitive Content</h4>
             <CodeBlock language="text" code={trendSuppression} />
           </section>
         </div>
@@ -354,7 +354,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

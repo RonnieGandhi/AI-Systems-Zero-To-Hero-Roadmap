@@ -1,7 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, hashRingAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Total PoPs", value: "300" },
@@ -183,7 +183,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -274,6 +274,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Consistent Hashing Within a PoP</h3>
             <p>With 100 edge servers per PoP, without coordination the same URL could be cached on ALL 100 servers = 100x wasted storage. Consistent hashing maps URLs to specific servers via a hash ring with virtual nodes. Each URL is cached on exactly ONE server within the PoP. On server failure, only ~1/N keys need to re-cache.</p>
+            <AsciiDiagram diagram={hashRingAscii} />
           </section>
           <section>
             <h3>Cache Invalidation Propagation Flow</h3>

@@ -87,7 +87,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li>User can create a post (text, image, video, link)</li>
@@ -103,7 +103,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Feed loads in &lt; 200 ms (p99)</li>
@@ -118,7 +118,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -129,7 +129,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <>
           <AsciiDiagram diagram={architectureAscii} />
@@ -148,10 +148,10 @@ export const content: ProblemContent = {
             <li><strong>Cons</strong>: Slow feed reads (must query many users' post timelines and merge)</li>
             <li><strong>Best for</strong>: Celebrity accounts</li>
           </ul>
-          <h4>Hybrid Approach ? (Recommended)</h4>
+          <h4>Hybrid Approach ⭐ (Recommended)</h4>
           <ul>
-            <li><strong>Normal users (&lt; 10K followers)</strong>: Fan-out on write ? push post ID to followers' feed caches</li>
-            <li><strong>Celebrities (&gt; 10K followers)</strong>: Fan-out on read ? when a user opens their feed, fetch celebrity posts on-the-fly and merge with pre-computed feed</li>
+            <li><strong>Normal users (&lt; 10K followers)</strong>: Fan-out on write → push post ID to followers' feed caches</li>
+            <li><strong>Celebrities (&gt; 10K followers)</strong>: Fan-out on read → when a user opens their feed, fetch celebrity posts on-the-fly and merge with pre-computed feed</li>
             <li><strong>Classification</strong>: A background job periodically classifies users as "normal" or "celebrity" based on follower count</li>
           </ul>
         </>
@@ -160,7 +160,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -181,7 +181,7 @@ export const content: ProblemContent = {
                 <ol>
                   <li>Fetch the poster's follower list from Social Graph Service</li>
                   <li>If poster is "normal" user ? push post_id to each follower's feed in Redis</li>
-                  <li>If poster is "celebrity" ? skip fan-out (will be fetched on read)</li>
+                  <li>If poster is "celebrity" → skip fan-out (will be fetched on read)</li>
                 </ol>
               </li>
               <li><strong>Scaling</strong>: Kafka consumer group with many workers; each worker handles fan-out for assigned partitions</li>
@@ -236,7 +236,7 @@ export const content: ProblemContent = {
               <li><strong>Data Structure</strong>: Sorted Set per user ? <code>feed:{'\u007b'}user_id{'\u007d'}</code> with score = timestamp</li>
               <li><strong>Max size</strong>: Keep latest 500 post_ids per user (~500 × 16 bytes = 8 KB per user)</li>
               <li><strong>Eviction</strong>: When list exceeds 500, remove oldest entries</li>
-              <li><strong>Read</strong>: <code>ZREVRANGEBYSCORE feed:{'\u007b'}user_id{'\u007d'} +inf -inf LIMIT 0 20</code> ? latest 20 posts</li>
+              <li><strong>Read</strong>: <code>ZREVRANGEBYSCORE feed:{'\u007b'}user_id{'\u007d'} +inf -inf LIMIT 0 20</code> → latest 20 posts</li>
             </ul>
           </section>
         </div>
@@ -267,7 +267,7 @@ DELETE /api/v1/users/{user_id}/follow`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -305,7 +305,7 @@ Cassandra (backup/overflow):`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -324,7 +324,7 @@ Cassandra (backup/overflow):`} />
           <section>
             <h4>1. Celebrity Fan-Out Storm</h4>
             <ul>
-              <li>A celebrity with 50M followers posts ? 50M writes would take minutes</li>
+              <li>A celebrity with 50M followers posts → 50M writes would take minutes</li>
               <li><strong>Solution</strong>: Hybrid model — celebrities use fan-out on read, not write. No storm</li>
             </ul>
           </section>
@@ -365,7 +365,7 @@ Cassandra (backup/overflow):`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -381,7 +381,7 @@ Cassandra (backup/overflow):`} />
             <h3>Content Moderation</h3>
             <ul>
               <li>Before publishing a post, run through a content moderation pipeline (text: ML classifier, images: NSFW detection)</li>
-              <li>Async: post is published immediately, moderation runs in background. If flagged ? hide post</li>
+              <li>Async: post is published immediately, moderation runs in background. If flagged → hide post</li>
             </ul>
           </section>
 
@@ -406,33 +406,33 @@ Cassandra (backup/overflow):`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
             <h3>The Fan-Out Decision: The Most Important Architectural Choice</h3>
             <CodeBlock language="text" code={`Fan-Out on Write (Push):
-  Post Event ? for each follower ? write post_id to their feed cache
+  Post Event → for each follower ? write post_id to their feed cache
 
   Cost per post = O(followers_count) WRITES
   Cost per feed read = O(1) READ (pre-computed)
 
-  ? Read is instant (pre-computed feed)
-  ? Simple read path
-  ? Write amplification (celebrity with 50M followers ? 50M writes)
-  ? Wasteful for inactive users (compute feeds they never read)
-  ? Latency for the post to appear in ALL followers' feeds
+  ✓ Read is instant (pre-computed feed)
+  ✓ Simple read path
+  ✗ Write amplification (celebrity with 50M followers → 50M writes)
+  ✗ Wasteful for inactive users (compute feeds they never read)
+  ✗ Latency for the post to appear in ALL followers' feeds
 
 Fan-Out on Read (Pull):
-  Feed Request ? fetch latest posts from each followed user ? merge & rank
+  Feed Request → fetch latest posts from each followed user → merge & rank
 
   Cost per post = O(1) WRITE (just store the post)
   Cost per feed read = O(following_count) READS + MERGE
 
-  ? No write amplification
-  ? No wasted work for inactive users
-  ? Slow reads (must query N users' timelines and merge)
-  ? Latency spikes if user follows many accounts
+  ✓ No write amplification
+  ✓ No wasted work for inactive users
+  ✗ Slow reads (must query N users' timelines and merge)
+  ✗ Latency spikes if user follows many accounts
 
 Hybrid (Facebook/Twitter actual approach) ?:
   - For 99.9% of users (< 10K followers): Fan-out on Write
@@ -445,27 +445,27 @@ Hybrid (Facebook/Twitter actual approach) ?:
   On feed read:
     1. Read pre-computed feed from Redis (fan-out-on-write part)
     2. Fetch latest posts from followed celebrities (fan-out-on-read part)
-    3. Merge + rank ? return`} />
+    3. Merge + rank → return`} />
           </section>
 
           <section>
             <h3>Why Redis Sorted Set for Feed Cache (Not a List)?</h3>
             <CodeBlock language="text" code={`Option 1: Redis LIST (LPUSH + LRANGE)
-  ? Simple append
-  ? No dedup — if fan-out retries, duplicates appear
-  ? Cannot efficiently remove a specific post (deletion/moderation)
+  ✓ Simple append
+  ✗ No dedup — if fan-out retries, duplicates appear
+  ✗ Cannot efficiently remove a specific post (deletion/moderation)
   ? No scoring for ranked feeds
 
 Option 2: Redis SORTED SET (ZADD + ZREVRANGE) ?
   ? Natural ordering by score (timestamp or ranking score)
-  ? Dedup built-in (same post_id is a single member)
-  ? Efficient removal: ZREM post_id
+  ✓ Dedup built-in (same post_id is a single member)
+  ✓ Efficient removal: ZREM post_id
   ? Efficient trimming: ZREMRANGEBYRANK to keep top 500
-  ? Range queries: ZREVRANGEBYSCORE for cursor-based pagination
-  ? Slightly more memory than LIST (~2× per entry due to skip list structure)
+  ✓ Range queries: ZREVRANGEBYSCORE for cursor-based pagination
+  ✗ Slightly more memory than LIST (~2× per entry due to skip list structure)
 
 Decision: SORTED SET. The memory overhead is negligible compared to the operational
-benefits (dedup, deletion, ranking). At 500 entries × 8 bytes per member ˜ 4 KB per
+benefits (dedup, deletion, ranking). At 500 entries × 8 bytes per member ≈ 4 KB per
 user feed — trivial.`} />
           </section>
 
@@ -492,18 +492,18 @@ user feed — trivial.`} />
           <section>
             <h3>Ranking Model: Chronological vs ML-Ranked</h3>
             <CodeBlock language="text" code={`Chronological (Twitter's original approach):
-  ? Simple, deterministic, transparent to users
-  ? No cold-start problem
-  ? Noisy — high-volume posters dominate
-  ? Important posts from close friends get buried
-  ? Lower engagement (users miss relevant content)
+  ✓ Simple, deterministic, transparent to users
+  ✓ No cold-start problem
+  ✗ Noisy — high-volume posters dominate
+  ✗ Important posts from close friends get buried
+  ✗ Lower engagement (users miss relevant content)
 
 ML-Ranked (Facebook/Instagram approach) ?:
   ? Higher engagement (shows content you care about)
-  ? Handles information overload
-  ? "Filter bubble" — may limit exposure to diverse content
-  ? Complex to build and maintain
-  ? Users sometimes complain about non-chronological order
+  ✓ Handles information overload
+  ✗ "Filter bubble" — may limit exposure to diverse content
+  ✗ Complex to build and maintain
+  ✗ Users sometimes complain about non-chronological order
 
 Ranking Features:
   - Affinity: How often you interact with this user (likes, comments, messages)
@@ -525,9 +525,9 @@ Model Architecture:
             <CodeBlock language="text" code={`Scenario: User deletes a post. That post_id exists in 200K followers' feed caches.
 
 Option 1: Eager Delete (remove from all caches immediately)
-  ? 200K Redis ZREM operations
-  ? Takes minutes to propagate
-  ? If Kafka is backed up, caches are inconsistent for hours
+  → 200K Redis ZREM operations
+  → Takes minutes to propagate
+  → If Kafka is backed up, caches are inconsistent for hours
   ? Cost: O(followers) per delete
 
 Option 2: Lazy Delete (check validity at read time) ?
@@ -535,12 +535,12 @@ Option 2: Lazy Delete (check validity at read time) ?
   ? When feed is served, batch-lookup all post_ids ? filter out deleted ones
   ? Deleted post_id eventually ages out of feed caches (ZREMRANGEBYRANK keeps only 500)
   ? Cost: O(1) per delete + small overhead per feed read
-  ? Trade-off: Deleted post might appear briefly for some users (< 1 second if using cache-aside)
+  → Trade-off: Deleted post might appear briefly for some users (< 1 second if using cache-aside)
 
 Production approach: Lazy delete + async background cleanup
-  ? Publish "post-deleted" event to Kafka
-  ? Background consumer eventually removes from affected feeds (best-effort)
-  ? Feed serving always double-checks post validity as safety net`} />
+  → Publish "post-deleted" event to Kafka
+  → Background consumer eventually removes from affected feeds (best-effort)
+  → Feed serving always double-checks post validity as safety net`} />
           </section>
         </div>
       ),

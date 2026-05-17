@@ -15,7 +15,7 @@ const capacityRows = [
 
 const ftRows = [
   { concern: "SDK disk cache", solution: "Survives restart; fallback when relay unreachable" },
-  { concern: "Default values", solution: "Flag not found â†’ hardcoded default" },
+  { concern: "Default values", solution: "Flag not found → hardcoded default" },
   { concern: "Streaming + polling", solution: "SSE primary, 30s poll backup, disk cache last resort" },
   { concern: "PostgreSQL replicas", solution: "Read replicas for API reads" },
   { concern: "Kafka RF=3", solution: "Change events survive broker failure" },
@@ -30,12 +30,12 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Create, update, and delete feature flags (boolean, string, number, JSON variants)</li>
           <li>Target flags by user ID, user attributes (country, plan, device), percentage rollout</li>
-          <li>Gradual rollout: 1% â†’ 5% â†’ 25% â†’ 50% â†’ 100% (with rollback at any point)</li>
+          <li>Gradual rollout: 1% → 5% → 25% → 50% → 100% (with rollback at any point)</li>
           <li>A/B testing integration: assign users to experiment variants deterministically</li>
           <li>Kill switch: instantly disable a feature globally in &lt; 5 seconds</li>
           <li>Flag dependencies: flag B requires flag A to be enabled</li>
@@ -49,11 +49,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1Âµs (local in-memory, no network call)</li>
-          <li><strong>High Availability</strong>: 99.999% â€” flag evaluation must never fail (default fallback)</li>
+          <li><strong>High Availability</strong>: 99.999% — flag evaluation must never fail (default fallback)</li>
           <li><strong>Consistency</strong>: Flag change propagated to all servers within 10 seconds</li>
           <li><strong>Scalability</strong>: 10K+ flags, 1B+ evaluations/day</li>
           <li><strong>Resilience</strong>: SDK works offline / when flag service is down (cached state)</li>
@@ -64,7 +64,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -75,7 +75,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -83,24 +83,24 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Flag Relay Service</h3>
-            <p><strong>Why a dedicated relay?</strong> Direct DB polling from 100K SDKs = 100K queries/sec â†’ DB dies. Relay multiplexes: 1 Kafka consumer â†’ 100K SSE pushes.</p>
+            <p><strong>Why a dedicated relay?</strong> Direct DB polling from 100K SDKs = 100K queries/sec → DB dies. Relay multiplexes: 1 Kafka consumer → 100K SSE pushes.</p>
             <p><strong>Scaling</strong>: 1 relay handles ~10K SSE connections. 10 relays per region.</p>
-            <p><strong>Regional deployment</strong>: us-east, eu-west, ap-south â†’ low latency push.</p>
+            <p><strong>Regional deployment</strong>: us-east, eu-west, ap-south → low latency push.</p>
           </section>
           <section>
             <h3>Deterministic Percentage Rollout (Key Algorithm)</h3>
             <CodeBlock language="text" code={`bucket = murmurhash3(flag_key + ":" + user_id) % 100
 
-rollout_percent = 25 â†’ bucket < 25 â†’ ON
+rollout_percent = 25 → bucket < 25 → ON
 
 Monotonic increase:
-  25% â†’ 50%: users 0-24 STILL ON, users 25-49 NOW ON
-  Nobody loses access â€” only gains
+  25% → 50%: users 0-24 STILL ON, users 25-49 NOW ON
+  Nobody loses access — only gains
 
 Why MurmurHash3: fast (~5ns), uniform distribution, deterministic`} />
           </section>
@@ -122,29 +122,29 @@ Mutual exclusion via experiment layers:
       title: "APIs",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`POST   /api/flags              â†’ Create flag with targeting rules
-GET    /api/flags               â†’ List all flags (paginated)
-GET    /api/flags/{key}         â†’ Flag details with all environments
-PUT    /api/flags/{key}         â†’ Update flag (creates audit entry)
-DELETE /api/flags/{key}         â†’ Archive flag (soft delete)
-POST   /api/flags/{key}/toggle  â†’ Kill switch enable/disable
-GET    /api/flags/{key}/audit   â†’ Audit log with diffs
-POST   /api/flags/{key}/schedule â†’ Schedule future enable/disable
+        <CodeBlock language="text" code={`POST   /api/flags              → Create flag with targeting rules
+GET    /api/flags               → List all flags (paginated)
+GET    /api/flags/{key}         → Flag details with all environments
+PUT    /api/flags/{key}         → Update flag (creates audit entry)
+DELETE /api/flags/{key}         → Archive flag (soft delete)
+POST   /api/flags/{key}/toggle  → Kill switch enable/disable
+GET    /api/flags/{key}/audit   → Audit log with diffs
+POST   /api/flags/{key}/schedule → Schedule future enable/disable
 
 # SDK endpoints
-GET    /api/sdk/flags?env=prod   â†’ Full flag definitions
-GET    /api/sdk/stream?env=prod  â†’ SSE stream of changes
-POST   /api/sdk/evaluate         â†’ Server-side evaluation for client SDKs`} />
+GET    /api/sdk/flags?env=prod   → Full flag definitions
+GET    /api/sdk/stream?env=prod  → SSE stream of changes
+POST   /api/sdk/evaluate         → Server-side evaluation for client SDKs`} />
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Source of Truth</h3>
+            <h3>PostgreSQL — Source of Truth</h3>
             <p><strong>Why PostgreSQL?</strong> ACID for metadata, JSONB for flexible rules, reliable for low-write workload (~50 writes/day).</p>
             <CodeBlock language="sql" code={`CREATE TABLE feature_flags (
     flag_id     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -201,7 +201,7 @@ SET flag_version:production 42`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -210,15 +210,15 @@ SET flag_version:production 42`} />
           />
           <section>
             <h3>SDK Resilience</h3>
-            <p>Startup: disk cache â†’ relay fetch â†’ defaults. Runtime: streaming â†’ polling â†’ cache. Evaluation NEVER makes a network call.</p>
+            <p>Startup: disk cache → relay fetch → defaults. Runtime: streaming → polling → cache. Evaluation NEVER makes a network call.</p>
           </section>
           <section>
             <h3>Concurrent Flag Updates</h3>
-            <p>Optimistic locking â€” <code>UPDATE ... WHERE version = $expected</code>. Conflict â†’ 409, UI shows diff.</p>
+            <p>Optimistic locking — <code>UPDATE ... WHERE version = $expected</code>. Conflict → 409, UI shows diff.</p>
           </section>
           <section>
             <h3>Relay Failure</h3>
-            <p>SDKs detect disconnect â†’ reconnect to another relay â†’ send last_seen_version â†’ receive delta. If ALL relays down â†’ poll API. If API down â†’ use cached flags.</p>
+            <p>SDKs detect disconnect → reconnect to another relay → send last_seen_version → receive delta. If ALL relays down → poll API. If API down → use cached flags.</p>
           </section>
         </div>
       ),
@@ -226,7 +226,7 @@ SET flag_version:production 42`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -234,49 +234,49 @@ SET flag_version:production 42`} />
             <CodeBlock language="text" code={`Full Snapshot (this design, LaunchDarkly approach):
   Every update: relay sends complete set of all flag definitions (~50 KB)
   SDK replaces entire in-memory map atomically
-  âœ“ Always consistent
-  âœ“ Recovery is trivial
-  âœ— Bandwidth: 100K SDKs Ã— 50 KB Ã— 50 updates/day = 250 GB/day
+  ✓ Always consistent
+  ✓ Recovery is trivial
+  ✗ Bandwidth: 100K SDKs Ã— 50 KB Ã— 50 updates/day = 250 GB/day
 
 Delta Updates:
   Only send the changed flag definition (~1 KB)
-  âœ“ 50Ã— less bandwidth
-  âœ— Ordering matters: missed delta â†’ state diverges
-  âœ— Need sequence numbers and gap detection
+  ✓ 50Ã— less bandwidth
+  ✗ Ordering matters: missed delta → state diverges
+  ✗ Need sequence numbers and gap detection
 
 Recommendation: Full snapshot (simplicity + consistency > bandwidth)
-  50 KB compressed to ~15 KB with gzip â†’ 75 GB/day â†’ trivial at scale`} />
+  50 KB compressed to ~15 KB with gzip → 75 GB/day → trivial at scale`} />
           </section>
           <section>
             <h3>In-Process SDK vs Remote Evaluation API</h3>
             <CodeBlock language="text" code={`In-Process SDK (recommended):
   Latency: ~100 ns, Availability: 100%, works offline
-  âœ— Flag definitions exposed, SDK must be updated
+  ✗ Flag definitions exposed, SDK must be updated
 
 Remote Evaluation API:
   Latency: 5-20 ms, Availability: depends on service
-  âœ“ Secure, no SDK per language
-  âœ— Network failure â†’ flags stop working
+  ✓ Secure, no SDK per language
+  ✗ Network failure → flags stop working
 
 Production pattern:
-  Server-side: in-process SDK â†’ 0ms latency
+  Server-side: in-process SDK → 0ms latency
   Client-side: server evaluates on behalf of client`} />
           </section>
           <section>
             <h3>Deterministic Hash vs Server-Assigned Cohort</h3>
             <CodeBlock language="text" code={`Deterministic Hash (MurmurHash3):
-  âœ“ Stateless, no storage, monotonic rollout
-  âœ— Can't manually override specific users
+  ✓ Stateless, no storage, monotonic rollout
+  ✗ Can't manually override specific users
 
 Server-Assigned Cohort:
-  âœ“ Full control, stable assignment
-  âœ— Requires DB lookup, storage expensive
+  ✓ Full control, stable assignment
+  ✗ Requires DB lookup, storage expensive
 
 Recommendation: Deterministic hash for most flags.
   Server-assigned only for formal A/B experiments.`} />
           </section>
           <section>
-            <h3>Consistency Model â€” Bounded Eventual Consistency</h3>
+            <h3>Consistency Model — Bounded Eventual Consistency</h3>
             <CodeBlock language="text" code={`Timeline of a flag change:
   T+0s:     Admin clicks "Enable flag"
   T+0.1s:   API writes to PostgreSQL
@@ -287,7 +287,7 @@ Recommendation: Deterministic hash for most flags.
   T+10s:    Reconnecting SDKs have received update (poll fallback)
 
 CAP analysis: AP system by design.
-  Network partition â†’ SDKs serve stale cached flags (availability over consistency)
+  Network partition → SDKs serve stale cached flags (availability over consistency)
   Flags are NOT a source of truth for critical business logic.`} />
           </section>
         </div>

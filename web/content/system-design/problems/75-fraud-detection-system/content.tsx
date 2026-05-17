@@ -30,7 +30,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Real-time scoring</strong>: Score every transaction/event for fraud risk in &lt; 100 ms</li>
@@ -47,14 +47,14 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Fraud decision in &lt; 100 ms (in transaction critical path)</li>
           <li><strong>High Recall</strong>: Catch &gt; 95% of fraud (false negatives are costly)</li>
           <li><strong>Acceptable Precision</strong>: False positive rate &lt; 5% (blocking legitimate users is costly too)</li>
           <li><strong>Scale</strong>: 50K+ transactions/sec scoring</li>
-          <li><strong>Availability</strong>: 99.99% â€” fraud system down means either blocking all or allowing all</li>
+          <li><strong>Availability</strong>: 99.99% — fraud system down means either blocking all or allowing all</li>
           <li><strong>Adaptability</strong>: New fraud patterns detected and rules deployed within hours</li>
         </ul>
       ),
@@ -62,7 +62,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -78,22 +78,22 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Feature Computation â€” Real-Time + Historical</h3>
+            <h3>Feature Computation — Real-Time + Historical</h3>
             <p>200 features per transaction, computed in &lt; 30 ms:</p>
             <ul>
               <li><strong>Real-time features</strong> (Redis, &lt; 5 ms): transaction_count_last_1h, transaction_amount_last_24h, unique_merchants_last_7d, device_fingerprint_seen_before, ip_address_country</li>
-              <li><strong>Historical features</strong> (pre-computed, ClickHouse â†’ Redis cache): avg_transaction_amount_30d, typical_transaction_hour, account_age_days</li>
+              <li><strong>Historical features</strong> (pre-computed, ClickHouse → Redis cache): avg_transaction_amount_30d, typical_transaction_hour, account_age_days</li>
               <li><strong>Derived features</strong> (computed at scoring time): amount_deviation, geo_velocity (distance_from_last_txn / time_since_last_txn), is_new_device, is_new_merchant</li>
             </ul>
-            <p><strong>Feature store architecture</strong>: Flink consumes transaction events â†’ updates real-time features in Redis. Spark (nightly) computes historical features. At scoring time: Feature Service reads from Redis â†’ constructs 200-dim feature vector.</p>
+            <p><strong>Feature store architecture</strong>: Flink consumes transaction events → updates real-time features in Redis. Spark (nightly) computes historical features. At scoring time: Feature Service reads from Redis → constructs 200-dim feature vector.</p>
           </section>
 
           <section>
-            <h3>ML Model Architecture â€” Ensemble</h3>
+            <h3>ML Model Architecture — Ensemble</h3>
             <CodeBlock language="text" code={`1. XGBoost (primary, supervised):
    Trained on labeled data with all 200 features
    Output: P(fraud) 0.0-1.0, fast inference (< 5 ms)
@@ -113,7 +113,7 @@ Scoring:
           </section>
 
           <section>
-            <h3>Rule Engine â€” Fast, Configurable</h3>
+            <h3>Rule Engine — Fast, Configurable</h3>
             <CodeBlock language="json" code={`{
   "rule_id": "R001", "name": "high_amount_new_account",
   "condition": "transaction.amount > 500 AND user.account_age_days < 7",
@@ -172,11 +172,11 @@ Response: 200 OK (< 100 ms)
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Real-Time Features</h3>
+            <h3>Redis — Real-Time Features</h3>
             <CodeBlock language="text" code={`txn_count_1h:{user_id}          -> INT, TTL 3600
 txn_amount_24h:{user_id}        -> Sorted Set, TTL 86400
 device_history:{user_id}        -> SET of fingerprints
@@ -185,7 +185,7 @@ ip_reputation:{ip}              -> FLOAT (risk score)`} />
           </section>
 
           <section>
-            <h3>PostgreSQL â€” Rules & Cases</h3>
+            <h3>PostgreSQL — Rules & Cases</h3>
             <CodeBlock language="sql" code={`CREATE TABLE fraud_rules (
     rule_id VARCHAR(20) PRIMARY KEY, name VARCHAR(100),
     condition TEXT NOT NULL, action ENUM('allow','review','block'),
@@ -206,7 +206,7 @@ CREATE TABLE fraud_cases (
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -227,7 +227,7 @@ CREATE TABLE fraud_cases (
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -248,14 +248,14 @@ Together: Rules catch known fraud immediately. ML catches new fraud patterns.
   At scoring time: feature_age = now() - features._updated_at
   
 Strategy 1: Conservative bias
-  If velocity features are stale â†’ add 0.15 to fraud score
-  Rationale: "I can't see recent activity â†’ assume higher risk"
+  If velocity features are stale → add 0.15 to fraud score
+  Rationale: "I can't see recent activity → assume higher risk"
   
 Strategy 2: Default substitution
   Replace stale feature with population median
   
 Strategy 3: Feature importance gating
-  If top-5 most important features are stale â†’ route to REVIEW (skip ML)`} />
+  If top-5 most important features are stale → route to REVIEW (skip ML)`} />
           </section>
 
           <section>
@@ -263,8 +263,8 @@ Strategy 3: Feature importance gating
             <CodeBlock language="text" code={`Hybrid approach (recommended):
   Base model: retrained weekly (stable foundation)
   Rule engine: updated within HOURS for known new patterns
-  â†’ Analyst spots new pattern â†’ creates rule â†’ deployed in 30 min
-  â†’ Rule catches new fraud immediately while model takes a week to learn`} />
+  → Analyst spots new pattern → creates rule → deployed in 30 min
+  → Rule catches new fraud immediately while model takes a week to learn`} />
           </section>
         </div>
       ),
@@ -272,7 +272,7 @@ Strategy 3: Feature importance gating
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -291,20 +291,20 @@ Canary deployment stages:
   Week 3: 50% split
   Week 4: 100% promotion
 
-Rollback: Config flag in Redis, flip from "v13" to "v12" â†’ 1 second`} />
+Rollback: Config flag in Redis, flip from "v13" to "v12" → 1 second`} />
           </section>
 
           <section>
-            <h3>Graph Neural Network (GNN) â€” Production Architecture</h3>
+            <h3>Graph Neural Network (GNN) — Production Architecture</h3>
             <CodeBlock language="text" code={`GNN runs as OFFLINE batch pipeline (not in real-time scoring path):
 
 Nightly pipeline (Spark):
   1. Build transaction graph: 500M nodes, 2B edges
   2. Community detection (Louvain algorithm): detect fraud rings
-  3. Score clusters: if cluster_fraud_rate > 10% â†’ all members HIGH risk
+  3. Score clusters: if cluster_fraud_rate > 10% → all members HIGH risk
   4. Write to Redis: HSET graph:risk:{user_id} score 0.85
 
-At scoring time: graph_risk = HGET graph:risk:{user_id} â†’ <1ms lookup
+At scoring time: graph_risk = HGET graph:risk:{user_id} → <1ms lookup
   Cost: ~4 hours nightly compute (Spark cluster)
   Value: catches fraud rings that individual-transaction models miss`} />
           </section>
@@ -315,12 +315,12 @@ At scoring time: graph_risk = HGET graph:risk:{user_id} â†’ <1ms lookup
   Average fraud service downtime: 5 min/month
   During 5 min downtime with threshold-based failover:
     ~1,500 transactions processed
-    ~750 low-risk auto-allowed â†’ 0 expected fraud
-    ~250 high-risk auto-declined â†’ $12,500 lost revenue
-    ~500 medium-risk auto-allowed â†’ ~$250 fraud loss
+    ~750 low-risk auto-allowed → 0 expected fraud
+    ~250 high-risk auto-declined → $12,500 lost revenue
+    ~500 medium-risk auto-allowed → ~$250 fraud loss
     
-  Compare: fail-close (block all) â†’ $75,000 lost revenue
-  Compare: fail-open (allow all) â†’ $3,750 fraud loss
+  Compare: fail-close (block all) → $75,000 lost revenue
+  Compare: fail-open (allow all) → $3,750 fraud loss
   Threshold-based: best of both worlds`} />
           </section>
         </div>

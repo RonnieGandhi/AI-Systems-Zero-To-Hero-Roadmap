@@ -79,3 +79,19 @@ export const architectureAscii = `
   │ embeddings   │
   └──────────────┘
 `;
+
+export const dagPipelineAscii = `Split video into segments
+  ├─► Transcode 240p ──┐
+  ├─► Transcode 360p ──┤
+  ├─► Transcode 720p ──┤
+  ├─► Transcode 1080p ─┤
+  ├─► Transcode 4K ────┤
+  ├─► Generate Thumbnails ──┐
+  ├─► Content Moderation ───┤
+  ├─► Extract Audio ─► Transcode Audio ───┐
+  └─► Speech-to-Text (Subtitles) ─────────┤
+                                          ▼
+                               Merge + HLS/DASH Package + DRM Encrypt
+                                          │
+                                    Upload to Origin S3`;
+

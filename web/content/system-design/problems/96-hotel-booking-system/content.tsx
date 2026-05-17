@@ -136,7 +136,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Search hotels</strong> by location, dates, guests, price range, amenities, star rating</li>
@@ -153,7 +153,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Consistency</strong>: No double-booking of the same room-night</li>
@@ -166,7 +166,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -174,7 +174,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -182,7 +182,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -227,7 +227,7 @@ GET  /api/hotels/{id}/availability?start=...&end=...`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -244,7 +244,7 @@ GET  /api/hotels/{id}/availability?start=...&end=...`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <ul>
           <li><strong>Payment failure after inventory reserved</strong>: Hold for 15 min ? auto-release if unpaid</li>
@@ -257,7 +257,7 @@ GET  /api/hotels/{id}/availability?start=...&end=...`} />
     {
       type: "additional-considerations",
       title: "Key Differences from Ticketing System (#23)",
-      icon: "?",
+      icon: "◎",
       content: (
         <CodeBlock language="text" code={vsTicketing} />
       ),
@@ -265,7 +265,7 @@ GET  /api/hotels/{id}/availability?start=...&end=...`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

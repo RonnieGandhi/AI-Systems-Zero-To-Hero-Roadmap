@@ -23,10 +23,10 @@ const postWithMentionsExample = `POST /api/v1/posts
     {"user_id": "u-alice", "x": 0.35, "y": 0.62}
   ]
 }
-â†’ 201 Created { "post_id": "p-uuid" }`;
+→ 201 Created { "post_id": "p-uuid" }`;
 
 const autocompleteExample = `GET /api/v1/users/autocomplete?prefix=al&limit=5
-â†’ 200 OK
+→ 200 OK
 {
   "suggestions": [
     {"user_id": "u1", "username": "alice_smith", "name": "Alice Smith"},
@@ -58,7 +58,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Mention users</strong>: @username syntax in posts, comments, stories</li>
@@ -74,7 +74,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Autocomplete in &lt; 100 ms</li>
@@ -88,7 +88,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -96,7 +96,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2A21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -104,7 +104,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -142,20 +142,20 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL â€” Mention Records</h3>
+            <h3>MySQL — Mention Records</h3>
             <CodeBlock language="sql" code={mentionsSchema} />
           </section>
           <section>
             <h3>Redis + Kafka</h3>
             <CodeBlock language="text" code={`Redis:
-  usernames              â†’ Sorted Set (lexicographic autocomplete)
-  mention_settings:{uid} â†’ Hash { allow_from: "everyone"|"followers"|"nobody" }
-  blocked_by:{uid}       â†’ SET of blocked user_ids
-  mentions_feed:{uid}    â†’ List (TTL: 5 min)
+  usernames              → Sorted Set (lexicographic autocomplete)
+  mention_settings:{uid} → Hash { allow_from: "everyone"|"followers"|"nobody" }
+  blocked_by:{uid}       → SET of blocked user_ids
+  mentions_feed:{uid}    → List (TTL: 5 min)
 
 Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
           </section>
@@ -165,7 +165,7 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -174,7 +174,7 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
             { concern: "Deleted post", solution: "Cascade delete mentions (or mark inactive)" },
             { concern: "User renames", solution: "Store user_id not username; render current username" },
             { concern: "Autocomplete staleness", solution: "Add to Redis sorted set immediately on registration" },
-            { concern: "Notification dedup", solution: "Group by (user, post) â€” one notification" },
+            { concern: "Notification dedup", solution: "Group by (user, post) — one notification" },
           ]}
         />
       ),
@@ -182,12 +182,12 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Notification Grouping</h3>
-            <p>Buffer mentions for same (user, post) pair in 5-minute window. First mention â†’ individual notification. &gt; 5 â†’ grouped: "Bob, Carol, and 45 others mentioned you." Uses Redis INCR with TTL=300 for buffering.</p>
+            <p>Buffer mentions for same (user, post) pair in 5-minute window. First mention → individual notification. &gt; 5 → grouped: "Bob, Carol, and 45 others mentioned you." Uses Redis INCR with TTL=300 for buffering.</p>
           </section>
           <section>
             <h3>@everyone and @channel</h3>
@@ -199,12 +199,12 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Inline vs Separate Table for Mentions</h3>
-            <p><strong>Separate table â­</strong>: Post text stored as-is, mentions table links (post_id, user_id, offset). Rendering: fetch mentions, overlay clickable links. Username changes don't break old posts. User removes tag â†’ text stays but link removed.</p>
+            <p><strong>Separate table ⭐</strong>: Post text stored as-is, mentions table links (post_id, user_id, offset). Rendering: fetch mentions, overlay clickable links. Username changes don't break old posts. User removes tag → text stays but link removed.</p>
           </section>
           <section>
             <h3>Redis Sorted Set vs Elasticsearch for Autocomplete</h3>

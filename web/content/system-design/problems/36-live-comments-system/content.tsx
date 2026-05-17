@@ -1,30 +1,87 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent live streams", value: "50K" },
-  { metric: "Peak viewers on one stream", value: "10M" },
-  { metric: "Comments / sec (one hot stream)", value: "100K" },
-  { metric: "Comments / sec (global)", value: "500K" },
-  { metric: "Avg comment size", value: "200 bytes" },
-  { metric: "Throughput", value: "100 MB/s" },
+  { "Metric": "Concurrent Live Streams", "Value": "50,000" },
+  { "Metric": "Peak Viewers on One Stream", "Value": "10,000,000" },
+  { "Metric": "Comments / sec (One Hot Stream)", "Value": "100,000" },
+  { "Metric": "Comments / sec (Global)", "Value": "500,000" },
+  { "Metric": "Avg Comment Size", "Value": "200 bytes" },
+  { "Metric": "Aggregate Network Throughput", "Value": "100 MB/s" }
 ];
 
-const postCommentWs = `{"type": "comment", "stream_id": "live-123", "text": "Amazing performance! ðŸ”¥"}
-// Server ACK: {"type": "comment_ack", "comment_id": "cmt-uuid", "status": "published"}`;
+const commentFlowSteps = `1. Client publishes Comment → sends via WebSocket connection to Gateway.
+2. Comment Service receives the message → assigns a globally unique, time-ordered Snowflake ID.
+3. Moderation Service performs async checks (< 50ms):
+   - Fast dictionary profanity lookup.
+   - Machine Learning spam classifier (flags repetitive text, suspicious links, excessive rates).
+   - Redis SET lookup to check if user is on the stream's banned list.
+4. If approved → publishes immediately to Redis Pub/Sub: stream:{stream_id}:comments
+5. WebSocket Gateways fan out the comment to all local client connections subscribed to that channel.
+6. Async task writes event to Kafka → consumed and stored in Cassandra for long-term persistence.`;
 
-const receiveCommentsWs = `{"type": "new_comments", "stream_id": "live-123", "comments": [
-  {"id": "cmt-1", "user": {"name": "Alice", "avatar": "..."}, "text": "Wow!", "ts": 1710320000},
-  {"id": "cmt-2", "user": {"name": "Bob"}, "text": "Let's go!", "ts": 1710320001}
-]}`;
+const hierarchicalFanoutExplanation = `Problem: 10M concurrent viewers × 100 comments/sec = 1 Billion messages/sec.
+Direct, per-message fan-out from a single server is a physical impossibility.
 
-const historicalComments = `GET /api/v1/streams/{stream_id}/comments?before={cursor}&limit=50`;
+Solution: Hierarchical Fan-Out Architecture
+- Tier 1: Comment Service writes directly to a Redis Pub/Sub channel per stream.
+- Tier 2: WebSocket cluster nodes (100 servers) subscribe to their respective Redis channels.
+- Tier 3: Each individual WebSocket server handles a capped pool of local connections (e.g., 100K clients).
 
-const cassandraSchema = `CREATE TABLE comments (
+Calculation:
+- 10M viewers / 100K clients per server = 100 WebSocket servers.
+- Each WebSocket node consumes only ~100 messages/sec from Redis.
+- Local processes fan out these 100 comments/sec to the 100K connected viewers.
+- Redis cluster bandwidth: 100 nodes × 100 messages = 10K events/sec globally (extremely lightweight).`;
+
+const commentSamplingCode = `Problem: At 100K comments/sec, displaying every comment is unreadable to humans and saturates client network cards.
+
+Solution: Dynamic Server-Side Sampling
+- Take a uniform random sample of ~50 comments/sec to push to viewers.
+- High-priority comments ALWAYS bypass sampling:
+  - Host/Moderator comments.
+  - Verified user comments.
+  - Pinned comments.
+  - High-engagement comments (comments with many likes).
+- Stored records: ALL 100K comments/sec continue to stream to Kafka and Cassandra, enabling perfect chronological scrolling in historical replays after the stream ends.`;
+
+const postWsCode = `// Client posts comment via WebSocket:
+{
+  "type": "comment",
+  "stream_id": "live-123",
+  "text": "Amazing performance! 🔥"
+}
+
+// Server responds with immediate acknowledgement:
+{
+  "type": "comment_ack",
+  "comment_id": "881239589218311",
+  "status": "published"
+}`;
+
+const receiveWsCode = `// WebSocket server pushes batched comments to client:
+{
+  "type": "new_comments",
+  "stream_id": "live-123",
+  "comments": [
+    { "id": "cmt-101", "user": { "name": "Alice", "avatar": "https://..." }, "text": "Wow!", "ts": 1710320000 },
+    { "id": "cmt-102", "user": { "name": "Bob" }, "text": "Let's go!", "ts": 1710320001 }
+  ]
+}`;
+
+const getHistCode = `GET /api/v1/streams/{stream_id}/comments?before={cursor}&limit=50
+Response: 200 OK
+{
+  "comments": [...],
+  "next_cursor": "88123958921500"
+}`;
+
+const cassandraCommentsSchema = `-- Persisted comments database
+CREATE TABLE comments (
     stream_id   UUID,
-    comment_id  BIGINT,    -- Snowflake ID (time-ordered)
+    comment_id  BIGINT,    -- Snowflake ID (guarantees strict time ordering)
     user_id     UUID,
     text        TEXT,
     is_pinned   BOOLEAN,
@@ -32,108 +89,180 @@ const cassandraSchema = `CREATE TABLE comments (
     created_at  TIMESTAMP,
     PRIMARY KEY (stream_id, comment_id)
 ) WITH CLUSTERING ORDER BY (comment_id DESC)
-  AND default_time_to_live = 7776000;`;
+  AND default_time_to_live = 7776000;  -- Auto-expire in 90 days`;
+
+const redisTopologyCode = `# Pub/Sub channel for live broadcasts
+Channel: stream:{stream_id}:comments
+
+# Banned users list per stream (for O(1) checks)
+Key:    banned:{stream_id}
+Type:   SET
+Members: [ "user-921", "user-331" ]
+
+# Recent comments list (buffer for late joiners)
+Key:    recent_comments:{stream_id}
+Type:   LIST (Capped at 100 items via LPUSH + LTRIM)`;
+
+const lateJoinerExplanation = `When a user joins a stream 30 minutes in, they see a completely blank comment timeline.
+
+Solution: Redis Recent Buffer Cache
+- Maintain a Redis LIST capped at 100 items (recent_comments:{stream_id}).
+- When WebSocket opens:
+  1. Fetch last 100 comments from Redis LIST → send immediately.
+  2. Subscribe to Redis Pub/Sub for live comment updates.
+  3. Client merges: Client-side deduping by comment_id handles any comments delivered in both paths during the subscription handoff.`;
+
+const moderationRaceExplanation = `Approach 1: Synchronous Moderation (Block until reviewed)
+- Comment → Moderation Service check → Publish if clean.
+- ✓ No inappropriate content is ever broadcast.
+- ✗ Adds 50–100ms lag. If moderation pools experience a spike, all comments freeze.
+
+Approach 2: Asynchronous Moderation (Publish First, Moderate Async) ⭐
+- Comment → Publish immediately → Evaluate in background thread.
+- If flagged, broadcast a "delete_comment" command within 2 seconds.
+- ✓ Zero latency for the overwhelming majority of valid users.
+- ✗ Offensive text is visible for up to 2 seconds.
+
+Approach 3: Modern Hybrid Moderation (Fast filter + Deep Async ML) ⭐
+- Pre-screen comments locally using a fast dictionary hash (< 1ms).
+- If it fails the hash, block instantly. If clean, publish immediately and trigger async ML models for advanced context/spam classification.
+- Shadow-banning: Allow banned/spam users to see their own comments, but hide them from all other users. Prevents bots from realizing they have been blocked.`;
+
+const orderingExplanation = `At 100K comments/sec, packets sent from different regions reach servers out-of-order due to network propagation delays.
+
+Why Chronological Ephemerality makes this acceptable:
+- Under sampled viewing (~50 comments/sec), users do not notice a ±100ms ordering mismatch.
+- Chat streams scroll off-screen rapidly, meaning strict physical timing is not a functional constraint.
+- For host Q&As where order is critical:
+  - Generate time-ordered Snowflake IDs at ingestion.
+  - Client-side arrays buffer and sort comments by ID before rendering.`;
+
+const websocketCrashExplanation = `If a WebSocket server hosting 100K clients crashes, all connections instantly sever.
+
+Thundering Herd Mitigation & Recovery:
+1. Client-Side Exponential Backoff & Jitter:
+   - Reconnect randomly over 0–500ms to avoid slamming load balancers.
+2. Resume Position Handoff:
+   - Client sends its last_seen_comment_id to the new WebSocket node.
+3. Node Replays Gaps:
+   - Server reads recent comments from the Redis capped list where id > last_seen_comment_id.
+   - Pushes missed comments, then subscribes client to live Pub/Sub updates.
+   - Delivers a perfect, seamless user experience.`;
+
+const pubsubVsKafkaExplanation = `Redis Pub/Sub:
+- ✓ Ultra-low broadcast latency (< 1ms).
+- ✓ Simple subscribe-unsubscribe mechanics.
+- ✗ Fire-and-forget; if a client goes offline, the message is permanently lost.
+Best For: ephemerally fanning out live chats and reaction animations.
+
+Kafka Event Bus:
+- ✓ Highly durable, replayable commit logs.
+- ✓ Partitioned consumer groups support parallel streaming.
+- ✗ 5–10ms write/read propagation latency overhead.
+Best For: persistent processing, background ML moderation, and writing to Cassandra.
+
+Hybrid System Integration:
+Use Redis Pub/Sub for immediate, ultra-fast client-side delivery, and Kafka for persistent database storage and analytics pipelines.`;
 
 export const content: ProblemContent = {
   slug: "36-live-comments-system",
+  category: "real-time",
   title: "Design a Live Comments System (like Facebook Live / YouTube Live)",
   order: 36,
   sections: [
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
-          <li><strong>Post comments</strong>: Users post real-time comments on live videos/streams</li>
-          <li><strong>Real-time delivery</strong>: Comments appear for all viewers within 1 second</li>
-          <li><strong>Pinned comments</strong>: Host/moderator can pin a comment to top</li>
-          <li><strong>Reply threads</strong>: Comments can have short reply chains</li>
-          <li><strong>Moderation</strong>: Filter spam, profanity, block users</li>
-          <li><strong>Comment rate throttling</strong>: During viral events, show sampled comments (can't display 50K comments/sec)</li>
-          <li><strong>Historical comments</strong>: After stream ends, comments persist and are scrollable</li>
+          <li><strong>Post comments</strong>: Allow users to submit real-time comments on active live videos or streaming events.</li>
+          <li><strong>Real-time delivery</strong>: Broadcast posted comments to all active viewers within 1 second.</li>
+          <li><strong>Pinned comments</strong>: Enable hosts/moderators to pin selected comments to the top of the chat panel.</li>
+          <li><strong>Reply threads</strong>: Support structured, short reply chains attached to individual comments.</li>
+          <li><strong>Automated moderation</strong>: Filter profanity, detect spam bots, and enforce block lists dynamically.</li>
+          <li><strong>Comment rate throttling</strong>: Implement adaptive sampling to handle viral streams without degrading UI performance.</li>
+          <li><strong>Historical comments</strong>: Persist comments long-term, keeping them scrollable after live events conclude.</li>
         </ul>
       ),
     },
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Low Latency</strong>: Comment visible to all viewers within 1 second</li>
-          <li><strong>High Throughput</strong>: Handle 100K+ comments/sec on viral streams</li>
-          <li><strong>Scalability</strong>: Support 10M concurrent viewers on a single stream</li>
-          <li><strong>Availability</strong>: 99.99%</li>
-          <li><strong>Ordering</strong>: Comments displayed in roughly chronological order</li>
-          <li><strong>Content filtering</strong>: Profanity/spam filtered in &lt; 50 ms before broadcast</li>
+          <li><strong>Low Latency</strong>: Deliver comments to millions of concurrent viewers globally within &lt; 1 second.</li>
+          <li><strong>High Throughput</strong>: Design for 100K+ incoming comments per second during peak viral streams.</li>
+          <li><strong>Viewer Scalability</strong>: Support up to 10 Million concurrent active connections on a single massive stream.</li>
+          <li><strong>High Availability</strong>: Deliver 99.99% availability on the comment submission and viewing pipelines.</li>
+          <li><strong>Approximate Ordering</strong>: Ensure comments scroll in roughly chronological order.</li>
+          <li><strong>Rapid Filtering</strong>: Execute profanity checks and moderation lookups in &lt; 50 ms.</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <div className="stack-md">
+          <ContentTable
+            headers={["Metric", "Value"]}
+            rows={capacityRows}
+          />
+          <CodeBlock language="text" code={`I/O and Bandwidth Calculations:
+- Ingestion Data Rate: 500,000 comments/sec (global) × 200 bytes = 100 MB/s write load.
+- Storage Footprint (Raw):
+  - 100 MB/s × 3,600 seconds = 360 GB per hour.
+  - Cassandra compression reduces this by ~3×, requiring ~120 GB per hour of persistent disk.`} />
+        </div>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            Incoming comments submit via **WebSocket Gateways** to the **Comment Service** (assigns Snowflake IDs and runs pre-filters). 
+            Approved comments write to **Redis Pub/Sub** which broadcasts them to **WebSocket Gateways** utilizing hierarchical fan-out. 
+            Async tasks process comments through **Kafka** and persist them globally inside a clustered **Cassandra** database.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Comment Flow</h3>
-            <CodeBlock language="text" code={`1. User types comment â†’ sends via WebSocket
-2. Comment Service receives â†’ assigns Snowflake ID
-3. Moderation Service checks (async, < 50ms):
-   - Profanity filter (dictionary + ML classifier)
-   - Spam detection (repeated text, links, rate)
-   - User ban check (Redis SET of banned users per stream)
-4. If approved â†’ publish to Redis Pub/Sub channel: stream:{stream_id}:comments
-5. Fan-Out Service delivers to all WebSocket connections subscribed to this stream
-6. Async: Write to Kafka â†’ Cassandra for persistence`} />
+            <h3>1. End-to-End Comment Lifecycle</h3>
+            <p>
+              Processing comments from the keystroke to global broadcast requires coordination across multiple microservices:
+            </p>
+            <CodeBlock language="text" code={commentFlowSteps} />
           </section>
+
           <section>
-            <h3>Scaling to 10M Viewers â€” The Fan-Out Challenge</h3>
-            <CodeBlock language="text" code={`Problem: 10M viewers Ã— 100 comments/sec = 1B messages/sec (impossible per-message fan-out)
-
-Solution: Hierarchical Fan-Out
-
-Level 1: Comment Service â†’ Redis Pub/Sub channel per stream
-Level 2: Multiple WebSocket servers subscribe to that channel
-Level 3: Each WS server fans out to its local clients (e.g., 100K connections each)
-
-10M viewers / 100K per server = 100 WebSocket servers
-Each server receives ~100 comments/sec from Redis Pub/Sub â†’ fans out to 100K local connections
-Total: 100 Ã— 100 = 10K messages between Redis and WS servers (manageable)`} />
+            <h3>2. Hierarchical Fan-Out (Scaling to 10M Viewers) ⭐</h3>
+            <p>
+              Fanning out 100 comments/sec directly to 10M viewers requires broadcasting 1 Billion messages every second, 
+              which saturates network cards and CPU threads. We resolve this by decoupling delivery layers:
+            </p>
+            <CodeBlock language="text" code={hierarchicalFanoutExplanation} />
           </section>
-          <section>
-            <h3>Comment Sampling for Viral Streams</h3>
-            <CodeBlock language="text" code={`At 100K comments/sec, displaying ALL comments is:
-  1. Visually overwhelming (unreadable)
-  2. Technically expensive (bandwidth to 10M clients)
 
-Solution: Server-side sampling
-  - Take a uniform random sample of ~50 comments/sec
-  - Always include: host comments, pinned, verified users, comments with many likes
-  - Fan out only the sampled set
-  
-  Client receives ~50 comments/sec â†’ smooth scroll, readable
-  Stored comments: ALL 100K/sec persisted to Cassandra for post-stream replay`} />
+          <section>
+            <h3>3. Dynamic Server-Side Sampling</h3>
+            <p>
+              Viral chat streams scroll too quickly for human reading. We maintain stream usability while preserving long-term records:
+            </p>
+            <CodeBlock language="text" code={commentSamplingCode} />
           </section>
         </div>
       ),
@@ -145,16 +274,18 @@ Solution: Server-side sampling
       content: (
         <div className="stack-md">
           <section>
-            <h3>Post Comment (WebSocket)</h3>
-            <CodeBlock language="json" code={postCommentWs} />
+            <h3>1. Post Comment (WebSocket)</h3>
+            <CodeBlock language="json" code={postWsCode} />
           </section>
+
           <section>
-            <h3>Receive Comments (WebSocket â€” server push)</h3>
-            <CodeBlock language="json" code={receiveCommentsWs} />
+            <h3>2. Receive Comments (Server Push)</h3>
+            <CodeBlock language="json" code={receiveWsCode} />
           </section>
+
           <section>
-            <h3>Get Historical Comments (REST â€” after stream ends)</h3>
-            <CodeBlock language="http" code={historicalComments} />
+            <h3>3. Get Historical Comments (REST API)</h3>
+            <CodeBlock language="http" code={getHistCode} />
           </section>
         </div>
       ),
@@ -162,26 +293,17 @@ Solution: Server-side sampling
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra â€” Comment Storage</h3>
-            <CodeBlock language="sql" code={cassandraSchema} />
+            <h3>Cassandra — Long-Term Comments Database</h3>
+            <CodeBlock language="sql" code={cassandraCommentsSchema} />
           </section>
+
           <section>
-            <h3>Redis</h3>
-            <CodeBlock language="text" code={`# Pub/Sub channel for live comment broadcast
-Channel: stream:{stream_id}:comments
-
-# Banned users per stream (moderation)
-Key:    banned:{stream_id}
-Type:   SET
-Members: user_ids
-
-# Recent comments buffer (for late joiners)
-Key:    recent_comments:{stream_id}
-Type:   LIST (capped at 100 items)`} />
+            <h3>Redis Cache & Pub/Sub Structure</h3>
+            <CodeBlock language="text" code={redisTopologyCode} />
           </section>
         </div>
       ),
@@ -189,67 +311,67 @@ Type:   LIST (capped at 100 items)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
-            headers={["Concern", "Solution"]}
+            headers={["Concern Scenario", "System Solution Design"]}
             rows={[
-              { concern: "WS server crash", solution: "Client reconnects to another server; fetches missed comments from recent buffer" },
-              { concern: "Moderation service down", solution: "Fallback: publish comment with warning flag; async moderation later" },
-              { concern: "Comment flood", solution: "Rate limit: 1 comment/sec per user; sampling for display" },
-              { concern: "Redis Pub/Sub missed messages", solution: "Acceptable for live â€” missed comment is transient. Historical replay from Cassandra" },
-              { concern: "Offensive content slip-through", solution: "Report button â†’ manual review queue; retroactive deletion" },
+              { "Concern Scenario": "WebSocket Gateway Crash", "Mitigation Strategy": "Clients reconnect automatically, requesting backfilled messages starting from their last successfully rendered Snowflake ID." },
+              { "Concern Scenario": "Moderation Pool Latency", "Mitigation Strategy": "Fall back gracefully to pre-filters, publishing comments instantly with warning flags for subsequent async review." },
+              { "Concern Scenario": "Redis Pub/Sub Connection Drop", "Mitigation Strategy": "Pub/Sub is ephemeral. Surviving nodes serve recent history buffers; missing comments are fetched from Cassandra if needed." }
             ]}
           />
+
+          <section>
+            <h3>1. The Late Joiner Catch-Up Problem ⭐</h3>
+            <p>
+              When users join a stream that has been active for an hour, their screen should not appear empty. 
+              We solve this bootstrap challenge:
+            </p>
+            <CodeBlock language="text" code={lateJoinerExplanation} />
+          </section>
+
+          <section>
+            <h3>2. Moderation Pipeline Latency & Shadow-Banning ⭐</h3>
+            <p>
+              Blocking offensive text cannot add significant latency to active, clean conversations. 
+              We leverage asynchronous pipelines:
+            </p>
+            <CodeBlock language="text" code={moderationRaceExplanation} />
+          </section>
+
+          <section>
+            <h3>3. ephemerality vs Strict Comment Ordering</h3>
+            <p>
+              Network latency means packet arrival order naturally drifts between distant servers. We address ordering:
+            </p>
+            <CodeBlock language="text" code={orderingExplanation} />
+          </section>
+
+          <section>
+            <h3>4. WebSocket Server Failure (Thundering Herd) ⭐</h3>
+            <p>
+              If a WebSocket node holding 100K clients drops, we must prevent those clients from crushing other nodes:
+            </p>
+            <CodeBlock language="text" code={websocketCrashExplanation} />
+          </section>
         </div>
       ),
     },
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Late Joiner Problem â€” Missing Historical Context</h3>
-            <CodeBlock language="text" code={`User joins a live stream at T=30 minutes.
-They see no comments because they missed everything before.
-
-Solution: Recent comments buffer
-  Redis LIST: recent_comments:{stream_id} (capped at 100 items)
-  Every comment also LPUSHed to this list (LTRIM to keep 100 max)
-  
-  When user connects via WebSocket:
-    1. Fetch last 100 comments from Redis LIST â†’ send immediately
-    2. Subscribe to Redis Pub/Sub for new comments
-    3. Client merges: no gap, no duplicates (dedup by comment_id)`} />
-          </section>
-          <section>
-            <h3>Moderation Pipeline Race â€” Published Before Moderated</h3>
-            <CodeBlock language="text" code={`Approach 1: Synchronous moderation (block until reviewed)
-  Comment â†’ Moderation â†’ if approved â†’ publish
-  âœ“ No bad content ever displayed
-  âœ— Adds 50-100ms latency to every comment
-  âœ— If moderation service is slow/down â†’ ALL comments blocked
-
-Approach 2: Publish first, moderate async â­
-  Comment â†’ publish immediately â†’ moderate in background
-  If flagged â†’ remove from display within 2 seconds
-  âœ“ Zero added latency for legitimate comments`} />
-          </section>
-          <section>
-            <h3>WebSocket Server Failure â€” 100K Users Drop</h3>
-            <CodeBlock language="text" code={`WS Server 3 crashes â†’ 100K users lose their WebSocket connection
-  
-  Recovery:
-    1. Client detects connection drop (WebSocket onclose event)
-    2. Client reconnects with exponential backoff (100ms, 200ms, 400ms...)
-    3. Client sends last_seen_comment_id to new WS server
-    4. New WS server:
-       a) Fetch comments from Redis LIST where id > last_seen_comment_id
-       b) Send missed comments to client
-       c) Subscribe client to Redis Pub/Sub`} />
+            <h3>Verified User and Host Prioritization</h3>
+            <p>
+              To maintain high-quality streaming discussions, comments originating from verified accounts, moderators, 
+              or the stream hosts themselves are tagged with priority flags. The sampling engine routes these comments 
+              into a dedicated high-priority queue, guaranteeing they bypass random sampling drops entirely.
+            </p>
           </section>
         </div>
       ),
@@ -257,28 +379,12 @@ Approach 2: Publish first, moderate async â­
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis Pub/Sub vs Kafka for Live Comment Broadcast</h3>
-            <CodeBlock language="text" code={`Redis Pub/Sub:
-  âœ“ Ultra-low latency (< 1 ms)
-  âœ“ Simple publish/subscribe model
-  âœ— Fire-and-forget (no persistence, no replay)
-  âœ— If subscriber is slow/offline â†’ messages lost
-  Best for: Real-time ephemeral broadcast (live comments, reactions)
-
-Kafka:
-  âœ“ Durable, replayable
-  âœ“ Consumer groups for parallel processing
-  âœ— Higher latency (5-10 ms)
-  âœ— Overhead for ephemeral data
-  Best for: Persistent processing (analytics, moderation pipeline, storage)
-
-Use BOTH:
-  Redis Pub/Sub for real-time broadcast to viewers (speed)
-  Kafka for durable pipeline to Cassandra + moderation (reliability)`} />
+            <h3>1. Redis Pub/Sub vs Kafka for Real-Time Broadcasting</h3>
+            <CodeBlock language="text" code={pubsubVsKafkaExplanation} />
           </section>
         </div>
       ),

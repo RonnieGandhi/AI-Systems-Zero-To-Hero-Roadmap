@@ -160,7 +160,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Capture every INSERT, UPDATE, DELETE</strong> from source databases in real-time</li>
@@ -178,7 +178,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: DB change ? consumer in &lt; 5 seconds (p99)</li>
@@ -193,7 +193,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
       ),
@@ -201,7 +201,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -209,7 +209,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -255,7 +255,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -281,7 +281,7 @@ On restart: reads last offset ? resumes WAL from that LSN`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -303,7 +303,7 @@ On restart: reads last offset ? resumes WAL from that LSN`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -322,7 +322,7 @@ Latency: DB change ? EU consumer = ~200ms`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

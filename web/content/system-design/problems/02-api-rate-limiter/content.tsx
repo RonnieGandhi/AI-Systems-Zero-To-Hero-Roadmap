@@ -8,7 +8,7 @@ const capacityRows = [
   { metric: "Unique clients", value: "10M" },
   { metric: "Rate limit rules", value: "~100 rules" },
   { metric: "Redis entry per client-rule", value: "~100 bytes" },
-  { metric: "Memory for active clients (1M active)", value: "1M Ã— 100 bytes Ã— 5 rules = ~500 MB" },
+  { metric: "Memory for active clients (1M active)", value: "1M × 100 bytes × 5 rules = ~500 MB" },
   { metric: "Redis operations/sec", value: "2M (1 read + 1 write per request)" },
 ];
 
@@ -39,7 +39,7 @@ end`;
 const slidingWindowLua = `-- Redis: ZSET per client
   ZREMRANGEBYSCORE key 0 (now - window)
   ZADD key now now
-  ZCARD key â†’ count`;
+  ZCARD key → count`;
 
 const statusExample = `GET /api/v1/rate-limit/status
 Authorization: Bearer <token>
@@ -111,7 +111,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Limit the number of requests a client can make to an API within a given time window</li>
@@ -128,7 +128,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: Rate check must add &lt; 1 ms overhead to each request</li>
@@ -144,21 +144,21 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊟",
       content: (
         <>
           <ContentTable
             headers={["Metric", "Value"]}
             rows={capacityRows}
           />
-          <p>Rate limiting metadata is tiny â€” the main concern is <strong>throughput</strong> (ops/sec), not storage.</p>
+          <p>Rate limiting metadata is tiny — the main concern is <strong>throughput</strong> (ops/sec), not storage.</p>
         </>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -166,7 +166,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -179,8 +179,8 @@ export const content: ProblemContent = {
                   <li>Extract client identifier (API key, user ID, IP)</li>
                   <li>Look up applicable rate limit rules (from local cache, refreshed every 30s from Rules DB)</li>
                   <li>Check counter in Redis: <code>INCR</code> + <code>EXPIRE</code> atomically</li>
-                  <li>If under limit â†’ allow, pass <code>X-RateLimit-Remaining</code> header</li>
-                  <li>If over limit â†’ reject with <code>429 Too Many Requests</code> + <code>Retry-After</code> header</li>
+                  <li>If under limit → allow, pass <code>X-RateLimit-Remaining</code> header</li>
+                  <li>If over limit → reject with <code>429 Too Many Requests</code> + <code>Retry-After</code> header</li>
                 </ol>
               </li>
             </ul>
@@ -191,10 +191,10 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Why Redis</strong>:
                 <ul>
-                  <li>In-memory â†’ sub-millisecond latency</li>
-                  <li>Atomic operations (<code>INCR</code>, <code>EXPIRE</code>) â†’ no race conditions</li>
-                  <li>Built-in TTL â†’ counters auto-expire</li>
-                  <li>Single-threaded model â†’ no locking needed for atomic ops</li>
+                  <li>In-memory → sub-millisecond latency</li>
+                  <li>Atomic operations (<code>INCR</code>, <code>EXPIRE</code>) → no race conditions</li>
+                  <li>Built-in TTL → counters auto-expire</li>
+                  <li>Single-threaded model → no locking needed for atomic ops</li>
                 </ul>
               </li>
               <li><strong>Deployment</strong>: Redis Cluster with 6 nodes (3 masters + 3 replicas) for HA</li>
@@ -213,7 +213,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Rate Limiting Algorithms â€” Deep Dive</h3>
+            <h3>Rate Limiting Algorithms — Deep Dive</h3>
 
             <h4>Algorithm 1: Token Bucket â­ (Most Common)</h4>
             <p><strong>How it works</strong>:</p>
@@ -221,7 +221,7 @@ export const content: ProblemContent = {
               <li>Each client has a "bucket" with a max capacity of <code>N</code> tokens</li>
               <li>Tokens are added at a fixed rate of <code>R</code> tokens/sec</li>
               <li>Each request consumes 1 token</li>
-              <li>If bucket is empty â†’ reject</li>
+              <li>If bucket is empty → reject</li>
             </ul>
             <p><strong>Pros</strong>: Allows bursts (up to bucket capacity), smooth rate limiting</p>
             <p><strong>Cons</strong>: Two parameters to tune (bucket size + refill rate)</p>
@@ -232,7 +232,7 @@ export const content: ProblemContent = {
             <ul>
               <li>Store timestamp of every request in a sorted set</li>
               <li>On new request, remove all entries older than the window</li>
-              <li>Count remaining entries; if &lt; limit â†’ allow</li>
+              <li>Count remaining entries; if &lt; limit → allow</li>
             </ul>
             <p><strong>Pros</strong>: Exact, no boundary issues</p>
             <p><strong>Cons</strong>: Memory-intensive (stores every timestamp)</p>
@@ -242,8 +242,8 @@ export const content: ProblemContent = {
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Combine fixed window counters with weighted overlap</li>
-              <li><code>effective_count = prev_window_count Ã— overlap_percentage + current_window_count</code></li>
-              <li>Example: window = 1 min, at 0:30 â†’ effective = prev Ã— 0.5 + current</li>
+              <li><code>effective_count = prev_window_count × overlap_percentage + current_window_count</code></li>
+              <li>Example: window = 1 min, at 0:30 → effective = prev × 0.5 + current</li>
             </ul>
             <p><strong>Pros</strong>: Memory efficient (two counters), smooth, no boundary spikes</p>
             <p><strong>Cons</strong>: Approximate (but very close to exact)</p>
@@ -252,23 +252,23 @@ export const content: ProblemContent = {
   Key curr: ratelimit:{client}:{endpoint}:202603131001
 
   weight = (60 - seconds_into_current_window) / 60
-  count = prev_count Ã— weight + curr_count`} />
+  count = prev_count × weight + curr_count`} />
 
             <h4>Algorithm 4: Fixed Window Counter</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Counter per fixed time window (e.g., 0:00-1:00, 1:00-2:00)</li>
-              <li><code>INCR key; if count &gt; limit â†’ reject</code></li>
+              <li><code>INCR key; if count &gt; limit → reject</code></li>
             </ul>
             <p><strong>Pros</strong>: Simple, memory efficient</p>
-            <p><strong>Cons</strong>: Boundary problem â€” a burst at 0:59 and 1:01 allows 2Ã— the limit in a 2-second span</p>
+            <p><strong>Cons</strong>: Boundary problem — a burst at 0:59 and 1:01 allows 2× the limit in a 2-second span</p>
 
             <h4>Algorithm 5: Leaky Bucket</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Requests enter a FIFO queue (the "bucket")</li>
               <li>Processed at a fixed rate</li>
-              <li>If queue is full â†’ reject</li>
+              <li>If queue is full → reject</li>
             </ul>
             <p><strong>Pros</strong>: Smooth output rate</p>
             <p><strong>Cons</strong>: Burst traffic fills the queue; old requests may time out</p>
@@ -294,7 +294,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Check Rate Limit (Internal)</h3>
-            <CodeBlock language="text" code={"// Middleware call â€” not exposed externally\ncheckRateLimit(client_id, endpoint, timestamp) \u2192 {allowed: bool, remaining: int, retry_after: int}"} />
+            <CodeBlock language="text" code={"// Middleware call — not exposed externally\ncheckRateLimit(client_id, endpoint, timestamp) \u2192 {allowed: bool, remaining: int, retry_after: int}"} />
           </section>
           <section>
             <h3>Get Rate Limit Status</h3>
@@ -320,23 +320,23 @@ X-RateLimit-Reset: 1710320460`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Rate Counters (Sliding Window Counter)</h3>
-            <CodeBlock language="text" code={"Key:    ratelimit:{client_id}:{endpoint}:{window_start_epoch}\nValue:  integer (counter)\nTTL:    2 Ã— window_size (keep previous window for weighted calculation)\n\nExample:\n  ratelimit:user123:/api/search:1710320400 â†’ 45\n  ratelimit:user123:/api/search:1710320460 â†’ 12"} />
+            <h3>Redis — Rate Counters (Sliding Window Counter)</h3>
+            <CodeBlock language="text" code={"Key:    ratelimit:{client_id}:{endpoint}:{window_start_epoch}\nValue:  integer (counter)\nTTL:    2 × window_size (keep previous window for weighted calculation)\n\nExample:\n  ratelimit:user123:/api/search:1710320400 → 45\n  ratelimit:user123:/api/search:1710320460 → 12"} />
           </section>
           <section>
-            <h3>Redis â€” Token Bucket State</h3>
+            <h3>Redis — Token Bucket State</h3>
             <CodeBlock language="text" code={"Key:    ratelimit:token:{client_id}:{endpoint}\nValue:  Hash { tokens: float, last_refill_ts: epoch }\nTTL:    window_size + buffer"} />
           </section>
           <section>
-            <h3>MySQL â€” Rate Limit Rules</h3>
+            <h3>MySQL — Rate Limit Rules</h3>
             <CodeBlock language="sql" code={rateLimitRulesSchema} />
           </section>
           <section>
-            <h3>MySQL â€” Client Tier Mapping</h3>
+            <h3>MySQL — Client Tier Mapping</h3>
             <CodeBlock language="sql" code={clientTiersSchema} />
           </section>
         </div>
@@ -345,7 +345,7 @@ X-RateLimit-Reset: 1710320460`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -355,7 +355,7 @@ X-RateLimit-Reset: 1710320460`} />
               { technique: "Fail-Open", details: "If Redis is unreachable, allow the request (don't block legitimate traffic). Log for monitoring" },
               { technique: "Local Fallback", details: "Each API server maintains a local in-memory counter as fallback. Less accurate but functional" },
               { technique: "Redis Cluster HA", details: "3 masters + 3 replicas; automatic failover in < 15 seconds" },
-              { technique: "Circuit Breaker", details: "If Redis latency > 5ms for > 10 consecutive calls, trip the breaker â†’ fall back to local counting" },
+              { technique: "Circuit Breaker", details: "If Redis latency > 5ms for > 10 consecutive calls, trip the breaker → fall back to local counting" },
             ]}
           />
 
@@ -373,7 +373,7 @@ X-RateLimit-Reset: 1710320460`} />
           <section>
             <h4>2. Clock Skew Across Servers</h4>
             <ul>
-              <li>Different servers have slightly different clocks â†’ window boundaries differ</li>
+              <li>Different servers have slightly different clocks → window boundaries differ</li>
               <li><strong>Solution</strong>: Use Redis server time (<code>TIME</code> command) as the authoritative clock, not local server time</li>
             </ul>
           </section>
@@ -405,7 +405,7 @@ X-RateLimit-Reset: 1710320460`} />
           <section>
             <h4>5. Hot Client (Single Heavy User)</h4>
             <ul>
-              <li>One client sending millions of requests â†’ hot key in Redis</li>
+              <li>One client sending millions of requests → hot key in Redis</li>
               <li><strong>Solution</strong>: Shard by <code>client_id + endpoint</code> {'\u2192'} distributes across Redis cluster. For extreme cases, use local counters with periodic sync</li>
             </ul>
           </section>
@@ -415,15 +415,15 @@ X-RateLimit-Reset: 1710320460`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Rate Limiting at Multiple Levels</h3>
-            <CodeBlock language="text" code={`Level 1: Network/IP level     â†’ Nginx connection limits, iptables
-Level 2: API Gateway level    â†’ Per API key, per endpoint (this design)
-Level 3: Application level    â†’ Per user, per resource (e.g., max 10 posts/day)
-Level 4: Infrastructure level â†’ Circuit breaker, bulkheads`} />
+            <CodeBlock language="text" code={`Level 1: Network/IP level     → Nginx connection limits, iptables
+Level 2: API Gateway level    → Per API key, per endpoint (this design)
+Level 3: Application level    → Per user, per resource (e.g., max 10 posts/day)
+Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
           </section>
 
           <section>
@@ -447,7 +447,7 @@ Level 4: Infrastructure level â†’ Circuit breaker, bulkheads`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -462,7 +462,7 @@ Level 4: Infrastructure level â†’ Circuit breaker, bulkheads`} />
                 { placement: "Network layer (iptables, WAF)", pros: "Extremely fast; kernel-level", cons: "Very coarse (IP-only); can't distinguish authenticated users", when: "DDoS mitigation; IP-level blocking" },
               ]}
             />
-            <p><strong>Best practice</strong>: Layer them. Network-level DDoS protection â†’ API Gateway coarse limits â†’ Application middleware fine-grained limits.</p>
+            <p><strong>Best practice</strong>: Layer them. Network-level DDoS protection → API Gateway coarse limits → Application middleware fine-grained limits.</p>
           </section>
 
           <section>
@@ -476,24 +476,24 @@ Level 4: Infrastructure level â†’ Circuit breaker, bulkheads`} />
                 { solution: "Database (PostgreSQL)", latency: "~5 ms", throughput: "~10K ops/sec", atomicity: "Transactions", persistence: "Yes", distributed: "Single-writer" },
               ]}
             />
-            <p><strong>Why Redis wins</strong>: (1) Lua scripts execute atomically â€” the entire "check + increment + expire" is one operation with zero race condition risk. Memcached can't do this. (2) Built-in TTL handles window expiry automatically. (3) Redis Cluster gives us distributed operation. (4) If Redis is down, we fail-open (allow requests) â€” cache loss is not catastrophic for rate limiting.</p>
+            <p><strong>Why Redis wins</strong>: (1) Lua scripts execute atomically — the entire "check + increment + expire" is one operation with zero race condition risk. Memcached can't do this. (2) Built-in TTL handles window expiry automatically. (3) Redis Cluster gives us distributed operation. (4) If Redis is down, we fail-open (allow requests) — cache loss is not catastrophic for rate limiting.</p>
             <p><strong>When local in-memory is better</strong>: If you only need per-server limits (not global), a thread-safe map with periodic cleanup is the fastest option and has zero network dependency. Example: Guava <code>RateLimiter</code> in Java.</p>
           </section>
 
           <section>
             <h3>Fail-Open vs Fail-Closed: The Critical Design Decision</h3>
             <CodeBlock language="text" code={`Fail-Open (allow requests when rate limiter is unavailable):
-  âœ“ Legitimate users are never blocked by infrastructure failures
-  âœ“ Higher availability for the overall system
-  âœ— During outage, no rate limiting â†’ abuse is possible
-  âœ— Downstream services may be overwhelmed
+  ✓ Legitimate users are never blocked by infrastructure failures
+  ✓ Higher availability for the overall system
+  ✗ During outage, no rate limiting → abuse is possible
+  ✗ Downstream services may be overwhelmed
 
-  When to use: Most APIs â€” user experience > abuse prevention
+  When to use: Most APIs — user experience > abuse prevention
 
 Fail-Closed (reject requests when rate limiter is unavailable):
-  âœ“ Guaranteed rate enforcement even during failures
-  âœ— Infrastructure failure blocks ALL users â€” outage
-  âœ— Violates the "rate limiter should not reduce availability" principle
+  ✓ Guaranteed rate enforcement even during failures
+  ✗ Infrastructure failure blocks ALL users — outage
+  ✗ Violates the "rate limiter should not reduce availability" principle
 
   When to use: Financial APIs, security-critical endpoints where abuse
                would cause more damage than downtime`} />
@@ -503,21 +503,21 @@ Fail-Closed (reject requests when rate limiter is unavailable):
           <section>
             <h3>Algorithm Selection Framework (Decision Tree)</h3>
             <CodeBlock language="text" code={`Q: Do you need to allow short bursts?
-  YES â†’ Token Bucket (burst = bucket size)
-  NO  â†’ Fixed Window Counter (simplest)
+  YES → Token Bucket (burst = bucket size)
+  NO  → Fixed Window Counter (simplest)
 
 Q: Do you need smooth, predictable rate enforcement?
-  YES â†’ Leaky Bucket (constant output rate)
-  NO  â†’ Token Bucket is fine
+  YES → Leaky Bucket (constant output rate)
+  NO  → Token Bucket is fine
 
 Q: Is the "boundary burst" problem unacceptable?
-  (2Ã— allowed rate at window boundary with Fixed Window)
-  YES â†’ Sliding Window Counter or Sliding Window Log
-  NO  â†’ Fixed Window Counter
+  (2× allowed rate at window boundary with Fixed Window)
+  YES → Sliding Window Counter or Sliding Window Log
+  NO  → Fixed Window Counter
 
 Q: Is memory a concern? (millions of unique clients)
-  YES â†’ Sliding Window Counter (2 integers per client per window)
-  NO  â†’ Sliding Window Log (stores every timestamp â€” O(rate_limit) per client)`} />
+  YES → Sliding Window Counter (2 integers per client per window)
+  NO  → Sliding Window Log (stores every timestamp — O(rate_limit) per client)`} />
             <p><strong>Industry usage</strong>: Stripe uses Token Bucket. GitHub uses Sliding Window. Cloudflare uses Fixed Window with sub-second windows. Google Cloud uses Token Bucket with configurable burst.</p>
           </section>
 
@@ -525,7 +525,7 @@ Q: Is memory a concern? (millions of unique clients)
             <h3>The Distributed Rate Limiting Accuracy Problem</h3>
             <CodeBlock language="text" code={`Scenario: 100 req/min limit, 10 API servers
 
-Ideal: All 10 servers check the same Redis counter â†’ accurate global count
+Ideal: All 10 servers check the same Redis counter → accurate global count
 
 Reality:
   - Network latency to Redis: 0.5-2ms per check
@@ -533,9 +533,9 @@ Reality:
   - Optimization: batch increments locally, sync to Redis periodically
 
 Trade-off spectrum:
-  Accurate (every request checks Redis) â—„â”€â”€â”€â”€â”€â”€â”€â”€â”€â–º Fast (local counters, periodic sync)
+  Accurate (every request checks Redis) ◄─────────► Fast (local counters, periodic sync)
 
-  Stripe's approach: "Approximate" â€” each server tracks locally,
+  Stripe's approach: "Approximate" — each server tracks locally,
   syncs to Redis every 100ms. May over-allow by up to 10% during sync gaps.
   This is acceptable because rate limits are already approximate by nature.`} />
           </section>
@@ -553,7 +553,7 @@ Retry-After: 30                 # seconds until client should retry
 RateLimit-Limit: 100
 RateLimit-Remaining: 0
 RateLimit-Reset: 1710320460`} />
-            <p>Including these headers on EVERY response (not just 429) is a best practice â€” it lets well-behaved clients self-throttle before hitting the limit.</p>
+            <p>Including these headers on EVERY response (not just 429) is a best practice — it lets well-behaved clients self-throttle before hitting the limit.</p>
           </section>
         </div>
       ),

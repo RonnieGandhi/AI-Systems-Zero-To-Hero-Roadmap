@@ -14,11 +14,11 @@ const capacityRows = [
 
 const batchQueryExample = `POST /api/v1/presence/batch
 { "user_ids": ["u1", "u2", "u3"] }
-â†’ { "u1": {"status": "online"}, "u2": {"status": "offline", "last_seen": "..."} }`;
+→ { "u1": {"status": "online"}, "u2": {"status": "offline", "last_seen": "..."} }`;
 
 const heartbeatExample = `// WebSocket
 {"type": "heartbeat", "device": "mobile"}
-â†’ {"type": "heartbeat_ack"}`;
+→ {"type": "heartbeat_ack"}`;
 
 const subscribeExample = `// WebSocket
 {"type": "subscribe_presence", "user_ids": ["u1", "u2"]}
@@ -39,7 +39,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Show online status</strong>: Green dot for active users</li>
@@ -47,7 +47,7 @@ export const content: ProblemContent = {
           <li><strong>Real-time updates</strong>: Status propagates to friends within 5 seconds</li>
           <li><strong>Typing indicator</strong>: "Alice is typing..." in chat</li>
           <li><strong>Privacy controls</strong>: Hide status from specific users</li>
-          <li><strong>Multi-device</strong>: Online on any device â†’ online</li>
+          <li><strong>Multi-device</strong>: Online on any device → online</li>
           <li><strong>Idle detection</strong>: Mark "Away" after 5 min inactivity</li>
         </ul>
       ),
@@ -55,7 +55,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Status propagated in &lt; 5 seconds</li>
@@ -69,7 +69,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -77,7 +77,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2A21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -85,12 +85,12 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Heartbeat + TTL</h3>
-            <p>Client sends heartbeat every 30s. Server sets <code>SETEX presence:{'\u007b'}uid{'\u007d'} "online" 60</code>. No heartbeat for 60s â†’ key expires â†’ user appears offline. Tolerates brief disconnects. Multi-device: presence key per device, online if ANY device key exists.</p>
+            <p>Client sends heartbeat every 30s. Server sets <code>SETEX presence:{'\u007b'}uid{'\u007d'} "online" 60</code>. No heartbeat for 60s → key expires → user appears offline. Tolerates brief disconnects. Multi-device: presence key per device, online if ANY device key exists.</p>
           </section>
           <section>
             <h3>Fan-Out Optimization</h3>
@@ -98,11 +98,11 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Last Seen Persistence</h3>
-            <p>On going offline â†’ persist to Cassandra: <code>last_seen (user_id, last_active, device)</code>. <strong>Read Path</strong>: Query Redis. If present {'\u2192'} "Online". If absent {'\u2192'} Cassandra lookup {'\u2192'} "Last seen at {'{time}'}".</p>
+            <p>On going offline → persist to Cassandra: <code>last_seen (user_id, last_active, device)</code>. <strong>Read Path</strong>: Query Redis. If present {'\u2192'} "Online". If absent {'\u2192'} Cassandra lookup {'\u2192'} "Last seen at {'{time}'}".</p>
           </section>
           <section>
             <h3>WebSocket Connection Routing</h3>
-            <p>Connection registry in Redis: <code>ws_location:{'\u007b'}uid{'\u007d'} â†’ {'{'}server, device{'}'}</code>. To push to user: look up server, route via Redis Pub/Sub. Multi-device: push to all registered servers.</p>
+            <p>Connection registry in Redis: <code>ws_location:{'\u007b'}uid{'\u007d'} → {'{'}server, device{'}'}</code>. To push to user: look up server, route via Redis Pub/Sub. Multi-device: push to all registered servers.</p>
           </section>
         </div>
       ),
@@ -131,17 +131,17 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
             <h3>Redis</h3>
-            <CodeBlock language="text" code={`presence:{uid}:{device}  â†’ "online"|"away" (TTL: 60s, mobile:120s)
-presence:{uid}           â†’ Hash {status, last_active} (TTL: 60s)
-presence_subs:{uid}      â†’ SET of subscriber user_ids`} />
+            <CodeBlock language="text" code={`presence:{uid}:{device}  → "online"|"away" (TTL: 60s, mobile:120s)
+presence:{uid}           → Hash {status, last_active} (TTL: 60s)
+presence_subs:{uid}      → SET of subscriber user_ids`} />
           </section>
           <section>
-            <h3>Cassandra â€” Last Seen</h3>
+            <h3>Cassandra — Last Seen</h3>
             <CodeBlock language="sql" code={lastSeenSchema} />
           </section>
         </div>
@@ -150,12 +150,12 @@ presence_subs:{uid}      â†’ SET of subscriber user_ids`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
-          <p><strong>WS crash</strong>: Client reconnects + heartbeat â†’ status recovers in &lt; 60s.</p>
+          <p><strong>WS crash</strong>: Client reconnects + heartbeat → status recovers in &lt; 60s.</p>
           <p><strong>Redis down</strong>: Users show "unknown" status; degrade gracefully.</p>
-          <p><strong>Force-kill app</strong>: No OFFLINE sent â†’ TTL expires in 60s â†’ correct.</p>
+          <p><strong>Force-kill app</strong>: No OFFLINE sent → TTL expires in 60s → correct.</p>
           <p><strong>Multi-device offline detection</strong>: Lua script checks ALL device keys atomically before declaring offline.</p>
           <p><strong>Heartbeat delayed after TTL expiry</strong>: Set TTL = 2.5Ã— heartbeat interval. Grace period: wait 10s before broadcasting offline.</p>
         </div>
@@ -164,16 +164,16 @@ presence_subs:{uid}      â†’ SET of subscriber user_ids`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Typing Indicator</h3>
-            <p>On each keystroke (throttled to 1/3s): WebSocket â†’ Redis SETEX 5s â†’ route to conversation partner. Direct WS-to-WS routing via Redis Pub/Sub. No persistence needed. For group chats, only send to members with chat window OPEN.</p>
+            <p>On each keystroke (throttled to 1/3s): WebSocket → Redis SETEX 5s → route to conversation partner. Direct WS-to-WS routing via Redis Pub/Sub. No persistence needed. For group chats, only send to members with chat window OPEN.</p>
           </section>
           <section>
             <h3>Privacy Model</h3>
-            <p>Settings stored in Redis: <code>privacy:{'\u007b'}uid{'\u007d'} â†’ {'{'}presence, last_seen, typing{'}'}</code>. Values: everyone, friends, nobody, custom. Blocklist: <code>SADD presence_hidden:{'\u007b'}uid{'\u007d'} {'{'}blocked{'}'}</code>. Check at both query time AND push time.</p>
+            <p>Settings stored in Redis: <code>privacy:{'\u007b'}uid{'\u007d'} → {'{'}presence, last_seen, typing{'}'}</code>. Values: everyone, friends, nobody, custom. Blocklist: <code>SADD presence_hidden:{'\u007b'}uid{'\u007d'} {'{'}blocked{'}'}</code>. Check at both query time AND push time.</p>
           </section>
         </div>
       ),
@@ -181,16 +181,16 @@ presence_subs:{uid}      â†’ SET of subscriber user_ids`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Redis + TTL vs Custom Gossip vs XMPP vs Firebase</h3>
-            <p><strong>Redis + TTL â­</strong>: &lt;1ms latency, 200M+ with cluster, low complexity. Best for most apps. Custom gossip protocol needed only at WhatsApp (2B users) scale. XMPP for small-medium IM. Firebase Presence for prototypes.</p>
+            <p><strong>Redis + TTL ⭐</strong>: &lt;1ms latency, 200M+ with cluster, low complexity. Best for most apps. Custom gossip protocol needed only at WhatsApp (2B users) scale. XMPP for small-medium IM. Firebase Presence for prototypes.</p>
           </section>
           <section>
             <h3>Client-Side Status Formatting</h3>
-            <p>Server returns raw timestamp â†’ client formats based on locale/timezone. Rules: &lt; 1 min â†’ "just now", &lt; 60 min â†’ "N minutes ago", today â†’ "today at 2:30 PM", yesterday â†’ "yesterday at 10:15 PM", &lt; 7 days â†’ "Monday at 3:00 PM", &gt; 7 days â†’ "Mar 7".</p>
+            <p>Server returns raw timestamp → client formats based on locale/timezone. Rules: &lt; 1 min → "just now", &lt; 60 min → "N minutes ago", today → "today at 2:30 PM", yesterday → "yesterday at 10:15 PM", &lt; 7 days → "Monday at 3:00 PM", &gt; 7 days → "Mar 7".</p>
           </section>
         </div>
       ),

@@ -136,3 +136,34 @@ export const architectureAscii = `
 │                        └─────────────────────────────────────────┘   │
 └──────────────────────────────────────────────────────────────────────┘
 `;
+
+export const timerBucketAscii = `
+Time-Bucket Scheduling Strategy:
+
+Minute Buckets (Redis ZSETs):
+┌───────────────────────────┐    ┌───────────────────────────┐
+│ timer:bucket:10:00        │    │ timer:bucket:10:01        │
+├───────────────────────────┤    ├───────────────────────────┤
+│ score: 10:00:05 -> job_1  │    │ score: 10:01:12 -> job_4  │
+│ score: 10:00:15 -> job_2  │    │ score: 10:01:30 -> job_5  │
+│ score: 10:00:45 -> job_3  │    │                           │
+└─────────────┬─────────────┘    └─────────────┬─────────────┘
+              │                                │
+              │   Leader Scanner Loop (1s)     │
+              └────────────────────────────────┘
+                 "Scan current + previous"
+`;
+
+export const dagDependencyAscii = `
+DAG Dependency Resolution:
+
+Job A ──┬──▶ Job C ──▶ Job E
+        │
+Job B ──┘
+
+Implementation (Redis Counters):
+1. On Submit Job C: SET deps:job_C 2
+2. On Job A Success: DECR deps:job_C (returns 1)
+3. On Job B Success: DECR deps:job_C (returns 0)
+4. Counter = 0 → Dispatch Job C immediately
+`;

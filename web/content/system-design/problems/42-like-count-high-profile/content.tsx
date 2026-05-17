@@ -15,21 +15,21 @@ const capacityRows = [
 
 const likeApi = `POST /api/v1/likes
 { "post_id": "post-uuid", "action": "like" }
-â†’ 200 OK { "liked": true, "like_count": 1523401 }
+→ 200 OK { "liked": true, "like_count": 1523401 }
 
 POST /api/v1/likes
 { "post_id": "post-uuid", "action": "unlike" }
-â†’ 200 OK { "liked": false, "like_count": 1523400 }`;
+→ 200 OK { "liked": false, "like_count": 1523400 }`;
 
 const checkLiked = `GET /api/v1/likes/check?post_id=post-uuid
-â†’ 200 OK { "liked": true }`;
+→ 200 OK { "liked": true }`;
 
 const batchCount = `POST /api/v1/likes/counts
 { "post_ids": ["post-1", "post-2", "post-3"] }
-â†’ 200 OK { "counts": {"post-1": 1523401, "post-2": 42, "post-3": 89234} }`;
+→ 200 OK { "counts": {"post-1": 1523401, "post-2": 42, "post-3": 89234} }`;
 
 const recentLikers = `GET /api/v1/likes/recent?post_id=post-uuid&limit=5
-â†’ 200 OK { "users": [{"id": "...", "name": "Alice"}, ...], "total_count": 1523401 }`;
+→ 200 OK { "users": [{"id": "...", "name": "Alice"}, ...], "total_count": 1523401 }`;
 
 const cassandraLikes = `-- Who liked a specific post?
 CREATE TABLE likes_by_post (
@@ -61,7 +61,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Like/Unlike</strong>: Users can like/unlike posts, photos, videos</li>
@@ -76,13 +76,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-High Throughput</strong>: 1M+ likes/sec on a viral celebrity post</li>
           <li><strong>Low Latency</strong>: Like action completes in &lt; 100 ms</li>
           <li><strong>Eventual Consistency</strong>: Count can lag by a few seconds; approximate OK for display</li>
-          <li><strong>Availability</strong>: 99.99% â€” likes are a core engagement feature</li>
+          <li><strong>Availability</strong>: 99.99% — likes are a core engagement feature</li>
           <li><strong>Idempotent</strong>: Rapid double-tap doesn't create duplicate likes</li>
           <li><strong>Scalability</strong>: Support 1B+ users, posts with 100M+ likes</li>
         </ul>
@@ -91,7 +91,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -102,7 +102,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -110,49 +110,49 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>The Hot Counter Problem â€” Why Normal DBs Fail</h3>
-            <CodeBlock language="text" code={`Celebrity posts "Ronaldo scores goal" â†’ 1M likes in 60 seconds
+            <h3>The Hot Counter Problem — Why Normal DBs Fail</h3>
+            <CodeBlock language="text" code={`Celebrity posts "Ronaldo scores goal" → 1M likes in 60 seconds
 
 Naive approach:
   UPDATE posts SET like_count = like_count + 1 WHERE post_id = ?;
   
-  At 1M/sec â†’ 1M write transactions on a SINGLE ROW
-  â†’ Row-level lock contention â†’ DB thread pool exhausted
-  â†’ All other queries on the DB slow down â†’ cascading failure`} />
+  At 1M/sec → 1M write transactions on a SINGLE ROW
+  → Row-level lock contention → DB thread pool exhausted
+  → All other queries on the DB slow down → cascading failure`} />
           </section>
           <section>
             <h3>Solution: Tiered Architecture for Normal vs Hot Posts</h3>
-            <CodeBlock language="text" code={`Tier 1 â€” Normal Posts (< 10K likes):
-  Like â†’ Redis SADD + INCR â†’ synchronous Cassandra write
+            <CodeBlock language="text" code={`Tier 1 — Normal Posts (< 10K likes):
+  Like → Redis SADD + INCR → synchronous Cassandra write
 
-Tier 2 â€” Hot Posts (10K+ likes, detected via velocity):
-  Like â†’ Redis SADD + INCR only â†’ Kafka event
+Tier 2 — Hot Posts (10K+ likes, detected via velocity):
+  Like → Redis SADD + INCR only → Kafka event
   Cassandra batch write every 5 seconds
 
 Hot post detection:
   Track like velocity per post in Redis:
     INCR like_velocity:{post_id}:{minute}
-    If velocity > 1000/min â†’ add to hot_posts SET â†’ switch to Tier 2
-  When velocity drops below 100/min â†’ remove from hot_posts`} />
+    If velocity > 1000/min → add to hot_posts SET → switch to Tier 2
+  When velocity drops below 100/min → remove from hot_posts`} />
           </section>
           <section>
             <h3>Liked By Deduplication</h3>
             <CodeBlock language="text" code={`Redis SET approach:
   SADD liked:{post_id} {user_id}
-  Returns 1 â†’ new like â†’ INCR count
-  Returns 0 â†’ already liked â†’ no-op
+  Returns 1 → new like → INCR count
+  Returns 0 → already liked → no-op
 
-Bloom Filter approach â­ (for mega-posts):
+Bloom Filter approach ⭐ (for mega-posts):
   Space: 100M entries Ã— 10 bits = 125 MB (vs 1.6 GB)
   False positive rate: ~1%
 
-Hybrid â­â­:
-  Posts with < 100K likes â†’ Redis SET (exact)
-  Posts with 100K+ likes â†’ Bloom Filter (approximate)
+Hybrid ⭐⭐:
+  Posts with < 100K likes → Redis SET (exact)
+  Posts with 100K+ likes → Bloom Filter (approximate)
   Cassandra is always the source of truth for exact dedup`} />
           </section>
           <section>
@@ -166,7 +166,7 @@ Hybrid â­â­:
   Write: INCR like_count:{post_id}:{random(0..7)}
   Read: SUM(like_count:{post_id}:0 through :7) = 121,234
 
-  Each shard handles 1/8 of write traffic â†’ 8Ã— more throughput`} />
+  Each shard handles 1/8 of write traffic → 8Ã— more throughput`} />
           </section>
         </div>
       ),
@@ -199,11 +199,11 @@ Hybrid â­â­:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Real-Time (Primary Read Path)</h3>
+            <h3>Redis — Real-Time (Primary Read Path)</h3>
             <CodeBlock language="text" code={`# Like count
 Key:    like_count:{post_id}
 Type:   Integer
@@ -221,7 +221,7 @@ Key:    like_velocity:{post_id}:{minute}
 Type:   Integer (TTL=120s)`} />
           </section>
           <section>
-            <h3>Cassandra â€” Source of Truth</h3>
+            <h3>Cassandra — Source of Truth</h3>
             <CodeBlock language="sql" code={cassandraLikes} />
           </section>
         </div>
@@ -230,14 +230,14 @@ Type:   Integer (TTL=120s)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
           rows={[
             { concern: "Redis crash", solution: "Redis Cluster with replicas; rebuild counts from Cassandra" },
             { concern: "Double-like", solution: "Redis SET/Bloom dedup + Cassandra PRIMARY KEY dedup" },
-            { concern: "Count drift", solution: "Reconciliation job every hour: read Cassandra count â†’ fix Redis" },
+            { concern: "Count drift", solution: "Reconciliation job every hour: read Cassandra count → fix Redis" },
             { concern: "Hot post overloads Redis", solution: "Sharded counters or in-memory batching at service layer" },
             { concern: "Kafka consumer lag", solution: "Cassandra writes may lag; Redis is always current for display" },
           ]}
@@ -247,7 +247,7 @@ Type:   Integer (TTL=120s)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -274,7 +274,7 @@ Batching strategy:
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -285,19 +285,19 @@ Batching strategy:
                 { approach: "Redis SET", memory: "16 MB", accuracy: "100% exact", latency: "< 1 ms", best: "Posts with < 100K likes" },
                 { approach: "Bloom Filter", memory: "1.2 MB", accuracy: "~99%", latency: "< 1 ms", best: "Mega-posts (100K+)" },
                 { approach: "Cassandra-only", memory: "0 (disk)", accuracy: "100% exact", latency: "~5 ms", best: "When memory is constrained" },
-                { approach: "Hybrid â­", memory: "SET for small + BF for large", accuracy: "99-100%", latency: "< 1 ms", best: "Production systems at scale" },
+                { approach: "Hybrid ⭐", memory: "SET for small + BF for large", accuracy: "99-100%", latency: "< 1 ms", best: "Production systems at scale" },
               ]}
             />
           </section>
           <section>
             <h3>Why Not PostgreSQL for Likes?</h3>
             <CodeBlock language="text" code={`PostgreSQL:
-  At 1M likes/sec: row-level lock on unique index â†’ lock contention â†’ ~10K/sec max
-  COUNT(*) on 100M rows â†’ sequential scan â†’ 30+ seconds
+  At 1M likes/sec: row-level lock on unique index → lock contention → ~10K/sec max
+  COUNT(*) on 100M rows → sequential scan → 30+ seconds
 
 Cassandra:
   Writes are O(1) (append-only LSM tree)
-  Partition by post_id â†’ each post's writes go to one node
+  Partition by post_id → each post's writes go to one node
   COUNTER type for O(1) count reads
 
 Best: Redis for real-time count + Cassandra for persistence`} />

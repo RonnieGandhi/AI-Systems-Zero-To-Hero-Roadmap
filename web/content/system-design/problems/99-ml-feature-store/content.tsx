@@ -156,7 +156,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Register feature definitions</strong> (name, type, entity, description, owner, SLA)</li>
@@ -174,7 +174,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency (Online)</strong>: &lt; 5ms p99 for feature retrieval during inference</li>
@@ -189,7 +189,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -197,7 +197,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -205,7 +205,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -236,7 +236,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -264,7 +264,7 @@ Schema: entity_id, timestamp, value, created_at`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -277,7 +277,7 @@ Schema: entity_id, timestamp, value, created_at`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -301,7 +301,7 @@ Schema: entity_id, timestamp, value, created_at`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -8,8 +8,8 @@ const capacityRows = [
   { metric: "Avg files per user", value: "200" },
   { metric: "Total files", value: "100B" },
   { metric: "Avg file size", value: "500 KB" },
-  { metric: "Total storage", value: "100B \u00d7 500 KB = 50 PB" },
-  { metric: "With replication (3\u00d7)", value: "150 PB" },
+  { metric: "Total storage", value: "100B × 500 KB = 50 PB" },
+  { metric: "With replication (3x)", value: "150 PB" },
   { metric: "DAU", value: "100M" },
   { metric: "Files synced / day", value: "1B" },
   { metric: "Uploads / sec", value: "~12K" },
@@ -22,7 +22,7 @@ const ftRows = [
   { concern: "Metadata DB loss", solution: "PostgreSQL with synchronous replication to standby. Daily backups to S3" },
   { concern: "Partial upload failure", solution: "Resumable uploads — client retries only failed chunks" },
   { concern: "Sync conflict", solution: "Conflicted copy created; no data loss" },
-  { concern: "Client crash mid-sync", solution: "On restart, client compares local state with server {'\u2192'} resync delta" },
+  { concern: "Client crash mid-sync", solution: "On restart, client compares local state with server → resync delta" },
   { concern: "Dedup reference counting", solution: "Chunk's reference_count decremented on file delete. Chunk deleted only when count = 0 (background GC)" },
 ];
 
@@ -37,7 +37,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Upload files</strong>: Upload files of any type and size (up to 50 GB)</li>
@@ -56,7 +56,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Durability</strong>: 99.999999999% (11 nines) — files must NEVER be lost</li>
@@ -72,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -83,7 +83,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -91,13 +91,13 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
             <h3>Chunking — The Key Innovation</h3>
             <p><strong>Why chunk files?</strong> Delta sync (if a 1 GB file changes slightly, only upload the changed chunks), Deduplication (identical chunks across files/users stored only once), Parallel upload (multiple chunks simultaneously), Resumable upload (restart from last successful chunk).</p>
-            <p><strong>Chunking Algorithm — Content-Defined Chunking (CDC)</strong> ({'\u2B50'}): Fixed-size chunks have a problem — inserting 1 byte at the beginning shifts all chunk boundaries. CDC uses a rolling hash (Rabin fingerprint) to find content-defined boundaries that are stable: inserting data only affects the chunk where insertion happened. Hash each chunk with SHA-256 for content-addressable storage. Before uploading, check if chunk hash already exists {'\u2192'} skip upload.</p>
+            <p><strong>Chunking Algorithm — Content-Defined Chunking (CDC)</strong> (⭐): Fixed-size chunks have a problem — inserting 1 byte at the beginning shifts all chunk boundaries. CDC uses a rolling hash (Rabin fingerprint) to find content-defined boundaries that are stable: inserting data only affects the chunk where insertion happened. Hash each chunk with SHA-256 for content-addressable storage. Before uploading, check if chunk hash already exists → skip upload.</p>
             <CodeBlock language="python" code={"def chunk_file(data):\n    chunks = []\n    window_size = 48  # bytes\n    min_chunk = 256 * 1024    # 256 KB minimum\n    max_chunk = 8 * 1024 * 1024  # 8 MB maximum\n    target_chunk = 4 * 1024 * 1024  # 4 MB target\n    \n    position = 0\n    chunk_start = 0\n    \n    while position < len(data):\n        hash = rabin_hash(data[position:position+window_size])\n        chunk_size = position - chunk_start\n        \n        if (hash % target_chunk == 0 and chunk_size >= min_chunk) or chunk_size >= max_chunk:\n            chunks.append(data[chunk_start:position])\n            chunk_start = position\n        \n        position += 1\n    \n    chunks.append(data[chunk_start:])\n    return chunks"} />
           </section>
           <section>
@@ -111,8 +111,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Block Server</h3>
             <ul>
-              <li><strong>Upload flow</strong>: Receive chunk data + SHA-256 hash {'\u2192'} verify hash {'\u2192'} compress (LZ4/zstd) {'\u2192'} encrypt (AES-256) {'\u2192'} upload to S3 {'\u2192'} return chunk reference</li>
-              <li><strong>Download flow</strong>: Reverse — fetch from S3 {'\u2192'} decrypt {'\u2192'} decompress {'\u2192'} verify hash {'\u2192'} return to client</li>
+              <li><strong>Upload flow</strong>: Receive chunk data + SHA-256 hash → verify hash → compress (LZ4/zstd) → encrypt (AES-256) → upload to S3 → return chunk reference</li>
+              <li><strong>Download flow</strong>: Reverse — fetch from S3 → decrypt → decompress → verify hash → return to client</li>
             </ul>
           </section>
           <section>
@@ -129,13 +129,13 @@ export const content: ProblemContent = {
             <ul>
               <li>Purpose: Notify other devices and shared users when a file changes</li>
               <li>WebSocket/Long Polling: Each connected client maintains a persistent connection</li>
-              <li>Kafka consumer receives file-changed event {'\u2192'} looks up all devices/users {'\u2192'} push via WebSocket</li>
+              <li>Kafka consumer receives file-changed event → looks up all devices/users → push via WebSocket</li>
               <li>Offline devices: When reconnecting, query Metadata Service for all changes since last_sync_timestamp</li>
             </ul>
           </section>
           <section>
             <h3>Conflict Resolution</h3>
-            <p><strong>Dropbox approach</strong> ({'\u2B50'}): Save both versions — report.docx and report (Alice's conflicted copy).docx. User manually resolves. Simple, no data loss, user resolves.</p>
+            <p><strong>Dropbox approach</strong> (⭐): Save both versions — report.docx and report (Alice's conflicted copy).docx. User manually resolves. Simple, no data loss, user resolves.</p>
           </section>
         </div>
       ),
@@ -176,7 +176,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -209,7 +209,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -219,9 +219,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Specific: Data Integrity</h3>
             <ol>
-              <li><strong>End-to-end checksums</strong>: SHA-256 computed client-side before upload {'\u2192'} verified server-side after upload {'\u2192'} verified again on download</li>
+              <li><strong>End-to-end checksums</strong>: SHA-256 computed client-side before upload → verified server-side after upload → verified again on download</li>
               <li><strong>Encryption</strong>: Client-side encryption (optional, user holds keys) or server-side AES-256 with per-user keys managed by KMS</li>
-              <li><strong>Immutable chunk storage</strong>: Chunks are write-once, never modified {'\u2192'} eliminates corruption risk</li>
+              <li><strong>Immutable chunk storage</strong>: Chunks are write-once, never modified → eliminates corruption risk</li>
             </ol>
           </section>
         </div>
@@ -230,7 +230,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -238,7 +238,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Delta sync</strong>: Only upload changed chunks (CDC ensures minimal chunks change)</li>
               <li><strong>Compression</strong>: LZ4 (fast) or zstd (better ratio) applied to each chunk</li>
-              <li><strong>Deduplication</strong>: Same file uploaded by 1000 users {'\u2192'} stored once. Cross-user dedup: hash-based. Storage savings: 30-50%</li>
+              <li><strong>Deduplication</strong>: Same file uploaded by 1000 users → stored once. Cross-user dedup: hash-based. Storage savings: 30-50%</li>
             </ul>
           </section>
           <section>
@@ -280,7 +280,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -297,11 +297,11 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Deduplication: Within-User vs Cross-User</h3>
-            <p>Within-User dedup is always safe (same file uploaded twice {'\u2192'} stored once). Cross-User dedup saves 30-50% storage but has privacy concerns (can infer another user has the same file). Dropbox's actual approach: cross-user dedup on chunk hashes, accepting the minor privacy trade-off for massive storage savings.</p>
+            <p>Within-User dedup is always safe (same file uploaded twice → stored once). Cross-User dedup saves 30-50% storage but has privacy concerns (can infer another user has the same file). Dropbox's actual approach: cross-user dedup on chunk hashes, accepting the minor privacy trade-off for massive storage savings.</p>
           </section>
           <section>
             <h3>Upload Strategy: Whole File vs Chunked vs Streaming</h3>
-            <p>Whole file upload: if 1 GB fails at 999 MB {'\u2192'} restart from scratch. Chunked upload ({'\u2B50'}): resumable (chunk 47 fails, restart only chunk 47), parallel upload, dedup, delta sync. For a 100 MB file with 1 KB change: uploads ~4 MB (1 chunk) instead of 100 MB.</p>
+            <p>Whole file upload: if 1 GB fails at 999 MB → restart from scratch. Chunked upload (⭐): resumable (chunk 47 fails, restart only chunk 47), parallel upload, dedup, delta sync. For a 100 MB file with 1 KB change: uploads ~4 MB (1 chunk) instead of 100 MB.</p>
           </section>
         </div>
       ),

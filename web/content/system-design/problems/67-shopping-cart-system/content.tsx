@@ -54,22 +54,22 @@ Response: 200 OK
 { "merged_items": 3, "conflicts_resolved": 1 }`;
 
 const redisCartModel = `# User cart (Hash)
-cart:{user_id}  â†’ Hash {
+cart:{user_id}  → Hash {
   SKU-456: '{"qty":2,"price_at_add":29.99,"seller_id":"s-1","added_at":"2026-03-14T10:00:00Z"}',
   SKU-789: '{"qty":1,"price_at_add":14.99,"seller_id":"s-2","added_at":"2026-03-14T10:05:00Z"}'
 }
 TTL: 2592000 (30 days, refreshed on activity)
 
 # Guest cart
-cart:guest-{session_id}  â†’ Hash (same structure)
-TTL: 86400 (1 day â€” shorter for guests)
+cart:guest-{session_id}  → Hash (same structure)
+TTL: 86400 (1 day — shorter for guests)
 
 # Saved for later
-saved:{user_id}  â†’ Hash { SKU-123: '{"saved_at":"...","price":29.99}' }
+saved:{user_id}  → Hash { SKU-123: '{"saved_at":"...","price":29.99}' }
 TTL: 7776000 (90 days)
 
-# Cart item count (for badge display â€” avoid HLEN on every page)
-cart_count:{user_id}  â†’ INT
+# Cart item count (for badge display — avoid HLEN on every page)
+cart_count:{user_id}  → INT
 TTL: 2592000`;
 
 const pgCartBackup = `CREATE TABLE cart_snapshots (
@@ -83,50 +83,50 @@ const pgCartBackup = `CREATE TABLE cart_snapshots (
     PRIMARY KEY (user_id, sku_id)
 );
 
--- Async sync from Redis â†’ PostgreSQL every 5 minutes
+-- Async sync from Redis → PostgreSQL every 5 minutes
 -- Used for: analytics (abandonment analysis), Redis disaster recovery`;
 
 const kafkaTopicsCart = `Topic: cart-events  (add, remove, update, checkout, abandon)
-  â†’ consumed by: analytics, recommendation engine ("frequently added together")`;
+  → consumed by: analytics, recommendation engine ("frequently added together")`;
 
 const ftRows = [
   { concern: "Redis node failure", solution: "Redis Cluster (6+ nodes); AOF persistence; data replicated across shards" },
   { concern: "Redis total failure", solution: "Fall back to PostgreSQL backup (slightly stale); rebuild Redis from PG" },
   { concern: "Cart data loss", solution: "Async backup to PostgreSQL every 5 min; client-side localStorage as last resort" },
-  { concern: "Duplicate add-to-cart", solution: "Idempotent: HSET is naturally idempotent (same key â†’ overwrite, not duplicate)" },
+  { concern: "Duplicate add-to-cart", solution: "Idempotent: HSET is naturally idempotent (same key → overwrite, not duplicate)" },
   { concern: "Price discrepancy", solution: "Always validate at checkout; show warnings on cart page" },
   { concern: "Race condition (merge)", solution: "Redis Lua script for atomic merge; no concurrent merge possible" },
-  { concern: "Abandoned cart recovery", solution: "Kafka event on cart inactivity > 1 hour â†’ trigger email reminder" },
+  { concern: "Abandoned cart recovery", solution: "Kafka event on cart inactivity > 1 hour → trigger email reminder" },
 ];
 
-const deepDiveRedisDynamo = `Redis â­ (recommended):
-  âœ“ Sub-millisecond latency
-  âœ“ Hash data structure is perfect for cart operations
-  âœ“ TTL for automatic expiry
-  âœ“ Lua scripting for atomic operations (merge, validate)
-  âœ— Memory-only (need AOF/RDB for persistence)
-  âœ— Cost: RAM is expensive at 100 GB scale ($$$)
+const deepDiveRedisDynamo = `Redis ⭐ (recommended):
+  ✓ Sub-millisecond latency
+  ✓ Hash data structure is perfect for cart operations
+  ✓ TTL for automatic expiry
+  ✓ Lua scripting for atomic operations (merge, validate)
+  ✗ Memory-only (need AOF/RDB for persistence)
+  ✗ Cost: RAM is expensive at 100 GB scale ($$$)
 
 DynamoDB:
-  âœ“ Durable (replicated, persistent)
-  âœ“ Pay-per-request pricing (good for variable load)
-  âœ“ Auto-scaling
-  âœ— Higher latency (5-10 ms vs < 1 ms Redis)
-  âœ— No TTL granularity per hash field (only per item)
-  âœ— Item size limit 400 KB (fine for carts, but constraint)
+  ✓ Durable (replicated, persistent)
+  ✓ Pay-per-request pricing (good for variable load)
+  ✓ Auto-scaling
+  ✗ Higher latency (5-10 ms vs < 1 ms Redis)
+  ✗ No TTL granularity per hash field (only per item)
+  ✗ Item size limit 400 KB (fine for carts, but constraint)
 
 Server-side session (e.g., PostgreSQL):
-  âœ“ Durable, ACID
-  âœ— Much higher latency (10-50 ms)
-  âœ— Cart reads are very frequent â†’ DB bottleneck
-  âœ— Not designed for key-value access patterns
+  ✓ Durable, ACID
+  ✗ Much higher latency (10-50 ms)
+  ✗ Cart reads are very frequent → DB bottleneck
+  ✗ Not designed for key-value access patterns
 
 Client-side (localStorage):
-  âœ“ Zero server cost for guest carts
-  âœ“ Works offline
-  âœ— Not synced across devices
-  âœ— Lost on browser clear
-  âœ— No server-side analytics
+  ✓ Zero server cost for guest carts
+  ✓ Works offline
+  ✗ Not synced across devices
+  ✗ Lost on browser clear
+  ✗ No server-side analytics
 
 Best practice:
   Guest carts: localStorage (client) + async backup to Redis on significant changes
@@ -136,13 +136,13 @@ Best practice:
 const deepDiveAbandonment = `Industry average: 70% of carts are abandoned (never checked out)
 
 Detection:
-  Cart has items + no checkout activity for 1 hour â†’ "abandoned"
+  Cart has items + no checkout activity for 1 hour → "abandoned"
   
   Kafka event: { user_id, cart_items, total_value, abandoned_at }
-  â†’ Triggers:
+  → Triggers:
     1. Email reminder (1 hour): "You left items in your cart"
     2. Push notification (4 hours): "Your cart is waiting"
-    3. Email with discount (24 hours): "10% off your cart â€” use code COMEBACK10"
+    3. Email with discount (24 hours): "10% off your cart — use code COMEBACK10"
     4. Final reminder (72 hours): "Items may sell out soon"
   
   Suppress if:
@@ -151,9 +151,9 @@ Detection:
     - User has completed a purchase since abandonment
 
 Analytics:
-  Track: abandonment rate per step (cart â†’ shipping â†’ payment â†’ confirm)
+  Track: abandonment rate per step (cart → shipping → payment → confirm)
   Identify: at which step users drop off most
-  A/B test: different cart UX â†’ measure conversion rate`;
+  A/B test: different cart UX → measure conversion rate`;
 
 export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
@@ -163,7 +163,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Add / remove items</strong>: Add products with quantity; update quantity; remove items</li>
@@ -182,11 +182,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Cart operations (add/remove/update) in &lt; 50 ms</li>
-          <li><strong>High Availability</strong>: 99.99% â€” cart failure = lost revenue</li>
+          <li><strong>High Availability</strong>: 99.99% — cart failure = lost revenue</li>
           <li><strong>Consistency</strong>: Cart state must be consistent across devices in real-time</li>
           <li><strong>Scale</strong>: 100M+ DAU, 500M+ cart operations/day</li>
           <li><strong>Durability</strong>: Cart data survives Redis restart (AOF persistence)</li>
@@ -198,23 +198,23 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
       title: "Cart Storage: Why Redis",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <>
-          <p>Cart access patterns: Read cart on every page, Write on add/remove/update, TTL after 30 days of inactivity, ~2 KB per cart, 50M active carts Ã— 2 KB = 100 GB â†’ fits in Redis Cluster.</p>
-          <CodeBlock code={`Option 1: Hash (one hash per cart) â­
+          <p>Cart access patterns: Read cart on every page, Write on add/remove/update, TTL after 30 days of inactivity, ~2 KB per cart, 50M active carts Ã— 2 KB = 100 GB → fits in Redis Cluster.</p>
+          <CodeBlock code={`Option 1: Hash (one hash per cart) ⭐
   Key: cart:{user_id}
   Field: sku_id
   Value: JSON { quantity, price_at_add, seller_id, added_at }
@@ -222,56 +222,56 @@ export const content: ProblemContent = {
   HSET cart:user-123 SKU-456 '{"qty":2,"price":29.99,"seller":"s-1","added":"..."}'
   HGET cart:user-123 SKU-456
   HDEL cart:user-123 SKU-456
-  HGETALL cart:user-123  â†’ entire cart
-  HLEN cart:user-123     â†’ item count
+  HGETALL cart:user-123  → entire cart
+  HLEN cart:user-123     → item count
   
-  âœ“ O(1) add/remove/update per item
-  âœ“ O(N) to fetch entire cart (N = items, typically 5-10)
-  âœ“ Natural per-item granularity
+  ✓ O(1) add/remove/update per item
+  ✓ O(N) to fetch entire cart (N = items, typically 5-10)
+  ✓ Natural per-item granularity
 
 Option 2: Sorted Set (for ordering by add time)
   Key: cart:{user_id}
   Score: timestamp
   Member: JSON { sku_id, quantity, price }
   
-  âœ— Harder to update specific item
-  âœ— Members must be unique â†’ can't have same JSON twice
+  ✗ Harder to update specific item
+  ✗ Members must be unique → can't have same JSON twice
 
 Decision: Hash is the right structure for shopping carts.
 
 TTL management:
   EXPIRE cart:user-123 2592000  (30 days)
   On every cart operation: refresh the TTL (touch)
-  Inactive for 30 days â†’ auto-deleted`} />
+  Inactive for 30 days → auto-deleted`} />
         </>
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Guest Cart â†’ Login Merge",
-      icon: "â‡Œ",
+      title: "Guest Cart → Login Merge",
+      icon: "⇌",
       content: (
         <>
           <p>When a guest with 3 items logs in to an existing user cart with 2 items, merge by keeping max quantity for overlapping SKUs. Implemented atomically with Redis Lua script to prevent race conditions on simultaneous logins.</p>
           <CodeBlock code={`Scenario:
   1. Guest adds 3 items to cart (stored by session_id)
-     cart:guest-session-abc â†’ { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1 }
+     cart:guest-session-abc → { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1 }
   
   2. Guest logs in as user-123
-     Existing cart: cart:user-123 â†’ { SKU-2: qty 1, SKU-4: qty 3 }
+     Existing cart: cart:user-123 → { SKU-2: qty 1, SKU-4: qty 3 }
   
   3. Merge strategy:
      For items in BOTH carts (SKU-2):
-       Option A: Keep higher quantity â†’ qty = max(2, 1) = 2
-       Option B: Sum quantities â†’ qty = 2 + 1 = 3
-       Option C: Keep guest cart quantity (most recent intent) â†’ qty = 2
+       Option A: Keep higher quantity → qty = max(2, 1) = 2
+       Option B: Sum quantities → qty = 2 + 1 = 3
+       Option C: Keep guest cart quantity (most recent intent) → qty = 2
        
        Amazon uses Option A (max). Most user-friendly.
      
      For items only in guest cart: add to user cart
      For items only in user cart: keep
      
-     Result: cart:user-123 â†’ { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1, SKU-4: qty 3 }
+     Result: cart:user-123 → { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1, SKU-4: qty 3 }
 
   4. Delete guest cart: DEL cart:guest-session-abc`} />
         </>
@@ -280,7 +280,7 @@ TTL management:
     {
       type: "component-deep-dive",
       title: "Price Validation at Checkout",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <>
           <p>Hybrid approach: store price at add time, compare with current price at checkout. Use current price if lower (customer wins), show warning if higher.</p>
@@ -320,12 +320,12 @@ TTL management:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>Redis â€” Primary Cart Store</h4>
+          <h4>Redis — Primary Cart Store</h4>
           <CodeBlock code={redisCartModel} />
-          <h4>PostgreSQL â€” Backup + Analytics</h4>
+          <h4>PostgreSQL — Backup + Analytics</h4>
           <CodeBlock code={pgCartBackup} />
           <h4>Kafka Topics</h4>
           <CodeBlock code={kafkaTopicsCart} />
@@ -335,13 +335,13 @@ TTL management:
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Redis vs DynamoDB vs Session Storage for Cart</h4>

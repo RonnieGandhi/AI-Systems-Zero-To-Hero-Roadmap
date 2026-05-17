@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, checkoutFlowAscii, asyncPipelineAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Products", value: "500M" },
@@ -18,11 +18,202 @@ const capacityRows = [
 const faultToleranceRows = [
   { concern: "Overselling", solution: "Database-level CHECK (quantity >= 0) + Redis atomic DECR for flash sales" },
   { concern: "Order saga failure", solution: "Compensating transactions roll back in reverse order" },
-  { concern: "Payment failure", solution: "Retry with idempotency key; if persistent ? cancel order, release inventory" },
-  { concern: "Inventory sync (Redis ? DB)", solution: "Kafka event on every inventory change; periodic reconciliation job" },
+  { concern: "Payment failure", solution: "Retry with idempotency key; if persistent → cancel order, release inventory" },
+  { concern: "Inventory sync (Redis ↔ DB)", solution: "Kafka event on every inventory change; periodic reconciliation job" },
   { concern: "Search index lag", solution: "Acceptable for new products (appear within minutes)" },
   { concern: "Flash sale stampede", solution: "Redis handles stock check; rate limit orders per user; queue overflow to Kafka" },
 ];
+
+const eavVsNoSql = `Product data is inherently heterogeneous:
+  - A T-shirt has: size, color, fabric, fit
+  - A laptop has: RAM, CPU, screen_size, GPU, battery_life
+  - A book has: ISBN, author, publisher, pages, language
+  
+MySQL approach:
+  Option A: One giant table with 200+ nullable columns → sparse, ugly, slow
+  Option B: EAV (Entity-Attribute-Value) pattern → terrible query performance, 
+            no type safety, complex JOINs for every attribute
+  Option C: JSON column → better, but indexing JSON is limited in MySQL
+  
+MongoDB / DynamoDB:
+  - Each product is a document with ONLY the attributes it needs
+  - No schema migration when adding a new product category
+  - Rich querying on nested attributes: db.products.find({"attributes.RAM": "16GB"})
+  - Secondary indexes on frequently filtered attributes
+
+  // T-shirt document
+  { "product_id": "...", "title": "...", "category": "clothing",
+    "attributes": { "size": ["S","M","L","XL"], "color": "Blue", "fabric": "Cotton" }}
+  
+  // Laptop document  
+  { "product_id": "...", "title": "...", "category": "electronics",
+    "attributes": { "RAM": "16GB", "CPU": "M3 Pro", "screen": "14-inch", "GPU": "10-core" }}
+
+When MySQL IS needed:
+  - Orders (ACID transactions, relational: order → items → payments)
+  - Inventory (strict consistency, CHECK constraints)
+  - User accounts (relational: user → addresses → payment methods)
+  → Use MySQL/PostgreSQL for transactional data, MongoDB for catalog`;
+
+const inventoryTradeoffs = `The overselling problem:
+  100 users click "Buy" simultaneously for the last item in stock
+  Without proper handling → 100 orders created, 99 customers disappointed
+
+Approach 1: Database Lock (Pessimistic)
+  BEGIN; SELECT quantity FROM inventory WHERE product_id=? FOR UPDATE;
+  -- check quantity >= 1
+  UPDATE inventory SET quantity = quantity - 1 WHERE product_id=?;
+  COMMIT;
+  
+  ✓ Guaranteed correctness
+  ✗ Lock contention: 100 concurrent requests serialize on one row
+  ✗ DB connection pool exhaustion under high load
+  ✗ Deadlocks possible with multi-item orders
+
+Approach 2: Atomic Decrement (Optimistic) ⭐
+  UPDATE inventory SET quantity = quantity - 1 
+  WHERE product_id = ? AND quantity >= 1;
+  -- If rows_affected = 1 → success
+  -- If rows_affected = 0 → out of stock
+  
+  ✓ No explicit lock (DB handles atomically)
+  ✓ Higher throughput than pessimistic
+  ✓ No deadlocks
+  ✗ Still hits DB for every request
+
+Approach 3: Redis Pre-Decrement (Flash Sales) ⭐⭐
+  Pre-load stock into Redis: SET stock:{product_id} 1000
+  On purchase: result = DECR stock:{product_id}
+  If result >= 0 → proceed with order (async write to DB)
+  If result < 0 → INCR stock:{product_id}; return "sold out"
+  
+  ✓ Sub-millisecond response
+  ✓ Handles 100K+ concurrent requests
+  ✓ Perfect for flash sales / limited drops
+  ✗ Redis and DB can diverge → need reconciliation
+  ✗ If Redis crashes before DB write → sold items "reappear"
+  
+  Reconciliation: 
+    Kafka event on every Redis DECR → async DB update
+    Periodic job: compare Redis stock vs DB stock → fix discrepancies
+
+Recommended: Approach 2 for normal operations. Approach 3 for flash sales.`;
+
+const sagaVs2pc = `Order placement spans multiple services:
+  1. Inventory Service (reserve stock)
+  2. Payment Service (charge customer)
+  3. Order Service (create order)
+  4. Notification Service (send confirmation)
+
+Two-Phase Commit (2PC):
+  Coordinator asks all participants: "Can you commit?"
+  All say YES → Coordinator: "COMMIT"
+  Any says NO → Coordinator: "ABORT"
+  
+  ✗ Blocking: if coordinator crashes after "prepare", ALL participants hang
+  ✗ High latency (multiple round trips)
+  ✗ Tight coupling between services
+  ✗ Not practical for microservices across different databases
+
+Saga Pattern ⭐ (Recommended):
+  Each step has a COMPENSATING action for rollback:
+  
+  Step 1: Reserve Inventory      ← Compensate: Release Inventory
+  Step 2: Authorize Payment      ← Compensate: Void Authorization  
+  Step 3: Create Order           ← Compensate: Cancel Order
+  Step 4: Send Notification      ← (no compensation needed)
+  
+  If Step 2 fails:
+    → Execute Compensate Step 1 (release inventory)
+    → Return error to user
+  
+  Orchestration (centralized coordinator) vs Choreography (event-driven):
+  
+  Orchestration ⭐ (recommended for order flow):
+    Order Service is the orchestrator
+    Calls each service sequentially, handles failures
+    ✓ Clear flow, easy to debug, centralized error handling
+    ✗ Orchestrator is a single point of coordination
+  
+  Choreography (event-driven):
+    Each service publishes events, next service reacts
+    ✓ Loosely coupled
+    ✗ Hard to trace the full flow, "spaghetti events"
+    ✗ Harder to implement compensation`;
+
+const esVsDbSearch = `MySQL FULLTEXT index:
+  ✓ Simple, no additional infrastructure
+  ✗ Limited relevance scoring
+  ✗ No faceted search (filter by brand AND price AND rating simultaneously)
+  ✗ No fuzzy matching ("iphne" → "iPhone")
+  ✗ No autocomplete suggestions
+  ✗ Becomes slow with 500M+ products
+
+Elasticsearch ⭐:
+  ✓ BM25 relevance scoring (better than TFIDF)
+  ✓ Faceted search: aggregations on brand, category, price range, rating
+  ✓ Fuzzy matching, synonyms, stemming ("running shoes" matches "run shoe")
+  ✓ Autocomplete via completion suggester
+  ✓ Horizontally scalable (sharding across nodes)
+  ✓ Near real-time indexing (< 1 second from DB write to searchable)
+  ✗ Additional infrastructure cost and complexity
+  ✗ Not a source of truth (must sync from primary DB)
+  
+  Sync pattern: 
+    Product created/updated in MongoDB → publish to Kafka → 
+    ES consumer reads event → indexes in Elasticsearch
+    Lag: typically < 2 seconds`;
+
+const cartDesign = `Client-Side (localStorage):
+  ✓ Zero server load
+  ✓ Works offline
+  ✗ Cart lost on device switch or browser clear
+  ✗ No cross-device sync
+  ✗ Can be manipulated (price tampering)
+  Best for: Guest users, lightweight apps
+
+Database (PostgreSQL/MySQL):
+  ✓ Persistent across sessions and devices
+  ✓ Reliable, ACID
+  ✗ DB hit on every cart operation (add/remove/update)
+  ✗ Overkill for ephemeral data (most carts are abandoned)
+  Best for: When cart data feeds into analytics or ML
+
+Redis ⭐ (Recommended):
+  ✓ Sub-millisecond operations
+  ✓ Persistent with AOF (survives restart)
+  ✓ TTL: auto-expire abandoned carts after 30 days
+  ✓ Hash data structure: HSET cart:{user_id} {product_id} {quantity}
+  ✗ If Redis loses data → cart is lost (acceptable: user re-adds)
+  Best for: Logged-in users at scale
+
+Hybrid (Amazon's approach):
+  - Guest: localStorage → merged into Redis on login
+  - Logged-in: Redis (primary) + periodic backup to DB
+  - Checkout: Re-validate all prices and stock from source of truth`;
+
+const cqrsPattern = `Without CQRS:
+  One DB handles both product browsing (reads) and order processing (writes)
+  Problem: Black Friday → orders spike → DB under write pressure → 
+           product pages slow down → conversion drops
+
+With CQRS (Command Query Responsibility Segregation):
+  Write Model: PostgreSQL for orders, inventory (optimized for transactions)
+  Read Model: Elasticsearch for search, Redis for product cache, 
+              MongoDB read replicas for catalog browsing
+  
+  Sync: Write events → Kafka → update read models asynchronously
+  
+  ✓ Reads and writes scale independently
+  ✓ Each model optimized for its access pattern
+  ✓ Write DB under heavy load doesn't affect read performance
+  ✗ Eventual consistency between write and read models
+  ✗ More complex architecture
+  
+  The consistency gap:
+    Product price updated → Kafka → Elasticsearch updated (1-2 second delay)
+    During this gap, a user might see an old price
+    Mitigation: On checkout, ALWAYS re-fetch price from write DB (source of truth)`;
 
 export const content: ProblemContent = {
   slug: "22-ecommerce-platform",
@@ -35,16 +226,16 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Product Catalog</strong>: Browse, search, filter products with details, images, reviews</li>
           <li><strong>Shopping Cart</strong>: Add/remove items, persist across sessions</li>
           <li><strong>Checkout & Payment</strong>: Place orders with multiple payment methods</li>
-          <li><strong>Order Management</strong>: Track order status (placed ? shipped ? delivered ? returned)</li>
+          <li><strong>Order Management</strong>: Track order status (placed → shipped → delivered → returned)</li>
           <li><strong>Inventory Management</strong>: Real-time stock tracking, prevent overselling</li>
           <li><strong>Search</strong>: Full-text search with filters (category, price range, rating, brand)</li>
-          <li><strong>Recommendations</strong>: "Customers who bought this also bought..."</li>
+          <li><strong>Recommendations</strong>: "Customers who bought this also bought...", "Frequently bought together"</li>
           <li><strong>Reviews & Ratings</strong>: Write/read product reviews</li>
           <li><strong>Seller Management</strong>: Sellers list products, manage inventory, view sales dashboards</li>
           <li><strong>Notifications</strong>: Order confirmation, shipping updates, delivery alerts</li>
@@ -54,7 +245,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99% — downtime = lost revenue</li>
@@ -70,7 +261,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -78,7 +269,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -86,7 +277,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -125,29 +316,30 @@ export const content: ProblemContent = {
   SELECT quantity FROM inventory WHERE product_id = ? AND seller_id = ? FOR UPDATE;
   UPDATE inventory SET quantity = quantity - ? WHERE product_id = ? AND seller_id = ?;
 COMMIT;`} />
-            <p><strong>For flash sales (extreme concurrency)</strong>: Pre-load stock into Redis; <code>DECR inventory:{'\u007b'}product_id{'\u007d'}</code> is atomic ? no race conditions.</p>
+            <p><strong>For flash sales (extreme concurrency)</strong>: Pre-load stock into Redis; <code>DECR inventory:{'\u007b'}product_id{'\u007d'}</code> is atomic → no race conditions.</p>
           </section>
 
           <section>
             <h3>Order Service — Saga-Based Orchestration</h3>
-            <CodeBlock language="text" code={`1. Validate Cart       ? Cart Service
-2. Reserve Inventory   ? Inventory Service (lock stock)
-3. Calculate Total     ? Pricing Service (apply coupons, tax, shipping)
-4. Process Payment     ? Payment Service (authorize)
-5. Create Order        ? Order Service (persist order)
-6. Confirm Inventory   ? Inventory Service (deduct stock)
-7. Notify              ? Notification Service (email, push)
+            <AsciiDiagram diagram={checkoutFlowAscii} />
+            <CodeBlock language="text" code={`1. Validate Cart       → Cart Service
+2. Reserve Inventory   → Inventory Service (lock stock)
+3. Calculate Total     → Pricing Service (apply coupons, tax, shipping)
+4. Process Payment     → Payment Service (authorize)
+5. Create Order        → Order Service (persist order)
+6. Confirm Inventory   → Inventory Service (deduct stock)
+7. Notify              → Notification Service (email, push)
 
-If step 4 fails ? Compensate: Release Inventory (step 2)
-If step 5 fails ? Compensate: Refund Payment + Release Inventory`} />
+If step 4 fails → Compensate: Release Inventory (step 2)
+If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
           </section>
 
           <section>
             <h3>Payment Service</h3>
             <ul>
               <li>Integrates with payment gateways (Stripe, PayPal, RazorPay)</li>
-              <li><strong>Idempotency</strong>: Every payment attempt has a unique <code>idempotency_key</code> ? retry-safe</li>
-              <li><strong>Two-phase</strong>: Authorize on order placement ? Capture on shipment confirmation</li>
+              <li><strong>Idempotency</strong>: Every payment attempt has a unique <code>idempotency_key</code> → retry-safe</li>
+              <li><strong>Two-phase</strong>: Authorize on order placement → Capture on shipment confirmation</li>
             </ul>
           </section>
 
@@ -157,12 +349,13 @@ If step 5 fails ? Compensate: Refund Payment + Release Inventory`} />
               <li><strong>Collaborative filtering</strong> (batch Spark job): Mine co-purchase patterns from order history</li>
               <li><strong>Content-based</strong>: Similar products by attributes (brand, category, price range)</li>
               <li><strong>Session-based</strong>: Real-time recommendations from current session</li>
-              <li>Pre-computed recommendations stored in Redis ? served in &lt; 50ms</li>
+              <li>Pre-computed recommendations stored in Redis → served in &lt; 50ms</li>
             </ul>
           </section>
 
           <section>
             <h3>Async Event Pipeline (Kafka)</h3>
+            <AsciiDiagram diagram={asyncPipelineAscii} />
             <ul>
               <li><strong>Topics</strong>: <code>order-events</code>, <code>product-events</code>, <code>inventory-events</code>, <code>user-events</code>, <code>click-events</code></li>
               <li><strong>Consumers</strong>: ES Indexer, Analytics Pipeline (ClickHouse), Recommendation Pipeline, Fraud Detection, Notification Service, Data Lake (S3)</li>
@@ -219,7 +412,7 @@ Response: 201 Created
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -255,7 +448,7 @@ Response: 201 Created
             <h3>Redis — Cart & Flash Sale</h3>
             <CodeBlock language="text" code={`# Cart
 Key:    cart:{user_id}
-Value:  Hash { product_id ? JSON{quantity, price, seller_id} }
+Value:  Hash { product_id → JSON{quantity, price, seller_id} }
 TTL:    2592000 (30 days)
 
 # Flash sale inventory (atomic operations)
@@ -268,7 +461,7 @@ Value:  integer (remaining stock)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -278,9 +471,9 @@ Value:  integer (remaining stock)`} />
             <ol>
               <li><strong>Pre-warming</strong>: Load limited stock (e.g., 1000 units) into Redis</li>
               <li><strong>Rate limiting</strong>: Max 1 purchase per user per product</li>
-              <li><strong>Queue-based</strong>: Frontend shows "You're in the queue" ? background processes orders sequentially</li>
+              <li><strong>Queue-based</strong>: Frontend shows "You're in the queue" → background processes orders sequentially</li>
               <li><strong>Redis atomic</strong>: DECR flash:stock:{'\u007b'}product_id{'\u007d'} {'->'} if result &gt;= 0, proceed; else, sold out</li>
-              <li><strong>Async order processing</strong>: Order details queued in Kafka ? order workers process</li>
+              <li><strong>Async order processing</strong>: Order details queued in Kafka → order workers process</li>
             </ol>
           </section>
         </div>
@@ -289,7 +482,7 @@ Value:  integer (remaining stock)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -303,8 +496,8 @@ Value:  integer (remaining stock)`} />
           <section>
             <h3>Warehouse & Fulfillment</h3>
             <ul>
-              <li>Multiple warehouses per region ? route order to nearest warehouse with stock</li>
-              <li>Fulfillment service tracks: pick ? pack ? ship ? in-transit ? delivered</li>
+              <li>Multiple warehouses per region → route order to nearest warehouse with stock</li>
+              <li>Fulfillment service tracks: pick → pack → ship → in-transit → delivered</li>
             </ul>
           </section>
 
@@ -322,45 +515,37 @@ Value:  integer (remaining stock)`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
             <h3>Why MongoDB/DynamoDB for Product Catalog (Not MySQL)?</h3>
-            <CodeBlock language="text" code={`MySQL approach:
-  Option A: One giant table with 200+ nullable columns ? sparse, ugly, slow
-  Option B: EAV pattern ? terrible query performance, no type safety
-  Option C: JSON column ? better, but indexing JSON is limited
-
-MongoDB: Each product is a document with ONLY the attributes it needs
-  No schema migration when adding a new product category
-  Rich querying on nested attributes`} />
+            <CodeBlock language="text" code={eavVsNoSql} />
           </section>
 
           <section>
             <h3>Inventory Management: The Hardest Problem</h3>
-            <CodeBlock language="text" code={`Approach 1: Database Lock (Pessimistic) — guaranteed correctness, lock contention
-Approach 2: Atomic Decrement (Optimistic) — no explicit lock, higher throughput
-Approach 3: Redis Pre-Decrement (Flash Sales) — sub-millisecond, handles 100K+ concurrent
-
-Recommended: Approach 2 for normal operations. Approach 3 for flash sales.`} />
+            <CodeBlock language="text" code={inventoryTradeoffs} />
           </section>
 
           <section>
             <h3>Saga Pattern vs 2PC for Distributed Transactions</h3>
-            <CodeBlock language="text" code={`Saga Pattern (Recommended):
-  Each step has a COMPENSATING action for rollback
-  Orchestration: Order Service is the orchestrator
-  Calls each service sequentially, handles failures
-  ? Clear flow, easy to debug, centralized error handling`} />
+            <CodeBlock language="text" code={sagaVs2pc} />
+          </section>
+
+          <section>
+            <h3>Search: Elasticsearch vs Database Full-Text Search</h3>
+            <CodeBlock language="text" code={esVsDbSearch} />
           </section>
 
           <section>
             <h3>Cart Design: Redis vs Database vs Client-Side</h3>
-            <CodeBlock language="text" code={`Client-Side (localStorage): Zero server load, lost on device switch
-Database (PostgreSQL): Persistent, ACID, DB hit on every operation
-Redis (Recommended): Sub-millisecond, persistent with AOF, TTL auto-expire
-Hybrid (Amazon): Guest ? localStorage, Logged-in ? Redis, Checkout ? re-validate`} />
+            <CodeBlock language="text" code={cartDesign} />
+          </section>
+
+          <section>
+            <h3>Why Separate Read and Write Databases (CQRS)?</h3>
+            <CodeBlock language="text" code={cqrsPattern} />
           </section>
         </div>
       ),

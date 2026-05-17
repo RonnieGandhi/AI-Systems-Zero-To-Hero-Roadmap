@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, gslbDiagram, connTable } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Requests / sec", value: "1M" },
@@ -12,39 +12,39 @@ const capacityRows = [
   { metric: "Health checks / sec", value: "200" },
 ];
 
-const l4NatExample = `Client â†’ LB (VIP: 10.0.0.1:80) â†’ LB rewrites dst IP to backend (10.0.1.5:8080)
-Backend â†’ LB â†’ LB rewrites src IP back to VIP â†’ Client
+const l4NatExample = `Client → LB (VIP: 10.0.0.1:80) → LB rewrites dst IP to backend (10.0.1.5:8080)
+Backend → LB → LB rewrites src IP back to VIP → Client
 
 Client sees: 10.0.0.1 (doesn't know about backend)`;
 
-const dsrExample = `Client â†’ LB â†’ LB forwards packet to backend (only changes MAC, not IP)
-Backend â†’ responds DIRECTLY to client (bypasses LB on return path!)
+const dsrExample = `Client → LB → LB forwards packet to backend (only changes MAC, not IP)
+Backend → responds DIRECTLY to client (bypasses LB on return path!)
 
-Advantage: LB only handles inbound traffic â†’ 10Ã— more throughput
+Advantage: LB only handles inbound traffic → 10x more throughput
            (outbound is much larger than inbound for web traffic)`;
 
-const l7Routing = `Rule 1: /api/v1/users/*    â†’ User Service (servers 1-5)
-Rule 2: /api/v1/orders/*   â†’ Order Service (servers 6-10)
-Rule 3: /static/*          â†’ CDN / Static Server
-Rule 4: /admin/*           â†’ Admin Service (servers 11-12)
-Default:                    â†’ Frontend Service`;
+const l7Routing = `Rule 1: /api/v1/users/*    → User Service (servers 1-5)
+Rule 2: /api/v1/orders/*   → Order Service (servers 6-10)
+Rule 3: /static/*          → CDN / Static Server
+Rule 4: /admin/*           → Admin Service (servers 11-12)
+Default:                    → Frontend Service`;
 
 const weightedRR = `Weights: S1=3, S2=1, S3=2
 Sequence: S1, S1, S1, S2, S3, S3, S1, S1, S1, S2, S3, S3, ...`;
 
-const leastConn = `Server 1: 150 connections, weight 3 â†’ effective = 50
-Server 2: 80 connections, weight 1 â†’ effective = 80
-Server 3: 90 connections, weight 2 â†’ effective = 45  â† route here`;
+const leastConn = `Server 1: 150 connections, weight 3 → effective = 50
+Server 2: 80 connections, weight 1 → effective = 80
+Server 3: 90 connections, weight 2 → effective = 45  ← route here`;
 
 const healthCheck = `Every 5 seconds:
   For each backend server:
     Send HTTP GET /health
-    If response 200 within 2 seconds â†’ healthy
-    If 3 consecutive failures â†’ mark UNHEALTHY â†’ stop routing
-    If 2 consecutive successes after unhealthy â†’ mark HEALTHY â†’ resume routing`;
+    If response 200 within 2 seconds → healthy
+    If 3 consecutive failures → mark UNHEALTHY → stop routing
+    If 2 consecutive successes after unhealthy → mark HEALTHY → resume routing`;
 
-const vrrpDiagram = `LB 1 (Active)  â†â”€â”€ VRRP heartbeat â”€â”€â†’  LB 2 (Passive)
-     â”‚                                       â”‚
+const vrrpDiagram = `LB 1 (Active)  ←── VRRP heartbeat ──→  LB 2 (Passive)
+     │                                       │
   VIP: 10.0.0.1                        VIP: (standby)
   
 If LB 1 fails:
@@ -54,14 +54,14 @@ If LB 1 fails:
 
 const crashTimeline = `Timeline:
   T=0:  Server 3 crashes
-  T=0:  In-flight requests to Server 3 fail â†’ LB retries on Server 1 or 2
+  T=0:  In-flight requests to Server 3 fail → LB retries on Server 1 or 2
   T=5:  Active health check fails (1st attempt)
   T=10: Active health check fails (2nd attempt)
-  T=15: Active health check fails (3rd attempt) â†’ Server 3 marked UNHEALTHY
+  T=15: Active health check fails (3rd attempt) → Server 3 marked UNHEALTHY
   T=15: All new traffic routed to Server 1 and 2 only
   
   Passive health check would detect it faster:
-  T=0-2: > 50% of requests to Server 3 return errors â†’ circuit-break â†’ immediate UNHEALTHY`;
+  T=0-2: > 50% of requests to Server 3 return errors → circuit-break → immediate UNHEALTHY`;
 
 const backendMgmtApi = `POST /api/v1/backends
 {
@@ -125,14 +125,6 @@ RoutingRules:
   - {pattern: "/api/v1/orders/*", pool: "order-service"}
   - {default: "frontend-service"}`;
 
-const connTable = `â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚ Client Address   â”‚ Backend Address   â”‚ State            â”‚
-â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
-â”‚ 203.0.113.5:4321 â”‚ 10.0.1.5:8080    â”‚ ESTABLISHED      â”‚
-â”‚ 198.51.100.2:5678â”‚ 10.0.1.6:8080    â”‚ ESTABLISHED      â”‚
-â”‚ 192.0.2.10:9012  â”‚ 10.0.1.5:8080    â”‚ TIME_WAIT        â”‚
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜`;
-
 const stickyStore = `Cookie: SERVERID=10.0.1.5_8080; Path=/; Max-Age=3600
 
 Or in Redis (for LB cluster):
@@ -142,7 +134,7 @@ Or in Redis (for LB cluster):
 
 const ftTableRows = [
   { concern: "LB failure", solution: "Active-passive pair with VRRP/Keepalived; failover < 3 seconds" },
-  { concern: "Backend failure", solution: "Health check detects â†’ removed from pool; traffic redistributed" },
+  { concern: "Backend failure", solution: "Health check detects → removed from pool; traffic redistributed" },
   { concern: "Connection table loss", solution: "L4 NAT: connections drop on LB failover (clients reconnect). DSR: unaffected (return path doesn't go through LB)" },
   { concern: "Thundering herd on server recovery", solution: "Slow start: gradually increase traffic to recovered server (start at 10%, ramp to 100% over 30 seconds)" },
   { concern: "LB overloaded", solution: "DNS-based multi-LB, Anycast, or hardware LB for extreme scale" },
@@ -158,15 +150,15 @@ const lbComparisonRows = [
   { solution: "Maglev", type: "Software (Google)", layer: "L3/L4", scale: "Millions of pps", useCase: "Google's internal LB" },
 ];
 
-const l4Walkthrough = `L4 Load Balancer (NAT mode) â€” what happens to each packet:
+const l4Walkthrough = `L4 Load Balancer (NAT mode) — what happens to each packet:
 
   Client sends:
     SRC: 198.51.100.5:4321  DST: 10.0.0.1:80 (VIP)
     
   LB receives, selects Server 2 (10.0.1.6:8080):
-    Rewrites DST: 10.0.0.1:80 â†’ 10.0.1.6:8080
+    Rewrites DST: 10.0.0.1:80 → 10.0.1.6:8080
     Stores mapping in connection table:
-      {198.51.100.5:4321} â†’ {10.0.1.6:8080}
+      {198.51.100.5:4321} → {10.0.1.6:8080}
     Forwards packet:
     SRC: 198.51.100.5:4321  DST: 10.0.1.6:8080
     
@@ -174,18 +166,18 @@ const l4Walkthrough = `L4 Load Balancer (NAT mode) â€” what happens to each
     SRC: 10.0.1.6:8080  DST: 198.51.100.5:4321
     
   LB receives, looks up connection table:
-    Rewrites SRC: 10.0.1.6:8080 â†’ 10.0.0.1:80
+    Rewrites SRC: 10.0.1.6:8080 → 10.0.0.1:80
     Forwards to client:
     SRC: 10.0.0.1:80  DST: 198.51.100.5:4321
     
-  Client sees response from 10.0.0.1:80 (VIP) â†’ transparent
+  Client sees response from 10.0.0.1:80 (VIP) → transparent
   
   Cost: 2 rewrites per packet (DNAT inbound, SNAT outbound)
-  Throughput: kernel-level NAT â†’ millions of packets/sec
-  Limitation: LB sees ALL traffic (both directions) â†’ bottleneck for 
+  Throughput: kernel-level NAT → millions of packets/sec
+  Limitation: LB sees ALL traffic (both directions) → bottleneck for 
               bandwidth-heavy responses (e.g., video streaming)`;
 
-const dsrWalkthrough = `L4 Load Balancer (DSR mode) â€” bypasses LB on return:
+const dsrWalkthrough = `L4 Load Balancer (DSR mode) — bypasses LB on return:
 
   Client sends:
     SRC: 198.51.100.5:4321  DST: 10.0.0.1:80 (VIP)
@@ -202,33 +194,33 @@ const dsrWalkthrough = `L4 Load Balancer (DSR mode) â€” bypasses LB on retu
     
   Advantage: LB only handles inbound traffic
     For web traffic: request = 1 KB, response = 100 KB
-    LB handles 1% of total traffic â†’ 100Ã— more capacity than NAT mode
+    LB handles 1% of total traffic → 100x more capacity than NAT mode
     
   Requirement: LB and backends must be in same L2 network (same VLAN)
     DSR doesn't work across subnets (L2 rewrite only)`;
 
-const l7Walkthrough = `L7 Load Balancer â€” full HTTP inspection:
+const l7Walkthrough = `L7 Load Balancer — full HTTP inspection:
 
   Client sends:
-    TLS ClientHello â†’ LB terminates TLS â†’ decrypts HTTP
+    TLS ClientHello → LB terminates TLS → decrypts HTTP
     LB reads: GET /api/v1/users/123  Host: api.example.com
     
   LB routing decision:
-    Path matches "/api/v1/users/*" â†’ backend pool "user-service"
-    Algorithm: least connections â†’ Server 3 (fewest active)
+    Path matches "/api/v1/users/*" → backend pool "user-service"
+    Algorithm: least connections → Server 3 (fewest active)
     
   LB opens NEW TCP connection to Server 3:
     SRC: LB_internal_IP  DST: 10.0.1.7:8080
     Sends proxied HTTP request (adds X-Forwarded-For header)
     
-  Server 3 responds â†’ LB receives â†’ re-encrypts â†’ sends to client
+  Server 3 responds → LB receives → re-encrypts → sends to client
   
   Cost: full TCP termination + TLS + HTTP parse on EVERY request
   Throughput: ~100K req/sec per LB instance (vs millions for L4)
   Advantage: content-based routing, caching, compression, WAF`;
 
 const connTableScaling = `Problem: L4 NAT LB maintains a connection table entry for EVERY active connection
-  10M concurrent connections Ã— 128 bytes per entry = 1.28 GB
+  10M concurrent connections × 128 bytes per entry = 1.28 GB
   
   Connection table operations:
     Insert: O(1) hash table insert per new connection
@@ -237,8 +229,8 @@ const connTableScaling = `Problem: L4 NAT LB maintains a connection table entry 
     
   Memory pressure:
     10M entries fits in RAM easily
-    But: hash table with 10M entries â†’ cache misses for random access
-    At 1M packets/sec â†’ 1M hash lookups/sec â†’ CPU cache thrashing
+    But: hash table with 10M entries → cache misses for random access
+    At 1M packets/sec → 1M hash lookups/sec → CPU cache thrashing
     
   Solution: Kernel bypass (DPDK, XDP)
     Bypass the kernel network stack entirely
@@ -255,19 +247,19 @@ const connTableScaling = `Problem: L4 NAT LB maintains a connection table entry 
 
   Connection table failover:
     Active LB syncs connection table to standby via multicast
-    On failover: standby has ~99% of connections â†’ most clients unaffected
-    Missing entries: those connections reset â†’ client reconnects
-    For DSR: no connection table needed on return path â†’ cleaner failover`;
+    On failover: standby has ~99% of connections → most clients unaffected
+    Missing entries: those connections reset → client reconnects
+    For DSR: no connection table needed on return path → cleaner failover`;
 
 const maglevHashing = `Problem with standard consistent hashing for LB:
   Server S3 has hash position right after a large gap on the ring
-  â†’ S3 gets 40% of traffic while S1 and S2 get 30% each
+  → S3 gets 40% of traffic while S1 and S2 get 30% each
   Virtual nodes help but don't guarantee bounds
 
 Google's Maglev hashing:
   Build a lookup table of size M (prime, e.g., 65537)
   Each backend gets a "preference list" of table positions:
-    preference[i] = (offset + i Ã— skip) mod M
+    preference[i] = (offset + i × skip) mod M
     offset = hash1(backend_name) mod M
     skip = hash2(backend_name) mod (M-1) + 1
     
@@ -277,22 +269,22 @@ Google's Maglev hashing:
     Entry 2: Backend C (C's first preference is position 2)
     ...continue until all M entries filled
     
-  Lookup: table[hash(5-tuple) mod M] â†’ backend
+  Lookup: table[hash(5-tuple) mod M] → backend
   
   Properties:
     Disruption: adding/removing 1 of N backends moves only ~1/N of entries
-    Uniformity: each backend gets exactly M/N Â± 1 entries (near-perfect balance)
-    Speed: single array lookup â†’ O(1) per packet (cache-friendly)
+    Uniformity: each backend gets exactly M/N ± 1 entries (near-perfect balance)
+    Speed: single array lookup → O(1) per packet (cache-friendly)
     
   Why it's better than ring-based consistent hashing:
-    Ring: 100-200 virtual nodes needed for reasonable balance â†’ memory
-    Maglev: one 65K-entry table â†’ 512 KB â†’ fits in L2 cache
+    Ring: 100-200 virtual nodes needed for reasonable balance → memory
+    Maglev: one 65K-entry table → 512 KB → fits in L2 cache
     Ring: O(log N) binary search for closest node
     Maglev: O(1) array lookup
 
 Bounded loads addition:
-  Hard limit: no server gets more than (1 + Îµ) Ã— average load
-  Îµ = 0.25 â†’ max 25% over average
+  Hard limit: no server gets more than (1 + ε) × average load
+  ε = 0.25 → max 25% over average
   
   If selected server exceeds bound:
     Walk to next server in the table
@@ -305,57 +297,46 @@ const defenseInDepth = `Layer 1: Active-Passive (VRRP/Keepalived)
   Two LB instances share a VIP
   Active handles all traffic
   Passive monitors Active via heartbeat (every 1 second)
-  Active dies â†’ Passive claims VIP via gratuitous ARP (< 3 seconds)
-  âœ“ Simple, proven
-  âœ— Passive wastes resources (idle), 50% hardware utilization
-  âœ— Failover gap: 1-3 seconds of dropped connections
+  Active dies → Passive claims VIP via gratuitous ARP (< 3 seconds)
+  ✓ Simple, proven
+  ✗ Passive wastes resources (idle), 50% hardware utilization
+  ✗ Failover gap: 1-3 seconds of dropped connections
 
 Layer 2: Active-Active (DNS round-robin)
   DNS returns multiple LB IPs: [10.0.0.1, 10.0.0.2]
   Both LBs handle traffic simultaneously
-  If one fails â†’ DNS health check removes it
-  âœ“ 100% hardware utilization
-  âœ— DNS TTL means clients cache stale IP â†’ traffic to dead LB for TTL duration
-  âœ— Uneven distribution (DNS round-robin is not load-aware)
+  If one fails → DNS health check removes it
+  ✓ 100% hardware utilization
+  ✗ DNS TTL means clients cache stale IP → traffic to dead LB for TTL duration
+  ✗ Uneven distribution (DNS round-robin is not load-aware)
 
 Layer 3: Anycast (BGP)
   Both LBs advertise the SAME IP via BGP
   Network routes packets to the NEAREST LB (by BGP path)
-  If one LB fails â†’ BGP withdraws route â†’ traffic converges to other LB
-  âœ“ Automatic, network-level failover (< 30 seconds)
-  âœ“ Natural geographic load distribution
-  âœ— BGP convergence can take 10-30 seconds
-  âœ— Requires BGP-capable network infrastructure
+  If one LB fails → BGP withdraws route → traffic converges to other LB
+  ✓ Automatic, network-level failover (< 30 seconds)
+  ✓ Natural geographic load distribution
+  ✗ BGP convergence can take 10-30 seconds
+  ✗ Requires BGP-capable network infrastructure
   Used by: Cloudflare, Google, AWS NLB
 
 Layer 4: Distributed LB (no single LB)
   Service mesh: every service has a sidecar proxy (Envoy)
   Each sidecar does its own load balancing (client-side LB)
-  No centralized LB â†’ no SPOF
-  âœ“ Eliminates LB as bottleneck entirely
-  âœ— Every service needs sidecar â†’ operational complexity
-  âœ— Sidecar resource overhead (CPU/memory per pod)
+  No centralized LB → no SPOF
+  ✓ Eliminates LB as bottleneck entirely
+  ✗ Every service needs sidecar → operational complexity
+  ✗ Sidecar resource overhead (CPU/memory per pod)
   Used by: Kubernetes with Istio/Linkerd`;
 
-const gslbDiagram = `                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-                    â”‚   DNS    â”‚  â† GeoDNS: routes to closest DC
-                    â””â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”˜
-                         â”‚
-            â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-            â”‚            â”‚            â”‚
-     â”Œâ”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â” â”Œâ”€â”€â”€â–¼â”€â”€â”€â” â”Œâ”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”
-     â”‚  DC: US-Eastâ”‚ â”‚DC: EU â”‚ â”‚DC: AP-Southâ”‚
-     â”‚  (LB â†’ BEs) â”‚ â”‚(LBâ†’BEsâ”‚ â”‚(LB â†’ BEs) â”‚
-     â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜ â””â”€â”€â”€â”€â”€â”€â”€â”˜ â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜`;
-
-const tlsTermination = `Client â”€â”€â”€â”€ HTTPS (encrypted) â”€â”€â”€â”€ LB â”€â”€â”€â”€ HTTP (unencrypted) â”€â”€â”€â”€ Backend
+const tlsTermination = `Client ──── HTTPS (encrypted) ──── LB ──── HTTP (unencrypted) ──── Backend
 
 Benefits:
 - Backend servers don't need to handle TLS (CPU savings)
 - Centralized certificate management
 - LB can inspect HTTP headers for L7 routing`;
 
-const serviceMesh = `Service A â†’ Sidecar Proxy (Envoy) â†’ Service B's Sidecar Proxy â†’ Service B
+const serviceMesh = `Service A → Sidecar Proxy (Envoy) → Service B's Sidecar Proxy → Service B
 
 Each service has a sidecar proxy that handles:
 - Load balancing (client-side)
@@ -376,7 +357,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Distribute traffic</strong>: Route incoming requests across a pool of backend servers</li>
@@ -394,10 +375,10 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.999% â€” LB is the single entry point; if it's down, everything is down</li>
+          <li><strong>High Availability</strong>: 99.999% — LB is the single entry point; if it's down, everything is down</li>
           <li><strong>Ultra-Low Latency</strong>: Add &lt; 1 ms overhead per request</li>
           <li><strong>High Throughput</strong>: Handle millions of concurrent connections, 100K+ requests/sec</li>
           <li><strong>Scalability</strong>: Scale with traffic; must not be a bottleneck</li>
@@ -410,7 +391,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -421,7 +402,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -429,11 +410,11 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Layer 4 (Transport Layer â€” TCP/UDP)</h3>
+            <h3>Layer 4 (Transport Layer — TCP/UDP)</h3>
             <ul>
               <li><strong>How</strong>: Makes routing decision based on IP address and TCP/UDP port</li>
               <li><strong>Does NOT</strong> inspect packet content (no HTTP headers, no URL)</li>
@@ -449,7 +430,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Layer 7 (Application Layer â€” HTTP/HTTPS)</h3>
+            <h3>Layer 7 (Application Layer — HTTP/HTTPS)</h3>
             <ul>
               <li><strong>How</strong>: Inspects HTTP headers, URL, cookies, body to make routing decisions</li>
               <li><strong>Can do</strong>: URL-based routing, header-based routing, cookie-based sticky sessions, A/B testing, request rewriting, compression, caching</li>
@@ -462,22 +443,22 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Load Balancing Algorithms â€” Deep Dive</h3>
+            <h3>Load Balancing Algorithms — Deep Dive</h3>
             <h4>1. Round Robin</h4>
             <ul>
-              <li>Each request goes to the next server in rotation: S1 â†’ S2 â†’ S3 â†’ S1 â†’ ...</li>
+              <li>Each request goes to the next server in rotation: S1 → S2 → S3 → S1 → ...</li>
               <li><strong>Pros</strong>: Simple, even distribution when servers are identical</li>
               <li><strong>Cons</strong>: Ignores server capacity and current load</li>
             </ul>
 
             <h4>2. Weighted Round Robin</h4>
             <ul>
-              <li>Each server has a weight. Server with weight 3 gets 3Ã— more traffic than weight 1</li>
+              <li>Each server has a weight. Server with weight 3 gets 3x more traffic than weight 1</li>
               <li><strong>Use case</strong>: Different-sized servers (8-core vs 16-core)</li>
             </ul>
             <CodeBlock language="text" code={weightedRR} />
 
-            <h4>3. Least Connections â­ (recommended for long-lived connections)</h4>
+            <h4>3. Least Connections ⭐ (recommended for long-lived connections)</h4>
             <ul>
               <li>Route to the server with the fewest active connections</li>
               <li><strong>Why</strong>: Some requests take longer than others. Least connections naturally avoids overloading slow servers</li>
@@ -488,7 +469,7 @@ export const content: ProblemContent = {
             <h4>4. IP Hash (Consistent)</h4>
             <ul>
               <li><code>server = hash(client_IP) % num_servers</code></li>
-              <li>Same client always goes to the same server â†’ natural sticky sessions</li>
+              <li>Same client always goes to the same server → natural sticky sessions</li>
               <li><strong>With consistent hashing</strong>: Adding/removing servers only affects minimal clients</li>
               <li><strong>Use case</strong>: Caching servers where cache locality matters</li>
             </ul>
@@ -503,13 +484,13 @@ export const content: ProblemContent = {
             <h4>6. Random</h4>
             <ul>
               <li>Randomly pick a server. Statistically even distribution at scale</li>
-              <li><strong>Power of Two Random Choices</strong>: Pick 2 random servers â†’ route to the one with fewer connections. Surprisingly effective â€” exponentially better than single random choice</li>
+              <li><strong>Power of Two Random Choices</strong>: Pick 2 random servers → route to the one with fewer connections. Surprisingly effective — exponentially better than single random choice</li>
             </ul>
 
             <h4>7. Consistent Hashing with Bounded Loads</h4>
             <ul>
-              <li>Consistent hashing + cap: no server gets more than <code>(1 + Îµ) Ã— average_load</code></li>
-              <li>If the target server is overloaded â†’ spill to the next server on the ring</li>
+              <li>Consistent hashing + cap: no server gets more than <code>(1 + ε) * average_load</code></li>
+              <li>If the target server is overloaded → spill to the next server on the ring</li>
               <li>Google's approach for their internal LB</li>
             </ul>
           </section>
@@ -521,7 +502,7 @@ export const content: ProblemContent = {
             <p><strong>Passive Health Checks</strong>:</p>
             <ul>
               <li>Monitor actual request/response patterns</li>
-              <li>If server returns 5xx for &gt; 50% of requests in last 30 seconds â†’ circuit-break â†’ mark unhealthy</li>
+              <li>If server returns 5xx for &gt; 50% of requests in last 30 seconds → circuit-break → mark unhealthy</li>
               <li><strong>Advantage</strong>: No extra health check traffic; detects issues faster</li>
             </ul>
             <p><strong>Combination</strong>: Use both active (guaranteed detection) and passive (faster detection)</p>
@@ -531,9 +512,9 @@ export const content: ProblemContent = {
             <h3>High Availability via VRRP (Virtual Router Redundancy Protocol)</h3>
             <p>Two load balancer instances share a <strong>Virtual IP (VIP)</strong>. Only the active node responds to traffic on the VIP.</p>
             <ul>
-              <li><strong>LB 1 (Active)</strong> â€” Owns the VIP (e.g. <code>10.0.0.1</code>), processes all traffic, sends VRRP heartbeat to LB 2 every ~1 second.</li>
-              <li><strong>LB 2 (Passive)</strong> â€” Monitors heartbeats. If 3 consecutive heartbeats are missed (&lt; 3 seconds), LB 2 assumes LB 1 has failed.</li>
-              <li><strong>Failover</strong> â€” LB 2 broadcasts a gratuitous ARP to claim the VIP. Clients see no interruption because the IP address is the same.</li>
+              <li><strong>LB 1 (Active)</strong> — Owns the VIP (e.g. <code>10.0.0.1</code>), processes all traffic, sends VRRP heartbeat to LB 2 every ~1 second.</li>
+              <li><strong>LB 2 (Passive)</strong> — Monitors heartbeats. If 3 consecutive heartbeats are missed (&lt; 3 seconds), LB 2 assumes LB 1 has failed.</li>
+              <li><strong>Failover</strong> — LB 2 broadcasts a gratuitous ARP to claim the VIP. Clients see no interruption because the IP address is the same.</li>
             </ul>
             <p>Failover time is typically under 3 seconds. For sub-second failover, use BFD (Bidirectional Forwarding Detection) alongside VRRP.</p>
             <CodeBlock language="text" code={vrrpDiagram} />
@@ -543,7 +524,7 @@ export const content: ProblemContent = {
               <li>DNS returns multiple LB IPs (DNS round robin)</li>
               <li>Both LBs handle traffic simultaneously</li>
               <li>If one fails, DNS health check removes it (slow: DNS TTL)</li>
-              <li>Better: Anycast â€” both LBs announce same IP via BGP</li>
+              <li>Better: Anycast → both LBs announce same IP via BGP</li>
             </ul>
           </section>
 
@@ -553,7 +534,7 @@ export const content: ProblemContent = {
             <ol>
               <li>Stop sending NEW connections to the server</li>
               <li>Allow EXISTING connections to complete (with a timeout, e.g., 30 seconds)</li>
-              <li>After timeout â†’ forcefully close remaining connections</li>
+              <li>After timeout → forcefully close remaining connections</li>
               <li>Remove server from the pool</li>
             </ol>
           </section>
@@ -580,7 +561,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -588,8 +569,8 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={backendPool} />
           </section>
           <section>
-            <h3>Connection Table (L4 LB â€” NAT)</h3>
-            <CodeBlock language="text" code={connTable} />
+            <h3>Connection Table (L4 LB — NAT)</h3>
+            <AsciiDiagram diagram={connTable} />
           </section>
           <section>
             <h3>Sticky Session Store (L7 LB)</h3>
@@ -601,7 +582,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -618,16 +599,16 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Global Server Load Balancing (GSLB)</h3>
             <p>For multi-datacenter deployments:</p>
-            <CodeBlock language="text" code={gslbDiagram} />
+            <AsciiDiagram diagram={gslbDiagram} />
             <ul>
               <li>DNS resolves to the LB IP in the nearest datacenter</li>
-              <li>If a DC goes down, DNS removes it â†’ traffic shifts to surviving DCs</li>
+              <li>If a DC goes down, DNS removes it → traffic shifts to surviving DCs</li>
               <li>Also used for: disaster recovery, compliance (data sovereignty), latency optimization</li>
             </ul>
           </section>
@@ -674,7 +655,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -695,7 +676,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>The LB as Single Point of Failure â€” Defense in Depth</h3>
+            <h3>The LB as Single Point of Failure — Defense in Depth</h3>
             <CodeBlock language="text" code={defenseInDepth} />
           </section>
         </div>

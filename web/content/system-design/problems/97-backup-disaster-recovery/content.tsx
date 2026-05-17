@@ -155,7 +155,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Full backups</strong>: Complete copy of all data (databases, object storage, config)</li>
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>RPO</strong>: &lt; 1 minute for critical data</li>
@@ -188,7 +188,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -196,7 +196,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -215,7 +215,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Key Design Decisions",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -262,7 +262,7 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -275,7 +275,7 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance & Deep Dives",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -303,7 +303,7 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <ul>
           <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10×</li>
@@ -317,7 +317,7 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

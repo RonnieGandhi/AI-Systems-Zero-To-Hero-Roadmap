@@ -43,7 +43,7 @@ const batchLocation = `POST /api/v1/locations/batch
 const getEvents = `GET /api/v1/geofences/{fence_id}/events?start=2025-03-14T00:00:00Z&end=2025-03-14T23:59:59Z`;
 
 const activeDevices = `GET /api/v1/geofences/{fence_id}/devices?status=inside
-â†’ { "devices": [...], "count": 42 }`;
+→ { "devices": [...], "count": 42 }`;
 
 const pgSchema = `CREATE TABLE geofences (
     fence_id        UUID PRIMARY KEY,
@@ -88,7 +88,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create geofences</strong>: Define virtual geographic boundaries with metadata</li>
@@ -106,7 +106,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Geofence check in &lt; 10 ms per device update</li>
@@ -123,7 +123,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -131,7 +131,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -139,27 +139,27 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Spatial Index â€” Two-Phase Filtering</h3>
+            <h3>Spatial Index — Two-Phase Filtering</h3>
             <CodeBlock language="text" code={`Phase 1: Coarse filtering with spatial index (R-tree or Geohash)
-  Each geofence has a bounding box â†’ R-tree indexes these
+  Each geofence has a bounding box → R-tree indexes these
   Query: "Which bounding boxes contain (lat, lng)?"
-  Result: ~10-50 candidate geofences (from 100M â†’ 50)
+  Result: ~10-50 candidate geofences (from 100M → 50)
   Time: O(log N)
 
 Phase 2: Precise point-in-polygon test (ray casting)
   For each candidate, ray from point to infinity
   Count intersections with polygon edges
-  Odd â†’ inside; Even â†’ outside
-  Time: O(V) per polygon (~300 operations â†’ microseconds)
+  Odd → inside; Even → outside
+  Time: O(V) per polygon (~300 operations → microseconds)
 
 Total: < 1 ms per location update`} />
           </section>
           <section>
-            <h3>Geofence Evaluation Engine â€” Processing 5M Updates/Sec</h3>
+            <h3>Geofence Evaluation Engine — Processing 5M Updates/Sec</h3>
             <CodeBlock language="text" code={`Architecture: Flink streaming application
 
 Kafka Topic: location-updates (256 partitions by device_id)
@@ -170,22 +170,22 @@ Flink Job:
   3. Get candidate geofences (10-50)
   4. Point-in-polygon check for each
   5. Compare with previous state (Redis lookup)
-  6. If state changed â†’ emit trigger event to Kafka
+  6. If state changed → emit trigger event to Kafka
 
 Scaling: Partition by geohash region, each worker loads only its region's fences`} />
           </section>
           <section>
-            <h3>Dwell Detection â€” Preventing False Triggers</h3>
+            <h3>Dwell Detection — Preventing False Triggers</h3>
             <CodeBlock language="text" code={`On ENTER: Start a dwell timer (e.g., 60 seconds)
   SET dwell_timer:{device}:{fence} 1 EX 60
 
-On each update inside: check if timer expired â†’ trigger DWELL event
-On EXIT before expiry: delete timer â†’ pass-through ignored
+On each update inside: check if timer expired → trigger DWELL event
+On EXIT before expiry: delete timer → pass-through ignored
 
 GPS Jitter handling: Hysteresis buffer
   Enter threshold: > 10m inside boundary
   Exit threshold: > 10m outside boundary
-  Dead zone: within 10m â†’ maintain current state`} />
+  Dead zone: within 10m → maintain current state`} />
           </section>
         </div>
       ),
@@ -206,25 +206,25 @@ GPS Jitter handling: Hysteresis buffer
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
-          <section><h3>PostgreSQL + PostGIS â€” Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
+          <section><h3>PostgreSQL + PostGIS — Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis â€” Device State + Dwell Timers</h3>
-            <CodeBlock language="text" code={`device_fence:{device_id}:{fence_id} â†’ Hash { state, entered_at }
-dwell_timer:{device_id}:{fence_id} â†’ "1" (TTL: dwell_seconds)
-device_loc:{device_id} â†’ Hash { lat, lng, accuracy, timestamp }
-fence_device_count:{fence_id} â†’ INT`} />
+            <h3>Redis — Device State + Dwell Timers</h3>
+            <CodeBlock language="text" code={`device_fence:{device_id}:{fence_id} → Hash { state, entered_at }
+dwell_timer:{device_id}:{fence_id} → "1" (TTL: dwell_seconds)
+device_loc:{device_id} → Hash { lat, lng, accuracy, timestamp }
+fence_device_count:{fence_id} → INT`} />
           </section>
-          <section><h3>ClickHouse â€” Event Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section><h3>ClickHouse — Event Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
         </div>
       ),
     },
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -242,19 +242,19 @@ fence_device_count:{fence_id} â†’ INT`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Battery Optimization: Adaptive Location Frequency</h3>
-            <CodeBlock language="text" code={`Far from geofence (>5km): update every 5 min (cell tower) â†’ negligible battery
-Approaching (1-5km): update every 60 sec (WiFi-assisted) â†’ ~1%/hr
-Near boundary (<1km): update every 10 sec (GPS) â†’ ~3%/hr
-Inside fence (dwell): update every 30 sec â†’ ~2%/hr`} />
+            <CodeBlock language="text" code={`Far from geofence (>5km): update every 5 min (cell tower) → negligible battery
+Approaching (1-5km): update every 60 sec (WiFi-assisted) → ~1%/hr
+Near boundary (<1km): update every 10 sec (GPS) → ~3%/hr
+Inside fence (dwell): update every 30 sec → ~2%/hr`} />
           </section>
           <section>
             <h3>Client-Side vs Server-Side vs Hybrid</h3>
-            <CodeBlock language="text" code={`Hybrid Approach â­:
+            <CodeBlock language="text" code={`Hybrid Approach ⭐:
   1. Server manages all 100M geofences
   2. For each device, server identifies 20 nearest fences
   3. Push these 20 to client's native geofencing API
@@ -267,7 +267,7 @@ Inside fence (dwell): update every 30 sec â†’ ~2%/hr`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -275,7 +275,7 @@ Inside fence (dwell): update every 30 sec â†’ ~2%/hr`} />
             <ContentTable
               headers={["Index", "Characteristics", "Memory", "Best For"]}
               rows={[
-                { index: "R-tree â­", chars: "Balanced tree of bounding rectangles, great for overlapping polygons", memory: "10 GB for 100M", best: "General purpose, PostGIS" },
+                { index: "R-tree ⭐", chars: "Balanced tree of bounding rectangles, great for overlapping polygons", memory: "10 GB for 100M", best: "General purpose, PostGIS" },
                 { index: "Geohash Grid", chars: "Divide world into grid cells, simpler, works with Redis", memory: "Depends on precision", best: "Distributed cache, simpler deployments" },
                 { index: "Quadtree", chars: "Recursive subdivision, adapts to density", memory: "Dynamic", best: "Non-uniform distribution (dense + sparse)" },
               ]}
@@ -283,8 +283,8 @@ Inside fence (dwell): update every 30 sec â†’ ~2%/hr`} />
           </section>
           <section>
             <h3>In-Line vs Async Evaluation</h3>
-            <CodeBlock language="text" code={`In-Line: Synchronous check in request path â†’ lowest latency but can't handle 5M/sec
-Async (Kafka + Flink) â­: Decouple ingestion from evaluation â†’ handles 5M/sec easily
+            <CodeBlock language="text" code={`In-Line: Synchronous check in request path → lowest latency but can't handle 5M/sec
+Async (Kafka + Flink) ⭐: Decouple ingestion from evaluation → handles 5M/sec easily
   For safety-critical: use in-line path for high-priority fences`} />
           </section>
         </div>

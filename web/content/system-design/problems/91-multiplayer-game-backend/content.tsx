@@ -29,7 +29,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Real-time game state synchronization (tick-based: 20-60 ticks/sec)</li>
@@ -48,13 +48,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 50ms round-trip (ideally &lt; 20ms)</li>
           <li><strong>Tick Rate</strong>: Server processes game state at 20-64 times per second</li>
-          <li><strong>High Availability</strong>: 99.9% â€” game server crash = game lost</li>
-          <li><strong>Consistency</strong>: Server is authoritative â€” all clients see same game state</li>
+          <li><strong>High Availability</strong>: 99.9% — game server crash = game lost</li>
+          <li><strong>Consistency</strong>: Server is authoritative — all clients see same game state</li>
           <li><strong>Scalability</strong>: 10M+ concurrent players, 500K+ sessions</li>
           <li><strong>Anti-Cheat</strong>: Server validates all actions; client is untrusted</li>
         </ul>
@@ -63,7 +63,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -71,7 +71,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -79,7 +79,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -168,11 +168,11 @@ GET /api/leaderboard?season=s12&page=1    -> Top players`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Persistent Player Data</h3>
+            <h3>PostgreSQL — Persistent Player Data</h3>
             <CodeBlock language="sql" code={`CREATE TABLE players (
     player_id UUID PRIMARY KEY, username TEXT UNIQUE,
     rating FLOAT DEFAULT 1500.0, rating_dev FLOAT DEFAULT 350.0,
@@ -206,7 +206,7 @@ Size: ~5 MB per 20-min game`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Technique", "Application"]} rows={ftRows} />
@@ -224,7 +224,7 @@ Size: ~5 MB per 20-min game`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -252,34 +252,34 @@ Use UDP for: position updates, state snapshots (real-time, loss-tolerant)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>The Game Loop â€” One Tick End-to-End (33ms Budget)</h3>
+            <h3>The Game Loop — One Tick End-to-End (33ms Budget)</h3>
             <CodeBlock language="text" code={`Server tick rate: 30 ticks/sec -> 33ms per tick
 
 Tick 1042 processing:
-  T=0ms:   RECEIVE â€” Read all pending UDP packets (~60 inputs)
-  T=2ms:   VALIDATE â€” Check each input (speed, cooldown, collision)
-  T=8ms:   SIMULATE â€” Physics, projectiles, hit detection
-  T=15ms:  SNAPSHOT â€” Build game state for tick 1042
-  T=18ms:  BROADCAST â€” Personalized snapshots with delta encoding
-  T=22ms:  RECORD â€” Append to replay buffer
+  T=0ms:   RECEIVE — Read all pending UDP packets (~60 inputs)
+  T=2ms:   VALIDATE — Check each input (speed, cooldown, collision)
+  T=8ms:   SIMULATE — Physics, projectiles, hit detection
+  T=15ms:  SNAPSHOT — Build game state for tick 1042
+  T=18ms:  BROADCAST — Personalized snapshots with delta encoding
+  T=22ms:  RECORD — Append to replay buffer
   T=23ms:  IDLE (10ms headroom for spikes)
 
 Total: ~23ms of 33ms budget. 10ms headroom for spikes.`} />
           </section>
           <section>
-            <h3>Entity Interpolation â€” Making Other Players Move Smoothly</h3>
+            <h3>Entity Interpolation — Making Other Players Move Smoothly</h3>
             <CodeBlock language="text" code={`Without interpolation: choppy movement between ticks
 With interpolation: render BETWEEN two known server states
 
 Client renders BETWEEN two known server states (100ms behind real-time):
-  T=0ms:    player at (100, 50)   â€” tick 100
-  T=11ms:   player at (101.7, 50) â€” 1/3 between ticks
-  T=22ms:   player at (103.3, 50) â€” 2/3 between ticks
-  T=33ms:   player at (105, 50)   â€” tick 101
+  T=0ms:    player at (100, 50)   — tick 100
+  T=11ms:   player at (101.7, 50) — 1/3 between ticks
+  T=22ms:   player at (103.3, 50) — 2/3 between ticks
+  T=33ms:   player at (105, 50)   — tick 101
 
 Trade-off: other players rendered ~100ms behind real-time.
 Competitive games use tick rates of 64-128 (Valorant: 128-tick = 7.8ms).`} />

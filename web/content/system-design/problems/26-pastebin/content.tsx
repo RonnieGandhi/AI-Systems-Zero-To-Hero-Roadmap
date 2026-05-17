@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -61,38 +61,38 @@ const pasteSchema = `CREATE TABLE pastes (
     INDEX idx_expiry (expires_at)
 );`;
 
-const tradeoffs = `Option 1: MySQL (metadata) + S3 (content) ?
+const tradeoffs = `Option 1: MySQL (metadata) + S3 (content) ✓
   - Paste content up to 10 MB — relational DB rows not designed for blobs
   - S3: 11-nines durability, cheap, CDN-friendly
   - MySQL: ACID transactions for metadata, indexed lookups, TTL via events
 
 Option 2: Cassandra for both
-  ? No SPOF, auto-replication
-  ? 2GB max cell size, no TTL for partial row data
-  ? More complex than MySQL + S3
+  ✗ No SPOF, auto-replication
+  ✗ 2GB max cell size, no TTL for partial row data
+  ✗ More complex than MySQL + S3
 
 Option 3: DynamoDB + S3
-  ? Fully managed, auto-scaling
-  ? AWS vendor lock-in, higher cost at scale
+  ✓ Fully managed, auto-scaling
+  ✗ AWS vendor lock-in, higher cost at scale
 
 Decision: MySQL + S3 is the right choice for Pastebin's scale.`;
 
 const expiryTradeoffs = `Option 1: MySQL Scheduled Events
-  ? No external infra, transactional
-  ? Doesn't clean S3, can't handle burst expirations
+  ✓ No external infra, transactional
+  ✗ Doesn't clean S3, can't handle burst expirations
 
 Option 2: Cassandra TTL
-  ? Zero application code
-  ? Tombstones ? read slowdown, doesn't clean S3
+  ✓ Zero application code
+  ✗ Tombstones → read slowdown, doesn't clean S3
 
-Option 3: Background Worker + S3 Lifecycle Policy ?
+Option 3: Background Worker + S3 Lifecycle Policy ✓
   Worker hourly cleans DB + S3 + Redis together
   S3 Lifecycle as safety net (6-month expiry)
-  ? Transactional, handles batches gracefully
-  ? Small delay: visible up to 1 hour past expiry`;
+  ✓ Transactional, handles batches gracefully
+  ✗ Small delay: visible up to 1 hour past expiry`;
 
 const readPathOpt = `Standard read path:
-Client ? CDN (edge hit ~40%) ? Redis (hit ~85%) ? MySQL ? S3
+Client → CDN (edge hit ~40%) → Redis (hit ~85%) → MySQL → S3
 
 For anonymous pastes: CDN caches rendered page
 For burn-after-reading: never cached
@@ -115,7 +115,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create paste</strong>: Submit text content, get a unique short URL</li>
@@ -132,12 +132,12 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99% — reads are critical</li>
           <li><strong>Low Latency</strong>: Paste loads in &lt; 100 ms</li>
-          <li><strong>Read-Heavy</strong>: Read:Write ratio ˜ 5:1</li>
+          <li><strong>Read-Heavy</strong>: Read:Write ratio ~ 5:1</li>
           <li><strong>Scalability</strong>: Support millions of pastes, 10K+ reads/sec</li>
           <li><strong>Durability</strong>: Pastes must not be lost before their expiry</li>
           <li><strong>Unique URLs</strong>: No collisions on paste identifiers</li>
@@ -147,7 +147,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊟",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -155,7 +155,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2A21",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -163,7 +163,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -176,15 +176,15 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Key Generation Service (KGS)</h3>
-            <p>Pre-generate all possible 8-character Base62 keys (62^8 ˜ 218 trillion). Store in key pool DB with <code>unused_keys</code> and <code>used_keys</code> tables. On paste creation: atomically pop a key. No collision checking, very fast, non-sequential.</p>
+            <p>Pre-generate all possible 8-character Base62 keys (62^8 ~ 218 trillion). Store in key pool DB with <code>unused_keys</code> and <code>used_keys</code> tables. On paste creation: atomically pop a key. No collision checking, very fast, non-sequential.</p>
           </section>
           <section>
             <h3>Write Service</h3>
-            <p>Receive paste content + expiration + language. Get unique key from KGS. Store content in S3: <code>s3://pastes/{'\u007b'}key_prefix{'\u007d'}/{'{'}key{'}'}</code>. Store metadata in MySQL. Return URL.</p>
+            <p>Receive paste content + expiration + language. Get unique key from KGS. Store content in S3: <code>s3://pastes/{"{key_prefix}"}/{"{key}"}</code>. Store metadata in MySQL. Return URL.</p>
           </section>
           <section>
             <h3>Read Service</h3>
-            <p>Check Redis cache ? if hit, return. If miss ? check MySQL for metadata. If valid ? fetch content from S3. Populate Redis cache (TTL = min(paste expiry, 1 hour)). Return with syntax highlighting.</p>
+            <p>Check Redis cache → if hit, return. If miss → check MySQL for metadata. If valid → fetch content from S3. Populate Redis cache (TTL = min(paste expiry, 1 hour)). Return with syntax highlighting.</p>
           </section>
           <section>
             <h3>Content Storage: S3 vs Database</h3>
@@ -221,7 +221,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -251,7 +251,7 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -269,7 +269,7 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -278,7 +278,7 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
           </section>
           <section>
             <h3>Analytics</h3>
-            <p>Track view count per paste (async via Kafka ? batch update DB). Popular pastes dashboard, language distribution analytics.</p>
+            <p>Track view count per paste (async via Kafka → batch update DB). Popular pastes dashboard, language distribution analytics.</p>
           </section>
           <section>
             <h3>Burn After Reading</h3>
@@ -290,7 +290,7 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>

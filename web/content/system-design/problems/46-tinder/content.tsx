@@ -14,7 +14,7 @@ const capacityRows = [
 ];
 
 const discoveryApi = `GET /api/v1/discovery?count=20
-â†’ 200 OK
+→ 200 OK
 { "profiles": [
     { "user_id": "u-uuid", "name": "Alice", "age": 28,
       "photos": ["url1", "url2"], "bio": "Love hiking...",
@@ -24,10 +24,10 @@ const discoveryApi = `GET /api/v1/discovery?count=20
 
 const swipeApi = `POST /api/v1/swipes
 { "target_user_id": "u-uuid", "action": "right" }
-â†’ 200 OK { "match": true, "match_id": "m-uuid" }  // or "match": false`;
+→ 200 OK { "match": true, "match_id": "m-uuid" }  // or "match": false`;
 
 const matchesApi = `GET /api/v1/matches?cursor={last_match_id}&limit=20
-â†’ 200 OK { "matches": [{ "match_id": "m-uuid", "user": {...}, "matched_at": "..." }] }`;
+→ 200 OK { "matches": [{ "match_id": "m-uuid", "user": {...}, "matched_at": "..." }] }`;
 
 const pgTinder = `CREATE TABLE users (
     user_id         BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -70,7 +70,7 @@ Query:  GEORADIUS users:geo {lng} {lat} 50 km COUNT 10000
 
 # Swipe history (who has this user swiped on?)
 Key:    swiped:{user_id}
-Type:   SET (all swiped user_ids â€” left or right)
+Type:   SET (all swiped user_ids — left or right)
 Purpose: Filter already-seen profiles from discovery
 
 # Right-swipe tracking (for match detection)
@@ -98,12 +98,12 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Profile creation</strong>: Photos, bio, age, gender, preferences (age range, distance, gender)</li>
           <li><strong>Discovery (Swiping)</strong>: Show nearby profiles one at a time; user swipes right (like) or left (pass)</li>
-          <li><strong>Matching</strong>: When both users swipe right on each other â†’ MATCH â†’ enable chat</li>
+          <li><strong>Matching</strong>: When both users swipe right on each other → MATCH → enable chat</li>
           <li><strong>Geo-based discovery</strong>: Only show users within configured radius (e.g., 50 km)</li>
           <li><strong>Chat</strong>: Matched users can text message each other</li>
           <li><strong>Super Like</strong>: Special like that notifies the other user immediately</li>
@@ -116,7 +116,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Swipe deck loads in &lt; 200 ms</li>
@@ -131,24 +131,24 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
-      title: "Mutual Match â€” Atomic Lua Script",
-      icon: "â‡Œ",
+      title: "Mutual Match — Atomic Lua Script",
+      icon: "⇌",
       content: (
-        <CodeBlock code={`Problem: Simultaneous mutual swipe â†’ Double Match
+        <CodeBlock code={`Problem: Simultaneous mutual swipe → Double Match
 A swipes right on B at T=0.000, B swipes right on A at T=0.001
-Without protection: Both check â†’ both see no prior right-swipe â†’ 
-both record â†’ both detect match â†’ TWO match records.
+Without protection: Both check → both see no prior right-swipe → 
+both record → both detect match → TWO match records.
 
 Solution: Redis Lua script (atomic, single-threaded):
   local already_liked = redis.call('SISMEMBER', 'swiped_right:'..B, A)
@@ -161,31 +161,31 @@ Solution: Redis Lua script (atomic, single-threaded):
 Match record written to MySQL idempotently:
   INSERT INTO matches (user_id_1, user_id_2) VALUES (min(A,B), max(A,B))
   ON DUPLICATE KEY IGNORE
-  Always store (smaller_id, larger_id) â†’ prevents duplicate match records.`} />
+  Always store (smaller_id, larger_id) → prevents duplicate match records.`} />
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Already-Swiped Tracking â€” Bloom Filter",
-      icon: "â‡Œ",
+      title: "Already-Swiped Tracking — Bloom Filter",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Problem: User has swiped on 50K profiles over 6 months.
   swiped:{user_id} SET in Redis = 50K Ã— 16 bytes = 800 KB per user
-  200M DAU Ã— 800 KB = 160 TB just for swipe dedup â†’ TOO EXPENSIVE
+  200M DAU Ã— 800 KB = 160 TB just for swipe dedup → TOO EXPENSIVE
 
-Bloom filter approach â­:
-  BF per user: 50K entries, 0.1% false positive rate â†’ 72 KB per user
-  200M DAU Ã— 72 KB = 14 TB â†’ 10Ã— reduction
+Bloom filter approach ⭐:
+  BF per user: 50K entries, 0.1% false positive rate → 72 KB per user
+  200M DAU Ã— 72 KB = 14 TB → 10Ã— reduction
 
-  False positive impact: BF says "already swiped" but actually not â†’
-    User never sees that profile â†’ missed opportunity, but harmless
-    At 0.1% rate â†’ 1 in 1000 profiles incorrectly filtered â†’ acceptable
+  False positive impact: BF says "already swiped" but actually not →
+    User never sees that profile → missed opportunity, but harmless
+    At 0.1% rate → 1 in 1000 profiles incorrectly filtered → acceptable
 
   Implementation:
     BF.ADD swiped_bf:{user_id} {target_user_id}
     BF.EXISTS swiped_bf:{user_id} {candidate_id}
-    â†’ If exists â†’ filter out from deck
-    â†’ If not exists â†’ show in deck (guaranteed correct)
+    → If exists → filter out from deck
+    → If not exists → show in deck (guaranteed correct)
 
   Cassandra stores exact swipe history for auditing / undo feature.
   Bloom filter is a READ optimization, not the source of truth.`} />
@@ -193,8 +193,8 @@ Bloom filter approach â­:
     },
     {
       type: "component-deep-dive",
-      title: "Profile Boost â€” Temporary Visibility Increase",
-      icon: "â‡Œ",
+      title: "Profile Boost — Temporary Visibility Increase",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Premium feature: "Boost" places your profile at the top of nearby users' decks
 
@@ -208,11 +208,11 @@ Implementation:
     2. Then: normal ranked candidates
     3. Mix: 1 boosted profile per 5 normal profiles
     
-  Revenue model: ~$5 per boost â†’ at 10M boosts/month = $50M/month
+  Revenue model: ~$5 per boost → at 10M boosts/month = $50M/month
   
   Anti-abuse: Max 1 boost per 12 hours, no stacking.
-  Fairness: If too many boosts in one area â†’ dilute effect (each boost gets
-  fewer guaranteed views â†’ prevents boost-only decks)`} />
+  Fairness: If too many boosts in one area → dilute effect (each boost gets
+  fewer guaranteed views → prevents boost-only decks)`} />
       ),
     },
     {
@@ -233,12 +233,12 @@ Implementation:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>MySQL â€” Core Data</h4>
+          <h4>MySQL — Core Data</h4>
           <CodeBlock code={pgTinder} />
-          <h4>Redis â€” Location &amp; Swipe State</h4>
+          <h4>Redis — Location &amp; Swipe State</h4>
           <CodeBlock code={redisTinder} />
         </>
       ),
@@ -246,68 +246,68 @@ Implementation:
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <>
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
-          <h4>Stale Location â€” User Moves to New City</h4>
-          <CodeBlock code={`Alice was in New York â†’ Tinder shows NY profiles
-Alice flies to London â†’ still showing NY profiles!
+          <h4>Stale Location — User Moves to New City</h4>
+          <CodeBlock code={`Alice was in New York → Tinder shows NY profiles
+Alice flies to London → still showing NY profiles!
 
 Solution: Update location on app open + every 30 minutes while active
   GEOADD users:geo {new_lng} {new_lat} {user_id}
   Invalidate cached deck: DEL deck:{user_id}
-  â†’ Next swipe request regenerates deck with London profiles`} />
+  → Next swipe request regenerates deck with London profiles`} />
         </>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Elo Score vs ML Ranking</h4>
           <CodeBlock code={`Elo Score (Tinder's original approach):
   Each user has an Elo rating (like chess)
-  If a high-Elo user swipes right on you â†’ your Elo increases more
-  If a low-Elo user swipes left â†’ less impact
+  If a high-Elo user swipes right on you → your Elo increases more
+  If a low-Elo user swipes left → less impact
   Show users with similar Elo scores to each other
   
-  âœ“ Simple, computationally cheap
-  âœ— Reduces to "attractiveness ranking" â†’ ethical concerns
-  âœ— New users with no swipe data â†’ cold start
-  âœ— Doesn't account for individual preferences
+  ✓ Simple, computationally cheap
+  ✗ Reduces to "attractiveness ranking" → ethical concerns
+  ✗ New users with no swipe data → cold start
+  ✗ Doesn't account for individual preferences
   
   Tinder deprecated Elo in 2019.
 
-ML-based scoring â­ (current approach):
+ML-based scoring ⭐ (current approach):
   Features: profile completeness, photo quality, bio length,
             shared interests, response rate in chat, activity level
   Model: predicts P(mutual match) for each pair
   
-  âœ“ Considers compatibility, not just attractiveness
-  âœ“ Handles cold start (content-based features for new users)
-  âœ— More compute-intensive (inference per candidate pair)
-  âœ— Feedback loop: model trained on past matches â†’ may reinforce biases`} />
+  ✓ Considers compatibility, not just attractiveness
+  ✓ Handles cold start (content-based features for new users)
+  ✗ More compute-intensive (inference per candidate pair)
+  ✗ Feedback loop: model trained on past matches → may reinforce biases`} />
           <h4>Geohash vs H3 vs R-tree for Proximity</h4>
-          <CodeBlock code={`Redis GeoSet (Geohash internally) â­:
+          <CodeBlock code={`Redis GeoSet (Geohash internally) ⭐:
   GEORADIUS: find all users within radius
-  âœ“ Built into Redis, zero additional infrastructure
-  âœ“ Fast: O(N) where N = users in the area
-  âœ— Accuracy decreases near poles (Geohash distortion)
-  âœ— No polygon queries (only radius)
+  ✓ Built into Redis, zero additional infrastructure
+  ✓ Fast: O(N) where N = users in the area
+  ✗ Accuracy decreases near poles (Geohash distortion)
+  ✗ No polygon queries (only radius)
 
 H3 (Uber's hexagonal grid):
-  âœ“ Uniform cell sizes worldwide (no pole distortion)
-  âœ“ Hierarchical (zoom levels for different granularities)
-  âœ— Not built into Redis (application-level conversion needed)
+  ✓ Uniform cell sizes worldwide (no pole distortion)
+  ✓ Hierarchical (zoom levels for different granularities)
+  ✗ Not built into Redis (application-level conversion needed)
 
 PostGIS / R-tree:
-  âœ“ Arbitrary polygon queries
-  âœ“ Most accurate spatial operations
-  âœ— Slower than Redis for simple proximity
-  âœ— Harder to scale horizontally`} />
+  ✓ Arbitrary polygon queries
+  ✓ Most accurate spatial operations
+  ✗ Slower than Redis for simple proximity
+  ✗ Harder to scale horizontally`} />
         </>
       ),
     },

@@ -21,9 +21,28 @@ export function ContentTable({ headers, rows, caption }: Props) {
         <tbody>
           {rows.map((row, i) => (
             <tr key={i}>
-              {headers.map((h) => (
-                <td key={h}>{row[h] ?? "—"}</td>
-              ))}
+              {headers.map((h, colIdx) => {
+                // 1. Direct match
+                if (row[h] !== undefined) {
+                  return <td key={h}>{row[h]}</td>;
+                }
+
+                // 2. Normalized alphanumeric case-insensitive match
+                const normHeader = h.toLowerCase().replace(/[^a-z0-9]/g, "");
+                const keys = Object.keys(row);
+                for (const k of keys) {
+                  if (k.toLowerCase().replace(/[^a-z0-9]/g, "") === normHeader) {
+                    return <td key={h}>{row[k]}</td>;
+                  }
+                }
+
+                // 3. Index-based match
+                if (colIdx < keys.length) {
+                  return <td key={h}>{row[keys[colIdx]]}</td>;
+                }
+
+                return <td key={h}>—</td>;
+              })}
             </tr>
           ))}
         </tbody>

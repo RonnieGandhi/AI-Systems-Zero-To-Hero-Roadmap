@@ -27,7 +27,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create experiments</strong>: Define experiment with name, hypothesis, variants, and traffic allocation</li>
@@ -36,7 +36,7 @@ export const content: ProblemContent = {
           <li><strong>Metric tracking</strong>: Track conversion rates, revenue, engagement metrics per variant</li>
           <li><strong>Statistical analysis</strong>: Compute p-value, confidence interval, statistical significance</li>
           <li><strong>Mutual exclusion</strong>: Prevent conflicting experiments from overlapping</li>
-          <li><strong>Experiment lifecycle</strong>: Draft â†’ Running â†’ Paused â†’ Completed â†’ Archived</li>
+          <li><strong>Experiment lifecycle</strong>: Draft → Running → Paused → Completed → Archived</li>
           <li><strong>Guardrail metrics</strong>: Auto-stop experiment if key metrics degrade</li>
           <li><strong>Segmentation</strong>: Run experiments on specific user segments</li>
         </ul>
@@ -45,7 +45,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Variant assignment in &lt; 5 ms</li>
@@ -60,7 +60,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -71,7 +71,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -79,7 +79,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -187,11 +187,11 @@ GET /api/v1/experiments/{id}/results
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Experiment Configuration</h3>
+            <h3>PostgreSQL — Experiment Configuration</h3>
             <CodeBlock language="sql" code={`CREATE TABLE experiments (
     experiment_id UUID PRIMARY KEY, name VARCHAR(100), hypothesis TEXT,
     layer VARCHAR(50), traffic_percent DECIMAL(5,2),
@@ -207,7 +207,7 @@ CREATE TABLE experiment_variants (
 );`} />
           </section>
           <section>
-            <h3>Redis â€” Fast Assignment</h3>
+            <h3>Redis — Fast Assignment</h3>
             <CodeBlock language="text" code={`exp_config:{experiment_id}  -> JSON (experiment config)
 TTL: 60 (refreshed from PostgreSQL)
 
@@ -215,7 +215,7 @@ active_experiments:{layer}  -> LIST of experiment_ids
 TTL: 60`} />
           </section>
           <section>
-            <h3>ClickHouse â€” Event Analytics</h3>
+            <h3>ClickHouse — Event Analytics</h3>
             <CodeBlock language="sql" code={`CREATE TABLE experiment_events (
     experiment_id UUID, variant String, user_id UUID,
     event_type String, value Float64,
@@ -229,7 +229,7 @@ TTL: 60`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -240,7 +240,7 @@ TTL: 60`} />
     {
       type: "trade-offs",
       title: "Deep Dive",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -271,7 +271,7 @@ Impact: SRM invalidates the experiment. Results cannot be trusted.
 Action: investigate root cause. Fix. Re-run experiment.`} />
           </section>
           <section>
-            <h3>Network Effects â€” When User Independence Breaks</h3>
+            <h3>Network Effects — When User Independence Breaks</h3>
             <CodeBlock language="text" code={`A/B tests assume: user A's behavior is independent of user B's assignment.
 This breaks with network effects (social features).
 

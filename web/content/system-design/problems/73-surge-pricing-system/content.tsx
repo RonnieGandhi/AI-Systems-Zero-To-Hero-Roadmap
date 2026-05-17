@@ -39,10 +39,10 @@ const chSurge = `CREATE TABLE surge_history (
   ORDER BY (zone_id, timestamp);`;
 
 const ftRows = [
-  { concern: "Surge service down", solution: "Default to 1.0x â€” underprice rather than block rides" },
+  { concern: "Surge service down", solution: "Default to 1.0x — underprice rather than block rides" },
   { concern: "Stale surge data", solution: "TTL 120s; if expired, use historical pattern or 1.0x" },
   { concern: "Location data lag", solution: "Use last known positions; degrade gracefully" },
-  { concern: "Emergency events", solution: "Admin override: SET surge_cap:{city} 1.0 â€” instant" },
+  { concern: "Emergency events", solution: "Admin override: SET surge_cap:{city} 1.0 — instant" },
   { concern: "Oscillation", solution: "Exponential smoothing prevents wild swings" },
 ];
 
@@ -54,7 +54,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Dynamic pricing</strong>: Adjust ride prices based on real-time supply (drivers) / demand (ride requests)</li>
@@ -71,32 +71,32 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Surge lookup per zone in &lt; 10 ms</li>
           <li><strong>Freshness</strong>: Current conditions reflected within 2 minutes</li>
           <li><strong>Scale</strong>: 500K active zones, 100K surge lookups/sec, 2M driver GPS/sec</li>
-          <li><strong>Availability</strong>: 99.99% â€” in critical path for every ride request</li>
+          <li><strong>Availability</strong>: 99.99% — in critical path for every ride request</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
       title: "Surge Calculation Algorithm",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
 
@@ -123,7 +123,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "H3 Hexagons & Boundary Blending",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Grid squares: corner cells have different distances from center than edges.
 H3 hexagons: all 6 neighbors equidistant. Better circle approximation.
@@ -138,7 +138,7 @@ Boundary blending:
     {
       type: "component-deep-dive",
       title: "Predictive Surge (ML)",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Features: historical demand (same hour/day/week), weather, events (concert end time),
 real-time trend (demand increasing?), time of day.
@@ -151,7 +151,7 @@ Result: supply arrives BEFORE demand spike -> surge is lower -> better UX for ev
     {
       type: "component-deep-dive",
       title: "Flink Window Semantics",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Tumbling window (5 min): counts reset every 5 min.
   At minute 4:59 -> high surge. At minute 5:00 -> counter resets to 0 -> surge drops to 1x.
@@ -186,12 +186,12 @@ Watermark strategy:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>Redis â€” Current Surge</h4>
+          <h4>Redis — Current Surge</h4>
           <CodeBlock code={redisSurge} />
-          <h4>ClickHouse â€” Historical Surge</h4>
+          <h4>ClickHouse — Historical Surge</h4>
           <CodeBlock code={chSurge} />
         </>
       ),
@@ -199,13 +199,13 @@ Watermark strategy:
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Ethical Considerations</h4>
@@ -225,17 +225,17 @@ Why surge is necessary:
   3. Without surge: high-demand periods have ZERO drivers -> worse for everyone`} />
           <h4>Zone Size Trade-off</h4>
           <CodeBlock code={`Large zones (10 km^2):
-  âœ“ More data points per zone -> more accurate demand/supply estimate
-  âœ— Masks hyperlocal demand (airport vs nearby residential)
+  ✓ More data points per zone -> more accurate demand/supply estimate
+  ✗ Masks hyperlocal demand (airport vs nearby residential)
 
 Small zones (0.5 km^2):
-  âœ“ Precise surge reflecting local conditions
-  âœ— Fewer data points -> noisy, unreliable estimates
-  âœ— "Surge boundary" problem: crossing one street changes price
+  ✓ Precise surge reflecting local conditions
+  ✗ Fewer data points -> noisy, unreliable estimates
+  ✗ "Surge boundary" problem: crossing one street changes price
 
 Sweet spot: H3 resolution 7 (~5 km^2) with neighbor blending.
 For airports/stadiums: use resolution 8 (~1 km^2) custom zones.`} />
-          <h4>Driver Supply Response â€” Feedback Loop</h4>
+          <h4>Driver Supply Response — Feedback Loop</h4>
           <CodeBlock code={`Surge creates a feedback loop:
 
   High demand -> surge rises -> drivers see high-surge zone on heatmap

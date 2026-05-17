@@ -16,17 +16,17 @@ const capacityRows = [
 const postStoryExample = `POST /api/v1/stories
 { "media_url": "s3://...", "audience": "everyone" | "close_friends",
   "stickers": [...], "mentions": ["@alice"] }
-â†’ 201 Created { "story_id": "s-uuid", "expires_at": "2026-03-15T10:00:00Z" }`;
+→ 201 Created { "story_id": "s-uuid", "expires_at": "2026-03-15T10:00:00Z" }`;
 
 const getTrayExample = `GET /api/v1/stories/tray
-â†’ 200 OK
+→ 200 OK
 { "tray": [
     { "user_id": "u-alice", "username": "alice",
       "has_unviewed": true, "story_count": 3, "latest_at": "..." }
 ]}`;
 
 const viewStoryExample = `GET /api/v1/stories/{story_id}
-â†’ 200 OK { "story_id": "...", "media_url": "https://cdn.../...",
+→ 200 OK { "story_id": "...", "media_url": "https://cdn.../...",
            "posted_at": "...", "view_count": 342 }`;
 
 const storiesSchema = `CREATE TABLE stories (
@@ -55,7 +55,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Post stories</strong>: Upload photo/video stories that auto-delete after 24 hours</li>
@@ -72,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Story tray loads in &lt; 300 ms</li>
@@ -86,7 +86,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -94,7 +94,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2A21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -102,15 +102,15 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>24-Hour Auto-Deletion</h3>
-            <p>Triple TTL approach: <strong>Cassandra</strong> TTL 86400 on story rows â†’ automatic deletion. <strong>S3</strong> lifecycle policy on /stories/ prefix â†’ expire after 24h. <strong>Redis</strong> EXPIRE on all story keys. Zero application-level cleanup needed. Highlights: copy to permanent table/bucket before original expires.</p>
+            <p>Triple TTL approach: <strong>Cassandra</strong> TTL 86400 on story rows → automatic deletion. <strong>S3</strong> lifecycle policy on /stories/ prefix → expire after 24h. <strong>Redis</strong> EXPIRE on all story keys. Zero application-level cleanup needed. Highlights: copy to permanent table/bucket before original expires.</p>
           </section>
           <section>
-            <h3>View Tracking â€” High-Volume Writes</h3>
+            <h3>View Tracking — High-Volume Writes</h3>
             <p>10B views/day = ~115K writes/sec. Cassandra table keyed by (story_id, viewer_id) with TTL. Redis SET for fast "has user viewed?" check. INCR for view count per story. Kafka buffer before Cassandra write for at-least-once delivery.</p>
           </section>
           <section>
@@ -144,19 +144,19 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra â€” Stories + Viewers</h3>
+            <h3>Cassandra — Stories + Viewers</h3>
             <CodeBlock language="sql" code={storiesSchema} />
           </section>
           <section>
             <h3>Redis</h3>
-            <CodeBlock language="text" code={`active_stories              â†’ SET of user_ids with active stories
-tray:{user_id}              â†’ List of author_ids (TTL: 5 min)
-story_viewed:{viewer}:{author} â†’ SET of viewed story_ids (TTL: 24h)
-story_views:{story_id}      â†’ Integer (TTL: 24h)`} />
+            <CodeBlock language="text" code={`active_stories              → SET of user_ids with active stories
+tray:{user_id}              → List of author_ids (TTL: 5 min)
+story_viewed:{viewer}:{author} → SET of viewed story_ids (TTL: 24h)
+story_views:{story_id}      → Integer (TTL: 24h)`} />
           </section>
         </div>
       ),
@@ -164,7 +164,7 @@ story_views:{story_id}      â†’ Integer (TTL: 24h)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -181,12 +181,12 @@ story_views:{story_id}      â†’ Integer (TTL: 24h)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Fan-Out for Story Tray</h3>
-            <p>Pull model: on tray request, check each followed user (1000 Redis SISMEMBER checks â†’ ~5ms with pipeline). Push for regular users, pull for celebrities (&gt; 10K followers).</p>
+            <p>Pull model: on tray request, check each followed user (1000 Redis SISMEMBER checks → ~5ms with pipeline). Push for regular users, pull for celebrities (&gt; 10K followers).</p>
           </section>
           <section>
             <h3>Close Friends Privacy</h3>
@@ -198,12 +198,12 @@ story_views:{story_id}      â†’ Integer (TTL: 24h)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Cassandra TTL vs Application-Level Deletion</h3>
-            <p><strong>Cassandra TTL â­</strong>: Zero application code. Tombstone issue mitigated by Time-Window Compaction Strategy (TWCS) â€” each SSTable covers 1 hour window. When entire window expires, drop whole SSTable. Perfect for TTL-heavy workloads.</p>
+            <p><strong>Cassandra TTL ⭐</strong>: Zero application code. Tombstone issue mitigated by Time-Window Compaction Strategy (TWCS) — each SSTable covers 1 hour window. When entire window expires, drop whole SSTable. Perfect for TTL-heavy workloads.</p>
           </section>
           <section>
             <h3>Pull vs Push Model for Tray</h3>

@@ -38,7 +38,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Collect logs</strong>: Ingest logs from thousands of services, servers, containers, cloud resources</li>
@@ -55,14 +55,14 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Throughput</strong>: Ingest 1M+ log lines/sec</li>
           <li><strong>Low Latency Search</strong>: Query results in &lt; 5 seconds for last 24 hours</li>
           <li><strong>Scalability</strong>: Petabytes of logs, thousands of data sources</li>
           <li><strong>Durability</strong>: Ingested logs must not be lost</li>
-          <li><strong>Cost Efficient</strong>: Storage costs are the dominant expense â€” compress and tier aggressively</li>
+          <li><strong>Cost Efficient</strong>: Storage costs are the dominant expense — compress and tier aggressively</li>
           <li><strong>High Availability</strong>: 99.99%</li>
         </ul>
       ),
@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -81,7 +81,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <>
           <AsciiDiagram diagram={architectureAscii} />
@@ -91,16 +91,16 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Log Collection Agents</h3>
-            <p><strong>Why agents on every host?</strong> Applications write logs to stdout/files â†’ agent tails and ships. Agent handles: batching, compression, backpressure, retry, buffering. Agent options: <strong>Filebeat</strong> (lightweight), <strong>Fluentd</strong> (plugin ecosystem), <strong>Vector</strong> (high performance, Rust).</p>
+            <p><strong>Why agents on every host?</strong> Applications write logs to stdout/files → agent tails and ships. Agent handles: batching, compression, backpressure, retry, buffering. Agent options: <strong>Filebeat</strong> (lightweight), <strong>Fluentd</strong> (plugin ecosystem), <strong>Vector</strong> (high performance, Rust).</p>
             <p><strong>Log Pipeline</strong>:</p>
-            <CodeBlock language="text" code={`Application â†’ stdout â†’ Container runtime captures â†’ Agent tails â†’
-  â†’ Parse (JSON/regex) â†’ Enrich (add hostname, service name, env) â†’
-  â†’ Buffer locally (in case Kafka is slow) â†’ Send to Kafka`} />
+            <CodeBlock language="text" code={`Application → stdout → Container runtime captures → Agent tails →
+  → Parse (JSON/regex) → Enrich (add hostname, service name, env) →
+  → Buffer locally (in case Kafka is slow) → Send to Kafka`} />
           </section>
 
           <section>
@@ -121,7 +121,7 @@ After parsing:
 Parsing approaches:
   - JSON logs: zero-cost parsing (already structured)
   - Grok patterns: regex-based parsing for unstructured logs
-  - Multiline: Java stack traces â†’ combine into single log entry`} />
+  - Multiline: Java stack traces → combine into single log entry`} />
           </section>
 
           <section>
@@ -133,17 +133,17 @@ Parsing approaches:
           <section>
             <h3>Storage Tiering</h3>
             <CodeBlock language="text" code={`Hot tier (0-48 hours): Elasticsearch / Loki local storage
-  â†’ Full indexing, fastest queries
-  â†’ SSD-backed
+  → Full indexing, fastest queries
+  → SSD-backed
 
 Warm tier (2-30 days): S3 with compressed Parquet
-  â†’ Loki/Elasticsearch can query S3 directly (slower)
-  â†’ Cost: ~$0.023/GB/month (vs $0.10/GB on SSD)
+  → Loki/Elasticsearch can query S3 directly (slower)
+  → Cost: ~$0.023/GB/month (vs $0.10/GB on SSD)
 
 Cold tier (30+ days): S3 Glacier
-  â†’ Compliance/audit purposes only
-  â†’ Cost: ~$0.004/GB/month
-  â†’ Access time: minutes to hours`} />
+  → Compliance/audit purposes only
+  → Cost: ~$0.004/GB/month
+  → Access time: minutes to hours`} />
           </section>
         </div>
       ),
@@ -180,7 +180,7 @@ Cold tier (30+ days): S3 Glacier
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -208,10 +208,10 @@ Cold tier (30+ days): S3 Glacier
 
           <section>
             <h3>Index Lifecycle Management (ILM)</h3>
-            <CodeBlock language="text" code={`Hot:  0-2 days  â†’ 5 shards, 1 replica, SSD, force merge at rollover
-Warm: 2-30 days â†’ shrink to 1 shard, read-only, HDD, compressed
-Cold: 30-90 days â†’ freeze index, S3 snapshot
-Delete: > 90 days â†’ delete index`} />
+            <CodeBlock language="text" code={`Hot:  0-2 days  → 5 shards, 1 replica, SSD, force merge at rollover
+Warm: 2-30 days → shrink to 1 shard, read-only, HDD, compressed
+Cold: 30-90 days → freeze index, S3 snapshot
+Delete: > 90 days → delete index`} />
           </section>
         </div>
       ),
@@ -219,7 +219,7 @@ Delete: > 90 days â†’ delete index`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -228,10 +228,10 @@ Delete: > 90 days â†’ delete index`} />
           />
 
           <section>
-            <h3>1. Log Volume Spike â€” Cascading Failure</h3>
+            <h3>1. Log Volume Spike — Cascading Failure</h3>
             <CodeBlock language="text" code={`Normal: 500K log lines/sec
-Error loop: Service encounters an error â†’ logs it â†’ retries â†’ logs again
-  â†’ 50M log lines/sec from ONE service (100Ã— normal)
+Error loop: Service encounters an error → logs it → retries → logs again
+  → 50M log lines/sec from ONE service (100Ã— normal)
 
 Solutions:
   1. Per-service rate limiting at the agent level
@@ -241,7 +241,7 @@ Solutions:
           </section>
 
           <section>
-            <h3>2. Multi-Line Log Parsing â€” Stack Traces</h3>
+            <h3>2. Multi-Line Log Parsing — Stack Traces</h3>
             <CodeBlock language="text" code={`Without multiline handling: 6 separate log entries, each incomplete
 With multiline handling: 1 log entry with the full stack trace
 
@@ -249,25 +249,25 @@ Implementation:
   Agent rule: "Lines starting with whitespace or 'at' are continuations"
   Pattern: negate: true, match: after, pattern: '^\\s|^Caused by|^at '
   
-  Timeout: After 500ms without a continuation line â†’ flush the multiline buffer`} />
+  Timeout: After 500ms without a continuation line → flush the multiline buffer`} />
           </section>
 
           <section>
-            <h3>3. Index Management â€” The Elasticsearch Scale Problem</h3>
+            <h3>3. Index Management — The Elasticsearch Scale Problem</h3>
             <CodeBlock language="text" code={`Daily index rollover: logs-2026.03.14, logs-2026.03.15, etc.
 
 Elasticsearch rule of thumb: max ~1000 shards per node
 Solutions:
   1. Data streams (ES 7.9+): Auto-manage rollover, ILM, and deletion
   2. Merge small indices: Use one "logs" data stream with service as a field
-  3. Force merge cold indices: Reduce 5 shards â†’ 1 shard after rollover
-  4. Shrink replicas: cold indices â†’ 0 replicas`} />
+  3. Force merge cold indices: Reduce 5 shards → 1 shard after rollover
+  4. Shrink replicas: cold indices → 0 replicas`} />
           </section>
 
           <section>
-            <h3>4. Live Tail Scaling â€” Streaming Matching Logs</h3>
+            <h3>4. Live Tail Scaling — Streaming Matching Logs</h3>
             <CodeBlock language="text" code={`Implementation:
-  Option 1: Query Elasticsearch repeatedly (poll every 1 second) â€” Inefficient
+  Option 1: Query Elasticsearch repeatedly (poll every 1 second) — Inefficient
   Option 2: Kafka consumer with server-side filter
     Practical limit: ~50 concurrent live tail sessions
     Beyond that: Use pre-filtered topics or accept polling-based approach`} />
@@ -278,11 +278,11 @@ Solutions:
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PII Redaction â€” Preventing Sensitive Data in Logs</h3>
+            <h3>PII Redaction — Preventing Sensitive Data in Logs</h3>
             <CodeBlock language="text" code={`Solutions (defense in depth):
 
 Layer 1: Code-level prevention (best)
@@ -297,7 +297,7 @@ Layer 3: Tokenization
           </section>
 
           <section>
-            <h3>Structured vs Unstructured Logging â€” Why JSON Wins</h3>
+            <h3>Structured vs Unstructured Logging — Why JSON Wins</h3>
             <CodeBlock language="text" code={`Unstructured:
   2026-03-14 10:00:00 ERROR [payment-service] User 12345 payment failed
 
@@ -305,18 +305,18 @@ Structured (JSON):
   {"timestamp":"...","level":"ERROR","service":"payment-service",
    "user_id":"12345","message":"payment failed","duration_ms":5000}
 
-  âœ“ Zero parsing overhead   âœ“ Typed fields   âœ“ No regex maintenance
-  âœ“ Consistent schema       âœ“ trace_id enables correlation`} />
+  ✓ Zero parsing overhead   ✓ Typed fields   ✓ No regex maintenance
+  ✓ Consistent schema       ✓ trace_id enables correlation`} />
           </section>
 
           <section>
-            <h3>Log-Trace-Metric Correlation â€” The Observability Triangle</h3>
+            <h3>Log-Trace-Metric Correlation — The Observability Triangle</h3>
             <CodeBlock language="text" code={`With correlation:
   Every log line includes trace_id and span_id
-  1. Find the error log â†’ extract trace_id
-  2. Click trace_id â†’ opens Jaeger with full request trace
+  1. Find the error log → extract trace_id
+  2. Click trace_id → opens Jaeger with full request trace
   3. See exactly which service/DB call was slow
-  4. Click "View metrics" â†’ see the service's error rate dashboard`} />
+  4. Click "View metrics" → see the service's error rate dashboard`} />
           </section>
 
           <section>
@@ -334,20 +334,20 @@ Structured (JSON):
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Indexing Everything vs Indexing Labels Only</h3>
             <CodeBlock language="text" code={`Full indexing (Elasticsearch):
-  Every word indexed â†’ instant ad-hoc search
-  âœ— Index is 1-2Ã— the size of raw data
-  âœ— Index build is CPU-intensive
+  Every word indexed → instant ad-hoc search
+  ✗ Index is 1-2Ã— the size of raw data
+  ✗ Index build is CPU-intensive
 
 Label-only indexing (Loki):
   Only metadata labels indexed; content searched via brute-force grep
-  âœ“ 10Ã— less storage   âœ“ 10Ã— higher ingestion throughput
-  âœ— Full-text search is slower`} />
+  ✓ 10Ã— less storage   ✓ 10Ã— higher ingestion throughput
+  ✗ Full-text search is slower`} />
           </section>
         </div>
       ),

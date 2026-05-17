@@ -28,7 +28,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>User registration/login</strong>: Email+password, social login (Google, GitHub, Apple)</li>
@@ -45,11 +45,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Token validation &lt; 5 ms (stateless JWT); login &lt; 500 ms</li>
-          <li><strong>High Availability</strong>: 99.999% â€” auth down = entire platform down</li>
+          <li><strong>High Availability</strong>: 99.999% — auth down = entire platform down</li>
           <li><strong>Security</strong>: Bcrypt/Argon2 password hashing; token encryption; rate limiting on login</li>
           <li><strong>Scale</strong>: 1B+ users, 500K+ auth requests/sec</li>
           <li><strong>Compliance</strong>: SOC 2, GDPR (right to delete), PCI DSS for payment-adjacent</li>
@@ -59,7 +59,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -67,7 +67,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -75,7 +75,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -113,7 +113,7 @@ Token revocation:
   c. Version counter in JWT + DB`} />
           </section>
           <section>
-            <h3>RBAC â€” Role-Based Access Control</h3>
+            <h3>RBAC — Role-Based Access Control</h3>
             <CodeBlock language="text" code={`Hierarchy: User -> has -> Roles -> have -> Permissions
 
 Example:
@@ -160,7 +160,7 @@ GET /api/v1/auth/sessions
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -196,7 +196,7 @@ login_attempts:{email}       -> INT (max 5 per 15 min), TTL 900`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
       ),
@@ -204,7 +204,7 @@ login_attempts:{email}       -> INT (max 5 per 15 min), TTL 900`} />
     {
       type: "trade-offs",
       title: "Deep Dive",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

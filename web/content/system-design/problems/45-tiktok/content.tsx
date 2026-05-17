@@ -33,10 +33,10 @@ const videosTable = `CREATE TABLE videos (
     INDEX idx_status_created (status, created_at DESC)
 );`;
 
-const redisFeed = `feed:{user_id}           â†’ LIST of video_ids (pre-computed, 200 items)
-watched:{user_id}        â†’ SET of video_ids (TTL 30 days)
-user_features:{user_id}  â†’ Hash (embedding, interests, language)
-video_features:{vid_id}  â†’ Hash (embedding, completion_rate, like_rate)`;
+const redisFeed = `feed:{user_id}           → LIST of video_ids (pre-computed, 200 items)
+watched:{user_id}        → SET of video_ids (TTL 30 days)
+user_features:{user_id}  → Hash (embedding, interests, language)
+video_features:{vid_id}  → Hash (embedding, completion_rate, like_rate)`;
 
 const engagementTables = `CREATE TABLE video_likes (
     video_id    UUID,
@@ -58,50 +58,50 @@ const ftTableRows = [
   { concern: "Recommendation cache miss", solution: "Fallback: serve trending/popular videos in user's region" },
   { concern: "CDN miss", solution: "Origin pull from S3; CDN cache warm-up for predicted viral videos" },
   { concern: "Feed service down", solution: "Client caches last 50 videos locally; offline playback for downloaded" },
-  { concern: "Content moderation false negative", solution: "User report â†’ human review queue; takedown within 1 hour" },
+  { concern: "Content moderation false negative", solution: "User report → human review queue; takedown within 1 hour" },
 ];
 
-const twoTower = `Two-Tower (TikTok's actual approach) â­:
-  Tower 1: User encoder â†’ user embedding vector (128-dim)
-  Tower 2: Video encoder â†’ video embedding vector (128-dim)
+const twoTower = `Two-Tower (TikTok's actual approach) ⭐:
+  Tower 1: User encoder → user embedding vector (128-dim)
+  Tower 2: Video encoder → video embedding vector (128-dim)
   Score = dot_product(user_embedding, video_embedding)
   
-  âœ“ Video embeddings can be pre-computed (offline)
-  âœ“ User embedding computed once per session â†’ fast inference
-  âœ“ Approximate Nearest Neighbor (ANN) search for candidate generation
-  âœ— Can't capture cross-features (userÃ—video interaction features)
+  ✓ Video embeddings can be pre-computed (offline)
+  ✓ User embedding computed once per session → fast inference
+  ✓ Approximate Nearest Neighbor (ANN) search for candidate generation
+  ✗ Can't capture cross-features (userÃ—video interaction features)
 
 Single-Tower (for re-ranking):
   Input: concat(user_features, video_features, context_features)
-  â†’ Deep neural network â†’ P(engagement)
+  → Deep neural network → P(engagement)
   
-  âœ“ Captures complex interactions
-  âœ— Must run inference for EACH (user, video) pair â†’ expensive
-  âœ— Can't pre-compute â†’ only used for top 500 candidates (not 10M)
+  ✓ Captures complex interactions
+  ✗ Must run inference for EACH (user, video) pair → expensive
+  ✗ Can't pre-compute → only used for top 500 candidates (not 10M)
 
 TikTok's pipeline:
-  Two-Tower (recall): 10M videos â†’ 10K candidates (fast, pre-computed)
-  Single-Tower (rank): 10K candidates â†’ 500 ranked (precise, expensive)
-  Business rules (re-rank): 500 â†’ 200 final (diversity, safety)`;
+  Two-Tower (recall): 10M videos → 10K candidates (fast, pre-computed)
+  Single-Tower (rank): 10K candidates → 500 ranked (precise, expensive)
+  Business rules (re-rank): 500 → 200 final (diversity, safety)`;
 
-const precomputedFeed = `Pre-computed â­ (TikTok's approach):
+const precomputedFeed = `Pre-computed ⭐ (TikTok's approach):
   Background job computes feed for each active user every 30 minutes
   Stores top 200 video_ids in Redis: feed:{user_id}
   
-  âœ“ Feed loads in < 50 ms (just Redis read)
-  âœ“ Recommendation model has time to run complex inference
-  âœ— Stale: doesn't reflect last 30 minutes of activity
-  âœ— Compute cost: 500M DAU Ã— every 30 min = 1B feed generations/day
+  ✓ Feed loads in < 50 ms (just Redis read)
+  ✓ Recommendation model has time to run complex inference
+  ✗ Stale: doesn't reflect last 30 minutes of activity
+  ✗ Compute cost: 500M DAU Ã— every 30 min = 1B feed generations/day
   
   Optimization: Only recompute for users who were active in last 30 min
-  If user inactive for 1 hour â†’ use last cached feed â†’ still good enough
+  If user inactive for 1 hour → use last cached feed → still good enough
   
 On-demand:
-  Each feed request â†’ call recommendation service â†’ wait for inference
+  Each feed request → call recommendation service → wait for inference
   
-  âœ“ Always fresh
-  âœ— Latency: 200-500 ms for model inference â†’ bad UX for first video
-  âœ— Compute spike at peak hours
+  ✓ Always fresh
+  ✗ Latency: 200-500 ms for model inference → bad UX for first video
+  ✗ Compute spike at peak hours
   
 Best: Pre-computed feed + on-demand refresh when user exhausts cached feed
   Client pre-fetches next batch before current batch runs out.`;
@@ -110,18 +110,18 @@ const contentModeration = `Every uploaded video MUST be moderated before reachin
 
 Pipeline (in transcoding workers):
   Stage 1: Automated ML classifiers (< 5 seconds)
-    â€¢ Nudity/sexual content detection (image classifier on keyframes)
-    â€¢ Violence/gore detection
-    â€¢ Hate speech detection (text classifier on captions + OCR on video text)
-    â€¢ Copyright music detection (audio fingerprint â†’ match database)
-    â€¢ Spam/scam detection (metadata patterns)
+    • Nudity/sexual content detection (image classifier on keyframes)
+    • Violence/gore detection
+    • Hate speech detection (text classifier on captions + OCR on video text)
+    • Copyright music detection (audio fingerprint → match database)
+    • Spam/scam detection (metadata patterns)
     
     Result: confidence score [0, 1] per category
     
   Stage 2: Decision routing
-    confidence > 0.95 â†’ AUTO-REJECT (block immediately, notify creator)
-    confidence 0.7-0.95 â†’ HUMAN REVIEW QUEUE (hold, don't publish)
-    confidence < 0.7 â†’ AUTO-APPROVE (publish, but monitor)
+    confidence > 0.95 → AUTO-REJECT (block immediately, notify creator)
+    confidence 0.7-0.95 → HUMAN REVIEW QUEUE (hold, don't publish)
+    confidence < 0.7 → AUTO-APPROVE (publish, but monitor)
     
   Stage 3: Human review (for borderline cases)
     Queue: 10K-50K videos/day need human review
@@ -130,10 +130,10 @@ Pipeline (in transcoding workers):
     
   Stage 4: Post-publish monitoring
     Published videos continuously monitored via user reports
-    If video gets > 10 reports â†’ auto-deprioritize in recommendations
-    If > 50 reports â†’ remove from recommendations, flag for review
+    If video gets > 10 reports → auto-deprioritize in recommendations
+    If > 50 reports → remove from recommendations, flag for review
     
-  Appeals: Creator can appeal removal â†’ second human review
+  Appeals: Creator can appeal removal → second human review
   
   False positive rate target: < 1% (wrongly removed)
   False negative rate target: < 0.1% (harmful content reaching users)`;
@@ -143,7 +143,7 @@ const engagementSignals = `TikTok's "secret sauce" is the engagement signal hier
   Signal 1: Watch completion rate (MOST important)
     Did the user watch the full video? 2nd loop? 3rd loop?
     Completion_rate = watch_time / video_duration
-    If completion_rate > 1.0 â†’ user LOVED it (rewatched)
+    If completion_rate > 1.0 → user LOVED it (rewatched)
     This signal is 10Ã— more predictive than likes
     
   Signal 2: Share (very strong positive)
@@ -155,21 +155,21 @@ const engagementSignals = `TikTok's "secret sauce" is the engagement signal hier
     Videos with high comment rate get boosted
     
   Signal 4: Like (moderate positive)
-    Easy action, high frequency â†’ somewhat noisy signal
+    Easy action, high frequency → somewhat noisy signal
     
   Signal 5: Follow after watching (strong positive)
     "This creator's content is consistently good"
     
   Signal 6: Skip / swipe away (negative)
-    Watch < 3 seconds then swipe â†’ strong negative signal
+    Watch < 3 seconds then swipe → strong negative signal
     
   Signal 7: "Not interested" (explicit negative)
-    User explicitly marks â†’ downweight similar content heavily
+    User explicitly marks → downweight similar content heavily
 
 Training data:
   Every user session generates training examples:
-    (user_features, video_features) â†’ {completed, liked, shared, skipped}
-  Model retrained daily with latest data â†’ adapts to trends within 24 hours`;
+    (user_features, video_features) → {completed, liked, shared, skipped}
+  Model retrained daily with latest data → adapts to trends within 24 hours`;
 
 const cdnOptimization = `225 PB/day = 2.6 GB/sec average, peaks at 5+ GB/sec
 
@@ -177,25 +177,25 @@ Optimization strategies:
 
   1. HLS Adaptive Bitrate:
      360p (0.5 Mbps), 480p (1.5 Mbps), 720p (3 Mbps), 1080p (5 Mbps)
-     Client starts at lowest â†’ upgrades based on bandwidth
-     Saves bandwidth: 60% of views are on mobile â†’ 480p sufficient
+     Client starts at lowest → upgrades based on bandwidth
+     Saves bandwidth: 60% of views are on mobile → 480p sufficient
      
   2. Predictive pre-warming:
      When video starts going viral (velocity > threshold):
-       â†’ Push to CDN edge nodes in likely regions BEFORE requests arrive
-       â†’ Avoid origin pull thundering herd
+       → Push to CDN edge nodes in likely regions BEFORE requests arrive
+       → Avoid origin pull thundering herd
      
   3. Short video = small files = high cache hit rate:
      30-second video at 720p = ~5 MB
-     CDN edge server with 1 TB cache â†’ holds 200K videos
-     Top 200K videos cover 80%+ of views â†’ 80% cache hit rate
+     CDN edge server with 1 TB cache → holds 200K videos
+     Top 200K videos cover 80%+ of views → 80% cache hit rate
      
   4. Range requests for seek:
      HLS segments: 2-second chunks
-     User scrolls to middle â†’ only fetch that segment â†’ low TTFB`;
+     User scrolls to middle → only fetch that segment → low TTFB`;
 
 const getFeedApi = `GET /api/v1/feed?count=10&cursor={last_video_id}
-â†’ 200 OK
+→ 200 OK
 {
   "videos": [
     {
@@ -211,15 +211,15 @@ const getFeedApi = `GET /api/v1/feed?count=10&cursor={last_video_id}
 }`;
 
 const uploadVideoApi = `POST /api/v1/videos/upload-url
-â†’ 200 OK { "upload_url": "https://s3.../presigned", "video_id": "v-uuid" }
+→ 200 OK { "upload_url": "https://s3.../presigned", "video_id": "v-uuid" }
 
 POST /api/v1/videos/{video_id}/publish
 { "description": "Dance challenge #fyp", "music_id": "m1", "privacy": "public" }
-â†’ 202 Accepted { "status": "processing" }`;
+→ 202 Accepted { "status": "processing" }`;
 
 const raceConditions = `1. Video Published Before Transcoding Complete
-User publishes â†’ metadata created â†’ transcoding still running â†’ 
-another user searches and finds it â†’ tries to play â†’ 404!
+User publishes → metadata created → transcoding still running → 
+another user searches and finds it → tries to play → 404!
 
 Solution: Video status = "processing" until ALL transcode variants ready.
   Feed/search service only returns videos with status = "published".
@@ -227,8 +227,8 @@ Solution: Video status = "processing" until ALL transcode variants ready.
 
 2. View Count Accuracy Under Viral Load
 Same approach as Like Count:
-  Redis INCR for real-time display â†’ Kafka â†’ batch write to MySQL
-  View count can lag by seconds â€” invisible at "1.5M views" display level
+  Redis INCR for real-time display → Kafka → batch write to MySQL
+  View count can lag by seconds — invisible at "1.5M views" display level
   
   Anti-fraud: Don't count repeated views from same user within 30 seconds
   Redis: SETEX view_dedup:{video_id}:{user_id} 1 30`;
@@ -241,7 +241,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Upload short videos</strong>: 15s to 10min videos with music, effects, filters</li>
@@ -259,7 +259,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency Feed</strong>: FYP loads in &lt; 500 ms with pre-fetched videos</li>
@@ -275,7 +275,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -286,7 +286,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -311,19 +311,19 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL (Vitess) â€” Video Metadata</h3>
+            <h3>MySQL (Vitess) — Video Metadata</h3>
             <CodeBlock language="sql" code={videosTable} />
           </section>
           <section>
-            <h3>Redis â€” Feed & Features</h3>
+            <h3>Redis — Feed & Features</h3>
             <CodeBlock language="text" code={redisFeed} />
           </section>
           <section>
-            <h3>Cassandra â€” Engagement Data</h3>
+            <h3>Cassandra — Engagement Data</h3>
             <CodeBlock language="sql" code={engagementTables} />
           </section>
         </div>
@@ -332,7 +332,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -349,7 +349,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -363,17 +363,17 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Content Moderation Pipeline â€” The Trust & Safety Layer</h3>
+            <h3>Content Moderation Pipeline — The Trust & Safety Layer</h3>
             <CodeBlock language="text" code={contentModeration} />
           </section>
 
           <section>
-            <h3>Engagement Signals â€” What the Algorithm REALLY Optimizes</h3>
+            <h3>Engagement Signals — What the Algorithm REALLY Optimizes</h3>
             <CodeBlock language="text" code={engagementSignals} />
           </section>
 
           <section>
-            <h3>CDN Optimization â€” Serving 225 PB/Day</h3>
+            <h3>CDN Optimization — Serving 225 PB/Day</h3>
             <CodeBlock language="text" code={cdnOptimization} />
           </section>
         </div>

@@ -5,7 +5,7 @@ export const architectureAscii = `
 └──────┬───────┘
        │ HTTPS (TLS 1.3)
 ┌──────▼───────┐
-│ API Gateway  │  ��� Rate limiting, API key auth, idempotency check
+│ API Gateway  │  ← Rate limiting, API key auth, idempotency check
 └──────┬───────┘
        │
 ┌──────▼───────────────────────────────────┐
@@ -16,7 +16,7 @@ export const architectureAscii = `
 │  └────┬─────┘  └─────┬────┘  └────┬────┘ │
 │       │              │            │      │
 └───────┼──────────────┼────────────┼──────┘
-        │              │            │
+         │              │            │
 ┌───────▼──────┐       │       ┌────▼────────┐
 │  Tokenization│       │       │  Payment    │
 │  Service     │       │       │  Processor  │
@@ -49,4 +49,30 @@ export const architectureAscii = `
 │ (Payment     │  │  Delivery    │
 │  Events)     │  │  Service     │
 └──────────────┘  └──────────────┘
+`;
+
+export const stateMachineAscii = `
+                    ┌───────────┐
+                    │  CREATED  │  ← Merchant submits payment request
+                    └─────┬─────┘
+                          │ fraud check
+                    ┌─────▼─────┐
+               ┌────│ VALIDATED │  ← Fraud engine approves
+               │    └─────┬─────┘
+               │          │ send to PSP
+     ┌─────────▼──┐  ┌────▼──────┐
+     │  REJECTED  │  │AUTHORIZED │  ← Card network approves, funds held
+     │ (fraud/    │  └─────┬─────┘
+     │  declined) │        │ capture (immediate or later)
+     └────────────┘  ┌─────▼─────┐
+                     │ CAPTURED  │  ← Funds transferred
+                     └─────┬─────┘
+                           │
+                     ┌─────▼─────┐
+                     │ SETTLED   │  ← Funds in merchant's account
+                     └─────┬─────┘
+                           │ (optional)
+                     ┌─────▼─────┐
+                     │ REFUNDED  │  ← Full or partial refund
+                     └───────────┘
 `;

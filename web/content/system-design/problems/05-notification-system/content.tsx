@@ -151,7 +151,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li>Send notifications via multiple channels: <strong>Push (iOS/Android/Web)</strong>, <strong>Email</strong>, <strong>SMS</strong></li>
@@ -169,7 +169,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Throughput</strong>: Send 1M+ notifications per minute</li>
@@ -186,7 +186,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -197,7 +197,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -205,7 +205,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -280,7 +280,7 @@ export const content: ProblemContent = {
                   <li>Consume from <code>push_notifications</code> topic</li>
                   <li>Look up device tokens for user from Device Token DB</li>
                   <li>Send to APNs/FCM</li>
-                  <li>Handle response: success ? update status; invalid token ? remove token; rate limited ? retry with backoff</li>
+                  <li>Handle response: success → update status; invalid token → remove token; rate limited → retry with backoff</li>
                 </ol>
               </li>
               <li><strong>Connection pooling</strong>: Maintain persistent HTTP/2 connections to APNs/FCM (connection setup is expensive)</li>
@@ -296,7 +296,7 @@ export const content: ProblemContent = {
                   <li>Consume from <code>email_notifications</code> topic</li>
                   <li>Render HTML template</li>
                   <li>Send via primary provider (SendGrid)</li>
-                  <li>If primary fails ? failover to secondary (SES)</li>
+                  <li>If primary fails → failover to secondary (SES)</li>
                   <li>Track bounce/complaint callbacks via webhooks</li>
                 </ol>
               </li>
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
             <h3>Delivery Tracker</h3>
             <ul>
               <li><strong>Purpose</strong>: Receive delivery receipts from providers (webhooks/callbacks)</li>
-              <li><strong>Tracks</strong>: <code>QUEUED ? SENT ? DELIVERED ? READ ? FAILED ? BOUNCED</code></li>
+              <li><strong>Tracks</strong>: <code>QUEUED → SENT → DELIVERED → READ → FAILED → BOUNCED</code></li>
               <li><strong>Webhooks</strong>: Providers call back with delivery status updates</li>
               <li><strong>Stores</strong>: Status updates in Cassandra notification log</li>
             </ul>
@@ -362,7 +362,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -421,7 +421,7 @@ Message Schema (push_notifications):
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -445,7 +445,7 @@ Message Schema (push_notifications):
               <li>Circuit breaker trips after 5 consecutive failures</li>
               <li>Automatic failover to secondary provider (AWS SES)</li>
               <li>Provider abstraction layer makes switching transparent</li>
-              <li>Queue keeps growing ? process backlog when provider recovers</li>
+              <li>Queue keeps growing → process backlog when provider recovers</li>
             </ul>
           </section>
 
@@ -454,14 +454,14 @@ Message Schema (push_notifications):
             <ul>
               <li>APNs/FCM return "invalid token" (user uninstalled app)</li>
               <li>Worker removes the invalid token from device token store</li>
-              <li>If all tokens invalid ? can't send push; fall back to email/SMS based on preferences</li>
+              <li>If all tokens invalid → can't send push; fall back to email/SMS based on preferences</li>
             </ul>
           </section>
 
           <section>
             <h4>3. Duplicate Notifications</h4>
             <ul>
-              <li>Kafka consumer commits offset after processing ? if crash before commit, message re-processed</li>
+              <li>Kafka consumer commits offset after processing → if crash before commit, message re-processed</li>
               <li><strong>Solution</strong>: Check Redis dedup cache (<code>notification_id</code>) before calling provider</li>
               <li>Also: providers themselves deduplicate (APNs has <code>apns-collapse-id</code>)</li>
             </ul>
@@ -495,7 +495,7 @@ Message Schema (push_notifications):
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -531,7 +531,7 @@ Message Schema (push_notifications):
             <ul>
               <li>Store user's timezone in preferences</li>
               <li>Before sending, check if current time in user's timezone is within quiet hours</li>
-              <li>If yes ? schedule for delivery at quiet hours end (unless priority = critical)</li>
+              <li>If yes → schedule for delivery at quiet hours end (unless priority = critical)</li>
               <li>Use a <strong>scheduled notification queue</strong> backed by a distributed scheduler</li>
             </ul>
           </section>
@@ -551,7 +551,7 @@ Message Schema (push_notifications):
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -559,30 +559,30 @@ Message Schema (push_notifications):
             <CodeBlock language="text" code={`Push (Server-initiated) ?:
   Server pushes notification to client via APNs/FCM/WebSocket
   ? Real-time delivery (< 1 second)
-  ? No wasted bandwidth (only sent when there's something to send)
-  ? Requires persistent connection or OS-level push service
+  ✓ No wasted bandwidth (only sent when there's something to send)
+  ✗ Requires persistent connection or OS-level push service
   ? APNs/FCM can throttle or drop notifications under load
   Best for: Real-time alerts, chat messages, critical notifications
 
 Pull (Client-initiated):
   Client polls server: "Any new notifications?"
   ? Simple server-side implementation
-  ? Client controls frequency
-  ? Wastes bandwidth (most polls return nothing)
-  ? Latency = poll interval (if polling every 30s, avg delay = 15s)
+  ✓ Client controls frequency
+  ✗ Wastes bandwidth (most polls return nothing)
+  ✗ Latency = poll interval (if polling every 30s, avg delay = 15s)
   Best for: Non-real-time (email digests, weekly summaries)
 
 Hybrid:
-  Push a lightweight "you have notifications" signal ? client pulls full details
-  ? Push is tiny (no payload, just a trigger)
-  ? Client fetches exactly what it needs
-  Used by: Instagram, Twitter (push wake-up ? pull feed)`} />
+  Push a lightweight "you have notifications" signal → client pulls full details
+  ✓ Push is tiny (no payload, just a trigger)
+  ✓ Client fetches exactly what it needs
+  Used by: Instagram, Twitter (push wake-up → pull feed)`} />
           </section>
 
           <section>
             <h3>Why Kafka Per Channel (Not a Single Topic)?</h3>
             <CodeBlock language="text" code={`Single topic approach:
-  All notifications ? one "notifications" topic ? one consumer group
+  All notifications → one "notifications" topic → one consumer group
 
   Problem: SMS delivery takes 2s; push takes 50ms; email takes 500ms
   A burst of 100K emails BLOCKS push notifications waiting in the same queue
@@ -605,23 +605,23 @@ Per-channel topics ?:
             <h3>At-Least-Once vs Exactly-Once vs At-Most-Once</h3>
             <CodeBlock language="text" code={`At-Most-Once:
   Send and forget. If delivery fails, don't retry.
-  ? No duplicates ever
-  ? Notifications can be lost
+  ✓ No duplicates ever
+  ✗ Notifications can be lost
   Use for: Marketing, non-critical (better to miss than annoy with duplicates)
 
-At-Least-Once ? (Recommended for most):
+At-Least-Once ⭐ (Recommended for most):
   Retry on failure. May result in duplicates.
-  ? No notification is ever lost
-  ? User might get "You have a new message" twice
+  ✓ No notification is ever lost
+  ✗ User might get "You have a new message" twice
   Mitigation: Client-side deduplication by notification_id
   Use for: Transactional (order confirmation, OTP, alerts)
 
 Exactly-Once:
   Guarantee each notification delivered exactly once.
-  ? Extremely hard in distributed systems (requires idempotency + dedup)
-  ? Higher latency (need to check dedup before every delivery)
+  ✗ Extremely hard in distributed systems (requires idempotency + dedup)
+  ✗ Higher latency (need to check dedup before every delivery)
   Implementation:
-    Store notification_id in Redis SET ? before sending, check if already sent
+    Store notification_id in Redis SET → before sending, check if already sent
     TTL = 24 hours (dedup window)
   Use for: Financial alerts, critical one-time codes`} />
           </section>
@@ -629,8 +629,8 @@ Exactly-Once:
           <section>
             <h3>Provider Failover Strategy</h3>
             <CodeBlock language="text" code={`For each channel, maintain primary and fallback providers:
-  Email:  Primary: AWS SES  ? Fallback: SendGrid ? Fallback: Mailgun
-  SMS:    Primary: Twilio   ? Fallback: AWS SNS  ? Fallback: MessageBird
+  Email:  Primary: AWS SES  → Fallback: SendGrid → Fallback: Mailgun
+  SMS:    Primary: Twilio   → Fallback: AWS SNS  → Fallback: MessageBird
   Push:   Primary: APNs/FCM ? (no fallback — platform-specific)
 
 Failover logic:
@@ -645,8 +645,8 @@ Failover logic:
 
 Circuit breaker thresholds:
   - Open after 5 consecutive failures OR > 50% error rate in last 60s
-  - Half-open after 30 seconds ? try 1 request ? if success, close
-  - Closed (healthy) ? normal operation
+  - Half-open after 30 seconds → try 1 request → if success, close
+  - Closed (healthy) → normal operation
 
 Why not always use the cheapest provider?
   - Reliability varies (provider-specific outages)
@@ -657,22 +657,22 @@ Why not always use the cheapest provider?
 
           <section>
             <h3>Template Engine: Server-Side vs Client-Side Rendering</h3>
-            <CodeBlock language="text" code={`Server-side rendering (compile template + data ? final content):
+            <CodeBlock language="text" code={`Server-side rendering (compile template + data → final content):
   Template: "Hi {{name}}, your order #{{order_id}} is confirmed!"
   Data: {name: "Alice", order_id: "12345"}
   Output: "Hi Alice, your order #12345 is confirmed!"
 
-  ? Works for all channels (email, SMS, push — all get final content)
-  ? Consistent rendering regardless of client
-  ? Template changes require redeployment (unless stored in DB)
+  ✓ Works for all channels (email, SMS, push — all get final content)
+  ✓ Consistent rendering regardless of client
+  ✗ Template changes require redeployment (unless stored in DB)
 
   Best practice: Store templates in DB (versioned), compile at runtime
   Cache compiled templates in Redis (TTL = 5 min)
 
 Client-side rendering:
-  Send template + data separately ? client renders
-  ? Reduces payload size (template cached on client)
-  ? Only works for push/in-app (not email/SMS)
+  Send template + data separately → client renders
+  ✓ Reduces payload size (template cached on client)
+  ✗ Only works for push/in-app (not email/SMS)
   ? Client must handle rendering logic`} />
           </section>
         </div>

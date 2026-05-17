@@ -114,7 +114,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Station map</strong>: Show nearby docking stations with availability</li>
@@ -133,13 +133,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Consistency</strong>: Bike checkout MUST be exactly-once</li>
           <li><strong>Low Latency</strong>: Bike unlock in &lt; 3 seconds</li>
           <li><strong>Real-time Station Data</strong>: Updates within 10 seconds</li>
-          <li><strong>Availability</strong>: 99.9% â€” downtime means stranded riders</li>
+          <li><strong>Availability</strong>: 99.9% — downtime means stranded riders</li>
           <li><strong>Scalability</strong>: 50K+ bikes, 5K+ stations, 500K+ daily trips</li>
           <li><strong>Durability</strong>: Trip records for billing must never be lost</li>
           <li><strong>Fault Tolerant</strong>: Bikes unlockable during partial outages</li>
@@ -149,7 +149,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -157,7 +157,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -165,11 +165,11 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Bike Checkout (Rent) Flow â€” The Critical Path</h3>
+            <h3>Bike Checkout (Rent) Flow — The Critical Path</h3>
             <CodeBlock language="text" code={`User taps "Unlock Bike" at Station 42, Dock 7:
 
 Step 1: Validate user (auth, membership, balance, no active ride)
@@ -193,26 +193,26 @@ Total latency: 2-3 seconds`} />
           </section>
           <section>
             <h3>Bike Return (Dock) Flow</h3>
-            <CodeBlock language="text" code={`1. Dock sensor detects bike inserted â†’ MQTT event
-2. Trip Service: find active trip â†’ complete it â†’ calculate fare
-3. Lock the bike mechanism â†’ release Redis lock
+            <CodeBlock language="text" code={`1. Dock sensor detects bike inserted → MQTT event
+2. Trip Service: find active trip → complete it → calculate fare
+3. Lock the bike mechanism → release Redis lock
 4. Update station availability (INCR bikes, DECR docks)
-5. Publish "trip-completed" â†’ Billing Service charges user
+5. Publish "trip-completed" → Billing Service charges user
 6. E-bikes: start battery charging`} />
           </section>
           <section>
-            <h3>Station Rebalancing â€” The Operational Challenge</h3>
+            <h3>Station Rebalancing — The Operational Challenge</h3>
             <CodeBlock language="text" code={`Commuters ride from residential to business districts.
 By 9 AM: residential EMPTY, business FULL.
 
 Strategies:
   1. Truck-based (reactive): VRP solver to redistribute bikes
-  2. Incentive-based â­: "Bike Angels" program â€” points for returning to empty stations
-  3. Predictive: ML predicts demand per station per hour â†’ pre-position bikes
+  2. Incentive-based ⭐: "Bike Angels" program — points for returning to empty stations
+  3. Predictive: ML predicts demand per station per hour → pre-position bikes
 
 Rebalancing Service (every 5 min):
   For each station: delta = predicted_demand - current
-  Sort by abs(delta) â†’ generate truck plan â†’ push to Ops Dashboard`} />
+  Sort by abs(delta) → generate truck plan → push to Ops Dashboard`} />
           </section>
         </div>
       ),
@@ -233,29 +233,29 @@ Rebalancing Service (every 5 min):
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section><h3>PostgreSQL</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis â€” Real-time State</h3>
-            <CodeBlock language="text" code={`station:{id}:bikes_available â†’ INT
-station:{id}:docks_available â†’ INT
-station:{id}:ebikes_available â†’ INT
-bike_lock:{bike_id} â†’ user_id (TTL: 30s)
-reservation:{station_id}:{bike_id} â†’ reservation_id (TTL: 300s)
-active_ride:{user_id} â†’ trip_id (TTL: 86400)
-ebike_battery:{bike_id} â†’ FLOAT (TTL: 120)
-stations:geo â†’ Sorted Set (GEOADD for nearby queries)`} />
+            <h3>Redis — Real-time State</h3>
+            <CodeBlock language="text" code={`station:{id}:bikes_available → INT
+station:{id}:docks_available → INT
+station:{id}:ebikes_available → INT
+bike_lock:{bike_id} → user_id (TTL: 30s)
+reservation:{station_id}:{bike_id} → reservation_id (TTL: 300s)
+active_ride:{user_id} → trip_id (TTL: 86400)
+ebike_battery:{bike_id} → FLOAT (TTL: 120)
+stations:geo → Sorted Set (GEOADD for nearby queries)`} />
           </section>
-          <section><h3>ClickHouse â€” Trip Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section><h3>ClickHouse — Trip Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
         </div>
       ),
     },
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -273,29 +273,29 @@ stations:geo â†’ Sorted Set (GEOADD for nearby queries)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Dock Sensor Failure â€” "Ghost Bikes"</h3>
+            <h3>Dock Sensor Failure — "Ghost Bikes"</h3>
             <CodeBlock language="text" code={`Detection: user reports + GPS check (e-bikes report real location)
 Mitigation: show "reported" count, under-report, confidence scores
-Opposite: "Phantom docks" â€” kiosk override + maintenance alert`} />
+Opposite: "Phantom docks" — kiosk override + maintenance alert`} />
           </section>
           <section>
             <h3>Handling Full / Empty Stations</h3>
             <CodeBlock language="text" code={`Full station: extra 15 free min + show nearby alternatives
 Virtual return: mark "returned" at full station (risk: theft)
-Push notification: "Station 55 is filling up â€” consider Station 57"`} />
+Push notification: "Station 55 is filling up — consider Station 57"`} />
           </section>
           <section>
             <h3>Physical Lock Mechanism</h3>
-            <CodeBlock language="text" code={`App â†’ API â†’ MQTT â†’ Station Controller â†’ Dock Lock Motor
+            <CodeBlock language="text" code={`App → API → MQTT → Station Controller → Dock Lock Motor
 
 Failure modes:
-  a. Solenoid stuck â†’ "dock unavailable" + alert maintenance
-  b. Cellular outage â†’ fallback: local member card auth
-  c. Power outage â†’ battery backup (4hr) + fail-secure (bikes stay locked)
+  a. Solenoid stuck → "dock unavailable" + alert maintenance
+  b. Cellular outage → fallback: local member card auth
+  c. Power outage → battery backup (4hr) + fail-secure (bikes stay locked)
 
 This is why 99.9% (not 99.99%): physical hardware fails more than software`} />
           </section>
@@ -305,7 +305,7 @@ This is why 99.9% (not 99.99%): physical hardware fails more than software`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -315,7 +315,7 @@ Cons: reduces effective supply, no-shows waste 5 min
 
 Citi Bike: NO reservations for regular bikes. E-bikes can be reserved (premium).
 
-If implementing: max 1 per user, 5-min window, limit to stations with â‰¥5 bikes`} />
+If implementing: max 1 per user, 5-min window, limit to stations with ≥5 bikes`} />
           </section>
           <section>
             <h3>Why PostgreSQL (Not DynamoDB/Cassandra) for Trips?</h3>
@@ -323,9 +323,9 @@ If implementing: max 1 per user, 5-min window, limit to stations with â‰¥5 b
 Billing queries: SUM fares by user (JOINs + GROUP BY)
 Moderate scale: 500K trips/day = ~6 writes/sec
 
-PostgreSQL âœ“: ACID, PostGIS, rich analytics, 6 writes/sec trivial
-DynamoDB âœ—: 25-item tx limit, no JOINs
-Cassandra âœ—: overkill, no transactions, no JOINs
+PostgreSQL ✓: ACID, PostGIS, rich analytics, 6 writes/sec trivial
+DynamoDB ✗: 25-item tx limit, no JOINs
+Cassandra ✗: overkill, no transactions, no JOINs
 
 At Citi Bike scale: PostgreSQL is the right choice.`} />
           </section>

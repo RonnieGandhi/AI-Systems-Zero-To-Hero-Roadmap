@@ -1,14 +1,14 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, stateMachineAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Transactions / day", value: "500M" },
   { metric: "Transactions / sec", value: "~6,000 (peak 20K)" },
   { metric: "Avg transaction size", value: "1 KB (metadata)" },
   { metric: "Ledger entries / day", value: "1B (2 entries per txn: debit + credit)" },
-  { metric: "Storage / day", value: "1B \u00d7 500 bytes = 500 GB" },
+  { metric: "Storage / day", value: "1B × 500 bytes = 500 GB" },
   { metric: "Storage / year", value: "~180 TB" },
   { metric: "Active merchants", value: "5M" },
 ];
@@ -33,11 +33,11 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Process payments</strong>: Accept payments via credit/debit cards, bank transfers, digital wallets (PayPal, Apple Pay, Google Pay)</li>
-          <li><strong>Authorize &amp; Capture</strong>: Two-phase payment — authorize (hold funds) {'\u2192'} capture (charge) — or single-step direct charge</li>
+          <li><strong>Authorize &amp; Capture</strong>: Two-phase payment — authorize (hold funds) → capture (charge) — or single-step direct charge</li>
           <li><strong>Refunds</strong>: Full and partial refunds</li>
           <li><strong>Recurring payments</strong>: Subscriptions, auto-debit</li>
           <li><strong>Multi-currency</strong>: Accept and settle in multiple currencies</li>
@@ -52,12 +52,12 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Strong Consistency (ACID)</strong>: Every payment must be exactly-once — no double charges, no lost payments</li>
           <li><strong>High Availability</strong>: 99.999% (five nines) — downtime = lost revenue for all merchants</li>
-          <li><strong>Low Latency</strong>: Payment authorization in {'<'} 2 seconds</li>
+          <li><strong>Low Latency</strong>: Payment authorization in &lt; 2 seconds</li>
           <li><strong>Security</strong>: PCI DSS Level 1 compliance, encryption at rest and in transit</li>
           <li><strong>Idempotency</strong>: Same payment request submitted multiple times results in only one charge</li>
           <li><strong>Auditability</strong>: Every state change logged immutably for regulatory compliance</li>
@@ -69,7 +69,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -80,7 +80,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -88,16 +88,17 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
             <h3>Payment Orchestrator — The Core State Machine</h3>
-            <p>A payment goes through a well-defined state machine. Each state transition is a database transaction with an audit log entry. <strong>Idempotency</strong>: Every API call includes an idempotency_key. Before processing, check if this key was already processed {'\u2192'} return cached result.</p>
+            <AsciiDiagram diagram={stateMachineAscii} />
+            <p>A payment goes through a well-defined state machine. Each state transition is a database transaction with an audit log entry. <strong>Idempotency</strong>: Every API call includes an idempotency_key. Before processing, check if this key was already processed → return cached result.</p>
           </section>
           <section>
             <h3>Idempotency — The Most Critical Design Decision</h3>
-            <CodeBlock language="text" code={"Payment Request Flow:\n1. Receive request with idempotency_key\n2. BEGIN TRANSACTION\n3. SELECT * FROM idempotency_keys WHERE key = ? FOR UPDATE\n4. If exists \u2192 return cached_response (already processed)\n5. If not exists \u2192 INSERT into idempotency_keys\n6. Process payment\n7. UPDATE idempotency_keys SET response = ?, status = 'completed'\n8. COMMIT TRANSACTION"} />
+            <CodeBlock language="text" code={"Payment Request Flow:\n1. Receive request with idempotency_key\n2. BEGIN TRANSACTION\n3. SELECT * FROM idempotency_keys WHERE key = ? FOR UPDATE\n4. If exists → return cached_response (already processed)\n5. If not exists → INSERT into idempotency_keys\n6. Process payment\n7. UPDATE idempotency_keys SET response = ?, status = 'completed'\n8. COMMIT TRANSACTION"} />
             <p><strong>Why this matters</strong>: If a merchant's server crashes after sending the payment request but before receiving the response, it will retry. Without idempotency, the customer gets double-charged.</p>
           </section>
           <section>
@@ -112,17 +113,17 @@ export const content: ProblemContent = {
           <section>
             <h3>Fraud Detection Engine</h3>
             <ul>
-              <li><strong>Real-time checks</strong> ({'<'} 100 ms): Velocity checks ({'>'} 5 txns in 1 minute), geolocation mismatch, amount anomaly, known fraudulent BINs/IPs/devices</li>
+              <li><strong>Real-time checks</strong> (&lt; 100 ms): Velocity checks (&gt; 5 txns in 1 minute), geolocation mismatch, amount anomaly, known fraudulent BINs/IPs/devices</li>
               <li><strong>ML model</strong>: Trained on historical fraud data with features: amount, merchant category, time of day, device fingerprint, card age, transaction frequency</li>
-              <li><strong>Rules engine</strong>: Configurable rules per merchant (e.g., "block transactions {'>'} $10,000 without 3DS")</li>
+              <li><strong>Rules engine</strong>: Configurable rules per merchant (e.g., "block transactions &gt; $10,000 without 3DS")</li>
             </ul>
           </section>
           <section>
             <h3>Payment Processor Connector (PSP Router)</h3>
             <ul>
               <li><strong>Smart routing</strong>: Choose the optimal PSP for each transaction based on card network, geography, cost, success rate</li>
-              <li><strong>Failover</strong>: If PSP A is down {'\u2192'} automatically route to PSP B</li>
-              <li><strong>Retry logic</strong>: Soft decline (insufficient funds) {'\u2192'} retry after 24 hours. Hard decline (stolen card) {'\u2192'} do not retry</li>
+              <li><strong>Failover</strong>: If PSP A is down → automatically route to PSP B</li>
+              <li><strong>Retry logic</strong>: Soft decline (insufficient funds) → retry after 24 hours. Hard decline (stolen card) → do not retry</li>
             </ul>
           </section>
           <section>
@@ -132,9 +133,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Settlement Service</h3>
             <ul>
-              <li>T+1 or T+2 settlement: Aggregate captured payments per merchant {'\u2192'} batch payout</li>
+              <li>T+1 or T+2 settlement: Aggregate captured payments per merchant → batch payout</li>
               <li>Net settlement: payout = sum(captures) - sum(refunds) - sum(fees)</li>
-              <li>Daily Spark job computes settlement amounts {'\u2192'} initiates bank transfers via ACH/SWIFT</li>
+              <li>Daily Spark job computes settlement amounts → initiates bank transfers via ACH/SWIFT</li>
             </ul>
           </section>
         </div>
@@ -168,7 +169,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -197,7 +198,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -225,7 +226,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -266,8 +267,8 @@ export const content: ProblemContent = {
             <h3>Monitoring & Alerting</h3>
             <ul>
               <li>Payment success rate per PSP (alert if drops below 95%)</li>
-              <li>Average authorization latency (alert if {'>'} 3s)</li>
-              <li>Fraud rate (alert if {'>'} 0.1% of transactions)</li>
+              <li>Average authorization latency (alert if &gt; 3s)</li>
+              <li>Fraud rate (alert if &gt; 0.1% of transactions)</li>
               <li>Reconciliation discrepancy rate</li>
             </ul>
           </section>
@@ -277,7 +278,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -286,7 +287,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Authorize-Then-Capture vs Direct Charge</h3>
-            <p>Direct Charge moves money immediately — simple but refunds cost money and card network penalties for high refund rates. Authorize-Then-Capture ({'\u2B50'}) holds funds in Step 1 and only moves money in Step 2 after business confirmation. Zero-cost cancellation before capture, partial capture support, and additional fraud window between auth and capture.</p>
+            <p>Direct Charge moves money immediately — simple but refunds cost money and card network penalties for high refund rates. Authorize-Then-Capture (⭐) holds funds in Step 1 and only moves money in Step 2 after business confirmation. Zero-cost cancellation before capture, partial capture support, and additional fraud window between auth and capture.</p>
           </section>
           <section>
             <h3>Idempotency: The Most Critical Design Pattern in Payments</h3>
@@ -294,15 +295,15 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Synchronous vs Asynchronous Payment Processing</h3>
-            <p>Synchronous gives immediate yes/no but holds HTTP connections. Asynchronous frees the connection immediately but has more complex UX. Hybrid ({'\u2B50'} Stripe's approach): Try synchronous with 10-second timeout. If PSP responds within 10s {'\u2192'} return result immediately. If timeout {'\u2192'} return "pending" {'\u2192'} continue async {'\u2192'} notify via webhook.</p>
+            <p>Synchronous gives immediate yes/no but holds HTTP connections. Asynchronous frees the connection immediately but has more complex UX. Hybrid (⭐ Stripe's approach): Try synchronous with 10-second timeout. If PSP responds within 10s → return result immediately. If timeout → return "pending" → continue async → notify via webhook.</p>
           </section>
           <section>
             <h3>Double-Entry Bookkeeping: Why It's Non-Negotiable</h3>
-            <p>Without double-entry, calculating platform revenue requires scanning all payments and calculating commissions — error-prone. With double-entry, every payment creates balanced DEBIT/CREDIT entries. Invariant: sum of all DEBITs = sum of all CREDITs (ALWAYS). If the invariant is ever violated {'\u2192'} CRITICAL ALERT. Ledger is append-only — corrections are NEW entries (reversals), not updates.</p>
+            <p>Without double-entry, calculating platform revenue requires scanning all payments and calculating commissions — error-prone. With double-entry, every payment creates balanced DEBIT/CREDIT entries. Invariant: sum of all DEBITs = sum of all CREDITs (ALWAYS). If the invariant is ever violated → CRITICAL ALERT. Ledger is append-only — corrections are NEW entries (reversals), not updates.</p>
           </section>
           <section>
             <h3>Smart Routing: Choosing the Right PSP Per Transaction</h3>
-            <p>Score each PSP based on success rate, cost, availability, and latency. Route to the highest-scoring PSP. Fallback cascade: PSP A fails {'\u2192'} retry on PSP B {'\u2192'} retry on PSP C {'\u2192'} give up {'\u2192'} alert. This optimization can improve overall authorization rates by 2-5%, which at scale means millions in additional revenue.</p>
+            <p>Score each PSP based on success rate, cost, availability, and latency. Route to the highest-scoring PSP. Fallback cascade: PSP A fails → retry on PSP B → retry on PSP C → give up → alert. This optimization can improve overall authorization rates by 2-5%, which at scale means millions in additional revenue.</p>
           </section>
         </div>
       ),

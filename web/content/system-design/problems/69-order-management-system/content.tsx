@@ -169,7 +169,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Place order</strong>: Create order from cart with shipping address, payment method, and delivery preferences</li>
@@ -188,11 +188,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Strong Consistency</strong>: Order state transitions must be ACID â€” no lost orders, no double charges</li>
-          <li><strong>Availability</strong>: 99.99% â€” order placement is revenue-critical</li>
+          <li><strong>Strong Consistency</strong>: Order state transitions must be ACID — no lost orders, no double charges</li>
+          <li><strong>Availability</strong>: 99.99% — order placement is revenue-critical</li>
           <li><strong>Low Latency</strong>: Order placement in &lt; 2 seconds (including payment)</li>
           <li><strong>Scalability</strong>: 10M+ orders/day; 50M+ order status checks/day</li>
           <li><strong>Idempotent</strong>: Duplicate order submission must not create two orders</li>
@@ -204,43 +204,43 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
       title: "Order State Machine",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <>
-          <p>Order lifecycle states: placed â†’ payment_confirmed â†’ processing â†’ shipped â†’ out_for_delivery â†’ delivered. Transitions also include returned, cancelled, and payment_failed.</p>
+          <p>Order lifecycle states: placed → payment_confirmed → processing → shipped → out_for_delivery → delivered. Transitions also include returned, cancelled, and payment_failed.</p>
           <CodeBlock code={`State machine transitions (simplified):
 
-  placed â”€â”€â”€â”€â†’ payment_confirmed â”€â”€â†’ processing â”€â”€â†’ shipped â”€â”€â†’ out_for_delivery â”€â”€â†’ delivered
-     â”‚                â”‚                                                                    â”‚
-     â”œâ”€â”€â†’ cancelled   â”œâ”€â”€â†’ payment_failed â”€â”€â†’ cancelled                                   â”‚
-     â”‚                â”‚                                                                    â”‚
-     â”‚                â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
-     â”‚                                                                                    â”‚
-     â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜  returned
+  placed ────→ payment_confirmed ──→ processing ──→ shipped ──→ out_for_delivery ──→ delivered
+     │                │                                                                    │
+     ├──→ cancelled   ├──→ payment_failed ──→ cancelled                                   │
+     │                │                                                                    │
+     │                └────────────────────────────────────────────────────────────────────┤
+     │                                                                                    │
+     └────────────────────────────────────────────────────────────────────────────────────┘  returned
 
   Partial states:
-    If any shipment SHIPPED â†’ order = PARTIALLY_SHIPPED
-    All shipments DELIVERED â†’ order = DELIVERED
-    Partial cancellation â†’ cancelled items removed, remaining items continue`} />
+    If any shipment SHIPPED → order = PARTIALLY_SHIPPED
+    All shipments DELIVERED → order = DELIVERED
+    Partial cancellation → cancelled items removed, remaining items continue`} />
         </>
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Order Placement â€” Saga Pattern",
-      icon: "â‡Œ",
+      title: "Order Placement — Saga Pattern",
+      icon: "⇌",
       content: (
         <>
           <p>Order placement uses SAGA (not 2PC). Step 1 creates order, Step 2 reserves inventory, Step 3 charges payment, Step 4 confirms. On failure, compensating transactions rollback in reverse order.</p>
@@ -283,30 +283,30 @@ Why SAGA (not distributed transaction / 2PC)?
     {
       type: "component-deep-dive",
       title: "Split Shipments",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
-        <CodeBlock code={`Split Shipments â€” Example:
+        <CodeBlock code={`Split Shipments — Example:
 
 An order with 3 items sourced from different warehouses is automatically split:
-- Item A â€” only available at WH-NYC
-- Item B â€” only available at WH-LAX
-- Item C â€” available at both warehouses, allocated to WH-NYC (proximity)
+- Item A — only available at WH-NYC
+- Item B — only available at WH-LAX
+- Item C — available at both warehouses, allocated to WH-NYC (proximity)
 
 Result: 2 independent shipments:
-- Shipment 1 (WH-NYC): Item A + Item C â†’ FedEx tracking #12345
-- Shipment 2 (WH-LAX): Item B â†’ UPS tracking #67890
+- Shipment 1 (WH-NYC): Item A + Item C → FedEx tracking #12345
+- Shipment 2 (WH-LAX): Item B → UPS tracking #67890
 
 Each shipment has its own tracking, carrier, state machine, and EDD.
 Parent order state is derived:
-- If any shipment SHIPPED â†’ order = PARTIALLY_SHIPPED
-- All shipments DELIVERED â†’ order = DELIVERED
+- If any shipment SHIPPED → order = PARTIALLY_SHIPPED
+- All shipments DELIVERED → order = DELIVERED
 - Partial cancellation cancels one shipment independently.`} />
       ),
     },
     {
       type: "component-deep-dive",
       title: "Idempotent Order Placement",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Problem: User clicks "Place Order" and network times out. User clicks again.
   Without idempotency: two identical orders created, charged twice.
@@ -346,12 +346,12 @@ Solution:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL â€” Source of Truth</h4>
+          <h4>PostgreSQL — Source of Truth</h4>
           <CodeBlock code={pgOrders} />
-          <h4>Redis â€” Caching + Idempotency</h4>
+          <h4>Redis — Caching + Idempotency</h4>
           <CodeBlock code={redisOrders} />
           <h4>Kafka Topics</h4>
           <CodeBlock code={kafkaOrders} />
@@ -361,13 +361,13 @@ Solution:
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Saga vs 2PC for Distributed Order Placement</h4>

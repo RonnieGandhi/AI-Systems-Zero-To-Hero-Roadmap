@@ -83,7 +83,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Point-to-point ETA</strong>: Estimate travel time with current traffic</li>
@@ -99,7 +99,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Accuracy</strong>: ETA within Â±10% of actual travel time</li>
@@ -115,7 +115,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -123,7 +123,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -131,21 +131,21 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>ETA Calculation Pipeline â€” Three-Layer Architecture</h3>
+            <h3>ETA Calculation Pipeline — Three-Layer Architecture</h3>
             <CodeBlock language="text" code={`Layer 1: Route Engine ETA (physics-based)
   Find route via Contraction Hierarchies (< 1 ms)
   For each segment: time = distance / speed (min of speed_limit, traffic_speed)
   
 Layer 2: Traffic-Adjusted ETA
-  traffic_speed = Redis GET traffic:{segment_id} â†’ current avg speed
+  traffic_speed = Redis GET traffic:{segment_id} → current avg speed
   If no traffic data: use historical avg speed
   Add turn penalties (15-60s per major turn) and signal delays
 
-Layer 3: ML Correction Model â­ (secret sauce)
+Layer 3: ML Correction Model ⭐ (secret sauce)
   Gradient Boosted Trees (XGBoost/LightGBM)
   Features: route, traffic, temporal, weather, historical, spatial
   Output: correction_factor
@@ -153,23 +153,23 @@ Layer 3: ML Correction Model â­ (secret sauce)
           </section>
           <section>
             <h3>Traffic Aggregation Pipeline</h3>
-            <CodeBlock language="text" code={`1. GPS Ingestion (10M points/sec) â†’ Kafka
-2. Map Matching (Flink): GPS point â†’ road segment
+            <CodeBlock language="text" code={`1. GPS Ingestion (10M points/sec) → Kafka
+2. Map Matching (Flink): GPS point → road segment
 3. Segment Speed Aggregation (Flink, 60-sec window):
    avg_speed = median(speeds), confidence = min(1.0, sample_count / 10)
 4. Store in Redis: HSET traffic:{segment_id} speed {s} confidence {c}
    TTL: 120 seconds
-5. Fallback hierarchy: real-time â†’ recent â†’ historical â†’ speed_limit Ã— 0.7`} />
+5. Fallback hierarchy: real-time → recent → historical → speed_limit Ã— 0.7`} />
           </section>
           <section>
-            <h3>Batch ETA â€” Matching System Integration</h3>
+            <h3>Batch ETA — Matching System Integration</h3>
             <CodeBlock language="text" code={`Many-to-One Routing:
-  Reverse Dijkstra from destination â†’ find all 20 origins
+  Reverse Dijkstra from destination → find all 20 origins
   ~5 ms for 20 origins (vs 20 ms for separate queries)
 
 ETA Matrix (pre-computed):
-  H3 cells (resolution 9 â‰ˆ 175m), pre-compute cell-to-cell ETAs within 30 km
-  ~500M pairs Ã— 4 bytes = 2 GB per city â†’ O(1) lookup
+  H3 cells (resolution 9 ≈ 175m), pre-compute cell-to-cell ETAs within 30 km
+  ~500M pairs Ã— 4 bytes = 2 GB per city → O(1) lookup
   Accuracy Â±2-3 min, good enough for initial matching
 
 Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />
@@ -193,17 +193,17 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Live Traffic + ETA Cache</h3>
-            <CodeBlock language="text" code={`traffic:{segment_id} â†’ Hash { speed, confidence, updated_at } (TTL: 120s)
-eta_matrix:{origin_h3}:{dest_h3} â†’ INT (eta_seconds) (TTL: 300s)
-eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} â†’ INT (TTL: 300s)
-hist_speed:{segment_id}:{dow}:{hour} â†’ FLOAT (no TTL, updated weekly)`} />
+            <h3>Redis — Live Traffic + ETA Cache</h3>
+            <CodeBlock language="text" code={`traffic:{segment_id} → Hash { speed, confidence, updated_at } (TTL: 120s)
+eta_matrix:{origin_h3}:{dest_h3} → INT (eta_seconds) (TTL: 300s)
+eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} → INT (TTL: 300s)
+hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           </section>
-          <section><h3>ClickHouse â€” Historical Trip Data</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section><h3>ClickHouse — Historical Trip Data</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
           <section>
             <h3>ML Model Store</h3>
             <CodeBlock language="text" code={`Model: gradient_boosted_trees_v23.pkl
@@ -217,7 +217,7 @@ hist_speed:{segment_id}:{dow}:{hour} â†’ FLOAT (no TTL, updated weekly)`} /
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -235,16 +235,16 @@ hist_speed:{segment_id}:{dow}:{hour} â†’ FLOAT (no TTL, updated weekly)`} /
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Live ETA Updates â€” Smoothing</h3>
+            <h3>Live ETA Updates — Smoothing</h3>
             <CodeBlock language="text" code={`displayed_eta = 0.7 Ã— previous + 0.3 Ã— raw
 Only show change when delta > 2 min or > 10%
 
-Why: GPS jitter â†’ ETA fluctuates Â±1 min
-Without smoothing: "17 min" â†’ "18 min" â†’ "17 min" â†’ confusing`} />
+Why: GPS jitter → ETA fluctuates Â±1 min
+Without smoothing: "17 min" → "18 min" → "17 min" → confusing`} />
           </section>
           <section>
             <h3>Time-Dependent Routing</h3>
@@ -253,7 +253,7 @@ Without smoothing: "17 min" â†’ "18 min" â†’ "17 min" â†’ confusi
 For each segment: estimated_arrival = departure + sum(previous_times)
   traffic_speed = predicted_speed(segment_id, estimated_arrival)
 
-predicted_speed: within 60 min â†’ real-time + trend; 1-3h â†’ blend 30/70; 3h+ â†’ historical only`} />
+predicted_speed: within 60 min → real-time + trend; 1-3h → blend 30/70; 3h+ → historical only`} />
           </section>
           <section>
             <h3>ETA Percentiles</h3>
@@ -271,7 +271,7 @@ Quantile regression: p10, p50, p90 models
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -287,8 +287,8 @@ Quantile regression: p10, p50, p90 models
           </section>
           <section>
             <h3>XGBoost vs Deep Learning for ETA</h3>
-            <CodeBlock language="text" code={`XGBoost â­:
-  - Tabular features â†’ GBT excels (often beats DL on structured data)
+            <CodeBlock language="text" code={`XGBoost ⭐:
+  - Tabular features → GBT excels (often beats DL on structured data)
   - Inference < 1 ms (vs DL: 5-50 ms)
   - Interpretable feature importance
   - Trains in minutes on 50M samples

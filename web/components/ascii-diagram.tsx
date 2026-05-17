@@ -27,7 +27,9 @@ const defineThemes = (monaco: any) => {
   });
 };
 
-loader.init().then(defineThemes);
+if (typeof window !== "undefined") {
+  loader.init().then(defineThemes);
+}
 
 type Props = {
   diagram: string;

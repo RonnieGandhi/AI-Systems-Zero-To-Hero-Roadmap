@@ -24,7 +24,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Ingest videos</strong>: Accept uploaded video files in any format (MP4, AVI, MOV, MKV, WebM)</li>
@@ -36,7 +36,7 @@ export const content: ProblemContent = {
           <li><strong>Thumbnail generation</strong>: Extract keyframes, generate sprite sheets for seek preview</li>
           <li><strong>DRM encryption</strong>: Encrypt segments with Widevine/FairPlay/PlayReady</li>
           <li><strong>Watermarking</strong>: Forensic or visible watermarking for content protection</li>
-          <li><strong>Progress tracking</strong>: Real-time progress reporting for upload â†’ transcode â†’ ready</li>
+          <li><strong>Progress tracking</strong>: Real-time progress reporting for upload → transcode → ready</li>
           <li><strong>Priority queues</strong>: Premium content (paid creators) gets transcoded faster</li>
         </ul>
       ),
@@ -44,13 +44,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Throughput</strong>: Process 10,000+ videos/hour</li>
           <li><strong>Latency</strong>: Standard video ready within 30 minutes; short videos (&lt; 5 min) within 5 minutes</li>
           <li><strong>Durability</strong>: Original uploaded file NEVER lost; transcoded outputs can be regenerated</li>
-          <li><strong>Fault Tolerance</strong>: Any step failure â†’ retry that step, not the entire pipeline</li>
+          <li><strong>Fault Tolerance</strong>: Any step failure → retry that step, not the entire pipeline</li>
           <li><strong>Cost Efficient</strong>: GPU for H.265/AV1; CPU for H.264; spot instances for non-urgent work</li>
           <li><strong>Scalability</strong>: Auto-scale based on queue depth; handle viral upload spikes</li>
           <li><strong>Quality</strong>: Output quality comparable to or better than input</li>
@@ -61,7 +61,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -72,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <>
           <p><em>The transcoding pipeline accepts uploaded videos, probes them for format info, splits into segments, transcodes in parallel across multiple resolutions/codecs, packages into HLS/DASH, and runs post-processing (thumbnails, subtitles, moderation, DRM).</em></p>
@@ -83,14 +83,14 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Segment-Based Parallel Transcoding â€” The Core Optimization</h3>
+            <h3>Segment-Based Parallel Transcoding — The Core Optimization</h3>
             <p><strong>Why split into segments?</strong> Without splitting: 1 video Ã— 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments Ã— 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
             <p><strong>GOP-aligned splitting</strong>: Must split at GOP boundaries (I-frame positions). FFmpeg: <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during split (fast, lossless).</p>
-            <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output â€” no reassembly needed! Just generate the .m3u8 playlist.</p>
+            <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output — no reassembly needed! Just generate the .m3u8 playlist.</p>
           </section>
 
           <section>
@@ -102,8 +102,8 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Pipeline Orchestrator â€” Temporal/Step Functions</h3>
-            <p>Kafka consumers alone can't express complex DAG dependencies. <strong>Temporal â­</strong> provides DAG definition, per-step retries with exponential backoff, workflow state persistence, visibility dashboard, timeouts, and versioning. Each step has a retry policy with configurable initial interval, maximum interval, maximum attempts, and non-retryable errors.</p>
+            <h3>Pipeline Orchestrator — Temporal/Step Functions</h3>
+            <p>Kafka consumers alone can't express complex DAG dependencies. <strong>Temporal ⭐</strong> provides DAG definition, per-step retries with exponential backoff, workflow state persistence, visibility dashboard, timeouts, and versioning. Each step has a retry policy with configurable initial interval, maximum interval, maximum attempts, and non-retryable errors.</p>
             <CodeBlock language="text" code={`@workflow
 def transcode_pipeline(video_id, s3_key):
     probe_result = await probe_video(s3_key)
@@ -184,11 +184,11 @@ Response: 200 OK
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL â€” Video and Job Metadata</h3>
+            <h3>MySQL — Video and Job Metadata</h3>
             <CodeBlock language="sql" code={`CREATE TABLE videos (
     video_id        VARCHAR(36) PRIMARY KEY,
     creator_id      VARCHAR(36) NOT NULL,
@@ -237,7 +237,7 @@ CREATE TABLE transcoding_tasks (
 );`} />
           </section>
           <section>
-            <h3>S3 â€” Storage Structure</h3>
+            <h3>S3 — Storage Structure</h3>
             <CodeBlock language="text" code={`Bucket: video-originals (NEVER deleted, cross-region replicated)
   /{video_id}/original.mp4
 
@@ -255,11 +255,11 @@ Bucket: video-transcoded (long-term, lifecycle policies)
   /{video_id}/audio/aac_128k.m4a`} />
           </section>
           <section>
-            <h3>Redis â€” Pipeline State + Queue Management</h3>
-            <CodeBlock language="text" code={`pipeline:{video_id}   â†’ Hash { status, current_step, transcode_completed, transcode_total, started_at, estimated_completion }
-task_queue:transcode:cpu  â†’ Sorted Set { task_id: priority_score }
-task_queue:transcode:gpu  â†’ Sorted Set { task_id: priority_score }
-worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
+            <h3>Redis — Pipeline State + Queue Management</h3>
+            <CodeBlock language="text" code={`pipeline:{video_id}   → Hash { status, current_step, transcode_completed, transcode_total, started_at, estimated_completion }
+task_queue:transcode:cpu  → Sorted Set { task_id: priority_score }
+task_queue:transcode:gpu  → Sorted Set { task_id: priority_score }
+worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
           </section>
         </div>
       ),
@@ -267,18 +267,18 @@ worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={[
               { concern: "Original file lost", solution: "S3 cross-region replication; 11 nines durability; versioning enabled" },
-              { concern: "Transcode worker crash", solution: "Temporal detects heartbeat timeout â†’ re-schedule on another worker" },
-              { concern: "Segment transcode failure", solution: "Retry 3 times with backoff; after 3 failures â†’ DLQ, alert ops" },
+              { concern: "Transcode worker crash", solution: "Temporal detects heartbeat timeout → re-schedule on another worker" },
+              { concern: "Segment transcode failure", solution: "Retry 3 times with backoff; after 3 failures → DLQ, alert ops" },
               { concern: "S3 upload failure", solution: "Retry with exponential backoff; S3 multipart for large segments" },
               { concern: "Worker pool exhaustion", solution: "Auto-scaling based on queue depth; alert if depth > 1000 for > 10 min" },
-              { concern: "Corrupt input video", solution: "Probe step detects invalid file â†’ fail fast, notify creator" },
+              { concern: "Corrupt input video", solution: "Probe step detects invalid file → fail fast, notify creator" },
               { concern: "Spot instance preemption", solution: "Task checkpointing; preempted task re-queued automatically" },
             ]}
           />
@@ -296,7 +296,7 @@ worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -306,10 +306,10 @@ worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
               rows={[
                 { strategy: "CBR (Constant Bitrate)", description: "Every second uses same bitrate. Predictable but wastes bits on simple scenes.", best: "Live streaming (consistent bandwidth)" },
                 { strategy: "VBR (Variable Bitrate)", description: "Bitrate varies by scene complexity. Better perceptual quality.", best: "VOD (pre-recorded)" },
-                { strategy: "CRF â­ (Constant Rate Factor)", description: "Target constant QUALITY, let bitrate vary. Best quality for given size.", best: "VOD transcoding (YouTube, Netflix). Use CRF + maxrate for best of both worlds." },
+                { strategy: "CRF ⭐ (Constant Rate Factor)", description: "Target constant QUALITY, let bitrate vary. Best quality for given size.", best: "VOD transcoding (YouTube, Netflix). Use CRF + maxrate for best of both worlds." },
               ]}
             />
-            <p>Netflix's per-title encoding: Encode test segment at multiple CRFs â†’ measure VMAF â†’ pick optimal CRF per video. Animated content (CRF 28) vs action movie (CRF 20). Result: 20-40% bitrate savings over fixed-CRF.</p>
+            <p>Netflix's per-title encoding: Encode test segment at multiple CRFs → measure VMAF → pick optimal CRF per video. Animated content (CRF 28) vs action movie (CRF 20). Result: 20-40% bitrate savings over fixed-CRF.</p>
           </section>
 
           <section>
@@ -320,7 +320,7 @@ worker:{worker_id}  â†’ Hash { status, current_task, last_heartbeat }`} />
 
           <section>
             <h3>Cost Optimization: When to Encode Which Codec</h3>
-            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video. <strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU). <strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330Ã—. Implementation: upload â†’ immediate H.264; hourly cron checks view counts â†’ queue H.265; daily cron queues AV1 for very popular videos.</p>
+            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video. <strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU). <strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330Ã—. Implementation: upload → immediate H.264; hourly cron checks view counts → queue H.265; daily cron queues AV1 for very popular videos.</p>
           </section>
         </div>
       ),

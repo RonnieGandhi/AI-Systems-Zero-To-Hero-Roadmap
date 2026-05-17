@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, orderStateMachine, realtimeTrackingDataFlow } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Orders / day", value: "30M" },
@@ -94,18 +94,18 @@ Topic: dispatch-requests    (matching assignments)`;
 const ftTableRows = [
   { concern: "Order placed but payment fails", solution: "Saga: compensate by cancelling order, releasing restaurant capacity" },
   { concern: "Restaurant tablet offline", solution: "SMS/phone call fallback; auto-cancel after 5 min if not confirmed" },
-  { concern: "Dasher goes offline mid-delivery", solution: "Detect via heartbeat timeout ? reassign to new dasher" },
+  { concern: "Dasher goes offline mid-delivery", solution: "Detect via heartbeat timeout → reassign to new dasher" },
   { concern: "Duplicate order submission", solution: "Idempotency key on order placement API" },
   { concern: "Payment double charge", solution: "Payment authorization with idempotent capture" },
   { concern: "Peak load (dinner rush)", solution: "Auto-scale order service; queue orders in Kafka; circuit breaker on payment" },
 ];
 
-const sagaPattern = `1. Create Order (Order Service)          ? Compensate: Delete Order
-2. Authorize Payment (Payment Service)   ? Compensate: Release Authorization
-3. Notify Restaurant (Restaurant Svc)    ? Compensate: Cancel Order at Restaurant
-4. Dispatch Dasher (Dispatch Service)    ? Compensate: Cancel Dispatch
+const sagaPattern = `1. Create Order (Order Service)          → Compensate: Delete Order
+2. Authorize Payment (Payment Service)   → Compensate: Release Authorization
+3. Notify Restaurant (Restaurant Svc)    → Compensate: Cancel Order at Restaurant
+4. Dispatch Dasher (Dispatch Service)    → Compensate: Cancel Dispatch
 
-If step 3 fails ? execute compensations for steps 2, 1 (reverse order)`;
+If step 3 fails → execute compensations for steps 2, 1 (reverse order)`;
 
 const dynDeliveryFee = `delivery_fee = base_fee + distance_fee + surge_fee
   base_fee = $2.99
@@ -120,39 +120,39 @@ Naive: nearest dasher to each restaurant. Problem: globally suboptimal.
 
 Optimal: Hungarian Algorithm (bipartite matching, O(n³)):
   Build cost matrix: C[i][j] = cost of assigning dasher j to order i
-  Cost = a * distance_to_restaurant + ß * estimated_delivery_time + ? * dasher_utilization
+  Cost = α * distance_to_restaurant + β * estimated_delivery_time + γ * dasher_utilization
   Solve for minimum total cost assignment.
   
-  At 100 orders × 80 dashers: 100³ = 1M operations ? < 10 ms. Fast enough.
+  At 100 orders × 80 dashers: 100³ = 1M operations → < 10 ms. Fast enough.
   Run every 30 seconds to batch assignments (not per-order — batching is better globally).
 
 Practical: at scale (10K orders × 5K dashers in a city), Hungarian is too slow.
   Use: greedy approximation with local search refinement.
   Or: LP relaxation (linear programming) solved with simplex method.
   
-Real-time constraints:
-  Food goes cold: max 5 min from "ready" to pickup ? hard deadline
-  Dasher at capacity: max 2 concurrent deliveries ? constraint
-  Dasher preferences: some dashers prefer short trips ? soft constraint`;
+  Real-time constraints:
+  Food goes cold: max 5 min from "ready" to pickup → hard deadline
+  Dasher at capacity: max 2 concurrent deliveries → constraint
+  Dasher preferences: some dashers prefer short trips → soft constraint`;
 
 const etaModel = `total_eta = prep_time + dasher_to_restaurant_time + restaurant_to_customer_time + buffer`;
 
 const dispatchRaceCondition1 = `Scenario: Two dispatch workers process different orders simultaneously.
   Both score Dasher X as the best candidate for their respective orders.
-  Both attempt to assign Dasher X ? one order gets the dasher, other waits.
+  Both attempt to assign Dasher X → one order gets the dasher, other waits.
 
-Solution 1: Distributed Lock (Redis SETNX) ?
+Solution 1: Distributed Lock (Redis SETNX) ⭐
   Before sending dispatch request:
     SET dasher:lock:{dasher_id} {order_id} NX EX 30
     NX = only if not exists (atomic)
     EX = expires in 30 seconds (prevents deadlock on crash)
   
-  If SET succeeds ? we "own" this dasher ? send dispatch request
-  If SET fails ? dasher already assigned ? try next candidate
-  On dasher accept/decline ? release lock
+  If SET succeeds → we "own" this dasher → send dispatch request
+  If SET fails → dasher already assigned → try next candidate
+  On dasher accept/decline → release lock
   
-  ? Simple, fast (< 1ms Redis call)
-  ? False exclusion: dasher locked for 30s even if first order is declined
+  ✓ Simple, fast (< 1ms Redis call)
+  ✗ False exclusion: dasher locked for 30s even if first order is declined
   Mitigation: 15-second accept window + immediate lock release on decline`;
 
 const dispatchRaceCondition2 = `Solution 2: Optimistic Concurrency in DB
@@ -161,21 +161,21 @@ const dispatchRaceCondition2 = `Solution 2: Optimistic Concurrency in DB
       version = version + 1
   WHERE dasher_id = ? AND current_order_count < 2 AND version = ?
   
-  If rows_affected = 1 ? success (dasher assigned)
-  If rows_affected = 0 ? concurrent assignment happened ? retry with next dasher
+  If rows_affected = 1 → success (dasher assigned)
+  If rows_affected = 0 → concurrent assignment happened → retry with next dasher
   
-  ? No external lock service
-  ? Higher latency than Redis (DB round-trip)
+  ✓ No external lock service
+  ✗ Higher latency than Redis (DB round-trip)
 
-Solution 3: Centralized Dispatch Queue per Zone ??
+Solution 3: Centralized Dispatch Queue per Zone ⭐⭐
   Partition city into zones (e.g., H3 resolution-7 hexagons)
   Each zone has ONE dispatch worker (single-writer)
   Worker consumes orders from Kafka partition for that zone
-  Single-threaded per zone ? NO race conditions by design
+  Single-threaded per zone → NO race conditions by design
   
-  ? Zero lock contention
-  ? Can do batch optimization (collect orders for 5 seconds, then assign)
-  ? Zone boundary: order near boundary might miss dashers in adjacent zone
+  ✓ Zero lock contention
+  ✓ Can do batch optimization (collect orders for 5 seconds, then assign)
+  ✗ Zone boundary: order near boundary might miss dashers in adjacent zone
   Mitigation: zones overlap by 1 km; dispatch worker checks neighboring zones
 
 Recommended: Solution 3 for production (DoorDash's actual approach),
@@ -186,36 +186,36 @@ const stateMachineFailures = `Scenario 1: Restaurant tablet goes offline after C
   Action:
     T+2min: Send SMS to restaurant phone number
     T+5min: Auto-call restaurant landline (IVR: "Press 1 to confirm order")
-    T+8min: If still no response ? auto-cancel order
-    ? Compensate: refund customer, release dasher assignment
-    ? Notify customer: "Restaurant unreachable, order cancelled. Here are similar restaurants."
+    T+8min: If still no response → auto-cancel order
+    → Compensate: refund customer, release dasher assignment
+    → Notify customer: "Restaurant unreachable, order cancelled. Here are similar restaurants."
   
   Edge case: Restaurant was preparing food but tablet died
-    ? When tablet reconnects, check if order was auto-cancelled
-    ? If food was prepared ? restaurant eats the cost (SLA violation)
-    ? Platform may compensate restaurant for confirmed-then-cancelled orders
+    → When tablet reconnects, check if order was auto-cancelled
+    → If food was prepared → restaurant eats the cost (SLA violation)
+    → Platform may compensate restaurant for confirmed-then-cancelled orders
 
 Scenario 2: Dasher app crashes during PICKED_UP
   Detection: No GPS heartbeat for 3 minutes
   Action:
     T+3min: Send push notification + SMS to dasher
     T+5min: Call dasher's phone
-    T+8min: If unreachable ? reassign to new dasher
-    ? Challenge: new dasher doesn't have the food!
-    ? If dasher had the food and went offline ? customer gets refund
-    ? If dasher reconnects ? resume delivery (update ETA)
+    T+8min: If unreachable → reassign to new dasher
+    → Challenge: new dasher doesn't have the food!
+    → If dasher had the food and went offline → customer gets refund
+    → If dasher reconnects → resume delivery (update ETA)
   
   Prevention: "Proof of pickup" — dasher confirms pickup code from restaurant
-    ? System knows food was picked up ? different handling than pre-pickup crash
+    → System knows food was picked up → different handling than pre-pickup crash
 
 Scenario 3: Payment capture fails after delivery
   Flow: Payment authorized at order placement, captured on delivery confirmation
   If capture fails (expired card, bank decline):
-    ? Retry capture 3 times with exponential backoff
-    ? If all retries fail ? queue for manual payment recovery
-    ? Restaurant and dasher STILL get paid (platform absorbs the loss)
-    ? Never re-charge customer for same order (idempotency_key on capture)
-    ? Flag customer account for future orders (require upfront payment)
+    → Retry capture 3 times with exponential backoff
+    → If all retries fail → queue for manual payment recovery
+    → Restaurant and dasher STILL get paid (platform absorbs the loss)
+    → Never re-charge customer for same order (idempotency_key on capture)
+    → Flag customer account for future orders (require upfront payment)
 
 Scenario 4: Customer cancels after food is being prepared (PREPARING state)
   Cancellation policy based on state:
@@ -228,68 +228,6 @@ Scenario 4: Customer cancels after food is being prepared (PREPARING state)
     Platform absorbs cost for CONFIRMED cancellations (acquisition cost)
     Customer pays for PREPARING+ cancellations (food already in progress)
     Restaurant always receives payment for food they've started preparing`;
-
-const trackingDataFlow = `Dasher App ? Customer App: live location on map
-
-  Dasher App                                              Customer App
-      ¦                                                        ¦
-      ¦ GPS every 4 seconds (adaptive — see below)             ¦
-      ¦                                                        ¦
-      +--? API Gateway                                         ¦
-      ¦       ¦                                                ¦
-      ¦    +--?------------+                                   ¦
-      ¦    ¦ Kafka topic:  ¦ partitioned by dasher_id          ¦
-      ¦    ¦ dasher-        ¦ (ensures ordering per dasher)     ¦
-      ¦    ¦ locations     ¦                                    ¦
-      ¦    +---------------+                                   ¦
-      ¦       ¦                                                ¦
-      ¦    +--?------------+                                   ¦
-      ¦    ¦ Flink consumer¦                                   ¦
-      ¦    ¦ (or Go worker)¦                                   ¦
-      ¦    ¦               ¦                                   ¦
-      ¦    ¦ 1. Update Redis GEOADD (for dispatch matching)   ¦
-      ¦    ¦ 2. Map-snap GPS to nearest road segment          ¦
-      ¦    ¦ 3. Kalman filter: smooth GPS jitter              ¦
-      ¦    ¦ 4. Write to Cassandra (trip location trail)       ¦
-      ¦    ¦ 5. Publish to Redis Pub/Sub channel:              ¦
-      ¦    ¦    "tracking:{order_id}"                          ¦
-      ¦    +---------------+                                   ¦
-      ¦       ¦                                                ¦
-      ¦    +--?------------+                                   ¦
-      ¦    ¦ Tracking      ¦ ? Customer's WebSocket connects   ¦
-      ¦    ¦ Service       ¦    here when viewing order status  ¦
-      ¦    ¦               ¦                                   ¦
-      ¦    ¦ Subscribes to ¦                                   ¦
-      ¦    ¦ Redis Pub/Sub ¦---- WebSocket push --------------?¦
-      ¦    ¦ "tracking:    ¦    { lat, lng, heading, eta }     ¦
-      ¦    ¦  {order_id}"  ¦                                   ¦
-      ¦    +---------------+                                   ¦
-
-GPS optimization (adaptive frequency):
-  Dasher stationary (speed=0):        Update every 30 seconds (save battery)
-  Dasher walking to restaurant (<5km/h): Update every 10 seconds
-  Dasher driving (>10 km/h):          Update every 4 seconds
-  Dasher approaching customer (<500m): Update every 2 seconds (precise ETA)
-
-GPS jitter handling (Kalman filter):
-  Raw GPS has ±10-30m error. Without filtering:
-    Map shows dasher "jumping" between buildings, crossing rivers
-  
-  Kalman filter: predict next position from velocity + heading,
-    then correct with actual GPS reading. Weight prediction more
-    when GPS signal is weak (indoors, urban canyon).
-  
-  Map snapping: after Kalman, snap to nearest road segment
-    using a road network graph (OpenStreetMap / Google Roads API).
-    Dasher always appears ON a road, moving smoothly.
-
-ETA update during delivery:
-  Not just "distance ÷ speed" — consider:
-    Remaining route distance (via routing engine, not straight line)
-    Real-time traffic on route segments
-    Typical time to park + walk to door at this address
-    Buffer: 2-3 min for elevator, apartment navigation
-  Recalculated every 30 seconds as dasher moves`;
 
 const searchApi = `GET /api/v1/restaurants?lat=37.77&lng=-122.42&cuisine=italian&sort=rating&radius=5km`;
 
@@ -324,13 +262,13 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Customer</strong>: Browse restaurants, view menus, place orders, track delivery in real-time</li>
-          <li><strong>Restaurant</strong>: Manage menu items, accept/reject orders, update order status (preparing ? ready)</li>
+          <li><strong>Restaurant</strong>: Manage menu items, accept/reject orders, update order status (preparing → ready)</li>
           <li><strong>Delivery Partner (Dasher)</strong>: Go online/offline, accept delivery requests, navigate to pickup/dropoff</li>
-          <li><strong>Order lifecycle</strong>: Browse ? Cart ? Checkout ? Restaurant Accept ? Preparing ? Ready ? Picked Up ? Delivered</li>
+          <li><strong>Order lifecycle</strong>: Browse → Cart → Checkout → Restaurant Accept → Preparing → Ready → Picked Up → Delivered</li>
           <li><strong>Search</strong>: Search restaurants by name, cuisine, location</li>
           <li><strong>Ratings & Reviews</strong>: Rate restaurant and dasher after delivery</li>
           <li><strong>Payment</strong>: Process payment, handle tips, restaurant payouts, dasher earnings</li>
@@ -342,7 +280,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99% — especially during meal rushes (lunch/dinner peaks)</li>
@@ -357,7 +295,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -368,7 +306,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -376,13 +314,13 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
             <h3>Restaurant & Menu Service</h3>
             <ul>
-              <li><strong>Menu hierarchy</strong>: Restaurant ? Menu Categories ? Menu Items ? Modifiers/Add-ons</li>
+              <li><strong>Menu hierarchy</strong>: Restaurant → Menu Categories → Menu Items → Modifiers/Add-ons</li>
               <li><strong>Dynamic menus</strong>: Items can be available/unavailable based on time of day, stock</li>
               <li><strong>Search</strong>: Elasticsearch indexes restaurant name, cuisine type, menu items, tags</li>
               <li><strong>Recommendation</strong>: "Popular near you", "Based on your past orders"</li>
@@ -392,14 +330,15 @@ export const content: ProblemContent = {
           <section>
             <h3>Order Service — The Core State Machine</h3>
             <ul>
-              <li><strong>Idempotent transitions</strong>: Each state change has a unique event_id ? replay-safe</li>
+              <li><strong>Idempotent transitions</strong>: Each state change has a unique event_id → replay-safe</li>
               <li><strong>Saga pattern</strong>: Order placement involves multiple services (inventory, payment, restaurant, dasher). Use saga with compensating actions on failure</li>
             </ul>
+            <AsciiDiagram diagram={orderStateMachine} />
           </section>
 
           <section>
             <h3>Dispatch / Assignment Service — Complex Optimization</h3>
-            <p>Unlike Uber (1 rider ? 1 driver), food delivery has a <strong>batching opportunity</strong>: one dasher can pick up orders from the same restaurant or nearby restaurants.</p>
+            <p>Unlike Uber (1 rider → 1 driver), food delivery has a <strong>batching opportunity</strong>: one dasher can pick up orders from the same restaurant or nearby restaurants.</p>
             <p><strong>Matching Algorithm</strong>:</p>
             <ol>
               <li>When an order is ready (or near-ready), find candidate dashers:
@@ -416,12 +355,12 @@ export const content: ProblemContent = {
                   <li>Customer priority (premium subscribers)</li>
                 </ul>
               </li>
-              <li><strong>Batching optimization</strong>: If two orders are from the same restaurant ? assign to same dasher</li>
+              <li><strong>Batching optimization</strong>: If two orders are from the same restaurant → assign to same dasher</li>
               <li>Assign top-scored dasher, send dispatch request (30-second timeout to accept)</li>
             </ol>
-            <p><strong>Proactive dispatching</strong>: Start finding a dasher BEFORE the food is ready ? dasher arrives at restaurant just as food is ready (reduces total delivery time)</p>
+            <p><strong>Proactive dispatching</strong>: Start finding a dasher BEFORE the food is ready → dasher arrives at restaurant just as food is ready (reduces total delivery time)</p>
             <ul>
-              <li><strong>ETA model</strong>: <code>prep_time_estimate + travel_to_restaurant</code> ? dispatch when <code>prep_time_remaining ˜ travel_to_restaurant</code></li>
+              <li><strong>ETA model</strong>: <code>prep_time_estimate + travel_to_restaurant</code> → dispatch when <code>prep_time_remaining ≈ travel_to_restaurant</code></li>
             </ul>
           </section>
 
@@ -445,20 +384,20 @@ export const content: ProblemContent = {
           <section>
             <h3>Payment Service</h3>
             <ul>
-              <li><strong>Payment flow</strong>: Authorization on order placement ? Capture on delivery confirmation</li>
-              <li><strong>Split payment</strong>: Customer pays ? platform takes commission ? restaurant gets food amount ? dasher gets delivery fee + tip</li>
-              <li><strong>Refunds</strong>: For missing items, late delivery, quality issues ? automated rules + manual review</li>
+              <li><strong>Payment flow</strong>: Authorization on order placement → Capture on delivery confirmation</li>
+              <li><strong>Split payment</strong>: Customer pays → platform takes commission → restaurant gets food amount → dasher gets delivery fee + tip</li>
+              <li><strong>Refunds</strong>: For missing items, late delivery, quality issues → automated rules + manual review</li>
             </ul>
           </section>
 
           <section>
             <h3>Dasher Service (Location + Geospatial Index)</h3>
             <ul>
-              <li><strong>GPS ingestion</strong>: Dasher app sends location every 4 seconds via WebSocket ? Dasher Service updates the geospatial index</li>
-              <li><strong>Geospatial index</strong>: Redis <code>GEOADD dashers:available {'\u007b'}lng{'\u007d'} {'\u007b'}lat{'\u007d'} {'\u007b'}dasher_id{'\u007d'}</code> for finding nearby dashers ? <code>GEORADIUS</code> queries during dispatch</li>
-              <li><strong>Dasher state</strong>: Redis hash <code>dasher:{'id'}</code> ? <code>{'{\"status\": \"available|picking_up|delivering\", \"active_orders\": [order_ids], \"lat\", \"lng\", \"last_updated\"}'}</code></li>
-              <li><strong>Kafka publishing</strong>: Every location update ? Kafka <code>dasher-location</code> topic ? consumed by Real-Time Tracking Service and Analytics</li>
-              <li><strong>Dasher availability management</strong>: When dasher goes online/offline, update availability index. When dispatched, set status to <code>picking_up</code> ? remove from available pool</li>
+              <li><strong>GPS ingestion</strong>: Dasher app sends location every 4 seconds via WebSocket → Dasher Service updates the geospatial index</li>
+              <li><strong>Geospatial index</strong>: Redis <code>GEOADD dashers:available {'\u007b'}lng{'\u007d'} {'\u007b'}lat{'\u007d'} {'\u007b'}dasher_id{'\u007d'}</code> for finding nearby dashers → <code>GEORADIUS</code> queries during dispatch</li>
+              <li><strong>Dasher state</strong>: Redis hash <code>dasher:{'id'}</code> → <code>{'{\"status\": \"available|picking_up|delivering\", \"active_orders\": [order_ids], \"lat\", \"lng\", \"last_updated\"}'}</code></li>
+              <li><strong>Kafka publishing</strong>: Every location update → Kafka <code>dasher-location</code> topic → consumed by Real-Time Tracking Service and Analytics</li>
+              <li><strong>Dasher availability management</strong>: When dasher goes online/offline, update availability index. When dispatched, set status to <code>picking_up</code> → remove from available pool</li>
             </ul>
           </section>
 
@@ -529,7 +468,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -554,7 +493,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -571,7 +510,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -583,7 +522,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
             <h3>Restaurant Capacity Management</h3>
             <ul>
               <li>Restaurants can set max concurrent orders (e.g., 15)</li>
-              <li>When at capacity ? mark as "busy" in search results, increase estimated prep time</li>
+              <li>When at capacity → mark as "busy" in search results, increase estimated prep time</li>
               <li>Prevent overloading the kitchen during peak hours</li>
             </ul>
           </section>
@@ -591,7 +530,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           <section>
             <h3>Batched Delivery</h3>
             <ul>
-              <li>One dasher picks up from Restaurant A + Restaurant B (nearby) ? delivers both</li>
+              <li>One dasher picks up from Restaurant A + Restaurant B (nearby) → delivers both</li>
               <li>Routing optimization: minimize total route distance</li>
               <li>Customer sees a slight delay but cheaper delivery (shared fee)</li>
             </ul>
@@ -616,7 +555,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -632,7 +571,35 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
 
           <section>
             <h3>Real-Time Tracking Data Flow</h3>
-            <CodeBlock language="text" code={trackingDataFlow} />
+            <div className="stack-sm">
+              <AsciiDiagram diagram={realtimeTrackingDataFlow} />
+
+              <h4>GPS Optimization (Adaptive Frequency)</h4>
+              <ul>
+                <li><strong>Dasher stationary (speed = 0)</strong>: Update every 30 seconds (saves battery).</li>
+                <li><strong>Dasher walking to restaurant (&lt; 5 km/h)</strong>: Update every 10 seconds.</li>
+                <li><strong>Dasher driving (&gt; 10 km/h)</strong>: Update every 4 seconds.</li>
+                <li><strong>Dasher approaching customer (&lt; 500m)</strong>: Update every 2 seconds for highly precise final ETA.</li>
+              </ul>
+
+              <h4>GPS Jitter & Noise Handling (Kalman Filtering)</h4>
+              <p>
+                Raw mobile GPS suffers from a ±10–30 meter inaccuracy due to atmospheric distortions and urban canyons (multipath reflection off skyscrapers). Without smoothing, the UI would show a dasher "jumping" between buildings or crossing rivers erratically.
+              </p>
+              <p>
+                We apply a <strong>Kalman Filter</strong> to predict the next logical coordinates using the dasher's previous speed, heading, and current reading, heavily discounting GPS measurements when the sensor reports low confidence.
+              </p>
+
+              <h4>Map Snapping</h4>
+              <p>
+                After Kalman filtering, the coordinate stream is snapped onto the nearest road segment utilizing the local street map graph database (e.g., OpenStreetMap or Google Roads API) ensuring the vehicle is cleanly displayed driving down active streets.
+              </p>
+
+              <h4>Dynamic ETA Updates</h4>
+              <p>
+                Delivery ETAs are not simple linear estimates. We periodically recalculate the remaining trip length by querying real-time traffic segments on the route, adding a 2–3 minute buffer for parking logistics, elevator transits, and building access control.
+              </p>
+            </div>
           </section>
         </div>
       ),

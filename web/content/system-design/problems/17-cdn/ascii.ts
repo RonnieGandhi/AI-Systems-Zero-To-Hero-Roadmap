@@ -33,3 +33,13 @@ export const architectureAscii = `
                          │   Server     │
                          └──────────────┘
 `;
+
+export const hashRingAscii = `Hash Ring (virtual nodes):
+┌───────────────────────────────────────────────────────────┐
+│  0°                                                  360° │
+│  │    S1   S3    S2   S1   S3   S2    S1   S3   S2   │    │
+│  │    ▼    ▼     ▼    ▼    ▼    ▼     ▼    ▼    ▼    │    │
+│  ├────●────●─────●────●────●────●─────●────●────●────┤    │
+│       ▲                                                   │
+│   hash("/images/hero.jpg") lands here → routed to S3      │
+└───────────────────────────────────────────────────────────┘`;

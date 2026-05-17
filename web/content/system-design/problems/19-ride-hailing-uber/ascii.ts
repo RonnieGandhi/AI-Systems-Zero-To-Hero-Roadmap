@@ -84,3 +84,15 @@ export const architectureAscii = `
 │  └──────────────┘   └──────────────┘   └──────────────┘ │
 └─────────────────────────────────────────────────────────┘
 `;
+
+export const tripStateAscii = `
+REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED → PAYMENT_DONE
+     │          │           │              │          │          │
+     └─CANCEL───└───CANCEL──└───CANCEL─────└──CANCEL──│          │
+         ↓          ↓           ↓              ↓      │          │
+     refund_100% refund_100% refund_100%  cancel_fee  │     ┌────▼────┐
+                                          ($5)        │     │ DISPUTE │
+                                                      │     └─────────┘
+                                                  NO_CANCEL
+                                                  (safety only)
+`;

@@ -131,7 +131,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li>Given a long URL, generate a unique, short URL (e.g., <code>https://short.ly/xK9b2</code>)</li>
@@ -147,12 +147,12 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong> (99.99%): Redirects must always work</li>
           <li><strong>Low Latency</strong>: Redirect in &lt; 10 ms p99</li>
-          <li><strong>Read-Heavy</strong>: Read:Write ratio ˜ 100:1</li>
+          <li><strong>Read-Heavy</strong>: Read:Write ratio ≈ 100:1</li>
           <li><strong>Scalability</strong>: Billions of stored URLs, 100K+ reads/sec</li>
           <li><strong>Durability</strong>: Once created, a URL must never be lost before its expiry</li>
           <li><strong>Uniqueness</strong>: No two different long URLs should get the same short code (collision-free)</li>
@@ -163,7 +163,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <>
           <ContentTable
@@ -173,8 +173,8 @@ export const content: ProblemContent = {
           <h4>Short Code Length</h4>
           <p>Base62 encoding (a-z, A-Z, 0-9).</p>
           <ul>
-            <li>6 chars ? 626 ˜ 56.8 billion (sufficient)</li>
-            <li>7 chars ? 627 ˜ 3.5 trillion (future-proof)</li>
+            <li>6 chars ? 626 ≈ 56.8 billion (sufficient)</li>
+            <li>7 chars ? 627 ≈ 3.5 trillion (future-proof)</li>
             <li><strong>Choose 7 characters</strong> for safety margin.</li>
           </ul>
         </>
@@ -183,7 +183,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -191,7 +191,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -211,7 +211,7 @@ export const content: ProblemContent = {
                 <ol>
                   <li>Offline process generates all possible 7-char Base62 keys and stores them in a key-DB (two tables: <code>unused_keys</code> and <code>used_keys</code>)</li>
                   <li>Each app server requests a <strong>batch</strong> (e.g., 1,000 keys) from KGS</li>
-                  <li>KGS atomically moves keys from <code>unused</code> ? <code>used</code> and hands them to the requesting server</li>
+                  <li>KGS atomically moves keys from <code>unused</code> → <code>used</code> and hands them to the requesting server</li>
                   <li>App server serves keys from its in-memory batch (no DB hit per request)</li>
                   <li>When a server dies, its unused in-memory keys are &ldquo;lost&rdquo; — acceptable since we have trillions of keys</li>
                 </ol>
@@ -225,8 +225,8 @@ export const content: ProblemContent = {
             <h3>URL Write Service</h3>
             <ol>
               <li>Receive long URL + optional custom alias</li>
-              <li>If custom alias ? check uniqueness via Bloom filter (fast negative) then DB conditional write</li>
-              <li>If no alias ? pop a key from the local KGS batch</li>
+              <li>If custom alias → check uniqueness via Bloom filter (fast negative) then DB conditional write</li>
+              <li>If no alias → pop a key from the local KGS batch</li>
               <li>Write <code>{'{short_code ? long_url, user_id, expiry}'}</code> to Cassandra</li>
               <li>Populate Redis cache</li>
               <li>Return short URL</li>
@@ -237,14 +237,14 @@ export const content: ProblemContent = {
             <h3>URL Read Service (Redirect Service)</h3>
             <ol>
               <li>Receive GET <code>/{'{'}short_code{'}'}</code></li>
-              <li>Check Redis cache ? if hit, redirect immediately</li>
-              <li>If cache miss ? query Cassandra ? populate cache ? redirect</li>
+              <li>Check Redis cache → if hit, redirect immediately</li>
+              <li>If cache miss → query Cassandra → populate cache ? redirect</li>
               <li>Async: publish click event to Kafka</li>
             </ol>
             <p><strong>301 vs 302</strong>:</p>
             <ul>
-              <li><strong>301</strong> (Permanent Redirect): Browser caches it ? fewer hits to our servers, but we lose per-click analytics</li>
-              <li><strong>302</strong> (Temporary Redirect): Every click hits our servers ? accurate analytics</li>
+              <li><strong>301</strong> (Permanent Redirect): Browser caches it → fewer hits to our servers, but we lose per-click analytics</li>
+              <li><strong>302</strong> (Temporary Redirect): Every click hits our servers → accurate analytics</li>
               <li><strong>Recommendation</strong>: Use <strong>302</strong> if analytics are important; 301 for pure shortening</li>
             </ul>
           </section>
@@ -267,7 +267,7 @@ export const content: ProblemContent = {
                 <ul>
                   <li>Single-key lookups (partition key = short_code) ? O(1) with Cassandra</li>
                   <li>Massive write throughput (LSM-tree based)</li>
-                  <li>Built-in TTL support ? expired URLs auto-deleted by compaction</li>
+                  <li>Built-in TTL support → expired URLs auto-deleted by compaction</li>
                   <li>Multi-datacenter replication out of the box</li>
                   <li>No complex joins or transactions needed</li>
                 </ul>
@@ -334,7 +334,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General Techniques</h3>
@@ -345,7 +345,7 @@ export const content: ProblemContent = {
               { technique: "Health Checks", application: "LB actively health-checks all service instances" },
               { technique: "Circuit Breaker", application: "Hystrix/Resilience4j between services (e.g., Write Service ? KGS)" },
               { technique: "Retry with Backoff", application: "On transient failures (DB timeout, network blip)" },
-              { technique: "Idempotency", application: "Same long URL + user ? returns existing short URL (no duplicates)" },
+              { technique: "Idempotency", application: "Same long URL + user → returns existing short URL (no duplicates)" },
               { technique: "Graceful Degradation", application: "If analytics pipeline is down, redirects still work" },
             ]}
           />
@@ -356,7 +356,7 @@ export const content: ProblemContent = {
             <h4>1. KGS Failure / Key Exhaustion</h4>
             <ul>
               <li>Multiple KGS instances with pre-assigned non-overlapping key ranges</li>
-              <li>Each app server pre-fetches a batch of 1,000 keys ? can survive KGS downtime for thousands of requests</li>
+              <li>Each app server pre-fetches a batch of 1,000 keys → can survive KGS downtime for thousands of requests</li>
               <li>If a server crashes, its unused keys are lost — acceptable (trillions of total keys)</li>
               <li>Monitor key pool size; alert when &lt; 10% remaining</li>
             </ul>
@@ -400,7 +400,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -444,7 +444,7 @@ TTL:    86400 (24 hours)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -503,7 +503,7 @@ TTL:    86400 (24 hours)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>

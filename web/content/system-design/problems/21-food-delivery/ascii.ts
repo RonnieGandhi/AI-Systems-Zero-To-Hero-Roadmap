@@ -109,3 +109,69 @@ export const architectureAscii = `
 │  └──────────────┘  └──────────┘  └───────────┘  └──────────┘      │
 └───────────────────────────────────────────────────────────────────┘
 `;
+export const orderStateMachine = `
+                ┌──────────┐
+                │  PLACED  │ ← Customer clicks "Place Order"
+                └────┬─────┘
+                     │ notify restaurant
+                ┌────▼─────┐
+           ┌────│ CONFIRMED│ ← Restaurant accepts
+           │    └────┬─────┘
+           │         │
+           │    ┌────▼─────┐
+           │    │PREPARING │ ← Restaurant starts cooking
+           │    └────┬─────┘
+           │         │
+           │    ┌────▼─────┐
+           │    │  READY   │ ← Food ready for pickup
+           │    └────┬─────┘
+           │         │ dasher dispatched (may be earlier)
+           │    ┌────▼─────┐
+           │    │PICKED UP │ ← Dasher collected food
+           │    └────┬─────┘
+           │         │
+           │    ┌────▼──────┐
+           │    │ DELIVERED │ ← Dasher arrived at customer
+           │    └───────────┘
+           │
+           │    ┌───────────┐
+           └───►│ CANCELLED │ ← Restaurant rejects or customer cancels
+                └───────────┘
+`;
+
+export const realtimeTrackingDataFlow = `
+  Dasher App                                              Customer App
+      │                                                        │
+      │ GPS every 4 seconds (adaptive)                         │
+      │                                                        │
+      ├───► API Gateway                                        │
+      │       │                                                │
+      │    ┌──▼────────────┐                                   │
+      │    │ Kafka topic:  │ partitioned by dasher_id          │
+      │    │ dasher-       │ (ensures ordering per dasher)     │
+      │    │ locations     │                                   │
+      │    └──┬────────────┘                                   │
+      │       │                                                │
+      │    ┌──▼─────────────────────────────────────────────┐  │
+      │    │ Flink consumer                                 │  │
+      │    │ (or Go worker)                                 │  │
+      │    │                                                │  │
+      │    │ 1. Update Redis GEOADD (for dispatch matching) │  │
+      │    │ 2. Map-snap GPS to nearest road segment        │  │
+      │    │ 3. Kalman filter: smooth GPS jitter            │  │
+      │    │ 4. Write to Cassandra (trip location trail)    │  │
+      │    │ 5. Publish to Redis Pub/Sub channel:           │  │
+      │    │    "tracking:{order_id}"                       │  │
+      │    └──┬─────────────────────────────────────────────┘  │
+      │       │                                                │
+      │    ┌──▼────────────┐                                   │
+      │    │ Tracking      │ ◄── Customer's WebSocket connects │
+      │    │ Service       │     here when viewing order status│
+      │    │               │                                   │
+      │    │ Subscribes to │                                   │
+      │    │ Redis Pub/Sub │──── WebSocket push ──────────────►│
+      │    │ "tracking:    │    { lat, lng, heading, eta }     │
+      │    │  {order_id}"  │                                   │
+      │    └───────────────┘                                   │
+`;
+

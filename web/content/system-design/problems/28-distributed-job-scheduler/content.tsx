@@ -1,42 +1,23 @@
-import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
-
-const capacityRows = [
-  { metric: "Total scheduled jobs", value: "100M" },
-  { metric: "Jobs executing / minute", value: "100K" },
-  { metric: "Jobs executing / sec", value: "~1,700" },
-  { metric: "Avg job duration", value: "30 seconds" },
-  { metric: "Concurrent running jobs", value: "~50K" },
-  { metric: "Job metadata size", value: "1 KB" },
-  { metric: "Storage", value: "100M \u00d7 1 KB = 100 GB" },
-];
-
-const ftRows = [
-  { concern: "Scheduler crash", solution: "Leader election via ZooKeeper. Standby scheduler takes over in < 5 seconds" },
-  { concern: "Worker crash mid-execution", solution: "Job lock expires {'\u2192'} job re-dispatched to another worker" },
-  { concern: "Missed job (scheduler was down)", solution: "On recovery, scan for jobs with execute_at < NOW() AND status = 'scheduled' {'\u2192'} dispatch immediately" },
-  { concern: "Duplicate execution", solution: "Distributed lock + idempotent job handlers + status check before execution" },
-  { concern: "Kafka unavailable", solution: "Buffer jobs in local queue + retry. If prolonged {'\u2192'} direct DB polling as fallback" },
-  { concern: "Clock skew", solution: "Use NTP; timer buckets have 1-minute granularity {'\u2192'} tolerant of small skew" },
-];
+import { architectureAscii, timerBucketAscii, dagDependencyAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
+import { ContentTable, CodeBlock } from "@/content/components";
 
 export const content: ProblemContent = {
   slug: "28-distributed-job-scheduler",
   category: "infrastructure",
   difficulty: "hard",
   stars: 4,
-  title: "Design a Distributed Job Scheduler",
+  title: "Design a Distributed Job Scheduler (Quartz / Airflow)",
   order: 28,
   sections: [
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
-          <li><strong>Submit jobs</strong>: Users/services submit jobs to be executed at a specific time or on a recurring schedule (cron-like)</li>
+          <li><strong>Submit jobs</strong>: Submit jobs to be executed at a specific time or on a recurring schedule (cron-like)</li>
           <li><strong>One-time jobs</strong>: Execute once at a specific time (e.g., "send email at 3pm tomorrow")</li>
           <li><strong>Recurring jobs</strong>: Execute on a schedule (e.g., "every 5 minutes", "daily at midnight", cron expressions)</li>
           <li><strong>Job priorities</strong>: Support priority levels (critical, high, normal, low)</li>
@@ -51,13 +32,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>Reliability</strong>: Jobs must never be lost; scheduled jobs must execute even if nodes fail</li>
           <li><strong>Scalability</strong>: Support millions of scheduled jobs, thousands executing concurrently</li>
           <li><strong>Low Latency</strong>: Jobs execute within 1 second of their scheduled time</li>
-          <li><strong>High Availability</strong>: 99.99% â€” scheduler failure means jobs don't run</li>
+          <li><strong>High Availability</strong>: 99.99% — scheduler failure means jobs don't run</li>
           <li><strong>Fault Tolerant</strong>: Survive node failures, network partitions</li>
           <li><strong>Idempotent Execution</strong>: Same job running twice should produce the same result (or be deduplicated)</li>
           <li><strong>Ordered</strong>: Respect job dependencies and priorities</li>
@@ -67,78 +48,103 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊟",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <div className="stack-md">
+          <ContentTable
+            headers={["Metric", "Value"]}
+            rows={[
+              { metric: "Total scheduled jobs", value: "100M" },
+              { metric: "Jobs executing / minute", value: "100K" },
+              { metric: "Jobs executing / sec", value: "~1,700" },
+              { metric: "Avg job duration", value: "30 seconds" },
+              { metric: "Concurrent running jobs", value: "~50K" },
+              { metric: "Job metadata size", value: "1 KB" },
+              { metric: "Storage", value: "100M × 1 KB = 100 GB" },
+            ]}
+          />
+          <CodeBlock language="text" code={`Scale insight: Memory management is key. 
+100M jobs in Redis = 20GB+. 
+We should only keep the next 24 hours of jobs in Redis RAM, keeping the rest in cold PostgreSQL storage.`} />
+        </div>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "▲",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <AsciiDiagram diagram={architectureAscii} />
+          <p>The system splits jobs between <strong>PostgreSQL</strong> (cold/durable) and <strong>Redis</strong> (hot/fast). A leader-elected <strong>Schedule Manager</strong> scans Redis buckets every second and dispatches due jobs to <strong>Kafka</strong> priority topics.</p>
+        </div>
       ),
     },
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Job Store (CRUD API)</h3>
-            <p>Entry point for all job submissions and status queries. On job submission: validate payload, check idempotency, write to PostgreSQL, compute timer bucket, insert into Redis timer bucket. For recurring jobs: also write to recurring_jobs table. On cancellation: update PG status, remove from Redis timer bucket.</p>
+            <h3>1. Job Store (CRUD API)</h3>
+            <p>Entry point for all job submissions and status queries. On job submission, the service validates payload, checks idempotency using an <code>idempotency_key</code>, writes metadata to PostgreSQL, computes the target timer bucket, and adds the job ID to the Redis ZSET timer bucket if scheduled within the next 24 hours.</p>
           </section>
+
           <section>
-            <h3>Schedule Manager â€” The Core Scheduling Engine</h3>
-            <p><strong>Leader Election</strong>: Only ONE schedule manager is active at a time (via ZooKeeper/etcd). Standby instances watch the leader node â€” if leader dies, a standby is promoted within ~5 seconds.</p>
-            <p><strong>The Timer Problem</strong>: Three approaches to efficiently trigger millions of jobs:</p>
-            <ul>
-              <li><strong>Polling Database</strong> (naive): Every second query DB for due jobs â€” expensive, doesn't scale</li>
-              <li><strong>Delay Queue (Redis Sorted Set)</strong>: Store upcoming jobs in a Redis Sorted Set with score = execute_at. Timer thread polls every second with ZRANGEBYSCORE. O(log N) insert, O(log N + M) range query. Cons: Redis memory limits</li>
-              <li><strong>Time-Bucket Approach</strong> ({'\u2B50'} recommended): Divide time into 1-minute buckets. Each bucket is a sorted set in Redis: <code>timer:bucket:{"{minute_timestamp}"}</code>. Only one bucket active at a time {'\u2192'} predictable load. Easy to shard</li>
-              <li><strong>Hierarchical Timing Wheel</strong> (Kafka): Multi-level: seconds {'\u2192'} minutes {'\u2192'} hours {'\u2192'} days. O(1) insert and expiration</li>
-            </ul>
+            <h3>2. Time-Bucket Strategy (Redis ZSETs) ⭐</h3>
+            <p>To avoid scanning one massive 100M-entry set, we partition jobs into 1-minute buckets. Each bucket is a Redis Sorted Set: <code>timer:bucket:{"{minute_timestamp}"}</code> containing job IDs scored by their exact execution second.</p>
+            <AsciiDiagram diagram={timerBucketAscii} />
           </section>
+
           <section>
-            <h3>Timer Bucket Scanner</h3>
-            <p>The core loop runs every 1 second on the leader: scan current and previous bucket for due jobs. Atomic claim via ZREM (only one scanner succeeds). Belt-and-suspenders: also acquire a distributed dispatch lock (SET NX EX). Update durable state in PostgreSQL. Dispatch to appropriate priority Kafka topic. Scanning previous bucket prevents boundary stragglers (a job scheduled at :59.9 that wasn't due when the bucket was first scanned).</p>
+            <h3>3. Schedule Manager (Scanner Loop) ⭐</h3>
+            <p>Runs on a leader node elected via etcd/ZooKeeper. Every second, it polls the current and previous minute buckets using <code>ZRANGEBYSCORE</code> to handle boundary stragglers. It atomically claims a job using <code>ZREM</code>, sets a belt-and-suspenders dispatch lock, updates the database status, and publishes the job to Kafka.</p>
           </section>
+
           <section>
-            <h3>Job Dispatcher</h3>
-            <p>Receives due jobs and publishes to Kafka with priority-based routing: jobs.critical (dedicated worker pool), jobs.high, jobs.normal, jobs.low. Partition key: job_type or job_id for ordering within a job type.</p>
+            <h3>4. Job Dispatcher (Priority-Based Routing)</h3>
+            <p>Separate Kafka topics are used for each priority level (e.g., <code>jobs.critical</code>, <code>jobs.high</code>, <code>jobs.normal</code>, <code>jobs.low</code>). This isolates workloads, prevents head-of-line blocking, and allows independent scaling of worker pools.</p>
           </section>
+
           <section>
-            <h3>Worker Pool (Executors)</h3>
-            <p>Full lifecycle: Consume from Kafka {'\u2192'} acquire execution lock (SET NX EX) {'\u2192'} idempotency check (SELECT status) {'\u2192'} update status = running {'\u2192'} execute {'\u2192'} on success update status = completed, release lock, trigger callback/recurring/DAG {'\u2192'} on failure retry with exponential backoff + jitter or send to DLQ if retries exhausted.</p>
+            <h3>5. Worker Pool & Executor Lifecycle</h3>
+            <p>Workers are organized in consumer groups per priority topic. The execution loop includes:</p>
+            <ol>
+              <li>Consume job from Kafka topic.</li>
+              <li>Acquire distributed execution lock: <code>SET job:exec:{"{id}"} {"{worker_id}"} NX EX {"{timeout*2}"}</code> to prevent duplicate execution during rebalances.</li>
+              <li>Check DB status (idempotency check): skip if already <code>completed</code>.</li>
+              <li>Update DB status to <code>running</code> and record start time.</li>
+              <li>Execute the actual job payload (HTTP call, script, etc.).</li>
+              <li>On success, mark <code>completed</code>, release lock, trigger callbacks, and trigger dependent jobs.</li>
+              <li>On failure, increment retry count and schedule retry using exponential backoff with jitter. If max retries exhausted, push to Dead Letter Queue (DLQ).</li>
+            </ol>
           </section>
+
           <section>
-            <h3>Recurring Job Scheduler</h3>
-            <p>Triggered after a recurring job completes. Parse cron_expression with timezone awareness (handle DST transitions). Compute next_execute_at. Insert new job into PostgreSQL. If within 24 hours {'\u2192'} add to Redis timer bucket (hot path). If {'>'} 24 hours {'\u2192'} stays in PG only (cold path, migrated later). Guard against overlapping executions: if previous instance is still running, skip this occurrence.</p>
+            <h3>6. Recurring Job Scheduler</h3>
+            <p>Triggered upon a recurring job's completion. The scheduler parses the cron expression, handles timezone shifts/DST transitions, computes the next execution time, and inserts a new job record in the database. Future instances are queued in Redis only when they fall within the 24-hour hot window.</p>
           </section>
+
           <section>
-            <h3>DAG Dependency Resolver</h3>
-            <p>Manages job dependency graphs using a job_deps table (parent_job_id, child_job_id). On submission with depends_on, insert edges and set a Redis dependency counter. On each parent completion, DECR the counter. When counter reaches 0, dispatch the child. Cycle detection via topological sort at submission time.</p>
+            <h3>7. DAG Dependency Resolver ⭐</h3>
+            <p>Handles Job C → [Job A, Job B] dependencies using atomic Redis counters. When Job C is submitted with dependencies, an edge database record is created and a Redis counter is set: <code>SET deps:job_C 2</code>. As parent jobs complete, they decrement the counter; once it hits 0, Job C is dispatched immediately.</p>
+            <AsciiDiagram diagram={dagDependencyAscii} />
           </section>
+
           <section>
-            <h3>Dead Letter Queue (DLQ) Consumer</h3>
-            <p>Handles jobs that exhausted all retries. Critical priority {'\u2192'} page on-call engineer immediately. High {'\u2192'} create incident ticket. Normal/low {'\u2192'} log and increment metric. Admin UI for inspect, retry, or discard.</p>
+            <h3>8. Dead Letter Queue (DLQ)</h3>
+            <p>Failed jobs that exhaust all retries land in <code>jobs.dead-letter</code>. The DLQ consumer logs the full traceback, increments metrics, and triggers alerts (PagerDuty for critical failures). Admin consoles allow manual inspection, payload modification, and re-enqueueing.</p>
           </section>
+
           <section>
-            <h3>Callback Service</h3>
-            <p>Delivers job results asynchronously via POST to callback_url with retry policy (3 attempts, exponential backoff). Callback delivery is best-effort â€” job execution itself is not retried if callback fails.</p>
+            <h3>9. Callback Service</h3>
+            <p>Delivers job results to target services asynchronously. It retries 3x with exponential backoff. If callback fails completely, the job's completed state remains intact; callback delivery is decoupled and best-effort.</p>
           </section>
+
           <section>
-            <h3>Hot/Cold Job Migration</h3>
-            <p>Hot path (Redis): Jobs executing within the next 24 hours. Cold path (PostgreSQL): Jobs {'>'} 24 hours away. Migration job runs every hour moving tomorrow's jobs from PG to Redis. Benefit: 100M total jobs but only ~2M in Redis at any time = 400 MB vs 20 GB.</p>
-          </section>
-          <section>
-            <h3>Exactly-Once Execution</h3>
-            <p>Three layers of protection: (1) Atomic claim via ZREM ensures only one scanner claims a job, (2) Dispatch lock (SET NX) prevents duplicate publishing to Kafka, (3) Execution lock + idempotency check catches any remaining duplicates. Fencing token provides monotonic sequence number per dispatch.</p>
+            <h3>10. Exactly-Once Execution</h3>
+            <p>Guaranteed via three layers of defense: 1) Atomic <code>ZREM</code> claim on Redis, 2) Distributed dispatch lock (<code>SET NX</code>), and 3) Distributed execution lock + idempotency check on workers. Fencing tokens are appended to prevent stale/delayed dispatches.</p>
           </section>
         </div>
       ),
@@ -151,19 +157,78 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Submit One-Time Job</h3>
-            <CodeBlock language="http" code={"POST /api/v1/jobs\n{\n  \"job_type\": \"send_email\",\n  \"execute_at\": \"2026-03-14T15:00:00Z\",\n  \"priority\": \"normal\",\n  \"payload\": {\n    \"to\": \"user@example.com\",\n    \"template\": \"welcome_email\",\n    \"vars\": {\"name\": \"Alice\"}\n  },\n  \"retry_policy\": {\n    \"max_retries\": 3,\n    \"backoff\": \"exponential\",\n    \"initial_delay_sec\": 60\n  },\n  \"callback_url\": \"https://myservice.com/job-callback\"\n}\nResponse: 201 Created\n{\n  \"job_id\": \"job-uuid\",\n  \"status\": \"scheduled\",\n  \"execute_at\": \"2026-03-14T15:00:00Z\"\n}"} />
+            <CodeBlock language="http" code={`POST /api/v1/jobs
+Content-Type: application/json
+
+{
+  "job_type": "send_email",
+  "execute_at": "2026-03-14T15:00:00Z",
+  "priority": "normal",
+  "payload": {
+    "to": "user@example.com",
+    "template": "welcome_email",
+    "vars": {"name": "Alice"}
+  },
+  "retry_policy": {
+    "max_retries": 3,
+    "backoff": "exponential",
+    "initial_delay_sec": 60
+  },
+  "callback_url": "https://myservice.com/job-callback"
+}
+
+Response: 201 Created
+{
+  "job_id": "job-uuid-12345",
+  "status": "scheduled",
+  "execute_at": "2026-03-14T15:00:00Z"
+}`} />
           </section>
+
           <section>
             <h3>Submit Recurring Job</h3>
-            <CodeBlock language="http" code={"POST /api/v1/jobs/recurring\n{\n  \"job_type\": \"generate_report\",\n  \"cron_expression\": \"0 0 * * *\",    // daily at midnight\n  \"timezone\": \"America/New_York\",\n  \"payload\": {\"report_type\": \"daily_sales\"},\n  \"priority\": \"high\"\n}"} />
+            <CodeBlock language="http" code={`POST /api/v1/jobs/recurring
+Content-Type: application/json
+
+{
+  "job_type": "generate_report",
+  "cron_expression": "0 0 * * *",
+  "timezone": "America/New_York",
+  "payload": {"report_type": "daily_sales"},
+  "priority": "high"
+}
+
+Response: 201 Created
+{
+  "recurring_id": "rec-uuid-67890",
+  "next_execute_at": "2026-03-15T00:00:00-04:00"
+}`} />
           </section>
+
           <section>
             <h3>Get Job Status</h3>
-            <CodeBlock language="http" code={"GET /api/v1/jobs/{job_id}\nResponse: 200 OK\n{\n  \"job_id\": \"job-uuid\",\n  \"status\": \"completed\",\n  \"execute_at\": \"2026-03-14T15:00:00Z\",\n  \"started_at\": \"2026-03-14T15:00:01Z\",\n  \"completed_at\": \"2026-03-14T15:00:05Z\",\n  \"retries\": 0,\n  \"result\": {\"email_sent\": true}\n}"} />
+            <CodeBlock language="http" code={`GET /api/v1/jobs/job-uuid-12345
+
+Response: 200 OK
+{
+  "job_id": "job-uuid-12345",
+  "status": "completed",
+  "execute_at": "2026-03-14T15:00:00Z",
+  "started_at": "2026-03-14T15:00:01Z",
+  "completed_at": "2026-03-14T15:00:05Z",
+  "retries": 0,
+  "result": {"email_sent": true}
+}`} />
           </section>
+
           <section>
             <h3>Cancel Job</h3>
-            <CodeBlock language="http" code={"DELETE /api/v1/jobs/{job_id}\nResponse: 200 OK\n{ \"status\": \"cancelled\" }"} />
+            <CodeBlock language="http" code={`DELETE /api/v1/jobs/job-uuid-12345
+
+Response: 200 OK
+{
+  "status": "cancelled"
+}`} />
           </section>
         </div>
       ),
@@ -171,24 +236,83 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Jobs</h3>
-            <CodeBlock language="sql" code={"CREATE TABLE jobs (\n    job_id          UUID PRIMARY KEY,\n    job_type        VARCHAR(64) NOT NULL,\n    status          VARCHAR(20) NOT NULL,    -- scheduled, dispatched, running, completed, failed, cancelled\n    priority        SMALLINT DEFAULT 3,      -- 1=critical, 2=high, 3=normal, 4=low\n    payload         JSONB,\n    execute_at      TIMESTAMP NOT NULL,\n    started_at      TIMESTAMP,\n    completed_at    TIMESTAMP,\n    retry_count     INT DEFAULT 0,\n    max_retries     INT DEFAULT 3,\n    backoff_strategy VARCHAR(20),\n    next_retry_at   TIMESTAMP,\n    result          JSONB,\n    error_message   TEXT,\n    callback_url    TEXT,\n    created_by      VARCHAR(128),\n    created_at      TIMESTAMP,\n    updated_at      TIMESTAMP,\n    INDEX idx_execute (status, execute_at),\n    INDEX idx_type (job_type, status),\n    INDEX idx_creator (created_by, created_at DESC)\n);\n\nCREATE TABLE recurring_jobs (\n    recurring_id    UUID PRIMARY KEY,\n    job_type        VARCHAR(64),\n    cron_expression VARCHAR(64),\n    timezone        VARCHAR(64),\n    payload         JSONB,\n    priority        SMALLINT,\n    is_active       BOOLEAN DEFAULT TRUE,\n    last_executed   TIMESTAMP,\n    next_execute_at TIMESTAMP,\n    created_at      TIMESTAMP\n);"} />
+            <h3>PostgreSQL Schema</h3>
+            <CodeBlock language="sql" code={`CREATE TABLE jobs (
+    job_id          UUID PRIMARY KEY,
+    job_type        VARCHAR(64) NOT NULL,
+    status          VARCHAR(20) NOT NULL,    -- scheduled, dispatched, running, completed, failed, cancelled
+    priority        SMALLINT DEFAULT 3,      -- 1=critical, 2=high, 3=normal, 4=low
+    payload         JSONB,
+    execute_at      TIMESTAMP NOT NULL,
+    started_at      TIMESTAMP,
+    completed_at    TIMESTAMP,
+    retry_count     INT DEFAULT 0,
+    max_retries     INT DEFAULT 3,
+    backoff_strategy VARCHAR(20),
+    next_retry_at   TIMESTAMP,
+    result          JSONB,
+    error_message   TEXT,
+    callback_url    TEXT,
+    created_by      VARCHAR(128),
+    created_at      TIMESTAMP,
+    updated_at      TIMESTAMP,
+    INDEX idx_execute (status, execute_at),
+    INDEX idx_type (job_type, status)
+);
+
+CREATE TABLE recurring_jobs (
+    recurring_id    UUID PRIMARY KEY,
+    job_type        VARCHAR(64),
+    cron_expression VARCHAR(64),
+    timezone        VARCHAR(64),
+    payload         JSONB,
+    priority        SMALLINT,
+    is_active       BOOLEAN DEFAULT TRUE,
+    last_executed   TIMESTAMP,
+    next_execute_at TIMESTAMP,
+    created_at      TIMESTAMP
+);
+
+CREATE TABLE job_deps (
+    parent_job_id   UUID NOT NULL,
+    child_job_id    UUID NOT NULL,
+    PRIMARY KEY (parent_job_id, child_job_id),
+    INDEX idx_child (child_job_id)
+);`} />
           </section>
+
           <section>
-            <h3>PostgreSQL â€” Job History & Dependencies</h3>
-            <CodeBlock language="sql" code={"CREATE TABLE job_history (\n    execution_id    UUID PRIMARY KEY,\n    job_id          UUID,\n    status          VARCHAR(20),\n    worker_id       VARCHAR(128),\n    started_at      TIMESTAMP,\n    completed_at    TIMESTAMP,\n    duration_ms     INT,\n    error           TEXT,\n    attempt_number  INT\n);\n\nCREATE TABLE job_deps (\n    parent_job_id   UUID NOT NULL,\n    child_job_id    UUID NOT NULL,\n    PRIMARY KEY (parent_job_id, child_job_id),\n    INDEX idx_child (child_job_id)\n);"} />
+            <h3>Redis Key Schemas</h3>
+            <CodeBlock language="text" code={`# Time bucket ZSET for due jobs in a given minute
+Key:    timer:bucket:{minute_epoch}
+Type:   ZSET (member: job_id, score: exact_timestamp_seconds)
+
+# Lock to ensure single dispatch of a job from scheduler
+Key:    job:dispatch:{job_id}
+Type:   String (value: 1, TTL: 60s)
+
+# Lock held by worker during job execution
+Key:    job:exec:{job_id}
+Type:   String (value: worker_id, TTL: job_timeout * 2)
+
+# DAG dependency counter tracking unmet parent completions
+Key:    deps:{child_job_id}
+Type:   String (value: remaining_parent_count)`} />
           </section>
+
           <section>
-            <h3>Redis â€” Timer Buckets, Locks & Dependency Counters</h3>
-            <CodeBlock language="text" code={"# Time bucket (jobs due in this minute)\nKey:    timer:bucket:{minute_epoch}\nType:   Sorted Set\nMembers: job_id\nScores:  exact_timestamp_seconds\n\n# Job dispatch lock (scanner {'\u2192'} Kafka)\nKey:    job:dispatch:{job_id}\nValue:  1\nTTL:    60 seconds\n\n# Job execution lock (worker holds during execution)\nKey:    job:exec:{job_id}\nValue:  {worker_id}\nTTL:    job_timeout_seconds \u00d7 2\n\n# DAG dependency counter\nKey:    deps:{child_job_id}\nValue:  integer (number of remaining parent jobs)\n\n# Rate limit per job type\nKey:    rate_limit:{job_type}\nValue:  integer (remaining tokens)\nTTL:    auto-refills via Lua script"} />
-          </section>
-          <section>
-            <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={"Topic: jobs.critical    (priority 1 â€” dedicated workers)\nTopic: jobs.high        (priority 2)\nTopic: jobs.normal      (priority 3)\nTopic: jobs.low         (priority 4)\nTopic: jobs.dead-letter (failed after all retries)"} />
+            <h3>Kafka Topics Catalog</h3>
+            <ul>
+              <li><code>jobs.critical</code>: High-priority, dedicated worker pool.</li>
+              <li><code>jobs.high</code>: Processed with high priority.</li>
+              <li><code>jobs.normal</code>: Default task pipeline.</li>
+              <li><code>jobs.low</code>: Low priority/batch processing.</li>
+              <li><code>jobs.dead-letter</code>: Failed tasks that exhausted all retries.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -196,16 +320,23 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
             headers={["Concern", "Solution"]}
-            rows={ftRows}
+            rows={[
+              { concern: "Scheduler leader crash", solution: "Standby scheduler promoted via etcd leader election in < 5s." },
+              { concern: "Worker crash mid-execution", solution: "Execution lock expires → scheduler re-dispatches job after visibility timeout." },
+              { concern: "Scheduler down during job times", solution: "On boot, scanner sweeps past-due scheduled jobs from PG and loads them into Redis immediately." },
+              { concern: "Duplicate executions", solution: "Atomic ZREM, dispatch locks, execution locks, and idempotent handlers." },
+              { concern: "Kafka brokers offline", solution: "Buffer dispatches in scheduler local memory/queue, retrying with backoff." },
+              { concern: "Clock skew on nodes", solution: "Strict NTP synchronization. 1-minute time buckets are highly tolerant of millisecond skews." },
+            ]}
           />
           <section>
-            <h3>Specific: Job Failure Handling</h3>
-            <p><strong>Retry Strategy</strong>: Immediate/initial_delay {'\u2192'} initial_delay {'\u00d7'} 2 {'\u2192'} initial_delay {'\u00d7'} 4 {'\u2192'} Dead Letter Queue. Backoff types: Fixed (same delay), Exponential (delay {'\u00d7'} 2^attempt), Exponential with jitter (delay {'\u00d7'} 2^attempt + random(0, delay)).</p>
+            <h3>Retry Backoff Jitter Policy</h3>
+            <p>Retries follow an exponential backoff formula: <code>delay = initial_delay * 2^attempt + random_jitter</code>. Adding random jitter prevents a thundering herd of retrying jobs from hitting downstream servers simultaneously.</p>
           </section>
         </div>
       ),
@@ -213,28 +344,30 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Job Dependencies (DAG Execution)</h3>
-            <p>Redis dependency counter tracks remaining parent jobs. On each parent completion, DECR counter. When counter = 0, dispatch child. Cycle detection via topological sort at submission time.</p>
-          </section>
-          <section>
-            <h3>Rate Limiting Job Execution</h3>
-            <p>Some jobs shouldn't exceed a certain rate (e.g., API calls to external service). Use token bucket per job_type. Worker checks rate limit before executing; if exceeded, delay and retry.</p>
-          </section>
-          <section>
             <h3>Comparison with Existing Systems</h3>
-            <p>Cron (single machine, simple tasks), Celery (Python task queue), Airflow (DAG scheduler, data pipelines), Quartz (Java scheduler), Temporal (complex workflows), This design (general-purpose, highly available distributed scheduler).</p>
+            <ContentTable
+              headers={["System", "Type", "Primary Use Case", "Trade-off"]}
+              rows={[
+                { system: "Cron", type: "Single Node", primary: "Simple server scripts", trade: "Single point of failure, no scaling." },
+                { system: "Celery", type: "Task Queue", primary: "Asynchronous task execution", trade: "No robust cron/recurring scheduler built-in." },
+                { system: "Airflow", type: "Workflow Engine", primary: "Heavy ETL data pipelines", trade: "High latency, not meant for sub-second jobs." },
+                { system: "Quartz", type: "Distributed Java Lib", primary: "JVM-based application schedules", trade: "Coupled to Java ecosystem." },
+                { system: "Temporal", type: "Stateful Workflows", primary: "Complex, reliable state machines", trade: "Heavy operational overhead." },
+              ]}
+            />
           </section>
+
           <section>
-            <h3>Monitoring & Alerting</h3>
+            <h3>System Metrics to Monitor</h3>
             <ul>
-              <li>Job execution success rate (alert if {'<'} 99%)</li>
-              <li>Job execution latency (time between scheduled and actual execution)</li>
-              <li>Queue depth, worker utilization, DLQ size</li>
-              <li><strong>Missed jobs</strong> (scheduled time passed without execution â€” most critical alert)</li>
+              <li><strong>Lag Time</strong>: Difference between scheduled and actual start execution time (target &lt; 1s).</li>
+              <li><strong>Success Rate</strong>: Completed vs failed jobs (target &gt; 99.9%).</li>
+              <li><strong>DLQ Depth</strong>: Backlog of permanently failed tasks (alert if growing).</li>
+              <li><strong>Resource Utilization</strong>: Redis CPU/RAM, worker CPU utilization.</li>
             </ul>
           </section>
         </div>
@@ -242,31 +375,44 @@ export const content: ProblemContent = {
     },
     {
       type: "trade-offs",
-      title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      title: "Engineering Trade-offs & Deep Dives",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
-            <h3>End-to-End Job Execution Flow</h3>
-            <p>From submission (validation, PG insert, Redis ZADD) through execution (ZRANGEBYSCORE, ZREM, dispatch lock, Kafka publish, worker consume, execution lock, idempotency check, execute, status update). Total latency: execute_at to job start: ~100-500ms.</p>
+            <h3>1. End-to-End Execution Flow</h3>
+            <p>For a job scheduled at 15:00:00:</p>
+            <ul>
+              <li><strong>T - 60m (Submission)</strong>: Client submits job. PG records it. Added to Redis ZSET timer bucket for 15:00.</li>
+              <li><strong>T - 0 (Execution)</strong>: Scheduler leader scans ZSET, claims job via ZREM, updates PG to <code>dispatched</code>, publishes to Kafka.</li>
+              <li><strong>T + 100ms (Execution)</strong>: Worker consumes from Kafka, acquires execution lock, runs task.</li>
+              <li><strong>T + 5s (Completion)</strong>: Task finishes. Worker updates status to <code>completed</code> in PG and releases lock.</li>
+            </ul>
           </section>
+
           <section>
-            <h3>Race Conditions in Job Scheduling</h3>
-            <p><strong>Race 1: Duplicate Dispatch</strong> â€” Solved by atomic ZREM (only one scheduler succeeds) with additional dispatch lock safety.</p>
-            <p><strong>Race 2: Timer Bucket Boundary</strong> â€” A job at :59.9 might be missed. Solution: scanner always checks current AND previous bucket. Scanning both ensures no job is missed.</p>
-            <p><strong>Race 3: Worker Crash After Execution But Before Status Update</strong> â€” Worker executes but crashes before UPDATE status = 'completed'. Worker lock expires {'\u2192'} job re-dispatched. Solution: idempotent execution â€” the downstream service deduplicates by idempotency_key.</p>
+            <h3>2. Race Conditions in Distributed Scheduling</h3>
+            <p><strong>Split-Brain Schedulers</strong>: If leader election splits and two instances scan the same bucket, Redis atomic <code>ZREM</code> ensures only one instance receives <code>1</code> (claimed) while the other receives <code>0</code> (skipped).</p>
+            <p><strong>Bucket Boundary Misses</strong>: A job scheduled at 15:00:59.9 might be missed if the scanner runs at 15:00:59.5 and never looks back. By scanning both the <strong>current</strong> and <strong>previous</strong> buckets, stragglers are always processed.</p>
           </section>
+
           <section>
-            <h3>Scaling Timer Buckets</h3>
-            <p>Shard timer buckets by time range across multiple Redis instances (e.g., minutes 0-14, 15-29, 30-44, 45-59). Each shard holds ~25M jobs. Alternative: shard by job_id hash with 16 sub-buckets per minute for parallelizable scanning. Multi-scheduler architecture: N scheduler instances each responsible for a subset of buckets via consistent hashing.</p>
+            <h3>3. Scale Out Timer Buckets</h3>
+            <p>If 100M jobs exist in a single Redis instance, memory consumption and single-threaded ZSET operations bottleneck the CPU. We resolve this by sharding buckets across Redis nodes using consistent hashing: <code>timer:bucket:{"{minute}"}:{"{hash(job_id) % 16}"}</code>, distributing the scanning workload among scheduler shards.</p>
           </section>
+
           <section>
-            <h3>Timer Approaches: Sorted Set vs Timing Wheel vs DB Polling</h3>
-            <p>Redis Sorted Set: O(log N) insert, O(log N + M) scan, simple and fast but memory-bound. Hierarchical Timing Wheel: O(1) operations, extremely efficient but complex and must be in-process. Database Polling: simplest, no Redis dependency, but higher latency and index pressure. Recommended hybrid: Redis for next-24-hour hot jobs + PostgreSQL for cold jobs + DB polling as fallback when Redis is down.</p>
+            <h3>4. Timer Approaches Comparison</h3>
+            <ul>
+              <li><strong>Redis Sorted Set</strong>: Perfect balance of speed, memory, and persistence. Shards easily.</li>
+              <li><strong>Hierarchical Timing Wheel</strong>: O(1) performance but difficult to persist and distribute cleanly.</li>
+              <li><strong>Database Polling (SKIP LOCKED)</strong>: Extremely durable but constant polling stresses relational indexes. Highly useful as a backup fallback.</li>
+            </ul>
           </section>
+
           <section>
-            <h3>At-Most-Once vs At-Least-Once vs Exactly-Once Execution</h3>
-            <p>At-Most-Once: simple but silent job loss. At-Least-Once ({'\u2B50'} this design): no job loss but workers MUST be idempotent. Exactly-Once: requires transactional processing (read, execute, commit atomically) â€” complex but ideal for financial operations. Practical exactly-once = at-least-once + idempotent workers.</p>
+            <h3>5. Delivery Guarantees</h3>
+            <p>We choose <strong>At-Least-Once Delivery</strong> combined with **Idempotent Handlers**. If a worker crashes mid-task, the visibility lock expires and the job is re-dispatched. Workers must check for duplicate keys in their application handlers to avoid double-processing side effects.</p>
           </section>
         </div>
       ),

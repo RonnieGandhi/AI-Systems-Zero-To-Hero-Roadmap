@@ -64,7 +64,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create coupons</strong>: Percentage off, fixed amount, BOGO, free shipping, tiered discounts</li>
@@ -81,13 +81,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Coupon validation in &lt; 50 ms (in checkout critical path)</li>
-          <li><strong>Strong Consistency</strong>: Usage count must be accurate â€” no over-redemption</li>
+          <li><strong>Strong Consistency</strong>: Usage count must be accurate — no over-redemption</li>
           <li><strong>Scale</strong>: 100K+ active coupons, 10M+ redemptions/day</li>
-          <li><strong>Availability</strong>: 99.99% â€” coupon failure blocks checkout</li>
+          <li><strong>Availability</strong>: 99.99% — coupon failure blocks checkout</li>
           <li><strong>Fraud Resistant</strong>: Prevent coupon abuse (sharing, scripted redemption)</li>
         </ul>
       ),
@@ -95,19 +95,19 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
       title: "Coupon Rule Engine",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <>
           <p>Coupons have complex eligibility rules. Validation must be fast (in checkout path): lookup coupon, check validity period, check usage limits via Redis atomic INCR, evaluate conditions against cart.</p>
@@ -151,7 +151,7 @@ Discount calculation:
     {
       type: "component-deep-dive",
       title: "Stacking Rules",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
 
@@ -176,7 +176,7 @@ Implementation:
     {
       type: "component-deep-dive",
       title: "Race Condition: Coupon Usage Limit",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
 
@@ -198,13 +198,13 @@ Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
     {
       type: "component-deep-dive",
       title: "Auto-Apply Promotions",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Site-wide: "10% off everything this weekend"
 Category: "Free shipping on electronics"
 Cart-value: "$15 off orders over $100"
 
-These are applied automatically â€” user doesn't enter a code.
+These are applied automatically — user doesn't enter a code.
 
 Implementation:
   1. On cart page load / checkout initiation:
@@ -221,14 +221,14 @@ Implementation:
      Sort by discount_amount DESC -> pick highest
      Or: apply all stackable auto-promos
 
-  4. Show on cart page: "Promotion applied: $15 off orders over $100 âœ“"
+  4. Show on cart page: "Promotion applied: $15 off orders over $100 ✓"
 
 Edge case: auto-promo + manual coupon
   Policy options:
   a. Manual coupon replaces auto-promo
   b. Both stack (more customer-friendly)
   c. Apply whichever gives bigger discount (best of both)
-  Standard: option (c) â€” show user the better deal.`} />
+  Standard: option (c) — show user the better deal.`} />
       ),
     },
     {
@@ -240,7 +240,7 @@ Edge case: auto-promo + manual coupon
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
           <h4>PostgreSQL</h4>
@@ -253,18 +253,18 @@ Edge case: auto-promo + manual coupon
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Deep Dive",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Personalized Coupons vs Universal Codes</h4>
-          <CodeBlock code={`Universal: "SAVE20" â€” anyone can use. Easy to share virally but hard to control.
-Unique per-user: "USR-A3F7K2" â€” generated per user. Prevents sharing.
+          <CodeBlock code={`Universal: "SAVE20" — anyone can use. Easy to share virally but hard to control.
+Unique per-user: "USR-A3F7K2" — generated per user. Prevents sharing.
   Generate: prefix + random chars. Store: coupon_id -> user_id mapping.
   Validate: check coupon belongs to requesting user.
 

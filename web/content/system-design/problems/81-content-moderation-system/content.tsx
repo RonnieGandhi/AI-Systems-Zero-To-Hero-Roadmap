@@ -31,7 +31,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Multi-modal moderation</strong>: Moderate text, images, video, and audio content</li>
@@ -50,7 +50,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Pre-publish moderation in &lt; 500 ms (text); &lt; 5 seconds (image); &lt; 30 seconds (video)</li>
@@ -66,7 +66,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -77,7 +77,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -85,7 +85,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -141,7 +141,7 @@ Optimization - Prioritized Scanning:
   Result: 90% of videos need only 10 frames analyzed`} />
           </section>
           <section>
-            <h3>Policy Engine â€” Regional Compliance</h3>
+            <h3>Policy Engine — Regional Compliance</h3>
             <CodeBlock language="text" code={`Same content may be legal in one country and illegal in another.
 
 Implementation:
@@ -150,7 +150,7 @@ Implementation:
   Geo-restricted removal: content removed in Germany but visible in US`} />
           </section>
           <section>
-            <h3>Human Review Queue â€” Prioritization</h3>
+            <h3>Human Review Queue — Prioritization</h3>
             <CodeBlock language="text" code={`5M flagged items/day. 15K reviewers. Not all items equal priority.
 
 Priority scoring:
@@ -215,11 +215,11 @@ POST /api/v1/moderation/appeal
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Moderation Decisions & Policies</h3>
+            <h3>PostgreSQL — Moderation Decisions & Policies</h3>
             <CodeBlock language="sql" code={`CREATE TABLE moderation_decisions (
     decision_id UUID PRIMARY KEY, content_id UUID NOT NULL,
     content_type ENUM('text','image','video','audio') NOT NULL,
@@ -243,7 +243,7 @@ CREATE TABLE moderation_policies (
 );`} />
           </section>
           <section>
-            <h3>Redis â€” Real-Time State</h3>
+            <h3>Redis — Real-Time State</h3>
             <CodeBlock language="text" code={`review_queue:{category}  -> Sorted Set { content_id: priority_score }
 user_trust:{user_id}     -> FLOAT (0.0 = untrusted, 1.0 = highly trusted)
 strikes:{user_id}        -> INT
@@ -255,7 +255,7 @@ mod_score:{content_hash} -> JSON (scores) TTL: 3600`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
@@ -280,19 +280,19 @@ Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Pre-Publish vs Post-Publish Moderation</h3>
             <CodeBlock language="text" code={`Pre-publish: moderate BEFORE content is visible
-  âœ“ Harmful content never seen
-  âœ— Adds latency (500ms text, 5s image, 30s video)
+  ✓ Harmful content never seen
+  ✗ Adds latency (500ms text, 5s image, 30s video)
   Use for: high-risk content types
 
 Post-publish: publish immediately, moderate async
-  âœ“ Zero latency
-  âœ— Harmful content visible for seconds-to-minutes
+  ✓ Zero latency
+  ✗ Harmful content visible for seconds-to-minutes
   Use for: low-risk users with trust score > 0.8
 
 Hybrid (recommended):

@@ -1,7 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, flinkStreamingAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "DAU", value: "500M" },
@@ -188,7 +188,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -277,6 +277,7 @@ export const content: ProblemContent = {
             <h3>Flink Streaming Aggregation for Trending Detection</h3>
             <p><strong>Problem:</strong> Hourly trie rebuild is too slow for breaking news. "earthquake in Tokyo" happens at 2:15 PM {'\u2192'} must appear in suggestions by 2:20 PM.</p>
             <p><strong>Exactly-once guarantees:</strong> Flink checkpointing (every 30s) + Kafka transactional producer. On failure: Flink restores from checkpoint, replays Kafka from offset — no duplicate counts, no lost events.</p>
+            <AsciiDiagram diagram={flinkStreamingAscii} />
           </section>
           <section>
             <h3>Decay Function Scoring — Worked Example</h3>

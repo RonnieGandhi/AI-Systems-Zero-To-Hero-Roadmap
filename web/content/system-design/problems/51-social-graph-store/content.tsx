@@ -27,7 +27,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Follow/Unfollow</strong>: User A follows/unfollows User B (directed edge)</li>
@@ -44,7 +44,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Follower/following list in &lt; 50 ms</li>
@@ -59,7 +59,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -67,7 +67,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -75,28 +75,28 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Storage: Adjacency List vs Edge Table</h3>
             <CodeBlock language="text" code={`Approach 1: Edge Table (MySQL)
   CREATE TABLE follows (follower_id BIGINT, followee_id BIGINT, PRIMARY KEY (follower_id, followee_id));
-  âœ“ Simple, strong consistency
-  âœ— 2-hop traversals require JOIN -> expensive at scale
+  ✓ Simple, strong consistency
+  ✗ 2-hop traversals require JOIN -> expensive at scale
 
 Approach 2: Adjacency List in Cassandra (Facebook TAO-inspired)
   Two tables: following(user_id, follows) + followers(user_id, follower)
-  âœ“ Scales horizontally, fast single-hop queries
-  âœ— Dual writes needed
+  ✓ Scales horizontally, fast single-hop queries
+  ✗ Dual writes needed
 
 Approach 3: Graph DB (Neo4j, Neptune)
-  âœ“ Native graph traversals in < 50ms
-  âœ— Harder to scale beyond 100B edges`} />
+  ✓ Native graph traversals in < 50ms
+  ✗ Harder to scale beyond 100B edges`} />
           </section>
           <section>
-            <h3>Facebook TAO â€” The Industry Standard</h3>
-            <CodeBlock language="text" code={`TAO (The Associations and Objects) â€” Facebook's custom graph store
+            <h3>Facebook TAO — The Industry Standard</h3>
+            <CodeBlock language="text" code={`TAO (The Associations and Objects) — Facebook's custom graph store
 
 Core abstraction:
   Objects: users, pages, groups, posts (nodes)
@@ -115,8 +115,8 @@ Key insight: 99%+ of queries are single-hop (get followers/get following).
   Only friend suggestions need multi-hop -> done offline in Spark.`} />
           </section>
           <section>
-            <h3>Mutual Friends â€” The Interview Favorite</h3>
-            <CodeBlock language="text" code={`"Alice and Bob have 12 mutual friends" â€” how to compute?
+            <h3>Mutual Friends — The Interview Favorite</h3>
+            <CodeBlock language="text" code={`"Alice and Bob have 12 mutual friends" — how to compute?
 
 Optimization: Redis sorted set intersection
   ZINTERSTORE mutual_temp followers:alice followers:bob
@@ -155,11 +155,11 @@ GET /api/v1/users/{uid}/mutual-friends?with=bob
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL/Cassandra â€” Source of Truth</h3>
+            <h3>MySQL/Cassandra — Source of Truth</h3>
             <CodeBlock language="sql" code={`CREATE TABLE follows (
     follower_id  BIGINT, followee_id  BIGINT,
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -168,7 +168,7 @@ GET /api/v1/users/{uid}/mutual-friends?with=bob
 CREATE INDEX idx_followee ON follows (followee_id, follower_id);`} />
           </section>
           <section>
-            <h3>Redis â€” Cache Layer</h3>
+            <h3>Redis — Cache Layer</h3>
             <CodeBlock language="text" code={`followers:{uid}  -> Sorted Set (score=timestamp, member=user_id)
 following:{uid}  -> Sorted Set (score=timestamp, member=user_id)
 follow_count:{uid} -> Hash {followers: 1523, following: 342}`} />
@@ -179,7 +179,7 @@ follow_count:{uid} -> Hash {followers: 1523, following: 342}`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance & Race Conditions",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
@@ -201,7 +201,7 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins).
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -214,7 +214,7 @@ At Facebook scale: 2B users x 250 avg connections = 500B edges.
   TAO: MySQL + massive cache layer -> custom-built for their scale.`} />
           </section>
           <section>
-            <h3>Degree of Separation â€” Bidirectional BFS</h3>
+            <h3>Degree of Separation — Bidirectional BFS</h3>
             <CodeBlock language="text" code={`Why bidirectional?
   Unidirectional BFS at depth 3: visits ~200^3 = 8M nodes
   Bidirectional BFS at depth 3: visits ~2 x 200^1.5 = ~5.6K nodes
@@ -225,14 +225,14 @@ LinkedIn's approach:
   Store in graph index: 2nd_degree:{uid} = [user_ids]`} />
           </section>
           <section>
-            <h3>Graph Partitioning â€” Sharding Edges</h3>
+            <h3>Graph Partitioning — Sharding Edges</h3>
             <CodeBlock language="text" code={`Option 1: Hash partition by user_id
-  âœ“ Even distribution
-  âœ— Cross-shard queries for friend-of-friend
+  ✓ Even distribution
+  ✗ Cross-shard queries for friend-of-friend
 
 Option 2: Social-aware partitioning (METIS)
-  âœ“ Most traversals stay within one shard
-  âœ— Complex to compute, must re-partition periodically
+  ✓ Most traversals stay within one shard
+  ✗ Complex to compute, must re-partition periodically
 
 Option 3: Hash + replicated edge list + aggressive caching
   Facebook TAO: hash partition by user_id with 99.8% cache hit rate`} />

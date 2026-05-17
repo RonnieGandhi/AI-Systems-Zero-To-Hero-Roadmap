@@ -30,7 +30,9 @@ export const architectureAscii = `
 │         │ │text +   │ │ TTL   │  │ Prefs)   │ │         │
 │         │ │facets)  │ │ 30d)  │  └──────────┘ └─────────┘
 └─────────┘ └─────────┘ └───────┘
+`;
 
+export const checkoutFlowAscii = `
 ┌────────────────────────────────────────────────────────────────────┐
 │              CHECKOUT / ORDER FLOW (Saga Orchestrator)             │
 │                                                                    │
@@ -64,7 +66,9 @@ export const architectureAscii = `
 │                        │  committed)│                              │
 │                        └────────────┘                              │
 └────────────────────────────────────────────────────────────────────┘
+`;
 
+export const asyncPipelineAscii = `
 ┌───────────────────────────────────────────────────────────────────┐
 │                  ASYNC EVENT PIPELINE                             │
 │                                                                   │

@@ -65,7 +65,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Aggregate prices</strong>: Collect prices for the same product from multiple retailers/sellers</li>
@@ -82,7 +82,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Freshness</strong>: Prices updated at least every 6 hours; popular products every 1 hour</li>
@@ -96,19 +96,19 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
     },
     {
       type: "high-level-design",
       title: "High-Level Design",
-      icon: "â¬¡",
+      icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
     {
       type: "component-deep-dive",
       title: "Product Matching",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Same product, different retailers:
   Amazon: "Apple AirPods Pro 2nd Gen USB-C" - $199.99
@@ -143,7 +143,7 @@ Scaling: 100M products x 50 retailers = 5B potential pairs -> impossible to comp
     {
       type: "component-deep-dive",
       title: "Price Ingestion Pipeline",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`Three data sources:
 
@@ -178,7 +178,7 @@ Pipeline:
     {
       type: "component-deep-dive",
       title: "Price Alert System",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <CodeBlock code={`User sets alert: "Notify me when AirPods Pro drops below $180"
 
@@ -214,12 +214,12 @@ Implementation:
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL â€” Products &amp; Current Prices</h4>
+          <h4>PostgreSQL — Products &amp; Current Prices</h4>
           <CodeBlock code={pgPriceCompare} />
-          <h4>ClickHouse â€” Price History</h4>
+          <h4>ClickHouse — Price History</h4>
           <CodeBlock code={chPriceHistory} />
         </>
       ),
@@ -227,13 +227,13 @@ Implementation:
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
       type: "trade-offs",
       title: "Deep Dive",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <>
           <h4>Total Cost Comparison (Not Just Price)</h4>

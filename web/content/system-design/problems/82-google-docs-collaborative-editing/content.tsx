@@ -32,7 +32,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Multiple users can simultaneously edit the same document in real time</li>
@@ -51,14 +51,14 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Low Latency</strong>: Local keystroke reflected instantly; remote changes visible within 100â€“200ms</li>
+          <li><strong>Low Latency</strong>: Local keystroke reflected instantly; remote changes visible within 100–200ms</li>
           <li><strong>Consistency</strong>: All clients must eventually converge to the same document state (strong eventual consistency)</li>
-          <li><strong>Availability</strong>: 99.99% â€” editing must work even if some servers are down</li>
+          <li><strong>Availability</strong>: 99.99% — editing must work even if some servers are down</li>
           <li><strong>Scalability</strong>: Support 100M+ documents, up to 200 concurrent editors per document</li>
-          <li><strong>Durability</strong>: Zero data loss â€” every accepted edit persisted</li>
+          <li><strong>Durability</strong>: Zero data loss — every accepted edit persisted</li>
           <li><strong>Conflict Resolution</strong>: Concurrent edits must merge automatically without user intervention</li>
           <li><strong>Offline Support</strong>: Edits queued locally and synced on reconnect</li>
           <li><strong>Security</strong>: End-to-end encryption in transit, RBAC, audit logs</li>
@@ -68,7 +68,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -76,7 +76,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -87,10 +87,10 @@ export const content: ProblemContent = {
               headers={["Aspect", "OT (Operational Transformation)", "CRDT (Conflict-free Replicated Data Type)"]}
               rows={[
                 { aspect: "How it works", ot: "Transform concurrent ops relative to shared server sequence", crdt: "Each op carries unique IDs; merge is commutative, associative, idempotent" },
-                { aspect: "Server required?", ot: "Yes â€” central server assigns canonical order", crdt: "No â€” can merge peer-to-peer" },
+                { aspect: "Server required?", ot: "Yes — central server assigns canonical order", crdt: "No — can merge peer-to-peer" },
                 { aspect: "Offline support", ot: "Harder (ops must be rebased)", crdt: "Natural (merge on reconnect)" },
                 { aspect: "Used by", ot: "Google Docs (original), SharePoint", crdt: "Figma, Yjs, Automerge, Apple Notes" },
-                { aspect: "Recommendation", ot: "Legacy", crdt: "Use CRDT for new systems â€” better offline, simpler reasoning" },
+                { aspect: "Recommendation", ot: "Legacy", crdt: "Use CRDT for new systems — better offline, simpler reasoning" },
               ]}
             />
           </section>
@@ -101,21 +101,21 @@ export const content: ProblemContent = {
               <li>Each active document is assigned to exactly ONE collaboration server</li>
               <li>Avoids distributed coordination for op ordering</li>
               <li>Server holds document state in memory for fast op processing</li>
-              <li>If server dies â†’ another server loads latest snapshot + replays op log</li>
-              <li>Consistent hashing or ZooKeeper assigns doc â†’ server</li>
+              <li>If server dies → another server loads latest snapshot + replays op log</li>
+              <li>Consistent hashing or ZooKeeper assigns doc → server</li>
             </ul>
           </section>
 
           <section>
             <h3>Document Session Lifecycle</h3>
-            <CodeBlock language="text" code={`1. User opens doc â†’ WebSocket Gateway routes to assigned Collaboration Server
-2. If doc not in memory â†’ Load latest snapshot from PostgreSQL
-                        â†’ Replay ops from Cassandra since snapshot
-                        â†’ Build in-memory state
-3. User types â†’ Client generates op â†’ Sends via WebSocket
-4. Server transforms â†’ Assigns seq_num â†’ Persists to op log â†’ Broadcasts
-5. Periodically (every 100 ops or 30 sec) â†’ Write snapshot to PostgreSQL
-6. Last user leaves â†’ After 5 min idle, evict doc from memory`} />
+            <CodeBlock language="text" code={`1. User opens doc → WebSocket Gateway routes to assigned Collaboration Server
+2. If doc not in memory → Load latest snapshot from PostgreSQL
+                        → Replay ops from Cassandra since snapshot
+                        → Build in-memory state
+3. User types → Client generates op → Sends via WebSocket
+4. Server transforms → Assigns seq_num → Persists to op log → Broadcasts
+5. Periodically (every 100 ops or 30 sec) → Write snapshot to PostgreSQL
+6. Last user leaves → After 5 min idle, evict doc from memory`} />
           </section>
         </div>
       ),
@@ -128,7 +128,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>WebSocket Protocol (bidirectional)</h3>
-            <CodeBlock language="json" code={`// Client â†’ Server: operation
+            <CodeBlock language="json" code={`// Client → Server: operation
 {
   "type": "operation",
   "doc_id": "d_abc123",
@@ -141,7 +141,7 @@ export const content: ProblemContent = {
   ]
 }
 
-// Server â†’ Client (acknowledgement)
+// Server → Client (acknowledgement)
 { "type": "ack", "client_seq": 42, "server_seq": 105 }
 
 // Presence updates
@@ -150,14 +150,14 @@ export const content: ProblemContent = {
 
           <section>
             <h3>REST APIs</h3>
-            <CodeBlock language="text" code={`POST   /api/docs                         â†’ Create new document
-GET    /api/docs/{doc_id}                â†’ Get document
-DELETE /api/docs/{doc_id}                â†’ Delete document (soft delete)
-GET    /api/docs/{doc_id}/history        â†’ Get version history
-GET    /api/docs/{doc_id}/version/{v}    â†’ Get doc at specific version
-POST   /api/docs/{doc_id}/restore/{v}   â†’ Restore to version v
-POST   /api/docs/{doc_id}/share         â†’ Update sharing permissions
-POST   /api/docs/{doc_id}/export?fmt=pdf â†’ Export document`} />
+            <CodeBlock language="text" code={`POST   /api/docs                         → Create new document
+GET    /api/docs/{doc_id}                → Get document
+DELETE /api/docs/{doc_id}                → Delete document (soft delete)
+GET    /api/docs/{doc_id}/history        → Get version history
+GET    /api/docs/{doc_id}/version/{v}    → Get doc at specific version
+POST   /api/docs/{doc_id}/restore/{v}   → Restore to version v
+POST   /api/docs/{doc_id}/share         → Update sharing permissions
+POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
           </section>
         </div>
       ),
@@ -165,7 +165,7 @@ POST   /api/docs/{doc_id}/export?fmt=pdf â†’ Export document`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -198,7 +198,7 @@ POST   /api/docs/{doc_id}/export?fmt=pdf â†’ Export document`} />
           </section>
 
           <section>
-            <h3>Redis â€” Active Sessions</h3>
+            <h3>Redis — Active Sessions</h3>
             <CodeBlock language="text" code={`# Active document sessions
 HSET doc:session:{doc_id} user:{user_id} '{"cursor":42,"color":"#FF5733","connected_at":"..."}'
 
@@ -214,7 +214,7 @@ SET doc:server:{doc_id} "collab-server-17" EX 300`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance & Deep Dives",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -237,23 +237,23 @@ Recovery time: < 5 seconds`} />
             <CodeBlock language="text" code={`Scenario: User A inserts "X" at position 5, User B deletes at position 3.
 
 With OT:
-  Server receives A's op first â†’ applies insert("X", 5) â†’ seq 101
-  Server receives B's op (based on seq 100) â†’ must transform:
+  Server receives A's op first → applies insert("X", 5) → seq 101
+  Server receives B's op (based on seq 100) → must transform:
     B's delete(3) is transformed against A's insert(5)
     Since 3 < 5: delete(3) stays at 3
     BUT A's insert(5) vs B's delete(3): since 5 > 3, adjust to insert(4)
   
-  Both clients converge to same state âœ“`} />
+  Both clients converge to same state ✓`} />
           </section>
 
           <section>
             <h3>CRDT Deep Dive (Recommended Approach)</h3>
             <CodeBlock language="text" code={`Using RGA (Replicated Growable Array):
   Each character = (uniqueID, value, isDeleted, parentID)
-  UniqueID = (siteID, lamportClock) â€” globally unique, totally ordered
+  UniqueID = (siteID, lamportClock) — globally unique, totally ordered
 
 Two inserts same parent: order by uniqueID (siteID tiebreak)
-Result: deterministic on ALL replicas â€” no server needed
+Result: deterministic on ALL replicas — no server needed
 
 Tombstone GC:
   Deleted chars kept as tombstones
@@ -265,17 +265,17 @@ Tombstone GC:
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Offline Editing & Sync</h3>
-            <CodeBlock language="text" code={`1. User goes offline â†’ all edits stored in IndexedDB/SQLite
+            <CodeBlock language="text" code={`1. User goes offline → all edits stored in IndexedDB/SQLite
 2. Local CRDT state diverges from server
 3. User comes back online:
    a. Client sends all buffered ops to server
    b. Server sends all ops since client's last_seen_seq
-   c. CRDT merge: both sides apply all ops â€” convergence guaranteed
+   c. CRDT merge: both sides apply all ops — convergence guaranteed
    d. No manual conflict resolution needed (unlike Git)`} />
           </section>
 
@@ -291,11 +291,11 @@ Tombstone GC:
 
           <section>
             <h3>Real-Time Presence at Scale</h3>
-            <CodeBlock language="text" code={`Problem: 200 users in a doc, each moving cursor â†’ 40K msgs/sec
+            <CodeBlock language="text" code={`Problem: 200 users in a doc, each moving cursor → 40K msgs/sec
 Solution:
 - Cursor debouncing (client-side): throttle to 100ms intervals
 - Cursor batching (server-side): aggregate all 200 positions, broadcast every 100ms
-- 200 individual msgs/100ms â†’ 1 batch msg/100ms â†’ 200Ã— reduction`} />
+- 200 individual msgs/100ms → 1 batch msg/100ms → 200Ã— reduction`} />
           </section>
         </div>
       ),
@@ -303,24 +303,24 @@ Solution:
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>OT vs CRDT â€” The Core Collaborative Editing Decision</h3>
-            <CodeBlock language="text" code={`Operational Transformation (OT) â€” Google Docs:
-  âœ“ Compact representation (small operations)
-  âœ“ Works well for text (insert/delete are natural)
-  âœ— Server is required as central coordinator
-  âœ— Correctness is notoriously difficult to prove
-  âœ— Complex to implement correctly for rich text
+            <h3>OT vs CRDT — The Core Collaborative Editing Decision</h3>
+            <CodeBlock language="text" code={`Operational Transformation (OT) — Google Docs:
+  ✓ Compact representation (small operations)
+  ✓ Works well for text (insert/delete are natural)
+  ✗ Server is required as central coordinator
+  ✗ Correctness is notoriously difficult to prove
+  ✗ Complex to implement correctly for rich text
 
-CRDT â€” Figma, Notion:
-  âœ“ Provably correct (mathematical guarantee of convergence)
-  âœ“ Works P2P (no central server required)
-  âœ“ Easier to reason about correctness
-  âœ— Higher storage overhead (each character has metadata)
-  âœ— Tombstones accumulate: ~30% of storage after heavy editing
+CRDT — Figma, Notion:
+  ✓ Provably correct (mathematical guarantee of convergence)
+  ✓ Works P2P (no central server required)
+  ✓ Easier to reason about correctness
+  ✗ Higher storage overhead (each character has metadata)
+  ✗ Tombstones accumulate: ~30% of storage after heavy editing
 
 Industry trend: CRDTs are winning for new systems.
 For interviews: Mention both, recommend CRDT for new systems.`} />
@@ -329,7 +329,7 @@ For interviews: Mention both, recommend CRDT for new systems.`} />
           <section>
             <h3>Document Snapshot Strategy: Frequency vs Storage Cost</h3>
             <CodeBlock language="text" code={`Snapshot every 1000 ops:
-  Recovery: at most 999 ops to replay â†’ acceptable (< 1 sec)
+  Recovery: at most 999 ops to replay → acceptable (< 1 sec)
   Storage: manageable
 
 Google Docs approach:

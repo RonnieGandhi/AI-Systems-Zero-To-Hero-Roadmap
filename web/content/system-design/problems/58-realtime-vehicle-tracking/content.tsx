@@ -22,7 +22,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Live tracking</strong>: Display real-time location of vehicles on a map (fleet management, delivery tracking)</li>
@@ -31,7 +31,7 @@ export const content: ProblemContent = {
           <li><strong>Geofence alerts</strong>: Trigger alerts when vehicles enter/exit defined zones</li>
           <li><strong>Historical playback</strong>: Replay a vehicle's route over any past time period</li>
           <li><strong>Speed/idle alerts</strong>: Detect speeding, excessive idling, harsh braking events</li>
-          <li><strong>Fleet dashboard</strong>: Real-time overview of entire fleet â€” active, idle, offline vehicles</li>
+          <li><strong>Fleet dashboard</strong>: Real-time overview of entire fleet — active, idle, offline vehicles</li>
           <li><strong>ETA for deliveries</strong>: Show customer the live position and ETA of their delivery</li>
           <li><strong>Multi-tenant</strong>: Support multiple fleet operators on the same platform</li>
         </ul>
@@ -40,7 +40,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Real-time</strong>: Location updates visible on dashboard within 3 seconds of device report</li>
@@ -57,7 +57,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -68,7 +68,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <>
           <p><em>Vehicles stream GPS data via MQTT to a broker cluster, which bridges to Kafka. Flink processes the stream, updating Redis (latest position) and TimescaleDB (trail). Dashboards receive real-time updates via WebSocket subscribed to Redis Pub/Sub.</em></p>
@@ -79,30 +79,30 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Connection Gateway â€” Handling 10M Persistent Connections</h3>
-            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP has ~4 KB overhead per update Ã— 12 updates/min Ã— 10M vehicles = 480 TB/day wasted bandwidth. <strong>MQTT â­</strong>: Persistent connection with ~20 bytes header + 100 bytes payload = 120 bytes per update. For 10M vehicles: 86 GB/day (5500Ã— less!). QoS 1 ensures at-least-once delivery. Built-in reconnection handling for tunnels/rural areas. Last Will Testament detects vehicle offline.</p>
-            <p>MQTT Broker Cluster (EMQX/VerneMQ): Each broker handles ~200K connections. 10M vehicles â†’ 50 brokers. Clustered with shared subscriptions and session persistence.</p>
+            <h3>Connection Gateway — Handling 10M Persistent Connections</h3>
+            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP has ~4 KB overhead per update Ã— 12 updates/min Ã— 10M vehicles = 480 TB/day wasted bandwidth. <strong>MQTT ⭐</strong>: Persistent connection with ~20 bytes header + 100 bytes payload = 120 bytes per update. For 10M vehicles: 86 GB/day (5500Ã— less!). QoS 1 ensures at-least-once delivery. Built-in reconnection handling for tunnels/rural areas. Last Will Testament detects vehicle offline.</p>
+            <p>MQTT Broker Cluster (EMQX/VerneMQ): Each broker handles ~200K connections. 10M vehicles → 50 brokers. Clustered with shared subscriptions and session persistence.</p>
           </section>
 
           <section>
-            <h3>Location Processor â€” Updating Latest Position in Redis</h3>
+            <h3>Location Processor — Updating Latest Position in Redis</h3>
             <p>Flink streaming job consumes from Kafka "vehicle-locations": validates (lat/lng range, speed &lt; 300 km/h), de-duplicates, enriches with fleet info from device registry, updates Redis (HSET with 5-min TTL), and publishes to Redis Pub/Sub channel for real-time dashboard updates.</p>
-            <p><strong>Movement Status Detection</strong>: speed &gt; 5 km/h â†’ "moving"; speed &lt; 5 km/h for &lt; 5 min â†’ "idle"; speed &lt; 2 km/h for &gt; 5 min â†’ "parked"; no update for &gt; 5 min â†’ "offline" (TTL expiry).</p>
+            <p><strong>Movement Status Detection</strong>: speed &gt; 5 km/h → "moving"; speed &lt; 5 km/h for &lt; 5 min → "idle"; speed &lt; 2 km/h for &gt; 5 min → "parked"; no update for &gt; 5 min → "offline" (TTL expiry).</p>
           </section>
 
           <section>
-            <h3>Trail Writer â€” Persisting Location History</h3>
-            <p>Storage choice: <strong>TimescaleDB</strong> for hot (90 days) â€” time-based partitioning, 10-20Ã— compression, SQL queries, PostGIS integration, continuous aggregates. <strong>ClickHouse</strong> for cold analytics (2+ years) â€” daily summaries.</p>
-            <p>Batch writing: Flink accumulates updates â†’ batch write to TimescaleDB every 5 seconds. 2M/sec Ã— 5s = 10M rows per batch, sharded across 4 nodes = 2.5M rows per shard. TimescaleDB handles 2.5M bulk insert in &lt; 1 second.</p>
+            <h3>Trail Writer — Persisting Location History</h3>
+            <p>Storage choice: <strong>TimescaleDB</strong> for hot (90 days) — time-based partitioning, 10-20Ã— compression, SQL queries, PostGIS integration, continuous aggregates. <strong>ClickHouse</strong> for cold analytics (2+ years) — daily summaries.</p>
+            <p>Batch writing: Flink accumulates updates → batch write to TimescaleDB every 5 seconds. 2M/sec Ã— 5s = 10M rows per batch, sharded across 4 nodes = 2.5M rows per shard. TimescaleDB handles 2.5M bulk insert in &lt; 1 second.</p>
           </section>
 
           <section>
-            <h3>Dashboard â€” Real-Time Fleet View</h3>
-            <p>Fleet manager connects via WebSocket â†’ server subscribes to Redis Pub/Sub for the fleet. Initial load: SCAN Redis for all vehicles in fleet. Ongoing: Redis Pub/Sub pushes updates â†’ server forwards to client. Server-side viewport filtering sends only vehicles in the current map bounds. Client-side clustering at low zoom levels (Supercluster library).</p>
+            <h3>Dashboard — Real-Time Fleet View</h3>
+            <p>Fleet manager connects via WebSocket → server subscribes to Redis Pub/Sub for the fleet. Initial load: SCAN Redis for all vehicles in fleet. Ongoing: Redis Pub/Sub pushes updates → server forwards to client. Server-side viewport filtering sends only vehicles in the current map bounds. Client-side clustering at low zoom levels (Supercluster library).</p>
           </section>
         </div>
       ),
@@ -164,19 +164,19 @@ Response: 200 OK
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis â€” Latest Vehicle State</h3>
-            <CodeBlock language="text" code={`vehicle:{vehicle_id}  â†’ Hash { lat, lng, speed, heading, status, fleet_id, driver_id, fuel_level, last_updated }
+            <h3>Redis — Latest Vehicle State</h3>
+            <CodeBlock language="text" code={`vehicle:{vehicle_id}  → Hash { lat, lng, speed, heading, status, fleet_id, driver_id, fuel_level, last_updated }
 TTL: 300 (offline detection)
-fleet_vehicles:{fleet_id}  â†’ SET of vehicle_ids
-fleet_stats:{fleet_id}:moving  â†’ INT (atomic counter)
-alerts:{vehicle_id}  â†’ LIST of active alert JSONs`} />
+fleet_vehicles:{fleet_id}  → SET of vehicle_ids
+fleet_stats:{fleet_id}:moving  → INT (atomic counter)
+alerts:{vehicle_id}  → LIST of active alert JSONs`} />
           </section>
           <section>
-            <h3>TimescaleDB â€” Location Trail (90 Days)</h3>
+            <h3>TimescaleDB — Location Trail (90 Days)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE location_points (
     vehicle_id      UUID NOT NULL,
     timestamp       TIMESTAMPTZ NOT NULL,
@@ -216,7 +216,7 @@ Topic: vehicle-status-changes  (64 partitions)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -232,7 +232,7 @@ Topic: vehicle-status-changes  (64 partitions)`} />
           />
           <section>
             <h3>Handling Vehicle GPS Blackout (Tunnel)</h3>
-            <p>Vehicle buffers timestamps with gaps during signal loss. When GPS recovers, sends batch with gap indicator. Server detects 5+ minute gap, marks status = "GPS_LOST" (not offline â€” MQTT may still be alive), shows icon with "?". When GPS resumes, interpolates the gap (straight-line or map-matched). Edge case: OBD-II fallback via cell tower triangulation (~200m accuracy).</p>
+            <p>Vehicle buffers timestamps with gaps during signal loss. When GPS recovers, sends batch with gap indicator. Server detects 5+ minute gap, marks status = "GPS_LOST" (not offline — MQTT may still be alive), shows icon with "?". When GPS resumes, interpolates the gap (straight-line or map-matched). Edge case: OBD-II fallback via cell tower triangulation (~200m accuracy).</p>
           </section>
           <section>
             <h3>Out-of-Order GPS Points</h3>
@@ -244,7 +244,7 @@ Topic: vehicle-status-changes  (64 partitions)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -252,17 +252,17 @@ Topic: vehicle-status-changes  (64 partitions)`} />
             <ContentTable
               headers={["Protocol", "Overhead", "Best For"]}
               rows={[
-                { protocol: "MQTT â­", overhead: "2-4 bytes per message", best: "IoT devices with constrained bandwidth" },
+                { protocol: "MQTT ⭐", overhead: "2-4 bytes per message", best: "IoT devices with constrained bandwidth" },
                 { protocol: "WebSocket", overhead: "2-14 bytes per frame", best: "Browser-based dashboards" },
                 { protocol: "gRPC", overhead: "HTTP/2 + protobuf", best: "Service-to-service, mobile apps" },
               ]}
             />
-            <p>Decision: Vehicles â†’ Server: MQTT. Dashboard â†’ Server: WebSocket. Internal services: gRPC.</p>
+            <p>Decision: Vehicles → Server: MQTT. Dashboard → Server: WebSocket. Internal services: gRPC.</p>
           </section>
 
           <section>
             <h3>Location Storage: Raw Points vs Compressed Trails</h3>
-            <p><strong>Raw points</strong>: 17 TB/day. <strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%). <strong>Delta encoding</strong>: 10-15Ã— compression on top of TimescaleDB. <strong>Hybrid â­</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10Ã—). Cold (90+ days): ClickHouse aggregated segments (100Ã—). Total: ~170 TB vs 1.5 PB uncompressed.</p>
+            <p><strong>Raw points</strong>: 17 TB/day. <strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%). <strong>Delta encoding</strong>: 10-15Ã— compression on top of TimescaleDB. <strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10Ã—). Cold (90+ days): ClickHouse aggregated segments (100Ã—). Total: ~170 TB vs 1.5 PB uncompressed.</p>
           </section>
 
           <section>

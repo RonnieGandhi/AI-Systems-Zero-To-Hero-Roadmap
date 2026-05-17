@@ -1820,28 +1820,37 @@ p {
 }
 
 /* ── Code tabs (language switcher) ──────────────────────── */
-
 .code-tabs-root {
-  margin: 1rem 0;
+  margin: 1.2rem 0;
 }
 
 .code-tabs-bar {
   display: flex;
-  gap: 0;
+  justify-content: space-between;
+  align-items: center;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 0;
+  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 91%);
+  padding-right: 0.6rem;
+}
+
+.code-tabs-buttons {
+  display: flex;
+  gap: 0;
 }
 
 .code-tab-btn {
-  padding: 0.4rem 1rem;
-  font-size: 0.82rem;
-  font-weight: 500;
+  padding: 0.6rem 1.1rem;
+  font-family: var(--font-sans), sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
+  transition: color 120ms ease, border-color 120ms ease;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .code-tab-btn:hover {
@@ -1851,12 +1860,15 @@ p {
 .code-tab-btn.active {
   color: var(--accent-2);
   border-bottom-color: var(--accent-2);
+  background: color-mix(in srgb, var(--bg-panel), transparent 40%);
 }
 
 .code-block-panel {
-  margin-top: 0 !important;
-  border-top-left-radius: 0 !important;
-  border-top-right-radius: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 1.1rem 1.25rem !important;
+  background: transparent !important;
 }
 
 @media (max-width: 700px) {
@@ -1993,6 +2005,86 @@ p {
 .text-green-400 {
   color: #4ade80;
 }
+
+/* ========================================================================== */
+/* Premium Code Block Layout & Styles                                         */
+/* ========================================================================== */
+.code-block-wrap {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg), var(--bg-panel) 35%);
+  overflow: hidden;
+  margin: 1.2rem 0;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.code-block-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 1.1rem;
+  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 91%);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+
+.code-block-lang {
+  color: var(--accent-2);
+}
+
+.code-block-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.code-block-copy-btn:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent-2), transparent 90%);
+}
+
+.code-block-copy-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.code-block-wrap pre {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 1.1rem 1.25rem !important;
+  background: transparent !important;
+}
+
+/* Normal Text Block Style (Optimized for Explanation/Text Blocks) */
+.code-block-text-normal {
+  display: block;
+  font-family: var(--font-sans), sans-serif !important;
+  font-size: 0.89rem !important;
+  line-height: 1.75 !important;
+  color: var(--fg) !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0.2rem 0 !important;
+  margin: 1.25rem 0 !important; /* Generous margin above and below as requested */
+  white-space: pre-wrap !important;
+  overflow-wrap: break-word !important;
+  border-radius: 0 !important;
+}
+
 
 
 

@@ -157,7 +157,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create, update, delete events</strong> (title, time, location, description, recurrence)</li>
@@ -176,7 +176,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Consistency</strong>: No double-booking of rooms</li>
@@ -190,7 +190,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -198,7 +198,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -206,7 +206,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -247,7 +247,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -265,7 +265,7 @@ calendar:{user_id}:{month} ? expanded events for month`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
@@ -278,7 +278,7 @@ calendar:{user_id}:{month} ? expanded events for month`} />
     {
       type: "additional-considerations",
       title: "Key Differences from Other Systems",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <CodeBlock language="text" code={`vs Ticketing (#23): Calendar manages TIME SLOTS not seats; recurring events are unique
@@ -296,7 +296,7 @@ Unique challenges:
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

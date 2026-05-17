@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
@@ -12,9 +12,9 @@ const capacityRows = [
   { metric: "Dashboard definitions storage", value: "< 1 GB (JSON configs)" },
 ];
 
-const dashboardCrud = `POST /api/v1/dashboards      â† Create dashboard
-GET /api/v1/dashboards/{id}   â† Get dashboard config
-PUT /api/v1/dashboards/{id}   â† Update dashboard
+const dashboardCrud = `POST /api/v1/dashboards      ← Create dashboard
+GET /api/v1/dashboards/{id}   ← Get dashboard config
+PUT /api/v1/dashboards/{id}   ← Update dashboard
 DELETE /api/v1/dashboards/{id}`;
 
 const queryData = `POST /api/v1/query
@@ -25,7 +25,7 @@ const queryData = `POST /api/v1/query
   "to": "2026-03-14T10:00:00Z",
   "interval": "1m"
 }
-â†’ { "data": [{"timestamp": 1710320000, "value": 342.5}, ...] }`;
+→ { "data": [{"timestamp": 1710320000, "value": 342.5}, ...] }`;
 
 const pgSchema = `CREATE TABLE dashboards (
     dashboard_id    UUID PRIMARY KEY,
@@ -55,7 +55,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Create dashboards</strong>: Users create dashboards with multiple panels</li>
@@ -72,11 +72,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Dashboard renders all panels in &lt; 3 seconds</li>
-          <li><strong>High Availability</strong>: 99.99% â€” dashboards used for incident response</li>
+          <li><strong>High Availability</strong>: 99.99% — dashboards used for incident response</li>
           <li><strong>Concurrent Users</strong>: Support 10K users viewing dashboards simultaneously</li>
           <li><strong>Scalability</strong>: Thousands of dashboards, each querying billions of data points</li>
           <li><strong>Responsive</strong>: Work on desktop and mobile</li>
@@ -86,7 +86,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -97,7 +97,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -105,16 +105,16 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Query Proxy â€” The Performance Layer</h3>
+            <h3>Query Proxy — The Performance Layer</h3>
             <CodeBlock language="text" code={`Query Proxy:
   1. Parse dashboard template variables
   2. Route to correct data source
-  3. Check query cache (Redis): same query within last 30s â†’ return cached
-  4. If cache miss â†’ execute query against data source
+  3. Check query cache (Redis): same query within last 30s → return cached
+  4. If cache miss → execute query against data source
   5. Apply transformations
   6. Cache result with TTL = refresh_interval
   7. Return to frontend
@@ -166,15 +166,15 @@ With caching: 1 query to backend, 99 served from cache`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Dashboard Definitions</h3>
+            <h3>PostgreSQL — Dashboard Definitions</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
-            <h3>Redis â€” Query Cache</h3>
+            <h3>Redis — Query Cache</h3>
             <CodeBlock language="text" code={`Key:    query_cache:{hash(datasource + query + time_range)}
 Value:  compressed JSON result
 TTL:    30 seconds (or dashboard refresh interval)`} />
@@ -185,7 +185,7 @@ TTL:    30 seconds (or dashboard refresh interval)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -202,35 +202,35 @@ TTL:    30 seconds (or dashboard refresh interval)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Dashboard Stampede â€” Incident Causes Everyone to Open Dashboards</h3>
-            <CodeBlock language="text" code={`500 engineers open the same dashboard â†’ 5000 queries fired simultaneously!
+            <h3>Dashboard Stampede — Incident Causes Everyone to Open Dashboards</h3>
+            <CodeBlock language="text" code={`500 engineers open the same dashboard → 5000 queries fired simultaneously!
 
 Solutions:
-  1. Query result caching â­: First request cache miss â†’ 1 backend query; rest cached
+  1. Query result caching ⭐: First request cache miss → 1 backend query; rest cached
   2. Request coalescing (singleflight): In-flight queries wait, don't duplicate
   3. Auto-refresh stagger: Add random jitter to refresh intervals
   4. Pre-computed dashboards for P0 incidents`} />
           </section>
           <section>
-            <h3>Data Source Timeout â€” Panel Shows Error While Others Load</h3>
-            <CodeBlock language="text" code={`Bad UX: Entire dashboard waits for the slowest panel â†’ 30s to load
+            <h3>Data Source Timeout — Panel Shows Error While Others Load</h3>
+            <CodeBlock language="text" code={`Bad UX: Entire dashboard waits for the slowest panel → 30s to load
 
-Solution: Independent panel loading â­
+Solution: Independent panel loading ⭐
   Each panel queries independently (parallel)
   Panels with fast sources render immediately
   Slow panels show "Loading..." then result or timeout`} />
           </section>
           <section>
-            <h3>Alert Evaluation â€” Avoiding False Positives</h3>
+            <h3>Alert Evaluation — Avoiding False Positives</h3>
             <CodeBlock language="text" code={`Rule: "Alert if error rate > 5% for 5 minutes"
 
-State machine: OK â†’ (breached) â†’ PENDING â†’ (for duration) â†’ FIRING â†’ (normal) â†’ OK
+State machine: OK → (breached) → PENDING → (for duration) → FIRING → (normal) → OK
 
-Hysteresis: fire at 5%, resolve at 3% â†’ prevents flapping`} />
+Hysteresis: fire at 5%, resolve at 3% → prevents flapping`} />
           </section>
         </div>
       ),
@@ -238,7 +238,7 @@ Hysteresis: fire at 5%, resolve at 3% â†’ prevents flapping`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -246,7 +246,7 @@ Hysteresis: fire at 5%, resolve at 3% â†’ prevents flapping`} />
             <ContentTable
               headers={["Approach", "Interactivity", "Server Load", "Large Dataset Handling"]}
               rows={[
-                { approach: "Client-side (Grafana) â­", interactivity: "Rich (zoom, hover, pan)", server: "Reduced load", large: "Browser chokes on big data" },
+                { approach: "Client-side (Grafana) ⭐", interactivity: "Rich (zoom, hover, pan)", server: "Reduced load", large: "Browser chokes on big data" },
                 { approach: "Server-side (image-based)", interactivity: "None (static image)", server: "Higher load", large: "Fast (renders on server)" },
               ]}
             />

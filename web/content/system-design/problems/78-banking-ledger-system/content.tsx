@@ -29,7 +29,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Double-entry bookkeeping</strong>: Every transaction creates debit and credit entries that sum to zero</li>
@@ -46,7 +46,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
@@ -61,7 +61,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -69,7 +69,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -77,7 +77,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -87,7 +87,7 @@ export const content: ProblemContent = {
 Transfer $500 from Account A to Account B:
   Entry 1: { account: A, type: DEBIT,  amount: 500.00, tx_id: "txn-123" }
   Entry 2: { account: B, type: CREDIT, amount: 500.00, tx_id: "txn-123" }
-  SUM = -500 + 500 = 0 âœ“
+  SUM = -500 + 500 = 0 ✓
 
 Atomic posting (PostgreSQL transaction):
   BEGIN;
@@ -99,7 +99,7 @@ Atomic posting (PostgreSQL transaction):
   COMMIT;`} />
           </section>
           <section>
-            <h3>Balance Computation â€” Running Balance vs Calculated</h3>
+            <h3>Balance Computation — Running Balance vs Calculated</h3>
             <CodeBlock language="text" code={`Approach 1: Calculated (sum all entries) - slow for old accounts
 Approach 2: Running balance in separate table - O(1), < 1ms
 Approach 3: Periodic checkpoint + delta - nightly batch
@@ -107,7 +107,7 @@ Approach 3: Periodic checkpoint + delta - nightly batch
 We use Approach 2 (running balance) for real-time + Approach 3 for reconciliation.`} />
           </section>
           <section>
-            <h3>Immutability â€” How to "Fix" Errors</h3>
+            <h3>Immutability — How to "Fix" Errors</h3>
             <CodeBlock language="text" code={`Entry is wrong. Cannot UPDATE or DELETE. How to correct?
 Reversal: post a new entry that reverses the original.
 
@@ -153,11 +153,11 @@ GET /api/v1/accounts/{account_id}/statement?from=2026-03-01&to=2026-03-14
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Ledger (Partitioned by Month)</h3>
+            <h3>PostgreSQL — Ledger (Partitioned by Month)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE ledger_entries (
     entry_id UUID PRIMARY KEY, transaction_id UUID NOT NULL,
     account_id UUID NOT NULL, entry_type ENUM('debit','credit') NOT NULL,
@@ -183,7 +183,7 @@ CREATE TABLE account_balances (
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
       ),
@@ -191,13 +191,13 @@ CREATE TABLE account_balances (
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Why PostgreSQL (Not Blockchain/DynamoDB)</h3>
             <CodeBlock language="text" code={`Blockchain: decentralized trust, but 7-30 TPS for Bitcoin.
-  Banking ledger doesn't need decentralized trust â€” the bank IS the trusted authority.
+  Banking ledger doesn't need decentralized trust — the bank IS the trusted authority.
   PostgreSQL: 12K TPS easily.
 
 DynamoDB: no multi-row transactions. Can't atomically post debit + credit entries.
@@ -223,7 +223,7 @@ Solution: Saga Pattern with suspense accounts
   Every major payment company (Stripe, Square, PayPal) uses this pattern.`} />
           </section>
           <section>
-            <h3>Idempotent Posting â€” Preventing Double Charges</h3>
+            <h3>Idempotent Posting — Preventing Double Charges</h3>
             <CodeBlock language="text" code={`Flow:
   1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
   2. INSERT INTO processed_requests -> UNIQUE constraint prevents duplicates

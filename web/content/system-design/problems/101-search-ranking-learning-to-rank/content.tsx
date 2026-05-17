@@ -100,7 +100,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Multi-stage ranking pipeline</strong>: retrieval ? coarse ranking ? fine ranking ? re-ranking</li>
@@ -115,7 +115,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Full ranking pipeline &lt; 200ms</li>
@@ -128,7 +128,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -136,7 +136,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Learning to Rank Deep Dive",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -169,7 +169,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Evaluation Metrics",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <p><strong>Offline Metrics:</strong> NDCG@K (THE primary metric for search), MAP (Mean Average Precision), MRR (Mean Reciprocal Rank).</p>
@@ -180,7 +180,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <ul>
           <li><strong>Model failure</strong>: fall back to BM25 ranking</li>
@@ -193,7 +193,7 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Deep Dive: NDCG — Worked Example",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <CodeBlock language="text" code={ndcgExample} />

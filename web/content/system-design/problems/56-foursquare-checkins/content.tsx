@@ -37,7 +37,7 @@ const explore = `GET /api/v1/explore?lat=37.7749&lng=-122.4194&limit=20&time=202
 
 const addTip = `POST /api/v1/venues/{venue_id}/tips
 {
-  "text": "Try the almond croissant â€” it's life-changing!",
+  "text": "Try the almond croissant — it's life-changing!",
   "photo_url": "https://cdn.example.com/photos/tip.jpg"
 }`;
 
@@ -84,7 +84,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Check-in</strong>: Users check in at venues with optional text/photo</li>
@@ -93,7 +93,7 @@ export const content: ProblemContent = {
           <li><strong>Venue pages</strong>: Rich profiles with photos, tips, hours, menu, ratings</li>
           <li><strong>Tips</strong>: Users leave short tips/reviews</li>
           <li><strong>Lists</strong>: Curated venue lists</li>
-          <li><strong>Friends</strong>: Social layer â€” see where friends checked in</li>
+          <li><strong>Friends</strong>: Social layer — see where friends checked in</li>
           <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns "Mayor" status</li>
           <li><strong>Trending</strong>: Show what's trending nearby right now</li>
           <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
@@ -103,7 +103,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
@@ -119,7 +119,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -127,7 +127,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -135,15 +135,15 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Venue Discovery â€” Nearby Search</h3>
+            <h3>Venue Discovery — Nearby Search</h3>
             <CodeBlock language="text" code={`Approach 1: PostGIS spatial query
-  Accurate, supports complex filters. DB query per request â†’ may not handle 10K QPS.
+  Accurate, supports complex filters. DB query per request → may not handle 10K QPS.
 
-Approach 2: Elasticsearch geo query â­
+Approach 2: Elasticsearch geo query ⭐
   Full-text + geo + filtering in one query. Handles 10K+ QPS.
 
 Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} />
@@ -159,7 +159,7 @@ Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} /
 3. Downstream consumers update feed, mayorship, venue stats, recommendations, trending`} />
           </section>
           <section>
-            <h3>Recommendation Service â€” Personalized Venue Discovery</h3>
+            <h3>Recommendation Service — Personalized Venue Discovery</h3>
             <CodeBlock language="text" code={`Recommendation signals:
   1. User Profile Vector (cuisine, price, time preferences)
   2. Collaborative Filtering
@@ -168,17 +168,17 @@ Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} /
 
 ML Architecture:
   Offline: Spark computes user/venue embeddings (128-dim) nightly
-  Online: candidates from ES geo query â†’ score = dot_product Ã— recency Ã— distance Ã— context
+  Online: candidates from ES geo query → score = dot_product Ã— recency Ã— distance Ã— context
   Cache in Redis (TTL: 15 min). Latency budget: ~100 ms total.`} />
           </section>
           <section>
-            <h3>Mayorship â€” Gamification Logic</h3>
+            <h3>Mayorship — Gamification Logic</h3>
             <CodeBlock language="text" code={`"Mayor" = user with most check-ins at a venue in the last 60 days
 
-Redis sorted set per venue: mayor:{venue_id} â†’ { user_id: count }
+Redis sorted set per venue: mayor:{venue_id} → { user_id: count }
 
 On check-in: ZINCRBY mayor:{venue_id} 1 {user_id}
-If new score > current mayor's score â†’ new mayor! Send notifications.
+If new score > current mayor's score → new mayor! Send notifications.
 
 Expiry: Daily cron recalculates counts from PostgreSQL`} />
           </section>
@@ -202,18 +202,18 @@ Expiry: Daily cron recalculates counts from PostgreSQL`} />
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section><h3>PostgreSQL + PostGIS</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis â€” Caches and Real-time</h3>
-            <CodeBlock language="text" code={`mayor:{venue_id} â†’ Sorted Set { user_id: count }
-venue:{venue_id} â†’ Hash { name, category, rating, lat, lng }
-recs:{user_id}:{geohash} â†’ List of venue_ids (TTL: 900)
-trending:{city} â†’ Sorted Set { venue_id: check-in count in last hour }
-user_emb:{user_id} â†’ Binary (128-dim float32 vector)
-friend_feed:{user_id} â†’ List of recent friend check-in IDs`} />
+            <h3>Redis — Caches and Real-time</h3>
+            <CodeBlock language="text" code={`mayor:{venue_id} → Sorted Set { user_id: count }
+venue:{venue_id} → Hash { name, category, rating, lat, lng }
+recs:{user_id}:{geohash} → List of venue_ids (TTL: 900)
+trending:{city} → Sorted Set { venue_id: check-in count in last hour }
+user_emb:{user_id} → Binary (128-dim float32 vector)
+friend_feed:{user_id} → List of recent friend check-in IDs`} />
           </section>
         </div>
       ),
@@ -221,7 +221,7 @@ friend_feed:{user_id} â†’ List of recent friend check-in IDs`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -238,7 +238,7 @@ friend_feed:{user_id} â†’ List of recent friend check-in IDs`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -248,8 +248,8 @@ friend_feed:{user_id} â†’ List of recent friend check-in IDs`} />
   2. Geo-cluster within 50m
   3. Name similarity (Jaccard/edit distance)
   4. Category match
-  5. ML model: combine features â†’ P(same_venue)
-  6. P > 0.85 â†’ auto-merge; 0.5-0.85 â†’ human review`} />
+  5. ML model: combine features → P(same_venue)
+  6. P > 0.85 → auto-merge; 0.5-0.85 → human review`} />
           </section>
           <section>
             <h3>Privacy-Preserving Location History</h3>
@@ -265,12 +265,12 @@ friend_feed:{user_id} â†’ List of recent friend check-in IDs`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>PostgreSQL vs DynamoDB vs Cassandra for Check-ins</h3>
-            <CodeBlock language="text" code={`PostgreSQL âœ“: ACID transactions for checkout, PostGIS, rich analytics (JOINs), ~115 writes/sec (trivial)
+            <CodeBlock language="text" code={`PostgreSQL ✓: ACID transactions for checkout, PostGIS, rich analytics (JOINs), ~115 writes/sec (trivial)
 DynamoDB: 25-item transaction limit, no JOINs, cost adds up
 Cassandra: Overkill for this scale, no transactions, no JOINs
 

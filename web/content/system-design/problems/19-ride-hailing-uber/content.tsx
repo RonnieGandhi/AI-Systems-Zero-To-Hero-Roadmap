@@ -1,7 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, tripStateAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Active drivers at any time", value: "2M" },
@@ -55,7 +55,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Match rider with driver in {'<'} 5 seconds</li>
-          <li><strong>High Availability</strong>: 99.99% â€” downtime means stranded riders</li>
+          <li><strong>High Availability</strong>: 99.99% — downtime means stranded riders</li>
           <li><strong>Real-time</strong>: Location updates every 3-5 seconds from all active drivers</li>
           <li><strong>Scalability</strong>: 100M+ riders, 5M+ drivers, 20M+ rides/day</li>
           <li><strong>Consistency</strong>: Ride-to-driver matching must be exactly one-to-one (no double booking)</li>
@@ -90,18 +90,18 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Location Service â€” Handling 500K Location Updates/Sec</h3>
+            <h3>Location Service — Handling 500K Location Updates/Sec</h3>
             <p><strong>Ingestion</strong>: Driver app sends GPS coordinates every 4 seconds via WebSocket. Location Service receives and updates the in-memory geospatial index. Also publishes to Kafka driver-location topic for analytics and trip tracking.</p>
             <p><strong>Geospatial Index Options</strong>:</p>
             <ul>
               <li><strong>GeoHash + Redis</strong>: Encode lat/lng into a string. Nearby points share a prefix. Simple but Redis single-threaded bottleneck for 500K updates/sec.</li>
               <li><strong>QuadTree</strong> ({'\u2B50'} recommended for Uber-scale): Recursively subdivide 2D space into 4 quadrants. Each leaf node contains max ~100 drivers. Entire QuadTree fits in memory (~2M drivers {'\u00d7'} 64 bytes = 128 MB). Shard by city.</li>
               <li><strong>S2 Geometry (Google's approach)</strong>: Maps earth's surface onto a sphere, then to a cube, then to 6 squares. Each cell has a unique 64-bit Cell ID.</li>
-              <li><strong>H3 (Uber's Actual Index)</strong>: Hexagonal grid system. Each hex cell has a unique ID at various resolutions (0-15). Resolution 9 {'\u2248'} 0.1 km{'^2'} per cell. Finding neighbors is O(1) â€” hexagons tile evenly.</li>
+              <li><strong>H3 (Uber's Actual Index)</strong>: Hexagonal grid system. Each hex cell has a unique ID at various resolutions (0-15). Resolution 9 {'\u2248'} 0.1 km{'^2'} per cell. Finding neighbors is O(1) — hexagons tile evenly.</li>
             </ul>
           </section>
           <section>
-            <h3>Matching Service â€” The Core Algorithm</h3>
+            <h3>Matching Service — The Core Algorithm</h3>
             <ol>
               <li>Rider requests a ride at location (lat, lng)</li>
               <li>Find nearby available drivers (within 5 km radius) via geospatial index</li>
@@ -112,7 +112,7 @@ export const content: ProblemContent = {
             <p><strong>Consistency</strong>: Use distributed lock on driver_id to prevent double-matching: <code>Redis SET driver:lock:{"{driver_id}"} {"{trip_id}"} NX EX 30</code></p>
           </section>
           <section>
-            <h3>Pricing Service â€” Surge Pricing</h3>
+            <h3>Pricing Service — Surge Pricing</h3>
             <p>Surge multiplier based on local supply-demand: surge = demand_in_area / supply_in_area. Cap at 8x. Divide city into hexagonal cells (H3 resolution 7). Count riders requesting rides (demand) and available drivers (supply) in each cell. Compute surge per cell every 30 seconds. Store in Redis.</p>
             <p><strong>Fare Calculation</strong>: fare = base_fare + (per_minute {'\u00d7'} duration) + (per_mile {'\u00d7'} distance) + booking_fee + tolls, then multiplied by surge multiplier, floored at minimum_fare.</p>
           </section>
@@ -126,8 +126,9 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
-            <h3>Ride Service â€” Trip State Machine</h3>
+            <h3>Ride Service — Trip State Machine</h3>
             <p>Manages the full lifecycle: REQUESTED {'\u2192'} MATCHED {'\u2192'} DRIVER_EN_ROUTE {'\u2192'} ARRIVED {'\u2192'} IN_TRIP {'\u2192'} COMPLETED {'\u2192'} PAYMENT_DONE. Cancellation possible at any stage with appropriate refund/fee. Each state transition is a PostgreSQL transaction with optimistic locking. On each transition, publish to Kafka trip-events topic.</p>
+            <AsciiDiagram diagram={tripStateAscii} />
           </section>
           <section>
             <h3>Payment Service</h3>
@@ -181,11 +182,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL â€” Trips (ACID required for financial data)</h3>
+            <h3>PostgreSQL — Trips (ACID required for financial data)</h3>
             <CodeBlock language="sql" code={"CREATE TABLE trips (\n    trip_id         UUID PRIMARY KEY,\n    rider_id        UUID NOT NULL,\n    driver_id       UUID,\n    status          ENUM('matching','driver_assigned','en_route_pickup',\n                         'arrived','in_trip','completed','cancelled'),\n    ride_type       VARCHAR(20),\n    pickup_lat      DECIMAL(10,7),\n    pickup_lng      DECIMAL(10,7),\n    dropoff_lat     DECIMAL(10,7),\n    dropoff_lng     DECIMAL(10,7),\n    pickup_address  TEXT,\n    dropoff_address TEXT,\n    surge_multiplier DECIMAL(3,1),\n    estimated_fare  DECIMAL(10,2),\n    actual_fare     DECIMAL(10,2),\n    distance_miles  DECIMAL(8,2),\n    duration_minutes DECIMAL(8,2),\n    started_at      TIMESTAMP,\n    completed_at    TIMESTAMP,\n    created_at      TIMESTAMP,\n    INDEX idx_rider (rider_id, created_at DESC),\n    INDEX idx_driver (driver_id, created_at DESC)\n);"} />
           </section>
           <section>
-            <h3>Redis â€” Driver Availability & Location</h3>
+            <h3>Redis — Driver Availability & Location</h3>
             <CodeBlock language="text" code={"# Geospatial index\nGEOADD drivers:available:{city} {lng} {lat} {driver_id}\n\n# Driver state\nKey:    driver:state:{driver_id}\nValue:  Hash { status: \"available|on_trip|offline\", trip_id, lat, lng, heading, updated_at }\n\n# Surge pricing\nKey:    surge:{city}:{h3_cell_id}\nValue:  1.5\nTTL:    60 seconds (refreshed every 30s)\n\n# Driver lock (prevent double-matching)\nKey:    driver:lock:{driver_id}\nValue:  trip_id\nTTL:    30 seconds"} />
           </section>
           <section>
@@ -193,7 +194,7 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={"Topic: driver-locations       (high throughput, partitioned by driver_id)\nTopic: trip-events            (lifecycle events: created, matched, started, completed)\nTopic: surge-updates          (pricing updates per cell)"} />
           </section>
           <section>
-            <h3>Cassandra â€” Location History</h3>
+            <h3>Cassandra — Location History</h3>
             <CodeBlock language="sql" code={"CREATE TABLE trip_location_trail (\n    trip_id     UUID,\n    timestamp   TIMESTAMP,\n    lat         DECIMAL,\n    lng         DECIMAL,\n    speed       FLOAT,\n    PRIMARY KEY (trip_id, timestamp)\n) WITH CLUSTERING ORDER BY (timestamp ASC)\n  AND default_time_to_live = 2592000;  -- 30 days"} />
           </section>
         </div>
@@ -202,7 +203,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -273,7 +274,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Geospatial Index: QuadTree vs GeoHash vs H3 vs S2</h3>
-            <p>Uber chose H3 because: hexagons tile uniformly (every neighbor is equidistant from center â€” circles approximate better with hexagons), multi-resolution (Res 9 for matching, Res 7 for surge zones), O(1) neighbor finding via h3.k_ring, and hierarchical containment for natural aggregation.</p>
+            <p>Uber chose H3 because: hexagons tile uniformly (every neighbor is equidistant from center — circles approximate better with hexagons), multi-resolution (Res 9 for matching, Res 7 for surge zones), O(1) neighbor finding via h3.k_ring, and hierarchical containment for natural aggregation.</p>
           </section>
           <section>
             <h3>Why WebSocket for Driver Location (Not HTTP Polling)?</h3>
@@ -281,7 +282,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Matching Algorithm: Greedy vs Batch Optimization</h3>
-            <p>Greedy assigns immediately to nearest driver {'\u2192'} lowest latency but globally suboptimal. Batch Optimization collects requests in a 5-second window and solves the assignment problem (Hungarian algorithm) {'\u2192'} globally optimal but higher latency. Uber's actual approach: hybrid â€” low demand uses greedy, high demand uses batch optimization with 2-second windows.</p>
+            <p>Greedy assigns immediately to nearest driver {'\u2192'} lowest latency but globally suboptimal. Batch Optimization collects requests in a 5-second window and solves the assignment problem (Hungarian algorithm) {'\u2192'} globally optimal but higher latency. Uber's actual approach: hybrid — low demand uses greedy, high demand uses batch optimization with 2-second windows.</p>
           </section>
           <section>
             <h3>Why PostgreSQL for Trips (Not Cassandra/DynamoDB)?</h3>
@@ -293,7 +294,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Driver Location Update: Accuracy vs Battery Life vs Bandwidth</h3>
-            <p>Every 4 seconds ({'\u2B50'} Uber's actual interval): good balance â€” position error ~10-40m, battery ~5% per hour, bandwidth 90 KB/hour. Adaptive approach: stationary (30s), slow moving (10s), normal (4s), in active ride (2s).</p>
+            <p>Every 4 seconds ({'\u2B50'} Uber's actual interval): good balance — position error ~10-40m, battery ~5% per hour, bandwidth 90 KB/hour. Adaptive approach: stationary (30s), slow moving (10s), normal (4s), in active ride (2s).</p>
           </section>
         </div>
       ),

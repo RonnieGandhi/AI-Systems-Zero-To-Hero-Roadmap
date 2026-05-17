@@ -1,5 +1,5 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii, messageStatesAscii, messageSchemaAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 
@@ -12,134 +12,571 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ§",
+      icon: "✦",
       content: (
         <ul>
-          <li><strong>Enqueue messages</strong>: Producers send messages to named queues</li>
-          <li><strong>Dequeue & process</strong>: Workers receive messages, process them, and ACK â€” message is <strong>deleted</strong> after ACK</li>
-          <li><strong>At-least-once delivery</strong>: Unacknowledged messages are redelivered (visibility timeout)</li>
-          <li><strong>Visibility timeout</strong>: After delivery, message is hidden for a configurable window; if no ACK â†’ becomes visible again</li>
-          <li><strong>Dead Letter Queue (DLQ)</strong>: Messages that fail N times are moved to a DLQ</li>
-          <li><strong>Delay & Priority queues</strong>: Messages become visible only after a delay, and higher-priority messages dequeued first</li>
-          <li><strong>Message routing</strong>: Flexible message routing (direct, topic, fanout, headers-based)</li>
+          <li><strong>Enqueue messages</strong>: Producers publish messages to named queues via exchanges/routers.</li>
+          <li><strong>Dequeue & process</strong>: Workers receive messages, process them, and send an ACK; the message is <strong>deleted permanently</strong> after ACK.</li>
+          <li><strong>At-least-once delivery</strong>: Unacknowledged messages are automatically redelivered to prevent data loss.</li>
+          <li><strong>Visibility timeout</strong>: When a worker retrieves a message, it becomes hidden from other workers for a configurable window; if no ACK is received before timeout, it becomes visible again.</li>
+          <li><strong>Dead Letter Queue (DLQ)</strong>: Messages that fail processing N times are moved to a DLQ for offline analysis and debugging.</li>
+          <li><strong>Delay queues</strong>: Messages can be scheduled to become visible to consumers only after a configurable delay (up to 15 mins).</li>
+          <li><strong>Priority queues</strong>: Higher-priority messages (0-9 range) are processed before lower-priority ones.</li>
+          <li><strong>Message TTL</strong>: Messages automatically expire and are discarded if not consumed within a specified Time-To-Live window.</li>
+          <li><strong>Fan-out (pub/sub)</strong>: One published message can be replicated to multiple bound queues via exchange routing.</li>
+          <li><strong>Flexible Routing</strong>: Support content-based routing (direct routing keys, wildcard topics, headers, or fan-out broadcasts).</li>
+          <li><strong>Request-Reply (RPC)</strong>: Support synchronous-over-async communication using correlation IDs and temporary reply queues.</li>
+          <li><strong>Strict FIFO ordering</strong>: Optional strict ordering within a message group (using group IDs) with automatic deduplication.</li>
         </ul>
       ),
     },
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â¬–",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Durability</strong>: Messages must survive broker failures (persisted to disk, replicated)</li>
-          <li><strong>High Availability</strong>: 99.99% â€” queue unavailability blocks entire pipelines</li>
-          <li><strong>Throughput</strong>: ~50Kâ€“100K msg/sec per node</li>
-          <li><strong>Low Latency</strong>: &lt; 5 ms p99 for in-memory queues</li>
-          <li><strong>Scalability</strong>: Add nodes to increase queue capacity and consumer parallelism</li>
+          <li><strong>Durability</strong>: Messages must survive broker node crashes (persisted to disk WAL and replicated across a quorum).</li>
+          <li><strong>High Availability</strong>: 99.99% availability — queue blocks or downtime disrupts entire application processing pipelines.</li>
+          <li><strong>Throughput</strong>: 50K–100K msg/sec per node for active-memory queues (RabbitMQ) and virtually infinite with auto-sharding (SQS).</li>
+          <li><strong>Low Latency</strong>: Sub-5 ms p99 latency for in-memory broker operations; sub-20 ms for managed REST-based queues.</li>
+          <li><strong>Horizontal Scalability</strong>: Dynamically add nodes to increase storage capacity, message routing, and concurrent worker processing limits.</li>
+          <li><strong>Message Deduplication</strong>: Exactly-once delivery capabilities within a configured time window using deduplication IDs.</li>
+          <li><strong>Backpressure Flow Control</strong>: Credit-based flow control to prevent workers from being overwhelmed (push model) and broker protection limits.</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={[
-            { metric: "Messages / day", value: "5B" },
-            { metric: "Messages / sec", value: "~58K (peak 200K)" },
-            { metric: "Avg message size", value: "2 KB" },
-            { metric: "Throughput", value: "116 MB/s avg, 400 MB/s peak" },
-            { metric: "Avg time-in-queue", value: "50 ms to 5 min" },
-            { metric: "Storage (transient)", value: "10 TB worst case (most deleted within seconds)" },
-          ]}
-        />
+        <div className="stack-md">
+          <ContentTable
+            headers={["Metric", "Value"]}
+            rows={[
+              { "Metric": "Messages / day", "Value": "5 Billion" },
+              { "Metric": "Messages / sec (avg)", "Value": "~58,000 / sec" },
+              { "Metric": "Messages / sec (peak)", "Value": "200,000 / sec" },
+              { "Metric": "Average message size", "Value": "2 KB" },
+              { "Metric": "Network throughput (avg)", "Value": "116 MB/s" },
+              { "Metric": "Network throughput (peak)", "Value": "400 MB/s" },
+              { "Metric": "Average time-in-queue", "Value": "50 ms (real-time) to 5 min (batch queues)" },
+              { "Metric": "Active distinct queues", "Value": "50,000" },
+              { "Metric": "Workers / consumers", "Value": "200,000" },
+              { "Metric": "In-flight messages (unACKed)", "Value": "58K × 30s = ~1.74 Million" },
+              { "Metric": "Storage (7-day TTL worst-case)", "Value": "5B × 2 KB = 10 TB (Transient Storage)" },
+            ]}
+          />
+          <CodeBlock language="text" code={`Key Design Distinction from Kafka:
+Storage in worker queues is TRANSIENT. Messages are deleted immediately upon successful ACK. 
+Thus, steady-state storage requirements are extremely small (just pending + in-flight messages),
+never scaling to petabytes of historical logs.`} />
+        </div>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            The HLD comprises four major layers: Producers, the Exchange/Router Layer, the Queue Store (Broker Cluster), 
+            and the Worker Pool. Unlike a log, the Broker actively tracks the state of each message.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡‹",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Exchange / Router â€” Message Routing (RabbitMQ model) â­</h3>
+            <h3>1. Exchange / Router — Message Routing (RabbitMQ model) ⭐</h3>
+            <p>
+              Producers never send messages directly to a queue. Instead, they publish messages to an **Exchange**, which 
+              routes the messages to one or more queues based on **Bindings** and a **Routing Key**.
+            </p>
             <ContentTable
-              headers={["Exchange Type", "Routing Behavior", "Example Use Case"]}
+              headers={["Exchange Type", "Routing Mechanics", "Common Use Case"]}
               rows={[
-                { exchange: "Direct", routing: "Exact match on routing key", example: "routing_key='order.created' â†’ queue 'order-process'" },
-                { exchange: "Fanout", routing: "Route to all bound queues (broadcast)", example: "Notification to all subscribers" },
-                { exchange: "Topic", routing: "Wildcard pattern match", example: "'order.*' matches 'order.created' and 'order.cancelled'" },
-                { exchange: "Headers", routing: "Match arbitrary message headers", example: "Route by 'content-type: json'" },
+                {
+                  "Exchange Type": "Direct",
+                  "Routing Mechanics": "Routes to queues whose binding key exactly matches the message routing key (1-to-1).",
+                  "Common Use Case": "routing_key='order.created' → queue 'order-processing'"
+                },
+                {
+                  "Exchange Type": "Fanout",
+                  "Routing Mechanics": "Routes to ALL bound queues, ignoring the routing key (broadcast / pub-sub).",
+                  "Common Use Case": "order.created → queues 'email', 'sms-notification', and 'analytics-pipeline'"
+                },
+                {
+                  "Exchange Type": "Topic",
+                  "Routing Mechanics": "Matches routing keys using wildcards: * (matches exactly one word) and # (matches zero or more words).",
+                  "Common Use Case": "binding 'order.*.shipped' matches 'order.us.shipped'; 'order.#' matches 'order.eu.west.processed'"
+                },
+                {
+                  "Exchange Type": "Headers",
+                  "Routing Mechanics": "Routes based on message header attributes rather than routing keys. Support 'x-match=all' or 'any'.",
+                  "Common Use Case": "Route pdf parsing tasks based on header key 'x-type=pdf' directly to specialized workers."
+                }
               ]}
             />
           </section>
 
           <section>
-            <h3>Queue â€” The Core Data Structure â­</h3>
-            <p>Unlike Kafka (append-only log), a worker queue manages per-message state.</p>
+            <h3>2. Queue Lifecycle & Internals ⭐</h3>
+            <p>
+              Unlike Kafka's append-only model, a worker queue manages individual state for each message. The broker maintains 
+              several internal structures per queue:
+            </p>
             <ul>
-              <li><strong>READY</strong>: Available for delivery to workers</li>
-              <li><strong>IN-FLIGHT</strong>: Delivered to a worker, waiting for ACK (invisible to others)</li>
-              <li><strong>DELAYED</strong>: Not yet visible due to initial delay or visibility timeout</li>
-              <li><strong>DLQ</strong>: Moved after N failed attempts</li>
+              <li><strong>Ready List</strong>: A FIFO list (or priority binary heap) of messages that are waiting to be dispatched to workers.</li>
+              <li><strong>Unacked Map</strong>: A hash map tracking active worker leases: <code>Map&lt;delivery_tag → {'{'}message, consumer, expiry_time{'}'}&gt;</code>.</li>
+              <li><strong>Delayed Set</strong>: A sorted set ordered by <code>visible_after</code> timestamp, managed via a timer wheel or min-heap.</li>
+              <li><strong>DLQ</strong>: A separate fallback queue for messages that have failed processing more than the threshold limit.</li>
+            </ul>
+            <AsciiDiagram diagram={messageStatesAscii} />
+          </section>
+
+          <section>
+            <h3>3. Storage Engine: Handling Random Deletes</h3>
+            <p>
+              Because messages are deleted instantly upon ACK, storage engines must handle **random deletes** efficiently. 
+              This prevents append-only performance degradation and database fragmentation.
+            </p>
+            <ul>
+              <li>
+                <strong>RabbitMQ (Classic Queues)</strong>: Keep messages in memory. If memory usage gets too high, the broker pages messages to disk. 
+                ACKs trigger lazy deletes on disk, causing file fragmentation that requires garbage collection.
+              </li>
+              <li>
+                <strong>RabbitMQ (Quorum Queues) ⭐</strong>: Raft consensus-based replicated WAL. Messages are appended to the WAL. ACKs are also appended 
+                as tombstone records. Segments are compacted and deleted once all messages inside a segment are ACKed.
+              </li>
+              <li>
+                <strong>SQS-style (Distributed Hash + Storage)</strong>: Standard distributed database layout where messages are entries.
+              </li>
+            </ul>
+            <ContentTable
+              headers={["Message ID", "Queue ID", "Payload Body", "Visible After (Unix TS)", "Receive Count"]}
+              rows={[
+                { "Message ID": "uuid-1", "Queue ID": "orders", "Payload Body": "{'{}'...'}'}", "Visible After (Unix TS)": "1710000000 (Ready)", "Receive Count": "0" },
+                { "Message ID": "uuid-2", "Queue ID": "orders", "Payload Body": "{'{}'...'}'}", "Visible After (Unix TS)": "1710000030 (In-Flight)", "Receive Count": "1" },
+                { "Message ID": "uuid-3", "Queue ID": "orders", "Payload Body": "{'{}'...'}'}", "Visible After (Unix TS)": "1710000000 (Ready - Poison)", "Receive Count": "3" }
+              ]}
+            />
+          </section>
+
+          <section>
+            <h3>4. Visibility Timeout — The Core Mechanism ⭐</h3>
+            <p>
+              This mechanism is the core protocol that achieves at-least-once delivery without heavy distributed transactions.
+            </p>
+            <ol>
+              <li>A consumer calls <code>ReceiveMessage</code>. The broker scans and retrieves a message (e.g., <code>M1</code>).</li>
+              <li>The broker updates <code>M1.visible_after = now() + visibility_timeout</code> (e.g., 30 seconds) and moves it to the Unacked Map.</li>
+              <li>The message is hidden from all other concurrent consumers during this 30-second lease.</li>
+              <li>If the worker processes successfully, it calls <code>DeleteMessage(M1)</code>. The broker deletes the message from storage and memory.</li>
+              <li>If the worker crashes, the lease expires (<code>now() &gt; visible_after</code>). The message is automatically moved back to the Ready List.</li>
+            </ol>
+            <CodeBlock language="text" code={`Best Practice Tuning:
+Always set the visibility timeout to 2-3x the expected message processing time.
+- Too short (e.g. 5s for a 10s task): Leads to duplicate processing.
+- Too long (e.g. 10m for a 1s task): Node crashes lead to a 10-minute wait before retry.`} />
+          </section>
+
+          <section>
+            <h3>5. Message Lifecycle Walkthrough</h3>
+            <ol>
+              <li>A producer publishes a message to an exchange with a routing key.</li>
+              <li>The exchange validates bindings and routes the message to appropriate queues.</li>
+              <li>The broker persists the message (Quorum WAL write + replication).</li>
+              <li>The broker sends a "publisher confirm" ACK back to the producer.</li>
+              <li>The broker pushes the message to an idle worker (RabbitMQ) or awaits a long poll (SQS).</li>
+              <li>The message status changes to IN-FLIGHT, making it invisible to other workers.</li>
+              <li>The worker processes the task.</li>
+              <li>
+                The worker sends an ACK → Broker deletes the message permanently. 
+                If the worker fails, it sends a NACK → message is requeued immediately. 
+                If it crashes → visibility timeout expires and the message is requeued.
+              </li>
+              <li>If the delivery attempt count exceeds N, the broker moves the message to the DLQ.</li>
+            </ol>
+          </section>
+
+          <section>
+            <h3>6. Replication Mechanics</h3>
+            <ul>
+              <li>
+                <strong>Classic Mirrored Queues (Legacy)</strong>: Replicates everything to all mirrors. 
+                It suffers from write amplification and is vulnerable to network partition split-brain issues.
+              </li>
+              <li>
+                <strong>Quorum Queues (Raft) ⭐</strong>: Each queue is a Raft consensus group (majority-based replication). 
+                Producers write to the leader node, which replicates to a majority of followers before acknowledging the write. 
+                Raft guarantees a single leader, eliminating split-brains and providing bulletproof durability.
+              </li>
             </ul>
           </section>
 
           <section>
-            <h3>Storage Engine â€” NOT an Append-Only Log â­</h3>
-            <p>Worker queues need RANDOM DELETES (after ACK), not just appends.</p>
+            <h3>7. Push vs Pull Delivery Models</h3>
             <ul>
-              <li><strong>RabbitMQ (Quorum Queues)</strong>: Raft-based replicated log (WAL) per queue. ACKs recorded in WAL â†’ compaction removes ACKed messages.</li>
-              <li><strong>SQS-style</strong>: Distributed Hash + Storage. Each message has visible_after timestamp. <code>ReceiveMessage</code> fetches where <code>visible_after &lt; now</code>.</li>
+              <li>
+                <strong>RabbitMQ (Push-First)</strong>: Consumers connect and register. The broker pushes messages to consumers up to a configured 
+                <code>prefetch_count</code> limit. This guarantees ultra-low sub-millisecond latencies, but requires active backpressure.
+              </li>
+              <li>
+                <strong>SQS (Pull / Long-Polling)</strong>: Consumers poll the queue with a wait time (up to 20 seconds). 
+                If no messages are available, the broker holds the connection open, reducing empty responses. Highly scalable for serverless architectures.
+              </li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "APIs",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Producer API (SQS-style / HTTP REST)</h3>
+            <CodeBlock language="javascript" code={`// Publish message
+POST /queue/orders?Action=SendMessage
+{
+  "MessageBody": "{'order_id': 99, 'user_id': 123}",
+  "DelaySeconds": 0,
+  "MessageAttributes": {
+    "x-priority": { "DataType": "Number", "StringValue": "9" }
+  },
+  "MessageDeduplicationId": "dedup-order-99",
+  "MessageGroupId": "user-123"
+}
+// Response: { "MessageId": "uuid-123-abc", "MD5OfMessageBody": "..." }`} />
+          </section>
+
+          <section>
+            <h3>Producer API (RabbitMQ-style / AMQP)</h3>
+            <CodeBlock language="typescript" code={`channel.confirmSelect(); // Enable publisher confirms
+channel.basicPublish(
+  "order-exchange",      // Exchange
+  "order.created",       // Routing Key
+  Buffer.from(payload),  // Message Body
+  {
+    deliveryMode: 2,     // 2 = Persistent (durable)
+    priority: 9,         // Priority 0-9
+    expiration: "60000", // Message TTL in milliseconds
+    correlationId: "rpc-req-456",
+    replyTo: "rpc-reply-queue"
+  }
+);`} />
+          </section>
+
+          <section>
+            <h3>Consumer API (SQS-style / Pull)</h3>
+            <CodeBlock language="javascript" code={`// 1. Long poll for messages
+POST /queue/orders?Action=ReceiveMessage&MaxNumberOfMessages=10&WaitTimeSeconds=20
+// Response: messages[] with receiptHandle
+
+// 2. Acknowledge (ACK) and delete message
+POST /queue/orders?Action=DeleteMessage
+{
+  "ReceiptHandle": "opaque-lease-token-xyz-123"
+}
+
+// 3. Extend processing lease
+POST /queue/orders?Action=ChangeMessageVisibility
+{
+  "ReceiptHandle": "opaque-lease-token-xyz-123",
+  "VisibilityTimeout": 60 // extend for another 60s
+}`} />
+          </section>
+
+          <section>
+            <h3>Consumer API (RabbitMQ-style / Push)</h3>
+            <CodeBlock language="typescript" code={`channel.prefetch(10); // Prefetch limit to prevent starvation
+channel.consume("order-processing-queue", (msg) => {
+  if (msg !== null) {
+    try {
+      processOrder(msg.content.toString());
+      channel.ack(msg); // Send ACK to delete message
+    } catch (err) {
+      if (shouldRetry(msg)) {
+        channel.nack(msg, false, true); // Requeue message
+      } else {
+        channel.reject(msg, false); // Send to DLQ
+      }
+    }
+  }
+});`} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>
+            Unlike event logs, which only store record arrays and offsets, the broker's storage must maintain comprehensive 
+            lease metadata, attempt counters, and priority metrics for every message.
+          </p>
+          <AsciiDiagram diagram={messageSchemaAscii} />
+          
+          <section>
+            <h3>Control Plane Metadata (ZooKeeper/KRaft Configs)</h3>
+            <CodeBlock language="json" code={`// GET /queues/orders/config
+{
+  "queue_name": "orders",
+  "created_timestamp": 1710000000,
+  "config": {
+    "visibility_timeout_sec": 30,
+    "max_receive_count": 5,
+    "dead_letter_queue_target": "orders-dlq",
+    "retention_period_sec": 345600, // 4 days
+    "delay_seconds": 0,
+    "max_message_bytes": 262144, // 256 KB
+    "fifo_queue": true,
+    "content_based_deduplication": true
+  },
+  "bindings": [
+    { "exchange": "order-events", "routing_key": "order.created" },
+    { "exchange": "order-events", "routing_key": "order.cancelled" }
+  ]
+}`} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Potential Failure", "System Solution Design"]}
+            rows={[
+              { "Potential Failure": "Broker Node Crash", "System Solution Design": "Quorum queues use Raft consensus to automatically elect a new leader from followers. Replicated WAL logs prevent committed message loss." },
+              { "Potential Failure": "Message Loss in Transit", "System Solution Design": "Publisher confirms require the broker to safely persist and replicate a message before sending an ACK to the producer. UnACKed writes are retried." },
+              { "Potential Failure": "Worker Node Crashes", "System Solution Design": "The visibility timeout lease expires, causing the message to become visible in the Ready List again. Another worker automatically fetches it." },
+              { "Potential Failure": "Poison Message (Infinite Loop)", "System Solution Design": "The broker increments 'receive_count'. Once 'receive_count > max_receive_count', the message is immediately routed to the DLQ, unblocking the queue." },
+              { "Potential Failure": "Network Partitions", "System Solution Design": "Raft quorum prevents split-brain. The minority partition pauses writes, while the majority partition continues processing." },
+              { "Potential Failure": "Worker Queue Overflow", "System Solution Design": "Lazy queues page messages to disk aggressively to preserve RAM. Dynamic horizontal scale-out increases consumer processing capacity." }
+            ]}
+          />
+
+          <section>
+            <h3>1. Publisher Confirms — Absolute Zero Data Loss ⭐</h3>
+            <p>
+              Producers should never assume a sent message is safe. By default, standard publishers are asynchronous and fire-and-forget.
+              **Publisher Confirms** guarantee message delivery.
+            </p>
+            <ol>
+              <li>The producer puts the channel into confirm mode.</li>
+              <li>The producer publishes a batch of messages.</li>
+              <li>The broker receives, writes to WAL, replicates to a majority of quorum nodes, and only then returns a confirm ACK.</li>
+              <li>If the broker fails before replicating, no ACK is sent. The producer's timeout fires, triggering a resend to the newly elected leader.</li>
+            </ol>
+          </section>
+
+          <section>
+            <h3>2. Race Condition: Double Processing (Visibility Timeout Race) ⭐</h3>
+            <p>
+              If a worker takes longer than the visibility timeout to process a message, a race condition occurs, 
+              leading to duplicate processing and data inconsistency.
+            </p>
+            <CodeBlock language="text" code={`Visibility Timeout Race Timeline:
+  T=0s:  Worker A retrieves message M1. visible_after = T + 30s. M1 is now invisible.
+  T=25s: Worker A is still processing M1 due to a slow database call or GC pause.
+  T=30s: M1's visibility timeout expires. M1 is marked as READY and visible again.
+  T=31s: Worker B polls the queue, retrieves M1, and begins processing.
+  T=35s: Worker A finishes processing and calls DeleteMessage(receipt_handle_A).
+  T=36s: Worker B finishes processing and calls DeleteMessage(receipt_handle_B).
+
+Result: The message M1 is processed TWICE!`} />
+            <p><strong>Solutions:</strong></p>
+            <ul>
+              <li>
+                <strong>ChangeMessageVisibility (Heartbeat) ⭐</strong>: The worker starts a background heartbeat thread. 
+                Every 20 seconds during processing, it sends a heartbeat to extend the visibility timeout for another 30 seconds.
+              </li>
+              <li>
+                <strong>Idempotency Layer ⭐</strong>: The consumer must use the message ID as an idempotency key. 
+                It wraps database side effects in a conditional write or unique constraint check:
+                <code>INSERT INTO processed_tasks (msg_id) VALUES (M1) ON CONFLICT DO NOTHING</code>.
+              </li>
+              <li>
+                <strong>Receipt Handle Invalidation</strong>: SQS invalidates receipt handles when a message is redelivered. 
+                When Worker B retrieves M1, Worker A's old receipt handle becomes invalid. Worker A's delete request will fail, 
+                alerting the worker to abort or rollback.
+              </li>
             </ul>
           </section>
 
           <section>
-            <h3>Visibility Timeout â€” The Core Worker Queue Mechanism â­</h3>
-            <CodeBlock language="text" code={`1. Worker calls ReceiveMessage â†’ broker picks message M1
-2. M1's visibility_deadline = now + visibility_timeout (e.g., 30s)
-3. M1 is INVISIBLE to other workers for 30 seconds
-4. Worker processes M1 successfully â†’ calls ACK â†’ M1 deleted forever
+            <h3>3. Consumer Prefetch Starvation</h3>
+            <p>
+              Under a push model, if the broker pushes too many messages to a slow consumer, other idle consumers will starve, 
+              severely degrading system throughput.
+            </p>
+            <CodeBlock language="text" code={`Scenario: Queue has 1000 tasks. Prefetch count is set to 200.
+Consumer A is a slow node. Consumer B is a fast node.
+- Broker pushes 200 tasks to Consumer A. Consumer A is now busy for 200 seconds.
+- Broker pushes 200 tasks to Consumer B. Consumer B finishes in 5 seconds and is now idle.
+- Consumer B is starving, while Consumer A has 195 tasks sitting in its memory buffer!
 
-If worker crashes:
-5. 30 seconds pass, no ACK received
-6. M1's visibility_deadline expires â†’ M1 becomes VISIBLE again
-7. Another worker picks up M1 â†’ processes it â†’ ACK â†’ deleted`} />
+Fix: Keep the prefetch_count small (e.g. 10). This ensures fair work distribution.`} />
+          </section>
+
+          <section>
+            <h3>4. FIFO Queue Head-of-Line (HoL) Blocking</h3>
+            <p>
+              Strict ordering requires messages within a group to be processed sequentially. If one message fails or processes slowly, 
+              it blocks all subsequent messages in that group.
+            </p>
+            <ul>
+              <li><strong>Cause</strong>: Group ID clustering. If all messages use <code>group_id="all-orders"</code>, the queue acts as a single thread.</li>
+              <li><strong>Fix</strong>: Use highly fine-grained message group IDs (e.g. <code>group_id="order-id-xyz"</code>). This allows messages 
+              across different groups to scale out in parallel, while enforcing sequential processing only for related actions.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>5. Redelivery Storm After Broker Restart</h3>
+            <p>
+              When a broker crashes and restarts, all in-flight messages (e.g. 20,000 tasks) instantly expire and become visible at the same time. 
+              This causes a huge redelivery storm, flooding workers and potentially causing cascading out-of-memory crashes.
+            </p>
+            <ul>
+              <li><strong>Broker Staggering ⭐</strong>: On startup, the broker does not make all expired messages visible instantly. 
+              Instead, it staggers them (e.g., releasing 100 messages per second).</li>
+              <li><strong>Token Bucket Rate-Limiting</strong>: Consumers limit their own message ingestion rates, decoupling fetch rates from queue depth.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>1. Delay Queue Implementations</h3>
+            <ul>
+              <li>
+                <strong>Approach 1: Visibility Expiry</strong>: Write the message with <code>visible_after = now() + delay_seconds</code>. 
+                A cron scanner or background thread continuously polls the min-heap to push active messages to the ready queue. Highly accurate but scales poorly with high queue depths.
+              </li>
+              <li>
+                <strong>Approach 2: Hierarchical Timer Wheels ⭐</strong>: An O(1) scheduling structure. The broker maintains tiered circular arrays 
+                representing seconds, minutes, and hours. Ticks advance the wheel, dispatching scheduled messages instantly with zero query overhead.
+              </li>
+              <li>
+                <strong>Approach 3: Redis Sorted Sets</strong>: Push delayed items to a sorted set using the target timestamp as the score: 
+                <code>ZADD delayed_queue &lt;timestamp&gt; &lt;msg_body&gt;</code>. Workers poll using 
+                <code>ZRANGEBYSCORE delayed_queue -inf &lt;now&gt;</code> to fetch matured messages.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>2. Priority Queue Implementation</h3>
+            <p>
+              A priority queue ensures high-priority tasks (e.g. transactional payments) bypass lower-priority ones (e.g. promo emails).
+            </p>
+            <ul>
+              <li>
+                <strong>Internal Ready Sub-Queues</strong>: The broker maintains distinct physical sub-queues for each priority level (e.g. Priority 1-10). 
+                The consumer dequeue selector always drains the highest non-empty queue first.
+              </li>
+              <li>
+                <strong>Starvation Mitigation (Aging)</strong>: If high-priority tasks keep arriving, low-priority tasks will starve. 
+                To mitigate this, a background worker increases the priority of messages that have been in the queue for too long.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>3. Request-Reply Pattern (RPC over Queue)</h3>
+            <p>
+              Enables synchronous remote procedure calls over asynchronous worker queues.
+            </p>
+            <ol>
+              <li>The RPC client creates a temporary, exclusive reply queue: <code>reply-queue-xyz</code>.</li>
+              <li>The client publishes a request message to the <code>rpc-queue</code>, attaching a unique <code>correlation_id</code> and <code>reply_to="reply-queue-xyz"</code>.</li>
+              <li>The client blocks and listens on the reply queue.</li>
+              <li>The RPC server processes the message and publishes the response back to <code>reply-queue-xyz</code>, preserving the original <code>correlation_id</code>.</li>
+              <li>The client receives the response, matches the correlation ID, and returns the result.</li>
+            </ol>
           </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Worker Queue vs Event Log: Fundamental Design Choice",
-      icon: "â‡„",
+      title: "Engineering Trade-offs & Deep Dives",
+      icon: "⇆",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Dimension", "Worker Queue (RabbitMQ/SQS)", "Event Log (Kafka)"]}
-            rows={[
-              { dimension: "Mental model", queue: "Task list / inbox", log: "Immutable event ledger" },
-              { dimension: "Message after ACK", queue: "DELETED â­", log: "RETAINED â­" },
-              { dimension: "Consumer state", queue: "Broker tracks", log: "Consumer tracks own offset" },
-              { dimension: "Delivery model", queue: "Push (broker â†’ worker) or long-poll", log: "Pull (consumer polls log)" },
-              { dimension: "Replay", queue: "Not possible", log: "Seek to any offset" },
-              { dimension: "Ordering", queue: "Per-queue FIFO", log: "Per-partition FIFO" },
-              { dimension: "Consumer parallelism", queue: "Add workers freely â­", log: "Limited by partitions" },
-            ]}
-          />
+          <section>
+            <h3>1. RabbitMQ vs SQS vs Kafka ⭐</h3>
+            <p>
+              Selecting the right broker technology depends heavily on whether your workload is task-driven (worker queues) 
+              or data-driven (event streaming logs).
+            </p>
+            <ContentTable
+              headers={["Feature Metric", "RabbitMQ", "AWS SQS", "Apache Kafka"]}
+              rows={[
+                { "Feature Metric": "Architecture Model", "RabbitMQ": "Smart Broker (push)", "AWS SQS": "Managed Distributed Queue (poll)", "Apache Kafka": "Durable Distributed Log (pull)" },
+                { "Feature Metric": "Message Lifecycle", "RabbitMQ": "Deleted instantly after ACK", "AWS SQS": "Deleted instantly after ACK", "Apache Kafka": "Retained on disk for retention window" },
+                { "Feature Metric": "Max Throughput", "RabbitMQ": "~50K msg/sec per node", "AWS SQS": "Virtually infinite (sharded)", "Apache Kafka": "1M+ msg/sec (sequential disk writes)" },
+                { "Feature Metric": "Routing Capabilities", "RabbitMQ": "Extremely rich (Exchanges, Topics)", "AWS SQS": "None (queue-level only)", "Apache Kafka": "Partition key-based hashing only" },
+                { "Feature Metric": "Priority Support", "RabbitMQ": "Supported natively (0-255)", "AWS SQS": "No (requires multiple queues)", "Apache Kafka": "No" },
+                { "Feature Metric": "Message Replay", "RabbitMQ": "No", "AWS SQS": "No", "Apache Kafka": "Yes (seek consumer offset) ⭐" },
+                { "Feature Metric": "Consumer Parallelism", "RabbitMQ": "Unlimited concurrent workers", "AWS SQS": "Unlimited concurrent workers", "Apache Kafka": "Bounded by partition count" }
+              ]}
+            />
+          </section>
+
+          <section>
+            <h3>2. Worker Queue vs. Event Log (Kafka)</h3>
+            <ContentTable
+              headers={["Architectural Dimension", "Worker Queue (RabbitMQ / SQS)", "Event Log (Kafka)"]}
+              rows={[
+                { "Architectural Dimension": "Mental Model", "Worker Queue (RabbitMQ / SQS)": "Shared Task List / Inbox", "Event Log (Kafka)": "Immutable Event Ledger" },
+                { "Architectural Dimension": "Consumer Progress", "Worker Queue (RabbitMQ / SQS)": "Broker tracks individual message state", "Event Log (Kafka)": "Consumer maintains its own offset pointer" },
+                { "Architectural Dimension": "Scale-out Parallelism", "Worker Queue (RabbitMQ / SQS)": "Add consumers freely to distribute the load", "Event Log (Kafka)": "Adding consumers beyond partition count does nothing" },
+                { "Architectural Dimension": "Storage Characteristics", "Worker Queue (RabbitMQ / SQS)": "Transient. Bounded by active backlog.", "Event Log (Kafka)": "Durable. Grows with retention limits." }
+              ]}
+            />
+          </section>
+
+          <section>
+            <h3>3. Credit-Based Flow Control (Backpressure)</h3>
+            <p>
+              To protect the broker and workers from memory overload, systems implement a multi-layered backpressure architecture:
+            </p>
+            <ol>
+              <li><strong>Level 1: Consumer Prefetch Limit</strong>: The broker only pushes up to N messages to a consumer before requiring ACKs.</li>
+              <li><strong>Level 2: Connection Blocking</strong>: If a worker stops ACKing, the broker pauses TCP reads from that worker's connection socket.</li>
+              <li><strong>Level 3: Broker Memory Alarm</strong>: If memory usage exceeds 40% of host RAM, the broker blocks all incoming publisher connections, preventing writes.</li>
+              <li><strong>Level 4: Broker Disk Alarm</strong>: If free disk space drops below 50 MB, the broker blocks all publishers, preserving remaining disk space for ACKs.</li>
+            </ol>
+          </section>
         </div>
       ),
     },
   ],
 };
-

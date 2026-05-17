@@ -154,7 +154,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Subreddits</strong>: Create and join topic-based communities</li>
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
@@ -188,7 +188,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -199,7 +199,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -207,7 +207,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -264,13 +264,13 @@ export const content: ProblemContent = {
               <li><strong>Architecture</strong>:
                 <ol>
                   <li>Vote request ? check Redis if user already voted on this post/comment</li>
-                  <li>If new vote or changed vote ? publish to Kafka <code>vote-events</code></li>
+                  <li>If new vote or changed vote → publish to Kafka <code>vote-events</code></li>
                   <li>Kafka consumer updates PostgreSQL (source of truth) and Redis (cached counts)</li>
                   <li>Redis stores: <code>vote_count:{'\u007b'}entity_type{'\u007d'}:{'{'}entity_id{'}'}</code> as atomic counter</li>
                   <li>Redis stores: <code>user_votes:{'\u007b'}user_id{'\u007d'}:{'{'}post_id{'}'}</code> ? direction (up/down/none)</li>
                 </ol>
               </li>
-              <li><strong>Why not direct DB write</strong>: Hot posts get thousands of concurrent votes ? DB contention. Kafka buffers and Redis absorbs reads</li>
+              <li><strong>Why not direct DB write</strong>: Hot posts get thousands of concurrent votes → DB contention. Kafka buffers and Redis absorbs reads</li>
             </ul>
           </section>
 
@@ -288,7 +288,7 @@ export const content: ProblemContent = {
             <CodeBlock language="python" code={wilsonScoreFn} />
             <ul>
               <li>Handles the "1 upvote, 0 downvote" vs "100 upvote, 1 downvote" problem</li>
-              <li>Lower bound of confidence interval ? more data = more confident</li>
+              <li>Lower bound of confidence interval → more data = more confident</li>
             </ul>
 
             <h4>Controversial</h4>
@@ -299,9 +299,9 @@ export const content: ProblemContent = {
             <h3>Feed Service</h3>
             <ul>
               <li>Home feed = aggregation from subscribed subreddits</li>
-              <li><strong>Pre-computation</strong>: Background job periodically computes top posts per subreddit ? stores in Redis</li>
+              <li><strong>Pre-computation</strong>: Background job periodically computes top posts per subreddit → stores in Redis</li>
               <li><strong>On request</strong>: Merge top posts from subscribed subreddits, interleave by score</li>
-              <li><strong>Popular/All</strong>: Global feed ? single pre-computed ranked list in Redis</li>
+              <li><strong>Popular/All</strong>: Global feed → single pre-computed ranked list in Redis</li>
             </ul>
           </section>
 
@@ -310,7 +310,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Indexed</strong>: Post title, body text, subreddit name, author username</li>
               <li><strong>Features</strong>: Full-text search with BM25 ranking, filter by subreddit/time range/post type, sort by relevance or recency</li>
-              <li><strong>Sync</strong>: Post creates/updates ? Kafka ? Elasticsearch consumer indexes in near real-time</li>
+              <li><strong>Sync</strong>: Post creates/updates ? Kafka → Elasticsearch consumer indexes in near real-time</li>
             </ul>
           </section>
 
@@ -322,7 +322,7 @@ export const content: ProblemContent = {
                   <li><strong>Spam ML model</strong>: Detect spam posts (link farms, repetitive content, new account patterns)</li>
                   <li><strong>Toxicity classifier</strong>: Flag toxic/hateful content for review or auto-removal</li>
                   <li><strong>AutoMod rules</strong>: Per-subreddit regex rules (e.g., "remove posts with banned keywords", "require minimum karma to post")</li>
-                  <li><strong>Report queue</strong>: User reports ? prioritized queue for human moderators</li>
+                  <li><strong>Report queue</strong>: User reports → prioritized queue for human moderators</li>
                   <li><strong>Auto-removal</strong>: Content matching high-confidence spam/toxicity ? removed immediately, mod notified</li>
                 </ul>
               </li>
@@ -363,7 +363,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -416,7 +416,7 @@ Topic: vote-events       (upvote, downvote, remove)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -450,7 +450,7 @@ Topic: vote-events       (upvote, downvote, remove)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -494,7 +494,7 @@ L4: PostgreSQL (source of truth)`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -504,32 +504,32 @@ L4: PostgreSQL (source of truth)`} />
 Option 1: Direct DB update (naive)
   UPDATE posts SET score = score + 1 WHERE post_id = ?
   ? At 2B votes/day ? write bottleneck on hot posts
-  ? Single-row hot spot for viral posts (millions of concurrent UPDATEs)
-  ? DB row locking under high concurrency
+  ✗ Single-row hot spot for viral posts (millions of concurrent UPDATEs)
+  ✗ DB row locking under high concurrency
 
 Option 2: Redis INCR (real-time approximate) ?
   INCR vote_score:{post_id}
   INCR vote_up:{post_id}   or   INCR vote_down:{post_id}
 
   ? O(1) atomic operation, handles millions/sec
-  ? Single-threaded Redis ? no contention
-  ? Reads are instant (no aggregation needed)
-  ? Volatile (lost on Redis restart without persistence)
-  ? Periodically needs to sync to DB
+  ? Single-threaded Redis → no contention
+  ✓ Reads are instant (no aggregation needed)
+  ✗ Volatile (lost on Redis restart without persistence)
+  ✗ Periodically needs to sync to DB
 
   Sync strategy: every 30 seconds, Kafka consumer writes batch to PostgreSQL
   INSERT INTO post_votes (post_id, score, ups, downs, updated_at)
   VALUES (...) ON CONFLICT DO UPDATE SET score=EXCLUDED.score
 
 Option 3: Kafka event log + Flink aggregation
-  Each vote ? Kafka event ? Flink aggregates ? Redis + DB write
-  ? Durable (Kafka replays if Flink fails)
-  ? Can recompute historical vote counts from log
-  ? Higher latency (5-30s until vote reflected)
-  ? More infrastructure complexity
+  Each vote → Kafka event → Flink aggregates → Redis + DB write
+  ✓ Durable (Kafka replays if Flink fails)
+  ✓ Can recompute historical vote counts from log
+  ✗ Higher latency (5-30s until vote reflected)
+  ✗ More infrastructure complexity
 
 Reddit's actual approach: Redis INCR for real-time display + async sync to DB
-  When post ages out of Redis (TTL: 24h for hot, 7d for new) ? score frozen in DB`} />
+  When post ages out of Redis (TTL: 24h for hot, 7d for new) → score frozen in DB`} />
           </section>
 
           <section>
@@ -546,10 +546,10 @@ Option 1: Adjacency List (parent_id)
     SELECT c.* FROM comments c JOIN tree t ON c.parent_id = t.comment_id
   )
   ? Simple schema, easy inserts
-  ? Recursive CTE expensive for deep/wide trees
+  ✗ Recursive CTE expensive for deep/wide trees
   ? N+1 queries in application code without recursive query
 
-Option 2: Materialized Path ? (Reddit-style)
+Option 2: Materialized Path ⭐ (Reddit-style)
   Schema: comments(comment_id, path TEXT)
   path = "1.4.23.87" (IDs of all ancestors, dot-separated)
 
@@ -558,15 +558,15 @@ Option 2: Materialized Path ? (Reddit-style)
   "Insert reply to comment 87": path = parent.path + '.' + new_id
 
   ? Single query for entire subtree
-  ? Natural sort order (hierarchical)
-  ? Path encodes depth (split('.').length)
+  ✓ Natural sort order (hierarchical)
+  ✓ Path encodes depth (split('.').length)
   ? Prefix index makes queries fast
-  ? Path must be updated if post hierarchy changes (rare for comments)
+  ✗ Path must be updated if post hierarchy changes (rare for comments)
 
 Option 3: Nested Sets (left/right values)
   ? Super fast subtree queries
-  ? Inserts require re-numbering all nodes ? catastrophically slow for comments
-  ? Not suitable for write-heavy trees
+  ✗ Inserts require re-numbering all nodes → catastrophically slow for comments
+  ✗ Not suitable for write-heavy trees
 
 Reddit uses materialized path. Fetch top 200 comments sorted by path + score.
 Client renders tree UI. "Load more replies" fetches children lazily via path prefix.`} />
@@ -577,29 +577,29 @@ Client renders tree UI. "Load more replies" fetches children lazily via path pre
             <CodeBlock language="text" code={`Different ranking algorithms for different goals:
 
 Simple score: upvotes - downvotes
-  ? Biased toward old posts (more time = more votes)
-  ? A post from 2010 with 100K upvotes beats today's post with 5K
+  ✗ Biased toward old posts (more time = more votes)
+  ✗ A post from 2010 with 100K upvotes beats today's post with 5K
 
 Hacker News algorithm:
   score = points / (age + 2)^1.8
   Simple, but ignores downvotes
 
-Reddit's Wilson Score (for comments) ?:
+Reddit's Wilson Score (for comments) ⭐:
   Lower bound of Wilson confidence interval for a Bernoulli parameter
   wilson = (p + z²/(2n) - zv((p(1-p) + z²/(4n))/n)) / (1 + z²/n)
   p = upvotes/(upvotes + downvotes), n = total votes, z = 1.96
 
-  ? Balances vote ratio with vote count confidence
-  ? A 100% upvoted comment with 5 votes ranks below an 80% upvoted comment with 100 votes
-  ? Handles controversial content (50/50 split = low confidence = lower rank)
+  ✓ Balances vote ratio with vote count confidence
+  ✓ A 100% upvoted comment with 5 votes ranks below an 80% upvoted comment with 100 votes
+  ✓ Handles controversial content (50/50 split = low confidence = lower rank)
 
 Reddit's "Hot" algorithm (for posts):
   score = log10(ups - downs) + sign(ups - downs) × seconds_since_epoch(post) / 45000
 
   Key properties:
-    - Logarithmic: 10 votes ? same boost as 100 votes? No. log10(10)=1, log10(100)=2
+    - Logarithmic: 10 votes → same boost as 100 votes? No. log10(10)=1, log10(100)=2
       Each 10× more votes = 1 rank unit. Prevents mega-viral posts dominating forever
-    - Recency: +1 rank unit per 12.5 hours ? recent posts naturally rise
+    - Recency: +1 rank unit per 12.5 hours → recent posts naturally rise
     - Post from today with 100 upvotes ranks above post from 2 weeks ago with 200 upvotes`} />
           </section>
         </div>

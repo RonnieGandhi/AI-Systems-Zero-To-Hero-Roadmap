@@ -31,7 +31,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Personalized recommendations</strong>: Show content tailored to each user's taste</li>
@@ -46,7 +46,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Recommendations served in &lt; 200 ms</li>
@@ -61,7 +61,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -69,19 +69,19 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
           <section>
             <h3>Three-Stage Pipeline</h3>
-            <CodeBlock language="text" code={`1. Candidate Generation (ANN search) â€” 3K candidates in ~30ms
-   Two-Tower Model: user_embedding Â· item_embeddings â†’ ANN (HNSW in Faiss)
+            <CodeBlock language="text" code={`1. Candidate Generation (ANN search) — 3K candidates in ~30ms
+   Two-Tower Model: user_embedding Â· item_embeddings → ANN (HNSW in Faiss)
 
-2. Ranking (DNN) â€” 5K items scored in ~50ms via GPU batch inference
+2. Ranking (DNN) — 5K items scored in ~50ms via GPU batch inference
    Deep neural network with ~200 features per (user, item) pair
 
-3. Re-ranking (Business Rules) â€” Apply diversity, freshness, filters in ~10ms`} />
+3. Re-ranking (Business Rules) — Apply diversity, freshness, filters in ~10ms`} />
           </section>
         </div>
       ),
@@ -89,26 +89,26 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cold Start â€” New Users and New Items</h3>
+            <h3>Cold Start — New Users and New Items</h3>
             <CodeBlock language="text" code={`New user (no watch history):
   1. Demographics-based: recommend popular items for age group + region
-  2. Onboarding survey: "What genres do you like?" â†’ seed preferences
+  2. Onboarding survey: "What genres do you like?" → seed preferences
   3. Exploration-heavy: show diverse content, learn from first 10 interactions
   4. Bandits (explore/exploit): Multi-Armed Bandit selects between diverse candidates
 
 New item (no engagement data):
-  1. Content-based features: genre, tags, description, cast â†’ predict similar items
-  2. Creator signal: if creator's past items performed well â†’ boost new item
+  1. Content-based features: genre, tags, description, cast → predict similar items
+  2. Creator signal: if creator's past items performed well → boost new item
   3. Guaranteed exposure: every new item gets shown to N users (e.g., 1000)
   4. Freshness boost in re-ranking: new items get score multiplier for first 48 hours`} />
           </section>
 
           <section>
-            <h3>Embedding Generation â€” Two-Tower Model</h3>
+            <h3>Embedding Generation — Two-Tower Model</h3>
             <CodeBlock language="text" code={`Tower 1 (User encoder):
   Input: user watch history, demographics, preferences
   Output: user_embedding (128-dim float vector)
@@ -120,7 +120,7 @@ Tower 2 (Item encoder):
   Architecture: MLP over concatenated features
 
 Training: Contrastive learning (positive = watched to completion, negative = random)
-Inference: dot_product(user_emb, item_embs) â†’ HNSW ANN search â†’ top 3K in ~10ms`} />
+Inference: dot_product(user_emb, item_embs) → HNSW ANN search → top 3K in ~10ms`} />
           </section>
         </div>
       ),
@@ -131,7 +131,7 @@ Inference: dot_product(user_emb, item_embs) â†’ HNSW ANN search â†’ to
       icon: "{ }",
       content: (
         <CodeBlock language="http" code={`GET /api/v1/recommendations?surface=home&count=20&cursor=0
-â†’ 200 OK
+→ 200 OK
 {
   "items": [
     { "item_id": "movie-123", "title": "...", "score": 0.95,
@@ -144,36 +144,36 @@ Inference: dot_product(user_emb, item_embs) â†’ HNSW ANN search â†’ to
 POST /api/v1/events
 { "user_id": "u1", "item_id": "movie-123", "event": "watch_complete",
   "duration_sec": 3600, "timestamp": "..." }
-â†’ 202 Accepted`} />
+→ 202 Accepted`} />
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
             <h3>Feature Store (Redis)</h3>
-            <CodeBlock language="text" code={`user:{uid}:embedding     â†’ Binary (128 floats Ã— 4B = 512 bytes)
-user:{uid}:history       â†’ List (last 100 item_ids)
-user:{uid}:profile       â†’ Hash {country, age_group, language, signup_date}
-item:{iid}:embedding     â†’ Binary (512 bytes)
-item:{iid}:stats         â†’ Hash {completion_rate, like_rate, view_count}
-watched:{uid}            â†’ Set (item_ids watched, TTL: 30 days)
-feed:{uid}               â†’ List (pre-computed recommendations, TTL: 30 min)`} />
+            <CodeBlock language="text" code={`user:{uid}:embedding     → Binary (128 floats Ã— 4B = 512 bytes)
+user:{uid}:history       → List (last 100 item_ids)
+user:{uid}:profile       → Hash {country, age_group, language, signup_date}
+item:{iid}:embedding     → Binary (512 bytes)
+item:{iid}:stats         → Hash {completion_rate, like_rate, view_count}
+watched:{uid}            → Set (item_ids watched, TTL: 30 days)
+feed:{uid}               → List (pre-computed recommendations, TTL: 30 min)`} />
           </section>
 
           <section>
             <h3>Model Artifacts (S3)</h3>
             <CodeBlock language="text" code={`s3://models/collaborative-filtering/v42/
-  â”œâ”€â”€ user_embeddings.npy     (300M Ã— 128 Ã— 4 = ~150 GB)
-  â”œâ”€â”€ item_embeddings.npy     (100M Ã— 128 Ã— 4 = ~50 GB)
-  â””â”€â”€ model_metadata.json
+  ├── user_embeddings.npy     (300M Ã— 128 Ã— 4 = ~150 GB)
+  ├── item_embeddings.npy     (100M Ã— 128 Ã— 4 = ~50 GB)
+  └── model_metadata.json
 
 s3://models/ranking-dnn/v15/
-  â”œâ”€â”€ saved_model.pb
-  â””â”€â”€ model_config.json`} />
+  ├── saved_model.pb
+  └── model_config.json`} />
           </section>
 
           <section>
@@ -190,14 +190,14 @@ s3://models/ranking-dnn/v15/
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
 
           <section>
             <h3>1. Feature Staleness</h3>
-            <CodeBlock language="text" code={`User watches "The Conjuring" at T=0. Refreshes feed at T=5s â†’ features still show old interests.
+            <CodeBlock language="text" code={`User watches "The Conjuring" at T=0. Refreshes feed at T=5s → features still show old interests.
 
 Mitigations:
   1. Client-side context: Pass last_watched_item_id in request headers
@@ -207,14 +207,14 @@ Mitigations:
           </section>
 
           <section>
-            <h3>2. Popularity Bias â€” Rich Get Richer</h3>
+            <h3>2. Popularity Bias — Rich Get Richer</h3>
             <CodeBlock language="text" code={`Solution: Exploration budget
   90% of feed: model-scored recommendations (exploitation)
   10% of feed: random items from underexposed pool (exploration)
   
   Thompson Sampling: Select exploration items using Bayesian bandits
     Each item has a Beta distribution of (successes, failures)
-    Sample from each distribution â†’ highest sample gets shown
+    Sample from each distribution → highest sample gets shown
     Balances exploration of uncertain items vs exploitation of known good ones`} />
           </section>
         </div>
@@ -223,22 +223,22 @@ Mitigations:
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Batch vs Real-Time Recommendations</h3>
             <CodeBlock language="text" code={`Hybrid (Netflix/TikTok approach):
-  Batch pre-computes candidate set (top 500) â€” updated every 30 min
-  Real-time ranking re-scores candidates using latest features â€” per request
-  Re-ranking applies business rules â€” per request
+  Batch pre-computes candidate set (top 500) — updated every 30 min
+  Real-time ranking re-scores candidates using latest features — per request
+  Re-ranking applies business rules — per request
   
   Total latency: ~150 ms
   Freshness: ranking uses real-time features (last watched, time of day)`} />
           </section>
 
           <section>
-            <h3>Model Serving Infrastructure â€” GPU Inference</h3>
+            <h3>Model Serving Infrastructure — GPU Inference</h3>
             <CodeBlock language="text" code={`Batching: Score 5K items in ONE forward pass through the DNN.
   GPU parallelism: 5K scores in ~50ms (vs 5K Ã— 1ms = 5s sequential)
 
@@ -252,13 +252,13 @@ Latency budget:
 
           <section>
             <h3>Real-Time Feature Pipeline</h3>
-            <CodeBlock language="text" code={`User action â†’ Kafka â†’ Flink â†’
-  1. Update user embedding (lightweight, < 5ms) â†’ write to Redis
+            <CodeBlock language="text" code={`User action → Kafka → Flink →
+  1. Update user embedding (lightweight, < 5ms) → write to Redis
   2. Update engagement counters: INCR user:{uid}:genre_watch_count:horror
   3. Update session-level features: LPUSH user:{uid}:session_history {item_id}
 
-Next request (at +1min): reads updated embedding â†’ ANN returns horror-adjacent candidates
-  â†’ Ranking model uses updated genre counts â†’ horror movies score higher
+Next request (at +1min): reads updated embedding → ANN returns horror-adjacent candidates
+  → Ranking model uses updated genre counts → horror movies score higher
 
 Feature freshness tiers:
   Real-time (< 1 min): last watched, session history, time of day
@@ -271,7 +271,7 @@ Feature freshness tiers:
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -287,7 +287,7 @@ Feature freshness tiers:
           </section>
 
           <section>
-            <h3>A/B Testing â€” How to Validate Model Changes</h3>
+            <h3>A/B Testing — How to Validate Model Changes</h3>
             <CodeBlock language="text" code={`Control group (50%): current production model (v14)
 Treatment group (50%): new candidate model (v15)
 Users deterministically assigned: hash(user_id) % 100 < 50
@@ -301,7 +301,7 @@ Key metrics:
 Duration: Minimum 7 days
 Statistical significance: p < 0.05, minimum detectable effect = 0.5%
 
-Common pitfall: "Engagement trap" â€” model optimizes for clicks â†’ clickbait
+Common pitfall: "Engagement trap" — model optimizes for clicks → clickbait
   Solution: Optimize for COMPLETION rate, not just clicks`} />
           </section>
 
@@ -312,11 +312,11 @@ Common pitfall: "Engagement trap" â€” model optimizes for clicks â†’ c
   Solution: Remove position feature during training.
 
 Problem 2: Popularity feedback loop
-  Popular items â†’ recommended more â†’ more engagement â†’ even more popular
+  Popular items → recommended more → more engagement → even more popular
   Solution: Exploration budget + Inverse propensity weighting
 
 Problem 3: "Rabbit hole" effect
-  User watches one conspiracy theory â†’ algorithm feeds more â†’ radicalization
+  User watches one conspiracy theory → algorithm feeds more → radicalization
   Solution: Max 3 videos from same category in a row, no category > 40% of feed`} />
           </section>
         </div>

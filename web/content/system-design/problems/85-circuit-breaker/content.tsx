@@ -19,7 +19,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "âœ¦",
+      icon: "✦",
       content: (
         <ul>
           <li>Monitor health of downstream service calls (success/failure rates)</li>
@@ -38,11 +38,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "â—ˆ",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Overhead</strong>: &lt; 1Âµs per call decision (in-process check)</li>
-          <li><strong>Fast Detection</strong>: Detect failures within 5â€“10 seconds</li>
+          <li><strong>Fast Detection</strong>: Detect failures within 5–10 seconds</li>
           <li><strong>Fast Recovery</strong>: Resume traffic within seconds of downstream recovery</li>
           <li><strong>No SPOF</strong>: Circuit breaker itself must not become a single point of failure</li>
           <li><strong>Consistency</strong>: All instances of a service should have similar circuit state (eventual)</li>
@@ -53,7 +53,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "âŠž",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -64,7 +64,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "â¬¡",
+      icon: "⬡",
       content: (
         <>
           <p><em>An in-process circuit breaker library wrapping calls to downstream services. The state machine transitions between CLOSED (normal operation), OPEN (rejecting requests), and HALF-OPEN (probing recovery). Metrics are emitted to Prometheus for dashboarding.</em></p>
@@ -75,20 +75,20 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "â‡Œ",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>State Machine Deep Dive</h3>
-            <p><strong>CLOSED â†’ OPEN</strong>: Triggered when failure_rate &gt; threshold (e.g., 50%) over sliding window AND minimum_calls met (e.g., 20). Sliding window types: count-based (last N calls) or time-based (last T seconds). Failure types counted: exceptions/HTTP 5xx, timeouts, and slow calls (&gt; slow_call_threshold).</p>
-            <p><strong>OPEN â†’ HALF-OPEN</strong>: After wait_duration (e.g., 30 seconds) to give downstream time to recover.</p>
-            <p><strong>HALF-OPEN â†’ CLOSED</strong>: If permitted probe calls succeed (e.g., 5/5). Reset failure metrics, resume normal traffic.</p>
-            <p><strong>HALF-OPEN â†’ OPEN</strong>: If any probe fails. Restart wait_duration timer. Optimization: exponential backoff (30s â†’ 60s â†’ 120s â†’ max 300s).</p>
+            <p><strong>CLOSED → OPEN</strong>: Triggered when failure_rate &gt; threshold (e.g., 50%) over sliding window AND minimum_calls met (e.g., 20). Sliding window types: count-based (last N calls) or time-based (last T seconds). Failure types counted: exceptions/HTTP 5xx, timeouts, and slow calls (&gt; slow_call_threshold).</p>
+            <p><strong>OPEN → HALF-OPEN</strong>: After wait_duration (e.g., 30 seconds) to give downstream time to recover.</p>
+            <p><strong>HALF-OPEN → CLOSED</strong>: If permitted probe calls succeed (e.g., 5/5). Reset failure metrics, resume normal traffic.</p>
+            <p><strong>HALF-OPEN → OPEN</strong>: If any probe fails. Restart wait_duration timer. Optimization: exponential backoff (30s → 60s → 120s → max 300s).</p>
           </section>
 
           <section>
             <h3>In-Process Sliding Window (Count-Based)</h3>
-            <p>Implemented as a ring buffer â€” O(1) per call, fixed memory. Each slot stores outcome: 0=success, 1=failure, 2=slow. On each call result, update ring buffer head, increment/decrement counters, check threshold, and possibly trip to OPEN.</p>
+            <p>Implemented as a ring buffer — O(1) per call, fixed memory. Each slot stores outcome: 0=success, 1=failure, 2=slow. On each call result, update ring buffer head, increment/decrement counters, check threshold, and possibly trip to OPEN.</p>
           </section>
 
           <section>
@@ -120,7 +120,7 @@ export const content: ProblemContent = {
   "manual_override": null
 }
 
-GET /api/circuit-breakers/status â†’ All CB states
+GET /api/circuit-breakers/status → All CB states
 POST /api/circuit-breakers/{service}/{endpoint}/override
   { "state": "FORCE_OPEN" }`} />
           </section>
@@ -146,7 +146,7 @@ POST /api/circuit-breakers/{service}/{endpoint}/override
     {
       type: "data-model",
       title: "Data Model & Implementation",
-      icon: "â—«",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -209,12 +209,12 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
     {
       type: "fault-tolerance",
       title: "Fault Tolerance & Deep Dives",
-      icon: "â›¨",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <section>
             <h3>Cascading Failure Prevention</h3>
-            <p>Without CB: Service C is down â†’ B gets timeouts â†’ B's thread pool exhausted â†’ A's thread pool exhausted â†’ TOTAL SYSTEM DOWN. With CB: C is down â†’ B's CB trips after 50% failures â†’ B returns fallback immediately â†’ B's thread pool stays healthy â†’ A stays healthy. Key insight: CB prevents resource exhaustion by failing fast.</p>
+            <p>Without CB: Service C is down → B gets timeouts → B's thread pool exhausted → A's thread pool exhausted → TOTAL SYSTEM DOWN. With CB: C is down → B's CB trips after 50% failures → B returns fallback immediately → B's thread pool stays healthy → A stays healthy. Key insight: CB prevents resource exhaustion by failing fast.</p>
           </section>
 
           <section>
@@ -224,7 +224,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
 
           <section>
             <h3>Timeout Strategy</h3>
-            <p>Layered timeouts (defense in depth): connection timeout (1s), read timeout (5s), CB slow-call threshold (3s), retry budget (max 3, total 10s), deadline propagation. Without layered timeouts: client timeout of 30s waits 30s for each failing call. With CB + timeouts: after 20 failures (each 5s timeout) â†’ CB trips â†’ instant fallback.</p>
+            <p>Layered timeouts (defense in depth): connection timeout (1s), read timeout (5s), CB slow-call threshold (3s), retry budget (max 3, total 10s), deadline propagation. Without layered timeouts: client timeout of 30s waits 30s for each failing call. With CB + timeouts: after 20 failures (each 5s timeout) → CB trips → instant fallback.</p>
           </section>
 
           <section>
@@ -234,7 +234,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
 
           <section>
             <h3>Retry vs Circuit Breaker Interaction</h3>
-            <p>Bad: <code>retry(3, circuit_breaker(call))</code> â€” retries waste attempts even when CB is open. Good: <code>circuit_breaker(retry(3, call))</code> â€” CB wraps retries. When open, no retries attempted. When persistent failures â†’ CB trips, stops all attempts.</p>
+            <p>Bad: <code>retry(3, circuit_breaker(call))</code> — retries waste attempts even when CB is open. Good: <code>circuit_breaker(retry(3, call))</code> — CB wraps retries. When open, no retries attempted. When persistent failures → CB trips, stops all attempts.</p>
           </section>
         </div>
       ),
@@ -242,7 +242,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "â—Ž",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -258,7 +258,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
           </section>
           <section>
             <h3>Testing Circuit Breakers</h3>
-            <p>Chaos engineering: kill downstream service â†’ verify CB trips, inject latency â†’ verify slow-call detection. Load testing: verify CB doesn't trip under normal load, trips quickly under failure. Integration test: configure low thresholds, send mix of success/failure, assert state transitions.</p>
+            <p>Chaos engineering: kill downstream service → verify CB trips, inject latency → verify slow-call detection. Load testing: verify CB doesn't trip under normal load, trips quickly under failure. Integration test: configure low thresholds, send mix of success/failure, assert state transitions.</p>
           </section>
         </div>
       ),
@@ -266,7 +266,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "â‡†",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -274,9 +274,9 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
             <ContentTable
               headers={["Pattern", "Problem", "Solution"]}
               rows={[
-                { pattern: "Timeout", problem: "Downstream hangs â†’ threads pile up", solution: "Set max wait time (e.g., 500ms). ALWAYS use this." },
+                { pattern: "Timeout", problem: "Downstream hangs → threads pile up", solution: "Set max wait time (e.g., 500ms). ALWAYS use this." },
                 { pattern: "Retry", problem: "Transient failures", solution: "Retry with exponential backoff + jitter. Don't retry 4xx." },
-                { pattern: "Circuit Breaker", problem: "Consistent failures â†’ wasted resources", solution: "Trip breaker â†’ fast fail for 30-60s â†’ probe recovery" },
+                { pattern: "Circuit Breaker", problem: "Consistent failures → wasted resources", solution: "Trip breaker → fast fail for 30-60s → probe recovery" },
                 { pattern: "Bulkhead", problem: "One slow dependency exhausts thread pool", solution: "Separate thread pools per dependency" },
                 { pattern: "Rate Limiter", problem: "Caller overloads the callee", solution: "Limit calls per second to downstream" },
               ]}
@@ -285,7 +285,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
 
           <section>
             <h3>Half-Open State: The Critical Recovery Mechanism</h3>
-            <p>Without Half-Open: once OPEN, circuit never recovers. With Half-Open: wait duration elapses â†’ allow probe â†’ if succeeds, CLOSED; if fails, OPEN again. Two approaches: <strong>Conservative</strong> (1 probe at a time) â€” minimal risk but slow recovery if traffic is low. <strong>Aggressive</strong> (sliding window, e.g., 10% of requests) â€” faster recovery, more risk. Resilience4j default: 1 request at a time (conservative). Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
+            <p>Without Half-Open: once OPEN, circuit never recovers. With Half-Open: wait duration elapses → allow probe → if succeeds, CLOSED; if fails, OPEN again. Two approaches: <strong>Conservative</strong> (1 probe at a time) — minimal risk but slow recovery if traffic is low. <strong>Aggressive</strong> (sliding window, e.g., 10% of requests) — faster recovery, more risk. Resilience4j default: 1 request at a time (conservative). Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
           </section>
 
           <section>

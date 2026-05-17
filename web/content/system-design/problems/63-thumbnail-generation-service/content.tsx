@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
@@ -87,7 +87,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Speed</strong>: Thumbnails ready within 30 seconds of upload</li>
@@ -102,7 +102,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
@@ -110,7 +110,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2A21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -118,11 +118,11 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Video Thumbnail Selection â€” Finding the Best Frame</h3>
+            <h3>Video Thumbnail Selection — Finding the Best Frame</h3>
             <p>Multi-criteria scoring: extract N candidate frames (uniform sampling + scene changes), score each on sharpness (25%), brightness (15%), contrast (10%), face presence (30%), aesthetic quality (20%). Select top 3-5 candidates.</p>
           </section>
           <section>
@@ -160,11 +160,11 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL â€” Thumbnail Metadata</h3>
+            <h3>MySQL — Thumbnail Metadata</h3>
             <CodeBlock language="sql" code={thumbnailsSchema} />
           </section>
           <section>
@@ -174,8 +174,8 @@ export const content: ProblemContent = {
   /{content_id}/sprite_sheet.jpg
   /{content_id}/animated_preview.webp
 
-Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
-       thumb_ab:{content_id}:{user_hash} â†’ variant_index (TTL: 7d)`} />
+Redis: thumb:{content_id} → CDN URL (TTL: 86400)
+       thumb_ab:{content_id}:{user_hash} → variant_index (TTL: 7d)`} />
           </section>
         </div>
       ),
@@ -183,7 +183,7 @@ Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <ContentTable
           headers={["Concern", "Solution"]}
@@ -200,12 +200,12 @@ Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Content-Addressable Thumbnails</h3>
-            <p>Hash thumbnail content: <code>sha256(thumbnail_bytes)</code> â†’ S3 key. Duplicate uploads â†’ same hash â†’ no extra storage. Immutable URL: <code>Cache-Control: max-age=31536000, immutable</code>. Near 100% CDN hit rate.</p>
+            <p>Hash thumbnail content: <code>sha256(thumbnail_bytes)</code> → S3 key. Duplicate uploads → same hash → no extra storage. Immutable URL: <code>Cache-Control: max-age=31536000, immutable</code>. Near 100% CDN hit rate.</p>
           </section>
           <section>
             <h3>Perceptual Hashing for Dedup</h3>
@@ -217,7 +217,7 @@ Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -226,7 +226,7 @@ Redis: thumb:{content_id} â†’ CDN URL (TTL: 86400)
           </section>
           <section>
             <h3>CDN Format Negotiation</h3>
-            <p>URL-based format selection recommended over Accept header negotiation. Client requests correct format URL. CDN caches per URL â†’ near 100% hit rate. No <code>Vary: Accept</code> cache efficiency loss.</p>
+            <p>URL-based format selection recommended over Accept header negotiation. Client requests correct format URL. CDN caches per URL → near 100% hit rate. No <code>Vary: Accept</code> cache efficiency loss.</p>
           </section>
         </div>
       ),

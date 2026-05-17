@@ -107,7 +107,7 @@ export const architectureAscii = `
 │                                                                                │
 └────────────────────────────────────────────────────────────────────────────────┘
 
-                          OPTIONAL ECOSYSTEM
+                           OPTIONAL ECOSYSTEM
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐       │
 │  │ Schema       │  │ Kafka        │  │ MirrorMaker2 │  │ Kafka        │       │
@@ -120,4 +120,89 @@ export const architectureAscii = `
 │  │ - Versioning │  │   ES, HDFS   │  │   active     │  │              │       │
 │  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘       │
 └───────────────────────────────────────────────────────────────────────────────┘
+`;
+
+export const producerWritePathAscii = `
+Producer.send(topic="orders", key="user_123", value=orderJson):
+
+  ┌─ PRODUCER (Client-side) ──────────────────────────────────────┐
+  │                                                               │
+  │  1. Serialize: key → bytes, value → bytes (Avro/JSON/Proto)   │
+  │  2. Partition: hash(key) % numPartitions → partition 7        │
+  │  3. Batch: add to in-memory batch buffer for partition 7      │
+  │     (accumulate until batch.size=16KB or linger.ms=5ms)       │
+  │  4. Compress: compress batch with lz4 (3-5× reduction)        │
+  │  5. Send: TCP request to leader of partition 7 (Broker 2)     │
+  │                                                               │
+  └────────────────────────────┬──────────────────────────────────┘
+                               │
+  ┌────────────────────────────▼──────────────────────────────────┐
+  │  BROKER (Leader of partition 7)                               │
+  │                                                               │
+  │  6. Validate: CRC check, authorize producer, check quota      │
+  │  7. Assign offsets: next sequential offsets for each message  │
+  │  8. Append to active segment's .log file (sequential write)   │
+  │  9. Update .index and .timeindex entries                      │
+  │  10. Wait for followers to replicate (if acks=all):           │
+  │      Follower on Broker 5 fetches → appends → ACKs            │
+  │      Follower on Broker 3 fetches → appends → ACKs            │
+  │  11. Advance High Watermark                                   │
+  │  12. Send ProduceResponse to producer (success + offset)      │
+  │                                                               │
+  └───────────────────────────────────────────────────────────────┘
+`;
+
+export const recordBatchFormatAscii = `
+┌──────────────────────────────────────────────────────────────────┐
+│  Record Batch Header (61 bytes fixed)                            │
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │ Base Offset (8 bytes) — first offset in this batch         │  │
+│  │ Batch Length (4 bytes)                                     │  │
+│  │ Partition Leader Epoch (4 bytes)                           │  │
+│  │ Magic (1 byte) — record format version (currently 2)       │  │
+│  │ CRC32 (4 bytes) — checksum of remaining bytes              │  │
+│  │ Attributes (2 bytes) — compression, timestamp type,        │  │
+│  │                        transactional, control batch        │  │
+│  │ Last Offset Delta (4 bytes)                                │  │
+│  │ Base Timestamp (8 bytes)                                   │  │
+│  │ Max Timestamp (8 bytes)                                    │  │
+│  │ Producer ID (8 bytes) — for idempotent/transactional       │  │
+│  │ Producer Epoch (2 bytes)                                   │  │
+│  │ Base Sequence (4 bytes) — for dedup                        │  │
+│  │ Records Count (4 bytes)                                    │  │
+│  └────────────────────────────────────────────────────────────┘  │
+│                                                                  │
+│  Records (variable, compressed as a batch)                       │
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │ Record 0:                                                  │  │
+│  │   Length (varint), Attributes (1), Timestamp Delta (varint)│  │
+│  │   Offset Delta (varint), Key Length (varint), Key (bytes)  │  │
+│  │   Value Length (varint), Value (bytes)                     │  │
+│  │   Headers Count (varint), Headers[] (key-value pairs)      │  │
+│  ├────────────────────────────────────────────────────────────┤  │
+│  │ Record 1: ...                                              │  │
+│  │ Record 2: ...                                              │  │
+│  └────────────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────────┘
+`;
+
+export const consumerReadPathAscii = `
+Consumer.poll(timeout=100ms):
+
+  ┌─ CONSUMER (Client-side) ──────────────────────────────────────┐
+  │                                                               │
+  │  1. For each assigned partition, send FetchRequest to leader: │
+  │     {partition: 7, offset: 5000100, max_bytes: 1MB}           │
+  │  2. Leader reads from log:                                    │
+  │     - Recent data → page cache HIT (zero disk I/O)            │
+  │     - Old data → disk read (sequential, still fast)           │
+  │  3. Leader sends response via zero-copy (sendfile)            │
+  │  4. Consumer deserializes messages                            │
+  │  5. Consumer processes messages (application logic)           │
+  │  6. Consumer commits offset:                                  │
+  │     Option A: auto-commit (every 5s) — at-least-once          │
+  │     Option B: manual commit after processing — at-least-once  │
+  │     Option C: commit BEFORE processing — at-most-once         │
+  │                                                               │
+  └───────────────────────────────────────────────────────────────┘
 `;

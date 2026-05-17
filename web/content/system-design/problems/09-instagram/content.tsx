@@ -122,10 +122,10 @@ Files:  original.jpg
         large_1080.jpg
         blurhash.txt`;
 
-const moderationPipeline = `Upload ? NSFW Detection (ML) ? Hate Speech (NLP) ?
-  ? Score > threshold ? Auto-reject + notify user
-  ? Score borderline ? Queue for human review
-  ? Score OK ? Publish`;
+const moderationPipeline = `Upload ? NSFW Detection (ML) → Hate Speech (NLP) ?
+  ? Score > threshold → Auto-reject + notify user
+  → Score borderline → Queue for human review
+  → Score OK ? Publish`;
 
 export const content: ProblemContent = {
   slug: "09-instagram",
@@ -138,7 +138,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Upload photos/videos</strong> with captions, tags, location, filters</li>
@@ -157,7 +157,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◆",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊟",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -184,7 +184,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "▲",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -192,7 +192,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇄",
       content: (
         <div className="stack-md">
           <section>
@@ -256,7 +256,7 @@ export const content: ProblemContent = {
               <li><strong>Serving</strong>: Stories for users you follow are pre-fetched</li>
               <li><strong>Data model</strong>: Cassandra with TTL = 86400 seconds</li>
               <li><strong>Viewing</strong>: Stories are displayed in a horizontal carousel, ordered by recency and relationship strength</li>
-              <li><strong>Story tray</strong>: Pre-computed list of users who have active stories ? stored in Redis</li>
+              <li><strong>Story tray</strong>: Pre-computed list of users who have active stories → stored in Redis</li>
             </ul>
           </section>
 
@@ -286,7 +286,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Follow</strong>: Write to MySQL (source of truth for social graph) + update Redis follower sets + publish <code>follow-event</code> to Kafka</li>
               <li><strong>Like</strong>: Atomic check-and-set in Redis (<code>SADD liked:{'\u007b'}post_id{'\u007d'} {'{'}user_id{'}'}</code>) + increment counter (<code>INCR like_count:{'\u007b'}post_id{'\u007d'}</code>) + Kafka event for async DB write + notification</li>
-              <li><strong>Comment</strong>: Write to Cassandra (partition key = post_id, clustering = comment_id for time ordering) + Kafka event ? Notification Service</li>
+              <li><strong>Comment</strong>: Write to Cassandra (partition key = post_id, clustering = comment_id for time ordering) + Kafka event → Notification Service</li>
               <li><strong>Dedup</strong>: Redis SET for <code>liked:{'\u007b'}post_id{'\u007d'}</code> prevents double-likes; idempotent on retry</li>
               <li><strong>Anti-spam</strong>: Rate limit comments (max 20/min per user), ML-based spam classifier on comment text</li>
             </ul>
@@ -297,7 +297,7 @@ export const content: ProblemContent = {
             <ul>
               <li>Consumes events from Kafka (<code>like-events</code>, <code>follow-events</code>, <code>comment-events</code>, <code>mention-events</code>)</li>
               <li><strong>Channels</strong>: APNs (iOS push), FCM (Android push), in-app notification feed</li>
-              <li><strong>Batching</strong>: Multiple likes on the same post ? collapse into "Alice and 42 others liked your photo" (not 43 separate pushes)</li>
+              <li><strong>Batching</strong>: Multiple likes on the same post → collapse into "Alice and 42 others liked your photo" (not 43 separate pushes)</li>
               <li><strong>Notification feed</strong>: Stored in Cassandra (partition key = user_id, ordered by timestamp)</li>
               <li><strong>Rate limiting</strong>: Max 1 push per post per 5-minute window for the same event type</li>
             </ul>
@@ -309,7 +309,7 @@ export const content: ProblemContent = {
               <li><strong>Indexed entities</strong>: Users (username, full name, bio), Hashtags, Locations (place name, coordinates)</li>
               <li><strong>Features</strong>: Prefix autocomplete on usernames, fuzzy matching, trending hashtags</li>
               <li><strong>Ranking</strong>: For user search — verified badge boost + follower count + mutual followers</li>
-              <li><strong>Sync</strong>: User profile changes ? Kafka CDC ? Elasticsearch consumer updates index</li>
+              <li><strong>Sync</strong>: User profile changes → Kafka CDC → Elasticsearch consumer updates index</li>
               <li><strong>Note</strong>: Post content (captions) are NOT full-text searchable (Instagram design choice)</li>
             </ul>
           </section>
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Analytics Pipeline</h3>
             <ul>
-              <li>Consumes all Kafka event streams ? Flink aggregation ? ClickHouse</li>
+              <li>Consumes all Kafka event streams → Flink aggregation → ClickHouse</li>
               <li><strong>Metrics</strong>: Post engagement rates, story completion rates, follower growth, creator analytics</li>
               <li><strong>Used by</strong>: Explore ranking model training, content moderation signal enrichment, ad targeting</li>
             </ul>
@@ -361,7 +361,7 @@ export const content: ProblemContent = {
     {
       type: "data-model",
       title: "Data Model",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -402,7 +402,7 @@ TTL:     3600 (refresh hourly)`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <h3>General</h3>
@@ -422,9 +422,9 @@ TTL:     3600 (refresh hourly)`} />
           <ol>
             <li>Client uploads to S3 using multipart upload (resumable)</li>
             <li>If upload fails mid-way, client retries from last successful part</li>
-            <li>If post metadata is saved but media processing fails ? post is in "processing" state</li>
+            <li>If post metadata is saved but media processing fails → post is in "processing" state</li>
             <li>Background retry processes failed media</li>
-            <li>After 3 failures ? notify user to re-upload</li>
+            <li>After 3 failures → notify user to re-upload</li>
           </ol>
         </div>
       ),
@@ -432,13 +432,13 @@ TTL:     3600 (refresh hourly)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Progressive Image Loading</h3>
             <ol>
-              <li>First: Show blurhash placeholder (tiny hash ? instant blur preview)</li>
+              <li>First: Show blurhash placeholder (tiny hash → instant blur preview)</li>
               <li>Then: Load thumbnail (150px)</li>
               <li>Then: Load appropriate resolution based on device/viewport</li>
               <li>Uses <code>srcset</code> and <code>sizes</code> attributes for responsive images</li>
@@ -504,22 +504,22 @@ Model: Multi-task learning — predict P(like), P(comment), P(save), P(share), P
   Final score = w1*P(like) + w2*P(comment) + w3*P(save) + w4*P(share) + w5*P(dwell)
   Weights: save and share are weighted highest (stronger engagement signals than likes)
 
-Serving: candidate generation (500 posts from fan-out cache) ? ML ranking ? top 50 served
+Serving: candidate generation (500 posts from fan-out cache) → ML ranking → top 50 served
 Latency budget: < 100 ms for scoring 500 candidates (batched inference, ONNX on CPU)
 Diversity injection: after ranking, ensure no 3 consecutive posts from same author`} />
           </section>
 
           <section>
             <h3>Race Condition: Post Visible Before Media Processed</h3>
-            <CodeBlock language="text" code={`Problem: User creates post ? metadata saved to DB ? fan-out starts ? followers see post
+            <CodeBlock language="text" code={`Problem: User creates post → metadata saved to DB → fan-out starts → followers see post
   But media is still processing (resize, filter, moderation). Followers see broken image.
 
 Solution: Two-phase publishing
   Phase 1: Upload media + process (resize, moderate). Post status = "processing"
-  Phase 2: Only after ALL media variants ready ? set status = "published" ? start fan-out
+  Phase 2: Only after ALL media variants ready → set status = "published" → start fan-out
 
   Client shows spinner until post is "published" (typically 3-8 seconds).
-  Fan-out never triggers for "processing" posts ? followers never see broken images.`} />
+  Fan-out never triggers for "processing" posts → followers never see broken images.`} />
           </section>
         </div>
       ),
@@ -527,7 +527,7 @@ Solution: Two-phase publishing
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "?",
+      icon: "⇑",
       content: (
         <div className="stack-md">
           <section>
@@ -535,25 +535,25 @@ Solution: Two-phase publishing
             <CodeBlock language="text" code={`Instagram's core design decision: how to deliver posts to followers' feeds?
 
 Fan-Out on Write (push model):
-  When Alice posts ? immediately write Alice's post_id to every follower's feed cache
+  When Alice posts → immediately write Alice's post_id to every follower's feed cache
 
-  ? Feed reads are O(1): just read pre-populated feed list
-  ? Consistent feed across devices (pre-computed, same order)
-  ? Write amplification: Alice has 100M followers ? 100M Redis writes per post
-  ? Celebrities cause thundering herd on write path
-  ? Wasted work: most followers won't see the post in their next session
+  ✓ Feed reads are O(1): just read pre-populated feed list
+  ✓ Consistent feed across devices (pre-computed, same order)
+  ✗ Write amplification: Alice has 100M followers → 100M Redis writes per post
+  ✗ Celebrities cause thundering herd on write path
+  ✗ Wasted work: most followers won't see the post in their next session
 
 Fan-Out on Read (pull model):
-  When Bob opens his feed ? fetch latest posts from all 500 users he follows
+  When Bob opens his feed → fetch latest posts from all 500 users he follows
 
-  ? No write amplification
-  ? Always fresh (no stale cached feed)
-  ? Read fan-out: 500 followees × DB query per = 500 queries per feed load
-  ? Latency: N queries serialized or N parallel with fan-out overhead
+  ✓ No write amplification
+  ✓ Always fresh (no stale cached feed)
+  ✗ Read fan-out: 500 followees × DB query per = 500 queries per feed load
+  ✗ Latency: N queries serialized or N parallel with fan-out overhead
 
-Instagram's Hybrid Approach ?:
+Instagram's Hybrid Approach ⭐:
   Regular users (< 50K followers): Fan-out on WRITE
-    Post ? async worker ? write post_id to Redis feed:{follower_id} for each follower
+    Post → async worker ? write post_id to Redis feed:{follower_id} for each follower
     Each follower's feed is a sorted set of post_ids
     Cost: manageable for typical users (200-1000 followers)
 
@@ -565,7 +565,7 @@ Instagram's Hybrid Approach ?:
     pre_computed_feed = Redis: feed:{user_id} (from regular users)
     celebrity_posts = merge(query latest 50 posts from each followed celeb)
     final_feed = merge_sorted(pre_computed_feed, celebrity_posts)
-              ? ML rank ? return top 50
+              ? ML rank → return top 50
 
   This is called the "Hybrid Fan-out" and is used by Instagram, Twitter, and Facebook.`} />
           </section>
@@ -583,18 +583,18 @@ Resolution variants stored per photo:
 
 Storage tiers:
   Hot (CDN edge): thumbnails + low_res for recent posts (last 30 days)
-    ? ~80% of serves come from recent content
+    → ~80% of serves come from recent content
     Cost: higher per GB but zero origin load
 
   Warm (S3 Standard): standard + all sizes for 30-180 day old posts
-    ? Served via CDN on demand, cached on first access
+    → Served via CDN on demand, cached on first access
 
   Cold (S3 Glacier): original files + all sizes for > 180 days old
-    ? Retrieved on-demand with 1-12 hour delay (acceptable for old content)
-    ? 70% cheaper than S3 Standard per GB
+    → Retrieved on-demand with 1-12 hour delay (acceptable for old content)
+    → 70% cheaper than S3 Standard per GB
 
 Compression strategy:
-  JPEG ? WebP: 30-40% smaller at same visual quality
+  JPEG → WebP: 30-40% smaller at same visual quality
   Lossy compression: quality=85 for thumbnails, quality=92 for standard
   Progressive JPEG: browser shows low-quality preview while downloading
   Result: 40% reduction in CDN egress cost
@@ -612,21 +612,21 @@ Signal types:
   1. Interest graph (most important):
      Cluster users by engagement patterns
      "Users like Alice (who likes dog photos) also engage with these accounts"
-     Graph-based clustering ? interest communities
+     Graph-based clustering → interest communities
 
   2. Content understanding:
      Computer vision: classify photo content (food, fashion, travel, etc.)
      Match user's historically engaged categories
 
   3. Social graph proximity:
-     Posts liked by people I follow ? second-degree signal
-     "12 people you follow saved this post" ? strong interest signal
+     Posts liked by people I follow → second-degree signal
+     "12 people you follow saved this post" → strong interest signal
 
   4. Trending:
      Posts with unusually high engagement velocity in past 1 hour
      ZADD trending:explore post_id {velocity_score}
 
-Candidate generation ? ranking pipeline:
+Candidate generation → ranking pipeline:
   1. Retrieve ~10K candidates from interest graph + social graph + trending
   2. ML ranking model (same as feed): predict P(like), P(save), P(follow)
   3. Diversity enforcement: max 1 post per creator in top 50

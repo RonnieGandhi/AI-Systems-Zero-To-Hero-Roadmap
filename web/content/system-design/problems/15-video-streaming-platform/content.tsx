@@ -1,7 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { architectureAscii } from "./ascii";
+import { architectureAscii, dagPipelineAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "DAU", value: "800M" },
@@ -136,6 +136,7 @@ export const content: ProblemContent = {
           <section>
             <h3>DAG Scheduler (Pipeline Orchestrator)</h3>
             <p>The video processing pipeline has task dependencies that form a DAG. Orchestrator options: Temporal (recommended), AWS Step Functions, Apache Airflow. Tasks can run in parallel but merge must wait for ALL to complete. Each task retries independently — if 720p transcode fails, only that task retries.</p>
+            <AsciiDiagram diagram={dagPipelineAscii} />
           </section>
           <section>
             <h3>Search Service (Elasticsearch)</h3>
@@ -201,7 +202,7 @@ export const content: ProblemContent = {
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "\u26E8",
+      icon: "⛨",
       content: (
         <div className="stack-md">
           <ContentTable

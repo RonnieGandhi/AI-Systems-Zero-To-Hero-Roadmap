@@ -84,3 +84,47 @@ export const architectureAscii = `
 │  └──────────────┘   └──────────────┘   └──────────────┘ │
 └─────────────────────────────────────────────────────────┘
 `;
+
+export const playbackRoyaltyAscii = `
+┌────────────────────────────────────────────────────────────────────────┐
+│                   PLAYBACK & ROYALTY PIPELINE                          │
+│                                                                        │
+│  Client ──playback report──► API ──► Kafka (playback-events)           │
+│                                          │                             │
+│                                    ┌─────▼──────┐                      │
+│                                    │ Flink      │                      │
+│                                    │(Dedup,     │                      │
+│                                    │ validate   │                      │
+│                                    │ ≥30s,      │                      │
+│                                    │ fraud      │                      │
+│                                    │ filter)    │                      │
+│                                    └─────┬──────┘                      │
+│                                          │                             │
+│                              ┌───────────┼───────────┐                 │
+│                              │           │           │                 │
+│                        ┌─────▼─────┐ ┌───▼──────┐ ┌──▼────────┐        │
+│                        │ PostgreSQL│ │ClickHouse│ │ Royalty   │        │
+│                        │(Stream    │ │(Listening│ │ Ledger DB │        │
+│                        │ Counts)   │ │Analytics)│ │(Payments) │        │
+│                        └───────────┘ └──────────┘ └───────────┘        │
+└────────────────────────────────────────────────────────────────────────┘
+`;
+
+export const rangeRequestsAscii = `
+Client                                                 CDN Edge
+  │                                                       │
+  │ GET /audio/track-42/320.ogg                           │
+  │ Range: bytes=0-262143                                 │  ← First 256 KB chunk
+  │──────────────────────────────────────────────────────►│
+  │                                                       │
+  │ 206 Partial Content                                   │
+  │ Content-Range: bytes 0-262143/5242880                 │
+  │◄──────────────────────────────────────────────────────│
+  │                                                       │
+  │ (decode + start playing after ~1s)                    │
+  │                                                       │
+  │ Range: bytes=262144-524287                            │  ← Second chunk (prefetch)
+  │──────────────────────────────────────────────────────►│
+  │                                                       │
+  │ ...continues until song ends...                       │
+`;

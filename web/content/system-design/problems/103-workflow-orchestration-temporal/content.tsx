@@ -187,7 +187,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "?",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Long-running, multi-step workflows</strong> spanning seconds to months</li>
@@ -206,7 +206,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "?",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Durability</strong>: Zero state loss — survives any infrastructure failure</li>
@@ -221,7 +221,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "?",
+      icon: "⊞",
       content: (
         <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
       ),
@@ -229,7 +229,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "?",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -237,7 +237,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "?",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -290,7 +290,7 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
     {
       type: "data-model",
       title: "Data Models",
-      icon: "?",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -317,7 +317,7 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
     {
       type: "fault-tolerance",
       title: "Fault Tolerance",
-      icon: "?",
+      icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={[
           { concern: "Workflow worker crash", solution: "Task times out ? server re-dispatches ? new worker replays and resumes" },
@@ -333,7 +333,7 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "?",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -351,7 +351,7 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
     {
       type: "trade-offs",
       title: "Deep Dive: Engineering Trade-offs",
-      icon: "?",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

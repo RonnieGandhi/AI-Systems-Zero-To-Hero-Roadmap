@@ -1,0 +1,117 @@
+import { NextResponse } from "next/server";
+import { OAuth2Client } from "google-auth-library";
+import { createClient } from "@supabase/supabase-js";
+
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
+const client = new OAuth2Client(GOOGLE_CLIENT_ID);
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+
+// Create Supabase client
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+if (!supabase) {
+  console.warn("⚠️ SUPABASE_URL or SUPABASE_KEY is missing in Next.js environment. Database integrations will run in mock mode.");
+}
+
+export async function POST(request: Request) {
+  try {
+    const { credential } = await request.json();
+
+    if (!credential) {
+      return NextResponse.json(
+        { success: false, message: "No Google ID token credential provided." },
+        { status: 400 }
+      );
+    }
+
+    console.log("Next.js Serverless API: Verifying received Google ID token...");
+
+    try {
+      // Verify the Google ID token securely
+      const ticket = await client.verifyIdToken({
+        idToken: credential,
+        audience: GOOGLE_CLIENT_ID,
+      });
+
+      const payload = ticket.getPayload();
+
+      if (!payload) {
+        return NextResponse.json(
+          { success: false, message: "Failed to parse Google ID token payload." },
+          { status: 400 }
+        );
+      }
+
+      const { sub: userId, email, name, picture } = payload;
+      console.log(`Successfully verified user via Next.js: ${name} (${email})`);
+
+      // Asynchronously upsert/save the captured user email profile in Supabase
+      if (supabase) {
+        try {
+          console.log(`Saving user profile to Supabase DB...`);
+          const { error } = await supabase
+            .from("users")
+            .upsert({
+              id: userId,
+              email,
+              name,
+              image_url: picture,
+              last_login_at: new Date().toISOString(),
+            }, {
+              onConflict: "id"
+            });
+
+          if (error) {
+            console.error("❌ Supabase DB user upsert failed:", error.message);
+          } else {
+            console.log(`✅ Successfully stored user profile in Supabase: ${name} (${email})`);
+          }
+        } catch (dbError) {
+          console.error("❌ Database connection error saving to Supabase:", dbError);
+        }
+      } else {
+        console.log("⚠️ Supabase is not configured. User email capture bypassed (running in edge mock mode).");
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: "Authentication successful",
+        user: {
+          id: userId,
+          email,
+          name,
+          picture,
+        },
+      });
+    } catch (verifyError: any) {
+      console.error("Google ID token verification failed:", verifyError);
+
+      // Support simulated offline development bypass
+      if (credential === "mock-google-token-hld-prep") {
+        return NextResponse.json({
+          success: true,
+          message: "Mock Authentication successful",
+          user: {
+            id: "mock-12345",
+            email: "ronnie.gandhi@thedesignround.com",
+            name: "Ronnie Gandhi",
+            picture: "https://lh3.googleusercontent.com/a/default-user=s96-c",
+          },
+        });
+      }
+
+      return NextResponse.json(
+        { success: false, message: "Invalid Google ID token.", error: verifyError.message },
+        { status: 401 }
+      );
+    }
+  } catch (err: any) {
+    console.error("API error inside /api/auth/google Route Handler:", err);
+    return NextResponse.json(
+      { success: false, message: "Server error during authentication.", error: err.message },
+      { status: 500 }
+    );
+  }
+}

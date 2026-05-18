@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Sora } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
+import { GoogleOneTap } from "@/components/google-one-tap";
 import "./globals.css";
 
 const sora = Sora({
@@ -56,6 +57,7 @@ export default function RootLayout({
     <html lang="en" data-theme="dark" className={`${sora.variable} ${plexMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <GoogleAnalytics />
+        <GoogleOneTap />
         {children}
       </body>
     </html>

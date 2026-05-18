@@ -23,13 +23,13 @@ export const architectureAscii = `
 │         │ │          │ │         │ │        │ │content) │ │          │
 └────┬────┘ └────┬─────┘ └───┬─────┘ └────┬───┘ └───┬─────┘ └──────────┘
      │           │           │            │         │
-┌────▼────┐ ┌────▼────┐ ┌───▼───┐  ┌──────▼───┐ ┌───▼─────┐
-│MongoDB/ │ │Elastic  │ │ Redis │  │PostgreSQL│ │ ML      │
-│DynamoDB │ │Search   │ │(cart  │  │(Users,   │ │Pipeline │
-│(Catalog)│ │(full-   │ │ data, │  │ Addresses│ │(Spark)  │
-│         │ │text +   │ │ TTL   │  │ Prefs)   │ │         │
-│         │ │facets)  │ │ 30d)  │  └──────────┘ └─────────┘
-└─────────┘ └─────────┘ └───────┘
+┌────▼────┐ ┌────▼────┐  ┌───▼───┐ ┌──────▼───┐ ┌───▼─────┐
+│MongoDB/ │ │Elastic  │  │ Redis │ │PostgreSQL│ │ ML      │
+│DynamoDB │ │Search   │  │(cart  │ │(Users,   │ │Pipeline │
+│(Catalog)│ │(full-   │  │ data, │ │ Addresses│ │(Spark)  │
+│         │ │text +   │  │ TTL   │ │ Prefs)   │ │         │
+│         │ │facets)  │  │ 30d)  │ └──────────┘ └─────────┘
+└─────────┘ └─────────┘  └───────┘
 `;
 
 export const checkoutFlowAscii = `

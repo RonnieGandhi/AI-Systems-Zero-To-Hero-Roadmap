@@ -2724,3 +2724,90 @@ p {
     display: none !important;
   }
 }
+
+/* ========================================================================== */
+/* User Profile Badge — Google One Tap Sign-In                                */
+/* ========================================================================== */
+
+.user-profile-badge {
+  position: fixed;
+  top: 4.8rem;
+  right: 1.5rem;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.85rem;
+  background: color-mix(in srgb, var(--bg-panel), transparent 15%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px var(--shadow);
+  animation: fadeInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fadeInRight {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+}
+
+.user-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.user-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.user-email {
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.logout-btn {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+  transition: all 150ms ease;
+  margin-left: 0.25rem;
+}
+
+.logout-btn:hover {
+  border-color: #d54848;
+  color: #d54848;
+  background: color-mix(in srgb, #d54848, transparent 94%);
+}
+
+@media (max-width: 700px) {
+  .user-profile-badge {
+    top: auto;
+    bottom: 5.5rem;
+    right: 1rem;
+    left: 1rem;
+    justify-content: space-between;
+    border-radius: 12px;
+    padding: 0.6rem 0.85rem;
+  }
+}

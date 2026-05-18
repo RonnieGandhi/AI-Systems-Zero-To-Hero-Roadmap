@@ -46,8 +46,6 @@ export function GoogleOneTap() {
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: async (response: { credential: string }) => {
-          console.log("Google One Tap credential received:", response.credential);
-          
           // Send the credential token to our native Next.js API Route Handler
           try {
             const res = await fetch("/api/auth/google", {
@@ -59,7 +57,6 @@ export function GoogleOneTap() {
             });
             const data = await res.json();
             if (data.success) {
-              console.log("Authenticated successfully with backend:", data.user);
               setUser(data.user);
             } else {
               console.error("Backend auth failed:", data.message);
@@ -73,16 +70,7 @@ export function GoogleOneTap() {
       });
 
       // Display the One Tap prompt without blocking content
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      window.google.accounts.id.prompt((notification: any) => {
-        if (notification.isNotDisplayed()) {
-          console.log("One Tap prompt not displayed:", notification.getNotDisplayedReason());
-        } else if (notification.isSkippedMoment()) {
-          console.log("One Tap skipped:", notification.getSkippedReason());
-        } else if (notification.isDismissedMoment()) {
-          console.log("One Tap dismissed:", notification.getDismissedReason());
-        }
-      });
+      window.google.accounts.id.prompt();
     } catch (e) {
       console.error("Error initializing Google One Tap:", e);
     }

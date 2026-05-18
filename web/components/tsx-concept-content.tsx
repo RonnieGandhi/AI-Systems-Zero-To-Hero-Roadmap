@@ -9,7 +9,6 @@ type Props = {
 };
 
 export function TSXConceptContent({ content }: Props) {
-  console.log("TSXConceptContent rendering, sections:", content.sections.map(s => s.title));
   return (
     <div className="prose-layout">
       {content.sections.map((section, i) => {

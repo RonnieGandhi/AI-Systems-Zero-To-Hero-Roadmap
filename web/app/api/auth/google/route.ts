@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       );
     }
 
-    console.log("Next.js Serverless API: Verifying received Google ID token...");
+    // Verify the Google ID token securely
 
     try {
       // Verify the Google ID token securely
@@ -45,12 +45,12 @@ export async function POST(request: Request) {
       }
 
       const { sub: userId, email, name, picture } = payload;
-      console.log(`Successfully verified user via Next.js: ${name} (${email})`);
+      // User successfully verified
 
       // Asynchronously upsert/save the captured user email profile in Supabase
       if (supabase) {
         try {
-          console.log(`Saving user profile to Supabase DB...`);
+          // Save user profile to database
           const { error } = await supabase
             .from("users")
             .upsert({
@@ -65,14 +65,12 @@ export async function POST(request: Request) {
 
           if (error) {
             console.error("❌ Supabase DB user upsert failed:", error.message);
-          } else {
-            console.log(`✅ Successfully stored user profile in Supabase: ${name} (${email})`);
           }
         } catch (dbError) {
           console.error("❌ Database connection error saving to Supabase:", dbError);
         }
       } else {
-        console.log("⚠️ Supabase is not configured. User email capture bypassed (running in edge mock mode).");
+        console.warn("⚠️ Supabase is not configured. User email capture bypassed (running in edge mock mode).");
       }
 
       return NextResponse.json({

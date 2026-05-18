@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
+import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 
@@ -36,6 +37,11 @@ export default async function ProblemDetailPage({ params }: Props) {
   const tsxContent = getContent(slug);
   const tsxGraph = getGraph(slug);
 
+  const allProblems = getAllProblems();
+  const currentIndex = allProblems.findIndex((p) => p.slug === slug);
+  const prevProblem = currentIndex > 0 ? allProblems[currentIndex - 1] : null;
+  const nextProblem = currentIndex < allProblems.length - 1 ? allProblems[currentIndex + 1] : null;
+
   return (
     <SiteShell showSectionSwitcher={false}>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
@@ -67,6 +73,13 @@ export default async function ProblemDetailPage({ params }: Props) {
             <ProblemRenderer markdown={getProblemMarkdown(problem)} />
           )}
         </article>
+
+        <FloatingContentNavigator
+          prevHref={prevProblem ? `/problems/${prevProblem.slug}` : null}
+          prevTitle={prevProblem ? prevProblem.title : null}
+          nextHref={nextProblem ? `/problems/${nextProblem.slug}` : null}
+          nextTitle={nextProblem ? nextProblem.title : null}
+        />
       </section>
     </SiteShell>
   );

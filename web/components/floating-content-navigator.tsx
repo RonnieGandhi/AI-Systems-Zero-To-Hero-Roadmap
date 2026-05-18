@@ -1,0 +1,68 @@
+"use client";
+
+import Link from "next/link";
+
+type Props = {
+  prevHref: string | null;
+  prevTitle: string | null;
+  nextHref: string | null;
+  nextTitle: string | null;
+};
+
+export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTitle }: Props) {
+  return (
+    <>
+      {prevHref && (
+        <Link
+          href={prevHref}
+          className="floating-nav-btn prev"
+          aria-label={`Previous: ${prevTitle}`}
+        >
+          <div className="floating-nav-tooltip">
+            <span className="tooltip-eyebrow">Previous</span>
+            <span className="tooltip-title">{prevTitle}</span>
+          </div>
+          <div className="floating-nav-circle">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="nav-icon"
+            >
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </div>
+        </Link>
+      )}
+
+      {nextHref && (
+        <Link
+          href={nextHref}
+          className="floating-nav-btn next"
+          aria-label={`Next: ${nextTitle}`}
+        >
+          <div className="floating-nav-tooltip">
+            <span className="tooltip-eyebrow">Next</span>
+            <span className="tooltip-title">{nextTitle}</span>
+          </div>
+          <div className="floating-nav-circle">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="nav-icon"
+            >
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </div>
+        </Link>
+      )}
+    </>
+  );
+}

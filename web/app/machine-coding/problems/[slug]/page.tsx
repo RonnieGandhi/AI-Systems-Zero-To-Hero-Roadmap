@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
+import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -36,6 +37,11 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
 
   const markdown = getMachineCodingProblemMarkdown(item);
 
+  const allProblems = getAllMachineCodingProblems();
+  const currentIndex = allProblems.findIndex((p) => p.slug === slug);
+  const prevProblem = currentIndex > 0 ? allProblems[currentIndex - 1] : null;
+  const nextProblem = currentIndex < allProblems.length - 1 ? allProblems[currentIndex + 1] : null;
+
   return (
     <SiteShell>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
@@ -48,6 +54,13 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
         <article>
           <ProblemRenderer markdown={markdown} />
         </article>
+
+        <FloatingContentNavigator
+          prevHref={prevProblem ? `/machine-coding/problems/${prevProblem.slug}` : null}
+          prevTitle={prevProblem ? prevProblem.title : null}
+          nextHref={nextProblem ? `/machine-coding/problems/${nextProblem.slug}` : null}
+          nextTitle={nextProblem ? nextProblem.title : null}
+        />
       </section>
     </SiteShell>
   );

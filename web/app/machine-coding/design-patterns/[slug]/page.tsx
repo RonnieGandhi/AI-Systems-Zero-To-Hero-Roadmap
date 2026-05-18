@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
+import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import {
   getAllMachineCodingDesignPatterns,
   getMachineCodingDesignPatternBySlug,
@@ -36,6 +37,11 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
 
   const markdown = getMachineCodingDesignPatternMarkdown(item);
 
+  const allPatterns = getAllMachineCodingDesignPatterns();
+  const currentIndex = allPatterns.findIndex((p) => p.slug === slug);
+  const prevPattern = currentIndex > 0 ? allPatterns[currentIndex - 1] : null;
+  const nextPattern = currentIndex < allPatterns.length - 1 ? allPatterns[currentIndex + 1] : null;
+
   return (
     <SiteShell>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
@@ -48,6 +54,13 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
         <article className="markdown">
           <CodeTabsRenderer markdown={markdown} />
         </article>
+
+        <FloatingContentNavigator
+          prevHref={prevPattern ? `/machine-coding/design-patterns/${prevPattern.slug}` : null}
+          prevTitle={prevPattern ? prevPattern.title : null}
+          nextHref={nextPattern ? `/machine-coding/design-patterns/${nextPattern.slug}` : null}
+          nextTitle={nextPattern ? nextPattern.title : null}
+        />
       </section>
     </SiteShell>
   );

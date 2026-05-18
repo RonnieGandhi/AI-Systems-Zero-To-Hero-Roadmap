@@ -1,120 +1,45 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1, diagram2, diagram3, diagram4, diagram5 } from "./ascii";
+import { diagram1 } from "./ascii";
 
 export const title = "Bloom Filter";
-export const summary = "Cache penetration is a classic problem: an attacker queries non-existent keys → every request misses cache → hits the database → DB overload. Bloom filters a...";
+export const summary = "Bloom filters are space-efficient, probabilistic data structures that instantly confirm whether an element is either definitely not in a set or possibly in a set.";
 
-const tableData_0 = [
+const tableOperations = [
   {
-    "parameter": "**Bit array size**",
-    "symbol": "\\`m\\`",
-    "what_it_means": "Memory used"
+    "operation": "Check 'Alice'",
+    "mechanic": "Checks bits 3, 7, and 11. All are set to 1.",
+    "result": "POSSIBLY in set (bits match; requires disk lookups to confirm)."
   },
   {
-    "parameter": "**Number of elements**",
-    "symbol": "\\`n\\`",
-    "what_it_means": "How many items you expect to insert"
-  },
-  {
-    "parameter": "**Number of hash functions**",
-    "symbol": "\\`k\\`",
-    "what_it_means": "How many bits to set/check per element"
-  },
-  {
-    "parameter": "**False positive rate**",
-    "symbol": "\\`p\\`",
-    "what_it_means": "Probability of \"yes\" when item not in set"
+    "operation": "Check 'Bob'",
+    "mechanic": "Checks bits 3, 5, and 11. Bit 5 is 0.",
+    "result": "DEFINITELY NOT in set (a single 0 bit absolute-vetoes existence)."
   }
 ];
 
-const tableData_1 = [
+const tableUsage = [
   {
-    "bits_per_element__m_n": "4",
-    "false_positive_rate": "~15%"
+    "system": "LSM-Tree Engines (Cassandra / RocksDB)",
+    "application": "SSTable I/O Skipping",
+    "rationale": "Before executing expensive disk seeks on hundreds of SSTable files, check the local in-memory Bloom filter. If it returns 'No', skip reading that file, saving massive disk I/O."
   },
   {
-    "bits_per_element__m_n": "8",
-    "false_positive_rate": "~2%"
-  },
-  {
-    "bits_per_element__m_n": "10",
-    "false_positive_rate": "~1%"
-  },
-  {
-    "bits_per_element__m_n": "13",
-    "false_positive_rate": "~0.1%"
-  },
-  {
-    "bits_per_element__m_n": "17",
-    "false_positive_rate": "~0.01%"
+    "system": "Google Chrome Crawler",
+    "application": "URL Crawled Tracking",
+    "rationale": "Buffers billions of discovered URLs in a tiny 1 GB in-memory Bloom filter, immediately skipping pages that are definitely already crawled."
   }
 ];
 
-const tableData_2 = [
+const tableTradeoffs = [
   {
-    "data_structure": "**Bloom Filter**",
-    "memory": "Very low (~10 bits/element)",
-    "false_positives": "Configurable (e.g., 1%)",
-    "deletion": "No",
-    "use": "Cache penetration, crawler URL dedup"
+    "benefit": "**Extreme Space Savings** (holds millions of items inside tiny Kilobyte bit arrays in RAM, avoiding full data memory storage)",
+    "cost": "**False Positives** (due to bit collisions, the filter occasionally says 'Yes' for non-existent items, forcing fallback seeks)"
   },
   {
-    "data_structure": "**Counting Bloom**",
-    "memory": "Low (~40 bits/element)",
-    "false_positives": "Configurable",
-    "deletion": "Yes",
-    "use": "Rate limiting, counting distinct items"
-  },
-  {
-    "data_structure": "**Cuckoo Filter**",
-    "memory": "Very low (~8 bits/element)",
-    "false_positives": "Configurable",
-    "deletion": "Yes",
-    "use": "Similar to Bloom but supports deletion"
-  },
-  {
-    "data_structure": "**Hash Set**",
-    "memory": "High (~100+ bytes/element)",
-    "false_positives": "None",
-    "deletion": "Yes",
-    "use": "When exact membership needed"
-  },
-  {
-    "data_structure": "**Hash Table**",
-    "memory": "Very high",
-    "false_positives": "None",
-    "deletion": "Yes",
-    "use": "Full key-value store"
-  }
-];
-
-const tableData_3 = [
-  {
-    "trap": "Treating \"yes\" as definite",
-    "why_it_kills_you": "False positives mean you must verify with the source-of-truth",
-    "how_to_avoid": "\"Bloom filter says 'possibly present' → we query DB to confirm. The value is eliminating 99% of DB queries.\""
-  },
-  {
-    "trap": "Not tuning size",
-    "why_it_kills_you": "\"Just use a Bloom filter\" — but how big?",
-    "how_to_avoid": "\"1M expected elements at 1% FP rate → m ≈ 9.6M bits ≈ 1.2 MB. k ≈ 7 hash functions.\""
-  },
-  {
-    "trap": "Forgetting that Bloom filters grow stale",
-    "why_it_kills_you": "Added to DB but Bloom filter not updated → false negatives (filter says \"no\" but DB has it)",
-    "how_to_avoid": "Periodically rebuild from source-of-truth; or use incremental update"
-  },
-  {
-    "trap": "Using for delete-heavy workloads",
-    "why_it_kills_you": "Cannot delete from standard Bloom filter; count becomes inaccurate",
-    "how_to_avoid": "Use Counting Bloom filter or Cuckoo filter"
-  },
-  {
-    "trap": "No hash function selection",
-    "why_it_kills_you": "Cryptographic hash (SHA-256) is slow for millions of ops/sec",
-    "how_to_avoid": "Use fast non-cryptographic hashes: MurmurHash3, xxHash, double-hashing technique"
+    "benefit": "**Sub-Microsecond Lookups** (calculating K fast hash functions maps instantly to bit array lookups in O(K) time)",
+    "cost": "**No Delete Support** (clearing a bit to delete 'Alice' accidentally wipes out overlapping 'Bob' bits, requiring complex structures)"
   }
 ];
 
@@ -126,109 +51,183 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>Cache penetration is a classic problem: an attacker queries non-existent keys {"\u2192"} every request misses cache {"\u2192"} hits the database {"\u2192"} DB overload. Bloom filters are the standard defense. this is critical to analyze whether you understand probabilistic data structures and can trade off accuracy for memory efficiency. The mental model: "I can tell you if something is DEFINITELY not present with 100% certainty, using negligible memory."</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">A highly space-efficient, probabilistic data structure consisting of a bit array initialized to 0, coupled with multiple independent hash functions.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Filtering out non-existent keys at the memory layer, preventing expensive database and disk I/O seek operations.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">LSM-Tree SSTable seek optimizations, web crawler URL deduplication, and database query DDoS shields.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <p>A Bloom filter is a space-efficient probabilistic data structure for set membership:</p>
-          <ul>
-  <li><strong>Returns</strong>: "definitely NOT in set" or "possibly in set"</li>
-  <li><strong>No false negatives</strong> (if it says no, it's truly not there)</li>
-  <li><strong>Possible false positives</strong> (it might say yes when the item is not there)</li>
-  <li><strong>Cannot delete</strong> items (standard Bloom filter; counting Bloom filter variant supports deletion)</li>
-</ul>
-          <h3>How It Works</h3>
-          <AsciiDiagram diagram={diagram1} />
-          <h3>The Math</h3>
-          <ContentTable headers={["Parameter","Symbol","What It Means"]} rows={tableData_0} />
-          <CodeBlock language="text" code={"Optimal k = (m/n) × ln(2)\n\nAt optimal k, p ≈ (0.6185)^(m/n)\n\nTo achieve false positive rate p, you need:\n  m/n ≈ -1.44 × log₂(p) bits per element"} />
-          <ContentTable headers={["Bits per element (m/n)","False positive rate"]} rows={tableData_1} />
-          <p><strong>Practical sizes</strong>:</p>
-          <ul>
-  <li>1 million items at 1% FP rate {"\u2192"} ~1.2 MB (10 bits/element)</li>
-  <li>100 million items at 1% FP rate {"\u2192"} ~120 MB</li>
-  <li>1 billion items at 0.1% FP rate {"\u2192"} ~1.6 GB</li>
-</ul>
-          <h3>production Use Cases</h3>
-          <h3>1. Cache Penetration Prevention</h3>
-          <AsciiDiagram diagram={diagram2} />
-          <p>Without Bloom filter: every random key miss {"\u2192"} DB query {"\u2192"} cache write of "null" {"\u2192"} wasteful.</p>
-          <p>With Bloom filter: 99% of non-existent keys filtered at ~1 MB memory cost.</p>
-          <h3>2. Web Crawler — URL Seen Check</h3>
-          <AsciiDiagram diagram={diagram3} />
-          <h3>3. Typeahead / Search — Term Existence</h3>
-          <AsciiDiagram diagram={diagram4} />
-          <h3>4. Distributed Database — SSTable Key Check</h3>
-          <AsciiDiagram diagram={diagram5} />
-          <h3>Counting Bloom Filter — Deletion Support</h3>
-          <p>Standard Bloom filter: can't delete because resetting a bit might affect another key that also hashed to that bit.</p>
-          <p>Counting Bloom filter: instead of a bit, store a counter per position.</p>
-          <ul>
-  <li>Insert: increment counters at hash positions</li>
-  <li>Delete: decrement counters at hash positions</li>
-  <li>Check: all counters &gt; 0 {"\u2192"} possibly present; any counter = 0 {"\u2192"} definitely absent</li>
-</ul>
-          <p><strong>Cost</strong>: 4× to 8× the memory of a standard Bloom filter (counters are 4–8 bits each instead of 1 bit).</p>
-          <h3>Bloom Filter vs Alternatives</h3>
-          <ContentTable headers={["Data Structure","Memory","False Positives","Deletion","Use"]} rows={tableData_2} />
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🎯 Absolute Definite No</span>
+              <p className="text-xs mt-1">If any hash index bit evaluates to 0, the element is **definitively not** in the set. Zero false negatives guaranteed.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🎲 Probabilistic Maybe Yes</span>
+              <p className="text-xs mt-1">If all checked bits are 1, the element **might** be in the set. A slight chance of false positives exists due to hash index collisions.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🧹 Zero Bit Deletes</span>
+              <p className="text-xs mt-1">Because multiple elements share overlapping bits, you cannot 'delete' an item by setting its bits back to 0.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_3} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Designing storage engines (LSM-trees), shielding API databases from random key 404 scans, or managing massive deduplication lists in RAM.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Catastrophic disk I/O seek storms for non-existent records, database connection pool exhaustion, and memory exhaustion.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Disk read conservation, RAM storage density boundaries, API endpoint latency distribution, and network resource capacity.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>URL Shortener</strong> (Problem 1): Bloom filter to check if short code already exists; avoids DB lookup for unique codes</li>
-  <li><strong>Distributed Cache</strong> (Problem 3): Bloom filter for cache penetration prevention</li>
-  <li><strong>Typeahead</strong> (Problem 12): Bloom filter to check term existence before trie lookup</li>
-  <li><strong>Search Engine</strong> (Problem 11): Bloom filter on each index segment to skip irrelevant shards</li>
-  <li><strong>Web Crawler</strong> (Problem 13): URL deduplication at scale</li>
-  <li><strong>Key-Value Store</strong> (Problem 10): Bloom filter on SSTables to reduce read amplification in LSM-tree</li>
-</ul>
+          <p className="text-sm">Bloom filters map keys to bit indices. If a check spots a 0 bit, it short-circuits the query immediately, avoiding disk scans:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Bloom filter = "definitely NOT present" or "possibly present." No false negatives.</li>
-  <li>Insert: hash to k positions {"\u2192"} set bits. Check: if all k bits set {"\u2192"} possibly present.</li>
-  <li>False positive rate p: requires ~1.44 × log₂(1/p) bits per element</li>
-  <li>Typical: 10 bits/element {"\u2192"} ~1% FP rate. 13 bits/element {"\u2192"} ~0.1% FP rate.</li>
-  <li>Primary use case: eliminate expensive negative lookups (cache penetration, DB reads)</li>
-  <li>Cannot delete from standard Bloom; use Counting Bloom or Cuckoo Filter</li>
-  <li>Must rebuild periodically from source-of-truth to stay current</li>
-  <li>Hash: MurmurHash3/xxHash; NOT cryptographic (too slow)</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Bit Lookup Evaluation Matrix</strong>: Mapping element state queries:</li>
+          </ul>
+          <ContentTable headers={["Query Operation", "Bit Array Checked Mechanic", "Evaluation Outcome"]} rows={tableOperations} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🌩️ The False Positive Rate Degradation (Memory Saturation)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> As you insert more elements into a Bloom filter of fixed size *m*, the ratio of 1 bits in the array rises. Eventually, almost all bits are set to 1. The false positive rate degrades to 100%, causing the filter to approve all lookups, rendering it useless.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Dynamically monitor the bit saturation density. Periodically re-allocate and rebuild a larger Bloom filter array when the load factor exceeds 50% of capacity.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐢 The Cryptographic Hash Computation Penalty</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Utilizing slow cryptographic hash functions (e.g. SHA-256) inside Bloom filters chokes the CPU, adding unnecessary execution latency to every memory seek.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Banish slow hashes. Use high-speed, non-cryptographic hash functions like **MurmurHash3** or **xxHash** to perform sub-nanosecond calculations.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Production System", "Bloom Filter Application", "Architectural Rationale"]} rows={tableUsage} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Bloom Filter When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are designing storage engines where checking non-existent keys triggers heavy disk-read bottlenecks.</li>
+              <li>You need to protect API endpoints against heavy random-key scraper attacks (DDoS protection).</li>
+              <li>You want to maintain massive deduplication lists in RAM (e.g., checking if a user has already viewed a specific news post).</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Database Indexing & Query Optimization</strong>: Using bloom filters to complement index lookups.</li>
+            <li><strong>Consistent Hashing</strong>: Hash rings steering queries across distributed node fleets.</li>
+            <li><strong>Caching Patterns & Invalidation</strong>: Short-circuiting cache misses at the memory edge.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>The Kirsch-Mitzenmacher Optimization Trick</h3>
+          <p className="text-sm">To calculate $K$ independent hashes per element, a naive Bloom filter implementation requires executing $K$ independent hash function loops. If $K = 8$, computing 8 distinct hashes per key consumes valuable CPU cycles.</p>
+          <p className="text-sm font-semibold mb-2">**Solution: The Two-Hash Generation Formula**</p>
+          <p className="text-xs text-muted mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate $K$ independent hash functions using only **two** hash calculations (e.g., $h_1(x)$ and $h_2(x)$) via the following formula:</p>
+          <CodeBlock language="text" code="g_i(x) = (h_1(x) + i * h_2(x)) mod m" />
+          <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, slashing CPU overhead by 70% in high-concurrency production networks.</p>
+        </div>
+      )
+    }
+  ]
 };

@@ -1,21 +1,21 @@
-export const diagram1 = `Is the communication:
-├─ Client ↔ Server (public API, browser)?
-│  └─ HTTP/REST (cache-friendly, tooling-rich)
-│
-├─ Service ↔ Service (internal, high-throughput)?
-│  ├─ gRPC (low latency, strong contracts)
-│  └─ HTTP/REST if tooling simplicity matters more
-│
-├─ Real-time bidirectional updates?
-│  └─ WebSocket (persistent, low-latency push)
-│
-├─ One-directional push only?
-│  ├─ Server-Sent Events (SSE) if browser-only
-│  └─ WebSocket if bidirectional needed later
-│
-├─ Service discovery / traffic steering?
-│  └─ DNS (name → IP indirection)`;
+export const diagram1 = `                              Network Protocol Decision Flow
+                              
+  ┌──────────────────────────┐     ┌────────────────────────────────────────────────────────┐
+  │ Communication Type?      │──►  │ ├─ Client ↔ Server: HTTP/REST (public, browser-native) │
+  └──────────────────────────┘     │ ├─ Service ↔ Service: gRPC (low latency, protobuf)     │
+                                   │ ├─ Bidirectional Push: WebSocket (TCP persistent)      │
+                                   │ ├─ Unidirectional Push: Server-Sent Events (SSE)       │
+                                   │ └─ Traffic Steering: DNS Geo-routing                   │
+                                   └────────────────────────────────────────────────────────┘`;
 
-export const diagram2 = `Browser → API Gateway (REST/JSON)
-API Gateway → Internal Services (gRPC)`;
-
+export const diagram2 = `
+           ┌───────────┐      HTTP/REST / JSON       ┌─────────────┐
+           │  Browser  │────────────────────────────►│ API Gateway │
+           └───────────┘                             └──────┬──────┘
+                                                            │
+                                            ┌───────────────┴───────────────┐
+                                      gRPC  │                         gRPC  │
+                                            ▼                               ▼
+                                   ┌─────────────────┐             ┌─────────────────┐
+                                   │ Service A (JVM) │             │ Service B (Go)  │
+                                   └─────────────────┘             └─────────────────┘`;

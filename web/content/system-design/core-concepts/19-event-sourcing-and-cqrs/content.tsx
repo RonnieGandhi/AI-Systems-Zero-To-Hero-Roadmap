@@ -1,152 +1,37 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1, diagram2 } from "./ascii";
+import { diagram1 } from "./ascii";
 
-export const title = "Event Sourcing and CQRS";
-export const summary = "Event sourcing and CQRS test whether you can think beyond CRUD. the primary design concern is: (1) Do you understand when audit trail matters more than query...";
+export const title = "Event Sourcing & CQRS";
+export const summary = "Command Query Responsibility Segregation (CQRS) splits read and write models into isolated layers, while Event Sourcing models states as an immutable log of historical events.";
 
-const tableData_0 = [
+const tableProjections = [
   {
-    "benefit": "**Complete audit trail**",
-    "example": "Banking regulation: every transaction immutably recorded"
+    "projection": "Order Database Projection",
+    "target": "PostgreSQL Read Replica",
+    "rationale": "Optimized to handle basic user order detail point lookups (`GET /orders/{id}`)."
   },
   {
-    "benefit": "**Time travel**",
-    "example": "Rebuild state at any point in time (debugging, compliance, analytics)"
+    "projection": "Search Catalog Projection",
+    "target": "Elasticsearch Fleet",
+    "rationale": "Enables complex text search and faceted product filtering queries."
   },
   {
-    "benefit": "**Temporal queries**",
-    "example": "\"What was the cart state before the price change?\""
-  },
-  {
-    "benefit": "**Multiple projections**",
-    "example": "Same events → different read models (analytics, reporting, search index)"
-  },
-  {
-    "benefit": "**Event replay**",
-    "example": "Fix a bug → replay events with corrected logic → rebuild projections"
-  },
-  {
-    "benefit": "**Decoupling**",
-    "example": "Downstream services consume the event stream independently"
+    "projection": "Analytics Warehouse",
+    "target": "ClickHouse / Snowflake",
+    "rationale": "Aggregates massive volumes of historical order logs for financial reporting."
   }
 ];
 
-const tableData_1 = [
+const tableTradeoffs = [
   {
-    "cost": "**Eventual consistency** between event log and projections",
-    "mitigation": "Define staleness bounds; use synchronous projections for critical reads"
+    "benefit": "**Complete System Auditability** (storing every historical state modification event ensures a flawless business audit trail)",
+    "cost": "**Eventual Read Staleness** (updating read projections asynchronously triggers lag before reads match the latest writes)"
   },
   {
-    "cost": "**Event versioning**: schema changes break replay",
-    "mitigation": "Upcasters (transform old event format to new); never delete event types, only add"
-  },
-  {
-    "cost": "**Query complexity**: current state requires replay",
-    "mitigation": "Snapshots: periodically save current state so replay starts from snapshot, not event 0"
-  },
-  {
-    "cost": "**Storage growth**: event log grows unbounded",
-    "mitigation": "Compaction (keep latest per entity); archival to cold storage"
-  },
-  {
-    "cost": "**Debugging complexity**: state is implicit, not explicit",
-    "mitigation": "Monitoring: projection lag, event processing errors, replay duration"
-  }
-];
-
-const tableData_2 = [
-  {
-    "problem_without_cqrs": "Complex domain logic mixed with query optimization",
-    "cqrs_solution": "Command model focuses on business rules; Query model focuses on read performance"
-  },
-  {
-    "problem_without_cqrs": "Single data model must serve both writes and reads",
-    "cqrs_solution": "Write model (normalized, ACID) and Read model (denormalized, read-optimized) differ"
-  },
-  {
-    "problem_without_cqrs": "Different scaling requirements for reads vs writes",
-    "cqrs_solution": "Scale command side independently from query side"
-  },
-  {
-    "problem_without_cqrs": "Multiple read use cases (dashboard, search, reporting) sharing one data model",
-    "cqrs_solution": "Each query type gets its own optimized projection"
-  }
-];
-
-const tableData_3 = [
-  {
-    "signal": "Read and write patterns are fundamentally different",
-    "action": "CQRS worth considering"
-  },
-  {
-    "signal": "You need multiple read-optimized views of the same data",
-    "action": "CQRS shines"
-  },
-  {
-    "signal": "Audit trail is legally required",
-    "action": "Event sourcing + CQRS"
-  },
-  {
-    "signal": "Read/write scaling requirements differ by ≥ 10×",
-    "action": "CQRS lets you scale independently"
-  },
-  {
-    "signal": "Domain logic is complex (not just CRUD)",
-    "action": "CQRS helps separate concerns"
-  }
-];
-
-const tableData_4 = [
-  {
-    "signal": "Simple CRUD application (blog, basic inventory)",
-    "action": "CQRS is over-engineering"
-  },
-  {
-    "signal": "Strong consistency between read and write models required",
-    "action": "CQRS is eventually consistent"
-  },
-  {
-    "signal": "Small team without ops capacity",
-    "action": "CQRS doubles the number of data stores to manage"
-  },
-  {
-    "signal": "Low traffic (doesn't justify the complexity)",
-    "action": "Simple monolith with read replicas is sufficient"
-  }
-];
-
-const tableData_5 = [
-  {
-    "trap": "Event sourcing for everything",
-    "why_it_kills_you": "Unnecessary complexity for CRUD systems",
-    "how_to_avoid": "\"Event sourcing adds audit trail and replay; we use it only for the ledger subsystem\""
-  },
-  {
-    "trap": "No snapshot strategy",
-    "why_it_kills_you": "Replay 10 years of events to rebuild state",
-    "how_to_avoid": "\"Snapshots every 100K events; replay bounded to < 10 seconds\""
-  },
-  {
-    "trap": "Tight coupling between event schema and consumers",
-    "why_it_kills_you": "Changing event format breaks all consumers",
-    "how_to_avoid": "Upcasting: transform old events to new format; schema registry enforces compatibility"
-  },
-  {
-    "trap": "Ignoring projection lag",
-    "why_it_kills_you": "User sees stale data after update",
-    "how_to_avoid": "\"Read-your-writes within 200ms via synchronous update for critical entities\""
-  },
-  {
-    "trap": "No idempotency on event handlers",
-    "why_it_kills_you": "Replayed events cause duplicate side effects",
-    "how_to_avoid": "\"Every event handler checks processed_event_ids before executing\""
-  },
-  {
-    "trap": "Forgetting event ordering",
-    "why_it_kills_you": "Events must be processed in order per entity",
-    "how_to_avoid": "\"Partition by entity_id in Kafka; single-threaded handler per partition\""
+    "benefit": "**Read-Write Independent Scaling** (scale your high-volume read projection nodes infinitely without affecting write locks)",
+    "cost": "**Operational Integration Overhead** (requires orchestrating event brokers, maintaining schema versions, and managing projections)"
   }
 ];
 
@@ -158,109 +43,190 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>Event sourcing and CQRS test whether you can think beyond CRUD. the primary design concern is: (1) Do you understand when audit trail matters more than query simplicity? (2) Can you design for independent read/write scaling? (3) Are you aware of the operational cost — eventual consistency, event versioning, projection lag? A candidate who proposes event sourcing for a simple blog underestimates the complexity. A candidate who says "never use it" misses where it's genuinely the right tool.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">Event Sourcing records all state updates as a sequence of immutable events; CQRS separates the logic for updating data (Commands) from querying data (Queries).</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Scaling high-concurrency systems, providing perfect audit histories, and optimizing read/write database workloads separately.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Financial ledgers, collaborative design tools (Figma), e-commerce checkouts, and high-volume analytics systems.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <h3>The Core Idea</h3>
-          <p>Instead of storing the current state, store the sequence of state-changing events:</p>
-          <CodeBlock language="text" code={"Traditional (CRUD):\n  Wallet Table: { user_id: 123, balance: 500 }\n\nEvent Sourcing:\n  Wallet Events: \n    [0] WalletCreated(user: 123, initial: 0)\n    [1] Deposit(user: 123, amount: 1000)\n    [2] Withdraw(user: 123, amount: 300)\n    [3] Deposit(user: 123, amount: 200)\n    [4] Withdraw(user: 123, amount: 400)\n    \n  Current balance = sum(events) = 0 + 1000 - 300 + 200 - 400 = 500"} />
-          <p>The event log IS the source of truth. Current state is a derived projection.</p>
-          <h3>Why Event Sourcing?</h3>
-          <ContentTable headers={["Benefit","Example"]} rows={tableData_0} />
-          <h3>The Cost of Event Sourcing</h3>
-          <ContentTable headers={["Cost","Mitigation"]} rows={tableData_1} />
-          <h3>Snapshots</h3>
-          <CodeBlock language="text" code={"Event log:\n  [0]... [9999] [10000] ... [20000] ...\n\nSnapshot at offset 10000:\n  { user: 123, balance: 500, last_txn: \"txn_9999\" }\n\nTo rebuild state at offset 15000:\n  Load snapshot(10000) + replay events 10001 to 15000"} />
-          <p>Snapshots bound replay time. Without snapshots, replay time grows linearly with events.</p>
-          <h3>CQRS (Command Query Responsibility Segregation)</h3>
-          <h3>The Core Idea</h3>
-          <p>Separate the model that handles writes (commands) from the model that handles reads (queries).</p>
-          <AsciiDiagram diagram={diagram1} />
-          <h3>Why CQRS?</h3>
-          <ContentTable headers={["Problem without CQRS","CQRS Solution"]} rows={tableData_2} />
-          <h3>When to Use CQRS</h3>
-          <ContentTable headers={["Signal","Action"]} rows={tableData_3} />
-          <h3>When NOT to Use CQRS</h3>
-          <ContentTable headers={["Signal","Action"]} rows={tableData_4} />
-          <h3>Event Sourcing ≠ CQRS</h3>
-          <p>You can use:</p>
-          <ul>
-  <li><strong>Event sourcing without CQRS</strong>: Events as audit log; still query the same model</li>
-  <li><strong>CQRS without event sourcing</strong>: Separate read/write tables in same database</li>
-  <li><strong>Event sourcing + CQRS</strong>: Event store as write model; projections as read models (most common combination)</li>
-</ul>
-          <h3>Production Architecture Example</h3>
-          <AsciiDiagram diagram={diagram2} />
-          <h3>Handling Read-Your-Writes</h3>
-          <p>Problem: User places an order {"\u2192"} redirects to order detail {"\u2192"} order not yet in read projection (eventual consistency lag).</p>
-          <p>Solutions:</p>
-          <ol>
-  <li><strong>Client-side</strong>: After POST, client polls GET until order appears (with timeout)</li>
-  <li><strong>Server-side</strong>: Route user to same node for N seconds after write (sticky session)</li>
-  <li><strong>Synchronous projection update</strong>: For critical entities, update read model synchronously in the response path</li>
-  <li><strong>Client-side cache</strong>: Return order data from POST response; client renders from cache</li>
-</ol>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🎬 Immutable Event Stream</span>
+              <p className="text-xs mt-1">Never execute database `UPDATE` or `DELETE` statements. State updates are strictly modeled as append-only events (`OrderCreated`, `OrderCancelled`).</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🔪 Strict Command/Query Split</span>
+              <p className="text-xs mt-1">Commands (writes) return zero data (only validation state). Queries (reads) bypass the write datastore, pulling directly from optimized read replicas.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">📸 Periodic Snapshots</span>
+              <p className="text-xs mt-1">Avoid replaying millions of events on node reboots. Save state snapshots every N events to enable instant system state recoveries.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_5} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">A perfect historical audit trail is critical, or read query volumes are massive and require entirely different data models than writes.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Relational database CPU lock melts from complex aggregate queries, race conditions, and lost historical transaction details.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Write throughput speeds, query latencies, audit trace accuracies, and independent service tier scaling capabilities.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>Event Sourcing System</strong> (Problem 22): Core design — event log, CQRS, projections, snapshots</li>
-  <li><strong>Payment Gateway</strong> (Problem 16): Event-sourced ledger for immutable audit trail</li>
-  <li><strong>Banking Ledger</strong> (Problem 24 Batch 2): Double-entry bookkeeping as event stream</li>
-  <li><strong>CDC Pipeline</strong> (Problem 31 Batch 2): Database changes as event stream {"\u2192"} CQRS projections</li>
-  <li><strong>Order Management</strong> (Problem 26 Batch 3): Order lifecycle as event stream; multiple read models</li>
-  <li><strong>Workflow Orchestration</strong> (Problem 32 Batch 2): Temporal uses event sourcing for durable execution</li>
-  <li><strong>Stock Exchange</strong> (Problem 28): Event-sourced order book; trading journal as immutable log</li>
-</ul>
+          <p className="text-sm">In Event-Sourced CQRS systems, command handlers write strictly to append-only event stores, which stream changes asynchronously to update query projection tiers:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Event Sourcing: store events, not current state. State = fold over events.</li>
-  <li>Benefits: audit trail, time travel, multiple projections, replay, decoupling</li>
-  <li>Costs: eventual consistency, event versioning, query complexity, storage growth</li>
-  <li>Snapshots: periodic state save; replay from snapshot, not event 0</li>
-  <li>CQRS: separate write model (commands) from read models (queries)</li>
-  <li>Use when: read/write patterns differ, multiple read views needed, audit trail required</li>
-  <li>Avoid when: simple CRUD, small team, low traffic, strong read-your-writes consistency</li>
-  <li>Event handlers MUST be idempotent (dedup by event ID)</li>
-  <li>Event ordering: partition by entity ID; process sequentially per entity</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Optimized Read Projections Matrix</strong>: Designing projections per query shape:</li>
+          </ul>
+          <ContentTable headers={["Projection Model", "Target Datastore", "Architectural Rationale"]} rows={tableProjections} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐌 The Event Schema Evolution Dilemma</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Business requirements change over time, forcing schema updates on historical events. Since the event store is strictly append-only, modifying historical serialized JSON shapes directly is impossible.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement strict **Upcasting** inside your event processors (converting old JSON formats to the latest schema version on-the-fly during read replays) or preserve multi-version event handlers concurrently.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐢 Projection Lag & Read Staleness Spikes</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Projection engines lagging behind the event stream cause clients to receive stale states (e.g. user updates profile but does not see changes on immediate screen reload).</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use **Write-Key Affinity** in your streaming processor partitions to ensure chronological event order, or implement temporary client-side state caching to mask database propagation lags.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Bank Ledger Transfer (Event Sourcing)</strong>: Balance is never stored directly. Instead, the balance is dynamically computed by summing the stream of credit/debit transaction event logs over time, ensuring auditability.</li>
+            <li><strong>E-Commerce Catalog Search (CQRS)</strong>: Product additions write to a transactional database, while search listings route to Elasticsearch projections, preventing catalog locks.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Event Sourcing & CQRS When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are building financial ledgers, transactional ledger sheets, or medical record tracking systems where every state change must remain auditable.</li>
+              <li>Your read query volume is massively disproportionate to writes (e.g. 1000:1 read-to-write ratio) and queries require completely different database structures.</li>
+              <li>You must reconstruct historic system states at specific point-in-time intervals for compliance or debugging.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Kafka Architecture & Guarantees</strong>: Serving as the high-throughput, partitioned event store.</li>
+            <li><strong>Distributed Transactions: 2PC vs Saga</strong>: Sagas reacting to events emitted from the write store.</li>
+            <li><strong>Message Queues Fundamentals</strong>: Relaying command events to processing pools.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>Dual-Write Consistency Protection: CDC (Change Data Capture)</h3>
+          <p className="text-sm">In CQRS architectures, updating the read projection database directly from the command handler is a dangerous pattern. If the write to the command DB succeeds, but the write to the read DB fails (or vice versa), the system drifts into permanent split-brain state.</p>
+          <p className="text-sm font-semibold mb-2">**Solution: Change Data Capture (CDC)**</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li>The Command Handler writes *only* to the primary relational SQL write database.</li>
+            <li>A CDC engine (e.g., Debezium) tails the database's binary transaction logs (**WAL**) asynchronously.</li>
+            <li>Debezium converts WAL log writes into an event stream and publishes them to a Kafka event topic.</li>
+            <li>Query projection processors consume events from Kafka, updating Elasticsearch search replicas safely.</li>
+          </ol>
+          <p className="text-sm">This completely decouples the write and read tiers, guaranteeing eventual consistency without introducing dual-write failure points.</p>
+        </div>
+      )
+    }
+  ]
 };

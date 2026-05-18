@@ -1,20 +1,61 @@
-export const diagram1 = `1. Client: UPDATE accounts SET balance = 500 WHERE id = 123
-2. DB: Write log record to WAL: [TXN_42, UPDATE, accounts, id=123, old_balance=400, new_balance=500]
-3. DB: fsync WAL to disk → ACK to client ("committed")
-4. DB (later, async): Apply change to data page in buffer pool
-5. DB (even later): Flush dirty pages to disk (checkpoint)`;
+export const diagram1 = `
+ [ Client Request ]
+        │
+        ▼
+ ┌───────────────────────────────────────────────┐
+ │ Database (In-Memory Buffer Pool)              │
+ │  1. Log transaction intent to WAL buffer      │
+ └──────────────────────┬────────────────────────┘
+                        │
+                        ▼
+ ┌───────────────────────────────────────────────┐
+ │ Disk Storage (Durable WAL)                    │
+ │  2. fsync WAL record sequentially to disk     │
+ └──────────────────────┬────────────────────────┘
+                        │
+                        ▼
+ [ Acknowledgment ] ◄───┘ (Transaction marked "Committed" in < 1ms)
+        │
+        │ (Async / Lazy / Batch)
+        ▼
+ ┌───────────────────────────────────────────────┐
+ │ Disk Storage (Data Pages / B+Tree)            │
+ │  3. Flush dirty memory pages to disk          │
+ └───────────────────────────────────────────────┘`;
 
-export const diagram2 = `System crashes. Data pages in memory are lost. WAL on disk survives.
+export const diagram2 = `
+                [ System Crash / Memory Lost ]
+                              │
+                              ▼
+                ┌──────────────────────────┐
+                │ Load Last Checkpoint     │ (Consistent starting state)
+                └─────────────┬────────────┘
+                              │
+                              ▼
+                ┌──────────────────────────┐
+                │ Replay WAL on Disk       │ (Log Sequence scan forward)
+                └─────────────┬────────────┘
+                              │
+                ┌─────────────┴─────────────┐
+                ▼                           ▼
+   [ Committed Transactions ]  [ Uncommitted Transactions ]
+          │                           │
+          ▼ (REDO)                    ▼ (UNDO)
+   Apply to Data Pages         Rollback Data Pages
+          │                           │
+          └─────────────┬─────────────┘
+                        ▼
+            [ Consistent DB State ]`;
 
-Recovery:
-1. Load last checkpoint (consistent snapshot of data pages)
-2. Replay WAL entries after checkpoint:
-   - Committed transactions → REDO (apply to data pages)
-   - Uncommitted transactions → UNDO (rollback from data pages)
-3. System is now in a consistent state`;
-
-export const diagram3 = `Primary:                    Replica:
-  Write to WAL  ──────→     Receive WAL stream
-  Apply to pages             Apply WAL to local pages
-  (WAL shipping / streaming replication)`;
-
+export const diagram3 = `
+ ┌────────────────────────────────┐       ┌────────────────────────────────┐
+ │ Primary Database               │       │ Replica Database               │
+ │  ┌──────────────────────────┐  │       │                                │
+ │  │ WAL (Log Sequence: LSN)  │  │       │                                │
+ │  └────────────┬─────────────┘  │       │                                │
+ │               │ (Stream Log)   │       │                                │
+ │               └────────────────┼───────┼──► Receive WAL Stream          │
+ │                                │       │       │                        │
+ │                                │       │       ▼                        │
+ │                                │       │    Apply WAL to Local Pages    │
+ └────────────────────────────────┘       └────────────────────────────────┘`;

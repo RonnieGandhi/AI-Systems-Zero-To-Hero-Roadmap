@@ -1,13 +1,22 @@
-export const diagram1 = `Corporate Users → [Forward Proxy] → Internet`;
+export const diagram1 = `      Forward Proxy (Shields Clients)             Reverse Proxy (Shields Servers)
+      
+   ┌─────────┐                                 ┌─────────┐
+   │ Client  │                                 │ Client  │
+   └────┬────┘                                 └────┬────┘
+        │                                           │
+        ▼ (Outbound Query)                          ▼ (Inbound Query)
+  ┌───────────┐                              ┌───────────────┐
+  │  Forward  │ (Masks IP,                   │ Reverse Proxy │ (SSL, Cache,
+  │   Proxy   │  Filters Sites)              │  (API Gateway)│  Steer Paths)
+  └─────┬─────┘                              └──────┬────────┘
+        │                                           │
+        ▼                                    ┌──────┴──────┐
+  ┌───────────┐                              ▼             ▼
+  │ Internet  │                        ┌───────────┐ ┌───────────┐
+  └───────────┘                        │ Service A │ │ Service B │
+                                       └───────────┘ └───────────┘`;
 
-export const diagram2 = `Internet → [Reverse Proxy] → App Server 1, App Server 2, App Server 3`;
-
-export const diagram3 = `Client → [API Gateway] → User Service, Order Service, Payment Service`;
-
-export const diagram4 = `Client → [TLS] → Gateway (terminate) → [TLS] → Service (internal, mTLS)
-                                              → Service (internal, mTLS)`;
-
-export const diagram5 = `Mobile App → Gateway → User Profile + Recent Orders + Notifications
-                        │              │               │
-                    User Service   Order Service   Notif Service`;
-
+export const diagram2 = ``;
+export const diagram3 = ``;
+export const diagram4 = ``;
+export const diagram5 = ``;

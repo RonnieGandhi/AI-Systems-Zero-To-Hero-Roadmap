@@ -1,10 +1,50 @@
-export const diagram1 = `Users → CDN (static) → LB → App Servers → Redis (cache) → DB Primary + Read Replicas
-                                              ↓
-                                         Background Queue → Workers`;
+export const diagram1 = `
+           ┌───────────┐         ┌───────────────────┐
+           │   Users   │────────►│   CDN (Edge PoP)  │
+           └───────────┘         └─────────┬─────────┘
+                                           │
+                                           ▼
+                               ┌───────────────────────┐
+                               │   Load Balancer (L7)  │
+                               └───────────┬───────────┘
+                                           │
+                               ┌───────────┴───────────┐
+                               ▼                       ▼
+                     ┌──────────────────┐    ┌──────────────────┐
+                     │  App Server 1    │    │  App Server 2    │
+                     └─────────┬────────┘    └─────────┬────────┘
+                               │                       │
+                     ┌─────────┴───────────────────────┴─────────┐
+                     ▼                                           ▼
+          ┌─────────────────────┐                     ┌─────────────────────┐
+          │ Cache (Redis Fleet) │                     │ Primary DB (Writes) │
+          └─────────────────────┘                     └──────────┬──────────┘
+                                                                 │ (Sync/Async WAL)
+                                                                 ▼
+                                                      ┌─────────────────────┐
+                                                      │  Secondary Replicas │
+                                                      └─────────────────────┘`;
 
-export const diagram2 = `Client → CDN → API Gateway (rate limits, auth) → Service Mesh
-           ├── Feed Service → Redis → Sharded Timeline DB
-           ├── User Service → Redis → Sharded User DB
-           ├── Chat Service → WebSocket → Kafka → Chat DB
-           └── Analytics Pipeline → Kafka → Flink → Data Warehouse`;
-
+export const diagram2 = `
+                       ┌─────────┐
+                       │ Clients │
+                       └────┬────┘
+                            │
+                            ▼
+                     ┌─────────────┐
+                     │ API Gateway │ (SSL / Auth / Rate Limits)
+                     └──────┬──────┘
+                            │
+           ┌────────────────┼────────────────┐
+           ▼ (REST/gRPC)    ▼ (gRPC)         ▼ (WebSocket)
+    ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+    │ Feed Service │ │ User Service │ │ Chat Service │
+    └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
+           ▼                ▼                ▼
+    ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+    │ Redis Cache  │ │ Redis Cache  │ │  Kafka Queue │
+    └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
+           ▼                ▼                ▼
+    ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+    │  Feed Shard  │ │  User Shard  │ │   Chat DB    │
+    └──────────────┘ └──────────────┘ └──────────────┘`;

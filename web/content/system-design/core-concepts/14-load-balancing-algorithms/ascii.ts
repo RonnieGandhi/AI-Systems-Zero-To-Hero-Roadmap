@@ -1,17 +1,13 @@
-export const diagram1 = `Request cost uniform?
-  ├─ Yes → Round Robin or Weighted Round Robin (simple, predictable)
-  └─ No  → Least Response Time / EWMA
-
-Long-lived connections (WebSocket/streaming)?
-  └─ Yes → Least Connections + session draining on deploy
-
-Need session persistence?
-  ├─ Yes, but with minimal disruption → Consistent Hashing
-  └─ Yes, and simple → Cookie-based sticky session (L7)
-
-Heterogeneous hardware?
-  └─ Yes → Weighted Round Robin or Weighted Least Connections
-
-Latency-critical?
-  └─ Yes → Least Response Time + outlier ejection`;
-
+export const diagram1 = `                                 L4 vs L7 Load Balancing Topologies
+                                 
+      Layer 4 (L4) Load Balancing                 Layer 7 (L7) Load Balancing
+  ┌───────────────────────────────────┐       ┌───────────────────────────────────┐
+  │ Client ──► L4 LB (TCP Packets)    │       │ Client ──► L7 LB (HTTP Request)   │
+  │            - Routes by IP & Port  │       │            - Reads Headers/Paths  │
+  └─────────────┬───────────┬─────────┘       └─────────────┬───────────┬─────────┘
+                │           │                               │           │
+                ▼           ▼                               ▼           ▼
+           ┌────────┐   ┌────────┐                     ┌────────┐   ┌────────┐
+           │ Server │   │ Server │                     │ /users │   │ /posts │
+           │ Node A │   │ Node B │                     │ Node A │   │ Node B │
+           └────────┘   └────────┘                     └────────┘   └────────┘`;

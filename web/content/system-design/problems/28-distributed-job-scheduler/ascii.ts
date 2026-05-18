@@ -157,7 +157,7 @@ Minute Buckets (Redis ZSETs):
 export const dagDependencyAscii = `
 DAG Dependency Resolution:
 
-Job A ──┬──▶ Job C ──▶ Job E
+Job A ──┬──► Job C ──► Job E
         │
 Job B ──┘
 

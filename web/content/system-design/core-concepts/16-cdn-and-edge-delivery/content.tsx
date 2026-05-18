@@ -4,171 +4,43 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "CDN, Edge Caching, and Content Delivery";
-export const summary = "'A CDN' is the lazy answer to latency problems. architectural analysis probes: (1) What exactly are you caching? (2) What are your cache keys? (3) How do you...";
+export const summary = "CDNs are the frontline of latency-sensitive systems, acting as a global caching shield that handles up to 99%+ of user request volumes.";
 
-const tableData_0 = [
+const tableTradeoffs = [
   {
-    "component": "**URL path**",
-    "what_to_include": "Always",
-    "why_you_d_exclude": "Core identifier"
+    "benefit": "**Vastly Reduced Latency** (TTFB goes from ~300ms to <20ms globally)",
+    "cost": "**Stale Content Risks** (cache invalidation lag means users may see outdated state)"
   },
   {
-    "component": "**Query parameters**",
-    "what_to_include": "\\`?version=2\\` (changes content)",
-    "why_you_d_exclude": "\\`?utm_source=twitter\\` (marketing tracking)"
+    "benefit": "**Origin Cost Protection** (offloads 99% of bandwidth and read compute from database/origin)",
+    "cost": "**Additional Egress Fees** (commercial CDNs charge per gigabyte of transferred data)"
   },
   {
-    "component": "**Headers**",
-    "what_to_include": "\\`Accept-Language\\` (different languages)",
-    "why_you_d_exclude": "\\`User-Agent\\` (unless serving different content)"
-  },
-  {
-    "component": "**Cookies**",
-    "what_to_include": "Session cookie (authenticated vs public)",
-    "why_you_d_exclude": "Tracking cookies"
-  },
-  {
-    "component": "**Device type**",
-    "what_to_include": "Mobile vs Desktop layout",
-    "why_you_d_exclude": "Only if content genuinely differs"
-  },
-  {
-    "component": "**Protocol**",
-    "what_to_include": "HTTP vs HTTPS",
-    "why_you_d_exclude": "Usually same content"
+    "benefit": "**DDoS & Spikes Security** (absorbs massive traffic floods at edge PoPs)",
+    "cost": "**Cache Invalidation Complexity** (purging millions of edge caches is expensive and tricky)"
   }
 ];
 
-const tableData_1 = [
+const tableUsage = [
   {
-    "strategy": "**Purge by URL**",
-    "how": "DELETE specific cached object",
-    "speed": "Instant (< 1 second)",
-    "cost": "Per-object purge API calls"
+    "problem": "YouTube Video Playback",
+    "usage": "Permanent edge-caching of video segments (chunks) near users"
   },
   {
-    "strategy": "**Purge by pattern**",
-    "how": "DELETE \\`*.png\\`, \\`/images/*\\`",
-    "speed": "Instant",
-    "cost": "Wildcard purge; careful with broad patterns"
+    "problem": "Instagram Photo Loading",
+    "usage": "High-availability caching of versioned user photos globally"
   },
   {
-    "strategy": "**Purge by tag**",
-    "how": "Tag objects at cache time: \\`tag: \"product-1234\"\\`; purge by tag later",
-    "speed": "Instant (tag-based)",
-    "cost": "Tags must be added at cache-set time"
+    "problem": "E-commerce Product Catalogs",
+    "usage": "Edge-caching of static product descriptions and images with short TTL"
   },
   {
-    "strategy": "**Purge all**",
-    "how": "DELETE entire cache",
-    "speed": "Instant",
-    "cost": "Massive origin load — last resort"
+    "problem": "Web App Shells (React/Vue builds)",
+    "usage": "Caching static index.html, JS bundles, and CSS stylesheet assets"
   },
   {
-    "strategy": "**Short TTL**",
-    "how": "Content expires quickly; next request fetches fresh",
-    "speed": "0 to TTL seconds",
-    "cost": "Origin load proportional to TTL"
-  },
-  {
-    "strategy": "**Versioned URLs**",
-    "how": "Change URL → effectively \"invalidate\" (old URL dies with TTL)",
-    "speed": "TTL seconds",
-    "cost": "Simple; no purge API needed"
-  }
-];
-
-const tableData_2 = [
-  {
-    "system": "**YouTube**",
-    "what_s_cached": "Video chunks (segments), thumbnails, static UI",
-    "ttl": "Segments: permanent; Thumbnails: 1 day",
-    "cache_key": "URL",
-    "hit_ratio_target": "99%+"
-  },
-  {
-    "system": "**Netflix**",
-    "what_s_cached": "Video segments (adaptive bitrate), catalog metadata, images",
-    "ttl": "Segments: long; Metadata: 5 min",
-    "cache_key": "URL + bitrate variant",
-    "hit_ratio_target": "99%+"
-  },
-  {
-    "system": "**Instagram**",
-    "what_s_cached": "Photos (versioned), stories (24h TTL), static assets",
-    "ttl": "Photos: 30 days; Stories: 24h max",
-    "cache_key": "URL only",
-    "hit_ratio_target": "95%+"
-  },
-  {
-    "system": "**Ecommerce**",
-    "what_s_cached": "Product images, category pages, search cache",
-    "ttl": "Images: 7 days; Category: 5 min",
-    "cache_key": "URL",
-    "hit_ratio_target": "80-90%"
-  },
-  {
-    "system": "**News**",
-    "what_s_cached": "Article content, images",
-    "ttl": "Article: 30s (breaking news); Images: 30 days",
-    "cache_key": "URL",
-    "hit_ratio_target": "70-90%"
-  }
-];
-
-const tableData_3 = [
-  {
-    "threat": "**Cache poisoning** (inject malicious content into cache)",
-    "mitigation": "Validate Vary headers; restrict which headers form cache key"
-  },
-  {
-    "threat": "**DDoS**",
-    "mitigation": "CDN absorbs attack at edge; rate limit per IP; WAF rules at edge"
-  },
-  {
-    "threat": "**Hotlinking** (other sites linking your assets)",
-    "mitigation": "Referrer check; signed URLs (short-lived tokens)"
-  },
-  {
-    "threat": "**Unauthorized access**",
-    "mitigation": "Signed cookies / signed URLs with HMAC expiry; origin authentication"
-  },
-  {
-    "threat": "**TLS stripping**",
-    "mitigation": "HSTS headers; redirect HTTP → HTTPS at edge"
-  }
-];
-
-const tableData_4 = [
-  {
-    "trap": "\"Put everything in CDN\"",
-    "why_it_kills_you": "Not everything is cacheable",
-    "how_to_avoid": "Distinguish: static (CDN-able), semi-dynamic (short TTL), per-user (not CDN-able)"
-  },
-  {
-    "trap": "Poor cache key",
-    "why_it_kills_you": "Every request gets a unique key → 0% hit ratio",
-    "how_to_avoid": "Exclude tracking params, timestamps, random query strings"
-  },
-  {
-    "trap": "No invalidation plan",
-    "why_it_kills_you": "Content changes, users see stale data",
-    "how_to_avoid": "Describe: versioned URLs for static; tag-based purge for dynamic"
-  },
-  {
-    "trap": "Origin storm on purge",
-    "why_it_kills_you": "Invalidating everything → origin gets 100% of traffic",
-    "how_to_avoid": "Stale-while-revalidate; phased invalidation; shield cache"
-  },
-  {
-    "trap": "Cache poisoning blind spot",
-    "why_it_kills_you": "Attacker manipulates cache → serves malicious content to users",
-    "how_to_avoid": "Validate headers in cache key; signed URLs for sensitive content"
-  },
-  {
-    "trap": "No measurement",
-    "why_it_kills_you": "\"We use CDN\" — but what's the hit ratio?",
-    "how_to_avoid": "Mention: \"We'd track hit ratio by content type. Static > 99%, dynamic > 80%.\""
+    "problem": "Global Dynamic APIs",
+    "usage": "Edge routing optimization and TCP termination to reduce round-trip times"
   }
 ];
 
@@ -180,156 +52,210 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>"A CDN" is the lazy answer to latency problems. architectural analysis probes: (1) What exactly are you caching? (2) What are your cache keys? (3) How do you invalidate globally and fast? (4) How do you protect your origin? A candidate who understands CDN internals — cache hierarchies, invalidation strategies, origin shielding, cache poisoning — has real production experience.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">CDN (Content Delivery Network) is a globally distributed system of proxy servers and caching caches.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Serving static and semi-dynamic data with sub-millisecond latency by shifting storage closer to users.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Static asset delivery (JS, CSS, images), video segment streaming, API acceleration, and DDoS protection.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <h3>The Physical Layout</h3>
-          <AsciiDiagram diagram={diagram1} />
-          <ul>
-  <li><strong>Edge PoP (Point of Presence)</strong>: Nearest cache layer to users; serves content with minimal latency</li>
-  <li><strong>Shield / Mid-Tier Cache</strong>: Aggregates Edge requests to reduce origin load; if Edge misses, Shield likely has it</li>
-  <li><strong>Origin</strong>: Your actual backend servers; should rarely be hit directly</li>
-</ul>
-          <h3>How a Request Flows</h3>
-          <AsciiDiagram diagram={diagram2} />
-          <p>Every miss cascades. A high miss ratio (low hit ratio) means your origin gets hammered.</p>
-          <h3>Cache Key Design — The Most Important Decision</h3>
-          <p>The cache key defines what makes content "the same" vs "different."</p>
-          <h3>Cache Key Components</h3>
-          <ContentTable headers={["Component","What to include","Why you'd exclude"]} rows={tableData_0} />
-          <h3>Good Cache Key {"\u2192"} High Hit Ratio</h3>
-          <CodeBlock language="text" code={"https://cdn.example.com/images/product_1234.webp"} />
-          <h3>Bad Cache Key {"\u2192"} Low Hit Ratio</h3>
-          <CodeBlock language="text" code={"https://cdn.example.com/images/product_1234.webp?session=abc&timestamp=1234567890"} />
-          <p>Every request has a unique key {"\u2192"} zero cache reuse.</p>
-          <h3>Real-World Cache Key Strategy</h3>
-          <CodeBlock language="text" code={"For static assets:  URL only (versioned: /v3/logo.png)\nFor API responses:  URL + Accept-Language + Authorization (per-user)\nFor images:         URL + requested dimensions (?w=400)\nFor video chunks:   URL only (segment_001.ts)"} />
-          <h3>CDN Caching Strategies</h3>
-          <h3>1. Static Content (Images, CSS, JS, Fonts)</h3>
-          <ul>
-  <li><strong>TTL</strong>: Very long (30 days to 1 year)</li>
-  <li><strong>Versioned URLs</strong>: \<code>/app.v3.abc123.js\</code> {"\u2192"} new version = new URL {"\u2192"} never invalidate</li>
-  <li><strong>Cache key</strong>: URL only</li>
-  <li><strong>Hit ratio target</strong>: 99%+ (essentially everything cached after first request)</li>
-</ul>
-          <h3>2. Semi-Dynamic Content (API Responses, User Profiles, Product Pages)</h3>
-          <ul>
-  <li><strong>TTL</strong>: Short (30 seconds to 5 minutes)</li>
-  <li><strong>Cache key</strong>: URL + Accept-Language + Authorization (partial)</li>
-  <li><strong>Hit ratio target</strong>: 80-90%</li>
-  <li><strong>Freshness</strong>: Use \<code>stale-while-revalidate\</code> to serve slightly stale while refreshing in background</li>
-</ul>
-          <h3>3. Dynamic / Personalized Content (User Feed, Dashboard)</h3>
-          <ul>
-  <li>Cannot be fully cached at CDN (per-user)</li>
-  <li>BUT: Edge can cache the "shell" / framework; personalized content loaded client-side</li>
-  <li>Or: CDN edge function (Cloudflare Workers, Lambda@Edge) assembles personalized page at edge</li>
-</ul>
-          <h3>Invalidation — The Hard Problem</h3>
-          <h3>Cache Invalidation Strategies</h3>
-          <ContentTable headers={["Strategy","How","Speed","Cost"]} rows={tableData_1} />
-          <h3>Invalidation Timing Problem</h3>
-          <AsciiDiagram diagram={diagram3} />
-          <h3>Stale-While-Revalidate</h3>
-          <CodeBlock language="text" code={"Cache-Control: max-age=60, stale-while-revalidate=300"} />
-          <p>Serves stale content up to 5 minutes while asynchronously refreshing in background. Users never experience a cache-miss latency spike.</p>
-          <h3>Origin Protection</h3>
-          <p>Without protection, a cache-miss storm or malicious cache-busting can overwhelm your origin.</p>
-          <h3>Protection Layers</h3>
-          <ol>
-  <li><strong>Shield / Mid-Tier Cache</strong>: All Edge misses hit Shield first. If 100 Edges miss, only 1 request goes to Origin.</li>
-  <li><strong>Origin Rate Limiting</strong>: Origin rejects requests above threshold {"\u2192"} CDN serves stale content</li>
-  <li><strong>Cache-on-miss with TTL</strong>: Even on miss, cache the error response (short TTL) to prevent retry storms</li>
-  <li><strong>Stale-if-error</strong>: If origin is unreachable, serve stale content up to X seconds</li>
-  <li><strong>Request collapsing</strong>: Multiple identical requests = single origin fetch</li>
-</ol>
-          <h3>Cache Stampede at CDN Scale</h3>
-          <p>A popular page expires {"\u2192"} thousands of users simultaneously miss {"\u2192"} origin dies.</p>
-          <p><strong>CDN-specific solutions</strong>:</p>
-          <ul>
-  <li><strong>Request collapsing</strong> (built into most CDNs)</li>
-  <li><strong>Stale-while-revalidate</strong> (never serve a cache miss to users)</li>
-  <li><strong>Pre-warming</strong>: Cron jobs hit CDN to keep hot pages cached</li>
-</ul>
-          <h3>Real CDN Usage in Common Systems</h3>
-          <ContentTable headers={["System","What's Cached","TTL","Cache Key","Hit Ratio Target"]} rows={tableData_2} />
-          <h3>CDN Security</h3>
-          <ContentTable headers={["Threat","Mitigation"]} rows={tableData_3} />
-          <h3>How to Answer CDN Questions in production environments</h3>
-          <ol>
-  <li><strong>What goes in CDN?</strong> "Static assets with versioned URLs — images, CSS, JS. Also, semi-dynamic product pages with 5-minute TTL. Video chunks for YouTube-like systems."</li>
-</ol>
-          <ol>
-  <li><strong>Cache key design?</strong> "For static: URL only, versioned paths. For API: URL + Accept-Language + Authorization. We exclude tracking query params and User-Agent to maintain high hit ratio."</li>
-</ol>
-          <ol>
-  <li><strong>Invalidation strategy?</strong> "Static: versioned URLs — never invalidate. Semi-dynamic: short TTL + stale-while-revalidate. If instant invalidation needed (profile photo change), purge by tag or URL."</li>
-</ol>
-          <ol>
-  <li><strong>Origin protection?</strong> "Shield cache + request collapsing + stale-if-error. Origin should see &lt; 1% of total traffic."</li>
-</ol>
-          <ol>
-  <li><strong>Multi-region?</strong> "CDN inherently multi-region (PoPs globally). For dynamic origin, use geo-DNS to route to nearest datacenter. Origin shielding prevents cross-region origin storms."</li>
-</ol>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🚀 Push Content Closer</span>
+              <p className="text-xs mt-1">Physically reduce the distance packets travel to minimize physical round-trip times (RTT).</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">💾 Trade Storage for Latency</span>
+              <p className="text-xs mt-1">Replicate storage capacity globally across hundreds of edge locations to bypass origin lookup times.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Reduce Origin Pressure</span>
+              <p className="text-xs mt-1">Serve as a defensive shield that absorbs 99%+ of read traffic, preserving central API servers and databases.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_4} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Users are distributed globally, media files are large (video/images), or you face sudden traffic spikes.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Centralized network bottlenecks, expensive cross-region database lookups, and origin server CPU exhaust.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Read latency (Time to First Byte - TTFB), bandwidth/egress costs, and central database availability.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>CDN</strong> (Problem 18): This IS the core architecture — PoP design, cache hierarchy, origin shielding, invalidation</li>
-  <li><strong>Video Streaming</strong> (Problem 17): Chunk-based video caching at edge; adaptive bitrate delivery</li>
-  <li><strong>Instagram</strong> (Problem 2 Batch 2): Photo CDN (pre-signed URLs, S3 origin), story caching</li>
-  <li><strong>Dropbox</strong> (Problem 19): Delta sync reduces CDN usage; large file chunks cached at edge</li>
-  <li><strong>Ecommerce</strong> (Problem 23): Product image CDN; semi-dynamic product pages with short TTL</li>
-  <li><strong>TikTok</strong> (Problem 3 Batch 2): Short video segment caching at edge PoPs</li>
-  <li><strong>YouTube</strong> (Problem 17): Video chunk caching with high hit ratio targets</li>
-</ul>
+          <p className="text-sm">CDNs rely on a multi-tier cache hierarchy to minimize origin calls:</p>
+          <AsciiDiagram diagram={diagram1} />
+          
+          <h3>The Request Flow</h3>
+          <p className="text-sm">A client request always hits the Edge PoP first. If there is a miss, it propagates through Shield caches before ever querying your origin server:</p>
+          <AsciiDiagram diagram={diagram2} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>CDN hierarchy: Edge PoPs {"\u2192"} Shield/Mid-Tier {"\u2192"} Origin</li>
-  <li>Cache key = what makes content unique. Include: URL + content-affecting headers. Exclude: tracking params, random tokens</li>
-  <li>Static: versioned URLs + long TTL. Semi-dynamic: short TTL + stale-while-revalidate. Per-user: not CDN-able</li>
-  <li>Invalidation: versioned URLs (no purge needed), tag-based purge (targeted), purge by URL (instant)</li>
-  <li>Origin protection: Shield cache, request collapsing, stale-if-error, origin rate limiting</li>
-  <li>Hit ratio targets: static 99%+, semi-dynamic 80-90%, personalized 0-20% (not CDN)</li>
-  <li>Stale-while-revalidate + stale-if-error are critical for smooth user experience under origin failure</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Edge PoPs</strong>: Highly distributed small data centers globally situated inside Internet Service Providers (ISPs).</li>
+            <li><strong>Anycast Routing</strong>: Routes users to the topologically nearest Edge PoP automatically using the same shared IP address.</li>
+            <li><strong>Origin Shields</strong>: A high-capacity centralized cache tier protecting the primary backend API from thundering herds.</li>
+            <li><strong>Optimized Cache Keys</strong>: Defining unique cache identifiers (e.g. omitting tracking tokens) to maximize hit ratios.</li>
+            <li><strong>TCP Edge Termination</strong>: Ends client connection handshakes close to the user, speeding up subsequent TLS connections.</li>
+          </ul>
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="stack-md">
+            <div className="p-4 rounded-xl border border-line bg-panel">
+              <span className="text-sm font-bold text-accent">⏰ Cache Invalidation / Stale Content</span>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Content is modified at the origin (e.g., user changes their avatar) but Edge PoPs continue serving the old version due to active Time-To-Live (TTL) policies.</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Implement event-driven cache purges using unique tags (Cache-Tags) or utilize immutable content-addressable URLs (like adding hashes <code>/avatar.abc123x.png</code>) so new content naturally maps to a new key.</p>
+              <AsciiDiagram diagram={diagram3} />
+            </div>
+
+            <div className="p-4 rounded-xl border border-line bg-panel">
+              <span className="text-sm font-bold text-accent">❄️ Cold Edge Latency (Cache Miss Penalty)</span>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When a request misses the CDN cache, the user experiences a double-penalty: the time to travel to the edge plus the full transit time to the central origin server.</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Pre-warm caches by programmatically hitting new or popular URLs before users request them, and use <code>stale-while-revalidate</code> to immediately serve slightly stale content while fetching fresh data in the background.</p>
+            </div>
+
+            <div className="p-4 rounded-xl border border-line bg-panel">
+              <span className="text-sm font-bold text-accent">⛈️ Origin Storm on Broad Purge</span>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Clearing the global cache instantly (e.g., purging all product pages after a CMS deploy) forces 100% of global traffic directly to the origin, causing immediate database meltdown.</p>
+              <p className="text-xs"><strong>Mitigation:</strong> Enforce request collapsing (locking concurrent misses into a single origin request) and deploy an Origin Shield (Mid-Tier Cache) to aggregate edge requests.</p>
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think CDN When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>Your users are distributed globally, causing poor performance in distant countries.</li>
+              <li>You are building media-heavy platforms (Netflix, Instagram, TikTok, YouTube).</li>
+              <li>Your reads outnumber your writes by a huge ratio (e.g. 100:1 or more).</li>
+              <li>You require robust, edge-level security filters (Web Application Firewall, WAF) to block bad bots.</li>
+              <li>You have highly structured, public metadata that remains static for minutes to days.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Consistent Hashing</strong> (distributing cache targets across nodes)</li>
+            <li><strong>Reverse Proxy</strong> (origin-facing request forwarding and balancing)</li>
+            <li><strong>HTTP Caching Headers</strong> (controlling browser and proxy behavior with Cache-Control)</li>
+            <li><strong>Anycast Routing</strong> (topological DNS and IP routing algorithms)</li>
+            <li><strong>Cache Stampede Prevention</strong> (distributed locking and prefetching)</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>Cache Key Normalization & Vary Headers</h3>
+          <p className="text-sm">The primary way to optimize CDN hit ratio is normalized cache keys. If clients send varied query params (like tracking analytics tokens: <code>?utm_source=x</code>), the CDN will treat each as a separate key, dropping your hit ratio to 0%.</p>
+          <p className="text-sm"><strong>Normalization:</strong> At the edge, the proxy rewrites incoming request keys, stripping tracking parameters and sorting the remaining arguments before checking the cache.</p>
+          <p className="text-sm"><strong>Vary Headers:</strong> When serving dynamic responses (like compression formats <code>gzip</code> vs <code>brotli</code>), the origin returns <code>Vary: Accept-Encoding</code>. This instructs the CDN to cache distinct variants for the exact same URL based on the client's capabilities.</p>
+          
+          <h3>Anycast Routing Mechanics</h3>
+          <p className="text-sm">Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This ensures instant hardware-level routing near users without geo-DNS delays.</p>
+
+          <h3>Edge Compute & Serverless Functions</h3>
+          <p className="text-sm">Modern CDNs (Cloudflare Workers, Fastly Compute, AWS Lambda@Edge) allow running lightweight JavaScript/Rust code directly inside Edge PoPs. Rather than just returning cached files, you can execute logic at the edge: (1) authenticating API tokens, (2) performing A/B testing splits, (3) dynamically resizing images, or (4) stitching personalized HTML templates (SSI) with sub-20ms latencies.</p>
+
+          <h3>Signed URLs & HMAC Security</h3>
+          <p className="text-sm">For paid or private content (e.g. Netflix movies or Dropbox files), you cannot expose public URLs. CDNs secure content with <strong>Signed URLs</strong>: the origin generates a temporary access URL containing an expiration timestamp and a cryptographic HMAC signature. The Edge PoP validates the signature locally without contacting the origin, immediately blocking hotlinking or unauthorized sharing.</p>
+        </div>
+      )
+    }
+  ]
 };

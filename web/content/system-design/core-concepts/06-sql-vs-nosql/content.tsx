@@ -3,91 +3,56 @@ import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
-export const title = "SQL vs NoSQL";
-export const summary = "'Use MongoDB' or 'Use Postgres' without workload analysis is a red flag. designing at scale requires analyzing whether you choose databases based on access p...";
+export const title = "SQL vs NoSQL Databases";
+export const summary = "Databases dictate system limits: pick Relational (SQL) when you need strict transactional ACID guarantees; select Non-Relational (NoSQL) when you need flexible models or horizontal scale.";
 
-const tableData_0 = [
+const tableDatabaseStyles = [
   {
-    "database_type": "**Relational (SQL)**",
-    "example": "Postgres, MySQL",
-    "best_for": "Multi-row transactions, complex joins, strict schema, reporting",
-    "weak_for": "Massive horizontal writes without sharding complexity"
+    "style": "Relational (SQL)",
+    "schema": "Strictly typed tabular schemas",
+    "tx": "Full ACID transaction support",
+    "scaling": "Vertical scaling (rely on read replicas for reads)"
   },
   {
-    "database_type": "**Key-Value**",
-    "example": "Redis, DynamoDB",
-    "best_for": "Low-latency point lookups, caching, session stores",
-    "weak_for": "Complex queries, joins, aggregations"
+    "style": "Key-Value NoSQL",
+    "schema": "Schemaless key-value mappings",
+    "tx": "Atomic single-key updates",
+    "scaling": "Horizontal scaling (hash partitioned arrays)"
   },
   {
-    "database_type": "**Document**",
-    "example": "MongoDB, Couchbase",
-    "best_for": "Flexible schemas, nested objects, rapid iteration",
-    "weak_for": "Cross-document transactions (limited), joins"
-  },
-  {
-    "database_type": "**Wide-Column**",
-    "example": "Cassandra, HBase, Bigtable",
-    "best_for": "High write throughput, time-series, partitioned data",
-    "weak_for": "Complex queries, ad-hoc aggregations, joins"
-  },
-  {
-    "database_type": "**Columnar**",
-    "example": "ClickHouse, Redshift, Snowflake",
-    "best_for": "Analytical queries, aggregations over large datasets",
-    "weak_for": "Frequent row-level updates, transactional workloads"
-  },
-  {
-    "database_type": "**Graph**",
-    "example": "Neo4j, Neptune",
-    "best_for": "Relationship-heavy queries, social graphs, recommendations",
-    "weak_for": "Simple key-value lookups (overkill), high write throughput"
-  },
-  {
-    "database_type": "**Search**",
-    "example": "Elasticsearch, Solr",
-    "best_for": "Full-text search, fuzzy matching, log analytics",
-    "weak_for": "Primary data store (not ACID), write-heavy workloads"
-  },
-  {
-    "database_type": "**Time-Series**",
-    "example": "InfluxDB, TimescaleDB",
-    "best_for": "Metrics, monitoring, IoT sensor data",
-    "weak_for": "Random-access OLTP workloads"
-  },
-  {
-    "database_type": "**Blob/Object**",
-    "example": "S3, GCS, Azure Blob",
-    "best_for": "Immutable large objects, media, backups, archives",
-    "weak_for": "Frequent small writes, transactional workloads"
+    "style": "Wide-Column NoSQL",
+    "schema": "Column family groupings",
+    "tx": "Row-level atomicity",
+    "scaling": "Horizontal masterless ring arrays"
   }
 ];
 
-const tableData_1 = [
+const tableUsage = [
   {
-    "trap": "\"Use MongoDB because it scales\"",
-    "why_it_kills_you": "No workload analysis; MongoDB has specific strengths and weaknesses",
-    "how_to_avoid": "Describe the access pattern first, then map to DB"
+    "system": "Banking Ledger",
+    "db": "PostgreSQL (SQL)",
+    "rationale": "Financial updates demand strict ACID guarantees (Atomic money moves, Isolated records, and durable WAL locks)."
   },
   {
-    "trap": "Assuming SQL can't scale",
-    "why_it_kills_you": "Postgres + Citus or Vitess handles millions of QPS",
-    "how_to_avoid": "Say: \"SQL can scale with partitioning, at the cost of cross-shard query complexity\""
+    "system": "Uber Driver Tracker",
+    "db": "Cassandra / Redis (NoSQL)",
+    "rationale": "High-velocity coordinate telemetry updates require high-write scaling, eventually matching eventual consistency."
   },
   {
-    "trap": "Defaulting to one DB for everything",
-    "why_it_kills_you": "Real systems use multiple stores",
-    "how_to_avoid": "Describe a polyglot persistence model"
+    "system": "Amazon Shopping Cart",
+    "db": "DynamoDB (NoSQL)",
+    "rationale": "Predictable latency, decentralized write availability, and absolute resilience override transaction relationships."
+  }
+];
+
+const tableTradeoffs = [
+  {
+    "benefit": "**Strict ACID Guarantees** (relational consistency checks ensure zero double-spending or orphan references)",
+    "cost": "**Horizontal Scaling Walls** (splitting tables across multiple nodes requires distributed joints and 2PC coordination)"
   },
   {
-    "trap": "Ignoring operational complexity",
-    "why_it_kills_you": "Running 4 database types requires 4× the ops knowledge",
-    "how_to_avoid": "Mention: \"We'd evaluate if the benefit justifies the ops cost\""
-  },
-  {
-    "trap": "Not mentioning indices",
-    "why_it_kills_you": "Database choice alone doesn't solve query performance",
-    "how_to_avoid": "Always discuss partition key, clustering key, secondary indices"
+    "benefit": "**Scalable Write Concurrency** (wide-column systems bypass locking completely using append-only LSM-trees, scaling linearly)",
+    "cost": "**Limited Query Flexibility** (unable to join tables on-the-fly; must pre-denormalize data schemas per read pattern)"
   }
 ];
 
@@ -99,144 +64,195 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>"Use MongoDB" or "Use Postgres" without workload analysis is a red flag. designing at scale requires analyzing whether you choose databases based on access patterns, not popularity. A strong candidate says: "For user profiles, Postgres because we need ACID transactions and relational queries. For the timeline, Cassandra because write throughput dominates and we access by user_id partition key. For search, Elasticsearch because we need inverted-index-based full-text retrieval."</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">Structured Relational databases (PostgreSQL, MySQL) mapping strict tables vs unstructured/semi-structured Non-Relational stores (Cassandra, DynamoDB, MongoDB).</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Selecting the optimal data persistence paradigm based on transaction safety requirements, scalability limits, and query dynamics.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Transactional records, distributed session storage, real-time message streams, and heavy full-text search indexes.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <p>Ask these questions in order:</p>
-          <h3>1. What is the primary access pattern?</h3>
-          <ul>
-  <li><strong>Key-value lookup</strong> (user_id {"\u2192"} profile, session_token {"\u2192"} session_data) {"\u2192"} KV store or Redis</li>
-  <li><strong>Range scan or sorted queries</strong> (timestamps, leaderboards, ordered feeds) {"\u2192"} SQL or Cassandra with clustering columns</li>
-  <li><strong>Full-text search</strong> (search bar, log search) {"\u2192"} Elasticsearch / Solr</li>
-  <li><strong>Graph traversal</strong> (friends-of-friends, recommendations) {"\u2192"} Graph DB (Neo4j) or adjacency list in SQL</li>
-  <li><strong>Complex joins across multiple entities</strong> {"\u2192"} SQL (this is where NoSQL struggles)</li>
-  <li><strong>Append-only event ingestion</strong> (clickstream, logs, CDC) {"\u2192"} Kafka + TSDB or columnar DB</li>
-</ul>
-          <h3>2. Is strong consistency mandatory?</h3>
-          <ul>
-  <li><strong>Financial transactions, inventory reservation, order state</strong> {"\u2192"} SQL (ACID)</li>
-  <li><strong>Social media feeds, analytics dashboards, view counts</strong> {"\u2192"} NoSQL (eventual consistency acceptable)</li>
-  <li><strong>User session data, cache</strong> {"\u2192"} In-memory (Redis) with TTL</li>
-</ul>
-          <h3>3. How does the write volume look?</h3>
-          <ul>
-  <li><strong>Low-to-moderate writes, complex reads</strong> {"\u2192"} SQL (index optimization, query planning)</li>
-  <li><strong>Massive writes (millions/sec)</strong> {"\u2192"} NoSQL designed for horizontal write scaling (Cassandra, DynamoDB, MongoDB sharded)</li>
-  <li><strong>Burst writes with simple access patterns</strong> {"\u2192"} NoSQL + async processing pipeline</li>
-</ul>
-          <h3>4. Does the schema evolve rapidly?</h3>
-          <ul>
-  <li><strong>Stable, well-understood domain</strong> (orders, payments, user accounts) {"\u2192"} SQL (rigid schema is a feature, not a bug)</li>
-  <li><strong>Rapidly changing product features, dynamic attributes</strong> {"\u2192"} Document DB (MongoDB) or wide-column (Cassandra)</li>
-</ul>
-          <h3>Database Type Decision Matrix</h3>
-          <ContentTable headers={["Database Type","Example","Best For","Weak For"]} rows={tableData_0} />
-          <h3>When SQL Is the Right Choice</h3>
-          <h3>SQL Excels At:</h3>
-          <ol>
-  <li><strong>Multi-row ACID transactions</strong>: Payment {"\u2192"} deduct balance {"\u2192"} update ledger {"\u2192"} send notification — all-or-nothing across multiple rows/tables</li>
-  <li><strong>Complex joins</strong>: "Get orders from users who bought this product AND reviewed it AND are from same city" — single SQL query</li>
-  <li><strong>Schema enforcement</strong>: Payment systems where data corruption can't be tolerated; the DB rejects invalid writes</li>
-  <li><strong>Ad-hoc queries</strong>: Reporting dashboards where query shapes change daily</li>
-  <li><strong>Mature ecosystem</strong>: ORMs, migration tools, monitoring, backup — 40+ years of tooling</li>
-</ol>
-          <h3>SQL Scaling Reality:</h3>
-          <ul>
-  <li><strong>Vertical scaling works for most use cases</strong>: A well-indexed Postgres on modern hardware handles 5K–10K QPS easily</li>
-  <li><strong>Read scaling</strong>: Read replicas (async replication) — infinite horizontal read scale</li>
-  <li><strong>Write scaling</strong>: Partitioning by customer/tenant; cross-partition transactions are the pain point</li>
-  <li><strong>When SQL write scaling fails</strong>: &gt; 50K write QPS, multi-region active-active writes, append-heavy event streams</li>
-</ul>
-          <h3>When NoSQL Is the Right Choice</h3>
-          <h3>Document DB (MongoDB) Excels At:</h3>
-          <ul>
-  <li>Product catalogs with variable attributes per category</li>
-  <li>User profiles with dynamic fields</li>
-  <li>Content management with nested document structure</li>
-</ul>
-          <h3>Wide-Column (Cassandra) Excels At:</h3>
-          <ul>
-  <li>Time-series data partitioned by sensor_id + time</li>
-  <li>Message history partitioned by chat_thread_id</li>
-  <li>Any workload where you only query by partition key + sort by clustering column</li>
-</ul>
-          <h3>Key-Value (Redis/DynamoDB) Excels At:</h3>
-          <ul>
-  <li>Session stores, rate limiting counters, feature flags</li>
-  <li>Shopping cart (short-lived, high-churn)</li>
-  <li>Real-time leaderboards (sorted sets in Redis)</li>
-</ul>
-          <h3>The Hybrid Reality</h3>
-          <p>Most production systems use multiple databases, each for its strength:</p>
-          <AsciiDiagram diagram={diagram1} />
-          <p>This is normal and expected at scale. The production question is: "Which database models which data?"</p>
-          <h3>How to Answer This in production environments</h3>
-          <ol>
-  <li><strong>Don't name a DB immediately.</strong> First ask: "What are the primary access patterns? What volume of reads vs writes? Is strong consistency required?"</li>
-  <li><strong>Name the DB + justify</strong>: "For the timeline, I'd use Cassandra with user_id as partition key and timestamp as clustering key. This gives us write scalability (append to partition) and efficient time-range reads."</li>
-  <li><strong>Mention indices/schema</strong>: "We'd add a secondary index on tweet_id for direct lookups, or maintain a separate KV store mapping tweet_id {"\u2192"} timeline location."</li>
-  <li><strong>Address operational concerns</strong>: "Cassandra is operationally complex — we'd need to staff for it. If the team is small, perhaps sharded Postgres with Citus."</li>
-  <li><strong>Discuss the scaling path</strong>: "At 10× load, we'd need to reshard if partition keys become hot. We'd monitor partition size and add partitioning layers."</li>
-</ol>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">💍 Relational Normalization</span>
+              <p className="text-xs mt-1">Eliminate duplication. Normalize records into distinct primary tables and join them on-the-fly using foreign key references.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🌾 Denormalized Wide-Column</span>
+              <p className="text-xs mt-1">Duplicate data aggressively. In NoSQL (Cassandra), write your schemas exactly to match your read query patterns (one table per query).</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🏗️ Polyglot Persistence</span>
+              <p className="text-xs mt-1">Never select 'one DB for everything'. Deploy PostgreSQL for financials, Redis for sessions, and Cassandra for telemetry history.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_1} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Designing system backends, justifying storage structures, or sizing database write/read throughputs.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Database locks during peak traffic, relational JOIN melts under high scales, schema migrations downtime, and data corruption.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Data integrity, transactional consistency, write latency scaling, and flexible query structures.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>URL Shortener</strong> (Problem 1): NoSQL (Cassandra/DynamoDB) for URL mappings; simple key-value access</li>
-  <li><strong>KV Store</strong> (Problem 10): Designing a NoSQL store from scratch — this concept IS about the internals</li>
-  <li><strong>Chat</strong> (Problem 7): Message storage — Cassandra for message history, Redis for online presence</li>
-  <li><strong>News Feed</strong> (Problem 6): Redis for precomputed timelines, Cassandra/SQL for persistent tweet storage</li>
-  <li><strong>Payment</strong> (Problem 16): SQL mandatory for ACID ledger, Redis for idempotency keys</li>
-  <li><strong>Ecommerce</strong> (Problem 23): SQL for orders + inventory, Elasticsearch for product search</li>
-  <li><strong>Uber</strong> (Problem 14): Cassandra for trip data partitioned by driver_id, Redis for real-time location</li>
-  <li><strong>Typeahead</strong> (Problem 12): Redis/Trie in memory, backed by a DB for persistence</li>
-</ul>
+          <p className="text-sm">Modern distributed platforms deploy a **Polyglot Persistence** pattern, routing different business models to the optimal database engines:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Decision order: access pattern {"\u2192"} consistency need {"\u2192"} write volume {"\u2192"} schema flexibility</li>
-  <li>SQL = ACID, joins, strict schema, read replicas, vertical + sharded horizontal</li>
-  <li>NoSQL = horizontal write scale, flexible schema, eventual consistency, access-pattern-optimized</li>
-  <li>Reality = polyglot persistence (SQL for truth, Redis for speed, ES for search, Cassandra for scale)</li>
-  <li>Always justify: "I chose [DB] because the workload is [access pattern] needing [consistency/throughput]"</li>
-  <li>Always mention indices: partition key + clustering key strategy per table</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Storage Paradigm Classifications</strong>: Structuring persistence bounds:</li>
+          </ul>
+          <ContentTable headers={["Storage Style", "Schema Model", "Transaction Bound", "Scaling Paradigm"]} rows={tableDatabaseStyles} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐌 The Relational Join Collapse</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing queries with multiple nested tables `JOIN` statements scales quadratically. As tables hit millions of rows, joins trigger disk table scans, locking the database engine.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement strict indexing, pre-denormalize hot read columns, or offload heavy joint lookups to a caching layer.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🛑 NoSQL Eventual Consistency Drift</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Distributed NoSQL stores (like Cassandra) rely on asynchronous replication across nodes. Readers querying different nodes immediately after a write can read stale data.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Enforce QUORUM read/write consistency settings (W + R &gt; N) inside Cassandra when strong consistency is required.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Production System", "Selected Engine", "Architectural Rationale"]} rows={tableUsage} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Database Selection When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are designing payment ledgers, inventory trackers, or booking systems where transactions MUST be ACID compliant.</li>
+              <li>You must scale to handle write volumes exceeding 50,000 QPS (wide-column LSM append-only databases).</li>
+              <li>You need to store unstructured logs, chat histories, dynamic product properties, or document indexes.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Database Indexing & Query Optimization</strong>: Optimizing point lookup speeds in SQL.</li>
+            <li><strong>Sharding & Database Partitioning</strong>: Spreading SQL databases horizontally.</li>
+            <li><strong>Consistent Hashing</strong>: Hash rings in Cassandra Wide-Column clusters.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>ACID vs BASE Paradigms</h3>
+          <p className="text-sm">Databases represent two opposing design philosophies on the CAP theorem spectrum:</p>
+          
+          <h4>1. ACID (SQL Baseline)</h4>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Atomicity</strong>: Entire transaction succeeds or rolls back.</li>
+            <li><strong>Consistency</strong>: Database transition matches all schema constraints.</li>
+            <li><strong>Isolation</strong>: Concurrent transactions do not bleed into each other.</li>
+            <li><strong>Durability</strong>: Committed transactions survive power crashes (via WAL log flush).</li>
+          </ul>
+
+          <h4>2. BASE (NoSQL Baseline)</h4>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Basically Available</strong>: The database prioritizes accepting write commands over immediate synchronization.</li>
+            <li><strong>Soft State</strong>: Node replica values can drift over time without active lock enforcement.</li>
+            <li><strong>Eventual Consistency</strong>: Replicas eventually sync to store identical states after update streams stop.</li>
+          </ul>
+          <p className="text-sm">Select ACID when consistency is absolute; choose BASE when write availability is the scaling priority.</p>
+        </div>
+      )
+    }
+  ]
 };

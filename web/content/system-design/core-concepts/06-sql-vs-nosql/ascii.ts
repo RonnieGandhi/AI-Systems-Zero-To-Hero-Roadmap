@@ -1,7 +1,19 @@
-export const diagram1 = `├── Postgres: User profiles, orders, payments (ACID source of truth)
-├── Redis: Session cache, rate limiting, feed cache, feature flags
-├── Elasticsearch: Product search, full-text query
-├── Cassandra: Message history, timeline storage, time-series events
-├── S3: User uploads, media, backups
-└── Kafka: Event queue, CDC pipeline, async integration boundary`;
-
+export const diagram1 = `                                 Polyglot Persistence Architecture
+                                 
+                         ┌────────────────────────────────────────┐
+                         │              API Gateway               │
+                         └───────────────────┬────────────────────┘
+                                             │
+             ┌───────────────────────────────┼───────────────────────────────┐
+             ▼ (Transactional)               ▼ (NoSQL Key-Value)             ▼ (Wide-Column)
+    ┌─────────────────┐             ┌─────────────────┐             ┌─────────────────┐
+    │  PostgreSQL DB  │             │   Redis Fleet   │             │  Cassandra DB   │
+    │  User Profiles, │             │  Session Cache, │             │  Chat History,  │
+    │  Orders, Ledgers│             │  Rate Limiter   │             │  Timeline Logs  │
+    └─────────────────┘             └─────────────────┘             └─────────────────┘
+             │                                                               │
+             ▼ (Change Data Capture)                                         ▼ (Analytical Logs)
+    ┌─────────────────┐                                             ┌─────────────────┐
+    │   Kafka Topic   │────────────────────────►───────────────────►│  Elasticsearch  │
+    │  CDC Log Stream │                                             │  Product Search │
+    └─────────────────┘                                             └─────────────────┘`;

@@ -1,10 +1,25 @@
-export const diagram1 = `User Browser (Service Worker, LocalStorage)
-          ↓
-CDN Edge (nearest PoP, static + short-TTL dynamic)
-          ↓
-Application Cache (Redis/Memcached, sub-ms latency)
-          ↓
-Database Buffer Pool (Postgres shared_buffers, InnoDB buffer pool)
-          ↓
-Object Store Cache (S3 cache layer, block-level)`;
-
+export const diagram1 = `                               The Caching Tier Hierarchy
+                               
+                      ┌───────────────────────────────────────┐
+                      │    User Browser (Service Worker)      │  ◄──  ~10 ms (Local RAM/Disk)
+                      └───────────────────────────────────────┘
+                                          │
+                                          ▼
+                      ┌───────────────────────────────────────┐
+                      │     CDN Edge PoP (Static/Dynamic)     │  ◄──  ~30 ms (Edge Server)
+                      └───────────────────────────────────────┘
+                                          │
+                                          ▼
+                      ┌───────────────────────────────────────┐
+                      │    App Cache (Distributed Redis)      │  ◄──  <1 ms (In-Memory Fleet)
+                      └───────────────────────────────────────┘
+                                          │
+                                          ▼
+                      ┌───────────────────────────────────────┐
+                      │    Database Buffer Pool (Postgres)    │  ◄──  <5 ms (Shared RAM Buffers)
+                      └───────────────────────────────────────┘
+                                          │
+                                          ▼
+                      ┌───────────────────────────────────────┐
+                      │   Disk Persistent Store (SSD Array)   │  ◄──  ~50 ms (Durable Blocks)
+                      └───────────────────────────────────────┘`;

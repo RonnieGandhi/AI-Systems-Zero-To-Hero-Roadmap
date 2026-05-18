@@ -4,54 +4,52 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Consistent Hashing";
-export const summary = "Consistent hashing is the standard answer to: 'What happens when you add or remove a node?' If you default to \\hash(key) % N\\, you'll remap nearly ALL keys o...";
+export const summary = "Consistent hashing minimizes data remapping when scaling node pools, making it the bedrock of elastic distributed caches and databases.";
 
-const tableData_0 = [
+const tableVnodes = [
   {
-    "v__virtual_nodes": "Low (10)",
-    "distribution": "Uneven; hotspots",
-    "memory_per_lookup_table": "Small",
-    "rebalance_cost": "Faster"
+    "vnodes": "Low (10 vNodes)",
+    "distribution": "Uneven (Hotspots likely)",
+    "memory": "Minimal (< 1 KB per server)",
+    "rebalance": "Ultra-fast"
   },
   {
-    "v__virtual_nodes": "High (150)",
-    "distribution": "Near-uniform",
-    "memory_per_lookup_table": "Larger",
-    "rebalance_cost": "More entries to update"
+    "vnodes": "Optimal (100–200 vNodes)",
+    "distribution": "Near-Uniform (Skew < 5%)",
+    "memory": "Small (A few KB per server)",
+    "rebalance": "Highly manageable"
   },
   {
-    "v__virtual_nodes": "Optimal range",
-    "distribution": "100–200",
-    "memory_per_lookup_table": "A few KB per entry",
-    "rebalance_cost": "Acceptable"
+    "vnodes": "High (500+ vNodes)",
+    "distribution": "Flawlessly Uniform",
+    "memory": "Larger (Megabytes at scale)",
+    "rebalance": "Slower update times"
   }
 ];
 
-const tableData_1 = [
+const tableTradeoffs = [
   {
-    "trap": "Stopping at \\`hash(key) % N\\`",
-    "why_it_kills_you": "This is the naive version — you've already failed",
-    "how_to_avoid": "Lead with the % N problem, then present consistent hashing as the fix"
+    "benefit": "**Elastic Scaling** (adding or removing a node only remaps 1/N of total keys)",
+    "cost": "**Memory Lookup Overhead** (must traverse a sorted hash ring array in O(log S) time)"
   },
   {
-    "trap": "Forgetting vNodes",
-    "why_it_kills_you": "Without vNodes, distribution is terrible and you'll get called out",
-    "how_to_avoid": "Always say \"with 100–200 virtual nodes per physical server\""
+    "benefit": "**Load Balancing via vNodes** (distributes keys uniformly even with low physical server counts)",
+    "cost": "**Rebalance Overhead** (moving data on node changes still incurs disk/network migration IO)"
+  }
+];
+
+const tableUsage = [
+  {
+    "problem": "Consistent Distributed Cache",
+    "usage": "Routing cache keys across Memcached/Redis nodes to avoid full invalidation on restarts"
   },
   {
-    "trap": "Claiming it solves hot keys",
-    "why_it_kills_you": "It doesn't — hot key mitigation is a separate problem",
-    "how_to_avoid": "Explicitly say \"for hot keys, we need application-level solutions like local caching or shard splitting\""
+    "problem": "Stateful WebSocket Connections",
+    "usage": "Directing user chat sockets statefully to the exact same gateway server with minimum disconnects"
   },
   {
-    "trap": "No migration throttling",
-    "why_it_kills_you": "Even 10% data movement at line rate = network saturation",
-    "how_to_avoid": "Mention \"rate-limited migration\""
-  },
-  {
-    "trap": "Not mentioning hash function",
-    "why_it_kills_you": "Which hash? CRC32, MD5, SHA-256?",
-    "how_to_avoid": "Say \"a fast non-cryptographic hash like xxHash or Murmur3 — distribution matters, not collision resistance\""
+    "problem": "DynamoDB / Cassandra Sharding",
+    "usage": "Deciding which database partition owns which primary key hash clockwise"
   }
 ];
 
@@ -63,120 +61,191 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>Consistent hashing is the standard answer to: "What happens when you add or remove a node?" If you default to \<code>hash(key) % N\</code>, you'll remap nearly ALL keys on every node change. this is critical to analyze whether you think about rebalancing blast radius — a fundamental distributed systems concern.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">Consistent hashing is a specialized hashing topology where resizing the server partition array only requires remapping 1/N of the keys on average.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Preventing massive data rebalancing cascades and cache invalidation storms when nodes scale up or down.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Distributed caches, DynamoDB-style databases, and stateful reverse proxies.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <p><strong>Problem</strong>: You have N servers storing key-value pairs. You hash the key and do \<code>hash(key) % N\</code> to pick a server. When N changes (server added or removed), \<code>% N\</code> changes for nearly every key {"\u2192"} massive data migration.</p>
-          <p><strong>Solution</strong>: Place both servers AND keys on the same hash ring (0 to 2^64-1). Map a key to the NEXT server clockwise on the ring. When a server is added/removed, only keys between that server and its predecessor remap.</p>
-          <p><strong>Concrete example</strong>:</p>
-          <AsciiDiagram diagram={diagram1} />
-          <p>Only ~1/N of keys move on average when a node changes, vs nearly ALL with modulo.</p>
-          <h3>Virtual Nodes (vNodes): The Distribution Fix</h3>
-          <p>Without virtual nodes, the basic algorithm has a critical flaw: hash distribution is lumpy. If servers map to unevenly spaced points on the ring, some servers get disproportionately more keys than others.</p>
-          <p><strong>Solution</strong>: Instead of placing 1 point per server, place V virtual points per server (typically V = 100–150).</p>
-          <AsciiDiagram diagram={diagram2} />
-          <p>Each vNode is a "mini responsibility zone" on the ring. With V = 100, a single server gets 100 tiny, scattered zones. The distribution approaches uniform.</p>
-          <p><strong>Trade-offs</strong>:</p>
-          <ContentTable headers={["V (virtual nodes)","Distribution","Memory per lookup table","Rebalance cost"]} rows={tableData_0} />
-          <h3>Consistent Hashing + Replication</h3>
-          <p>To store data on R replicas:</p>
-          <ul>
-  <li>Map key to its primary node (first clockwise from key's hash).</li>
-  <li>Store replicas on the next R-1 distinct physical nodes clockwise.</li>
-  <li>When a node fails, the next clockwise nodes already have the data.</li>
-</ul>
-          <p>This pattern appears in Dynamo-style KV stores, Cassandra, and Riak.</p>
-          <h3>When to Use / When Not to Use</h3>
-          <p><strong>Use consistent hashing when</strong>:</p>
-          <ul>
-  <li>Node pool changes frequently (auto-scaling, spot instances, rolling deploys)</li>
-  <li>You need minimum data movement on topology changes</li>
-  <li>You're building a distributed cache, KV store, or partition router</li>
-  <li>You want to minimize rebalance network cost</li>
-</ul>
-          <p><strong>Avoid consistent hashing when</strong>:</p>
-          <ul>
-  <li>Cluster is tiny and static (3–5 nodes never change) — simple modulo is fine</li>
-  <li>You need strict range-ordered scans (range partitioning works better)</li>
-  <li>A centralized partition table (like HDFS NameNode) is simpler and acceptable</li>
-  <li>Hot key skew is your bottleneck (consistent hashing does not solve hot keys)</li>
-</ul>
-          <h3>Consistent Hashing Does NOT Solve</h3>
-          <ul>
-  <li><strong>Hot keys</strong>: If key "celebrity_tweet_123" gets 1M QPS, consistent hashing routes it to one server regardless of the algorithm.</li>
-  <li><strong>Heterogeneous hardware</strong>: If one server has 4× the capacity, basic consistent hashing gives it the same share. Use weighted vNodes.</li>
-  <li><strong>Data migration speed</strong>: Even if only 10% of keys move, moving them at line rate can saturate the network. You need throttled migration.</li>
-</ul>
-          <h3>How to Explain This in production environments</h3>
-          <ol>
-  <li>"The fundamental problem is...": \<code>hash(key) % N\</code> remaps nearly all keys when N changes.</li>
-  <li>Draw the ring: Place ~5 servers and ~10 keys on a ring to show the concept.</li>
-  <li>Mention vNodes: "In practice, each server has 100–200 virtual nodes for distribution balance."</li>
-  <li>Add replication: "We store replicas on the next R clockwise physical nodes."</li>
-  <li>Mention limitations: "Consistent hashing does not handle hot keys. A celebrity key still needs application-level hot-key mitigation."</li>
-  <li>Tie to the problem: "In this URL Shortener, we'd use consistent hashing to distribute shortened URLs across cache nodes so that adding cache nodes doesn't invalidate the entire cache."</li>
-</ol>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">⭕ The Shared Ring Space</span>
+              <p className="text-xs mt-1">Map both physical servers and keys onto the exact same circular hash ring (from 0 to 2^64 - 1).</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🧭 Clockwise Ownership</span>
+              <p className="text-xs mt-1">A key is assigned to the first server encountered moving clockwise. Removing a node only shifts its immediate segment.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🎭 Virtual Node Spans</span>
+              <p className="text-xs mt-1">Deploy 100-200 virtual points per physical machine to distribute keys uniformly across the ring.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_1} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Node membership changes frequently due to auto-scaling, spots, rolling deploys, or hardware crashes.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Naive modulo rebalancing (hash(key) % N) which remaps almost 100% of keys whenever N changes, crashing downstream DBs.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Minimal network rebalance blast radius, elastic scaling velocity, and predictable routing latencies.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>KV Store</strong> (Problem 10): Partition assignment and replication placement</li>
-  <li><strong>Distributed Cache</strong> (Problem 3): Cache node membership and hot-key-aware placement</li>
-  <li><strong>CDN</strong> (Problem 18): Origin shielding — which edge node talks to which origin server</li>
-  <li><strong>Load Balancer</strong> (Problem 31): Sticky sessions with minimal disruption on backend changes</li>
-  <li><strong>Message Broker / Kafka</strong> (Problem 5): Producer partition assignment (Kafka uses consistent hashing internally for partition-to-broker mapping)</li>
-  <li><strong>Chat</strong> (Problem 7): WebSocket session routing to maintain sticky connections</li>
-  <li><strong>Blob Storage S3</strong> (Problem 15 Batch 2): Metadata partition routing across storage nodes</li>
-  <li><strong>Rate Limiter</strong> (Problem 2): Sharding rate limit counters across Redis nodes</li>
-</ul>
+          <p className="text-sm">In a consistent hashing topology, keys and servers are mapped to the same circular hash ring. Keys route to the nearest clockwise server:</p>
+          <AsciiDiagram diagram={diagram1} />
+          
+          <h3>Virtual Nodes (vNodes) Allocation</h3>
+          <p className="text-sm">To prevent hashing hotspots, physical servers map to multiple scattered points on the ring:</p>
+          <AsciiDiagram diagram={diagram2} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Problem: \<code>hash(key) % N\</code> remaps nearly everything when N changes</li>
-  <li>Solution: Ring-based mapping — key maps to next clockwise server</li>
-  <li>vNodes: 100–200 per physical server for near-uniform distribution</li>
-  <li>Replication: Store on next R clockwise physical nodes</li>
-  <li>Data movement: ~1/N of keys on average (vs ~all with modulo)</li>
-  <li>DOES NOT solve: hot keys, heterogeneous hardware, migration speed</li>
-  <li>Hash function: fast, non-cryptographic (xxHash/Murmur3)</li>
-  <li>Always mention: "rate-limited phased migration" for rebalancing</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Minimal Key Remapping</strong>: Only 1/N of keys migrate on average when scaling out by one node.</li>
+            <li><strong>vNode Scaling Matrix</strong>: Adjusting virtual nodes balances key distribution against lookup map memory overhead:</li>
+          </ul>
+          <ContentTable headers={["V (Virtual Nodes)", "Distribution", "Memory", "Rebalance Cost"]} rows={tableVnodes} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🔥 The Celebrity Hotspot Problem</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Consistent hashing maps key ranges clockwise, but if a single key (e.g. <code>celebrity_tweet_100</code>) receives 100,000 QPS, it completely crushes its destination broker regardless of virtual node uniformity.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement application-level local caches, or add random query salting suffixes to replicate hot keys across multiple ring positions.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🛑 Rebalance Network Saturation</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Even though consistent hashing limits data migration to 1/N, scaling out massive Cassandra clusters can still trigger gigabytes of network migration data at line rate, choking production requests.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement strict rate-limited and phased background data rebalancing throttles.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Consistent Hashing When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are designing dynamic distributed key-value stores (e.g. Cassandra, DynamoDB).</li>
+              <li>You must scale stateless or stateful websocket gateway arrays behind reverse proxies.</li>
+              <li>You want to dynamically scale distributed cache node clusters without completely invalidating current entries.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Sharding & Database Partitioning</strong>: The physical separation of data sets.</li>
+            <li><strong>LSM-Tree Storage Engines</strong>: Heavy sharding keys structure.</li>
+            <li><strong>Gossip Membership Protocol</strong>: Decentralized coordination of node ring positions.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>Hash Ring Array Search Mechanics</h3>
+          <p className="text-sm">In production systems (e.g., Libketama, Cassandra), the hash ring is represented in memory as a sorted array of virtual node hashes mapped to physical server addresses. When a request arrives with key K:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li>Calculate the hash value of the key: h = xxHash(K).</li>
+            <li>Execute a Binary Search (O(log V) where V = N * vNodes) over the sorted ring array to find the first vNode hash greater than or equal to h.</li>
+            <li>If no vNode hash is greater than h, wrap around and select the first element in the array (index 0).</li>
+          </ol>
+          <h3>Non-Cryptographic Hashing Efficiency</h3>
+          <p className="text-sm">Never use heavy cryptographic hash functions like SHA-256 or MD5 for key routing on the ring. Consistent hashing is CPU bound. Production systems select ultra-fast, high-distribution non-cryptographic hashes like **Murmur3** or **xxHash** to execute routing lookups in under 10 nanoseconds.</p>
+        </div>
+      )
+    }
+  ]
 };

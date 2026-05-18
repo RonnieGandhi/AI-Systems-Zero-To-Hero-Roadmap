@@ -3,139 +3,44 @@ import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2 } from "./ascii";
 
-export const title = "Scaling from 0 to 1M Users";
-export const summary = "This question tests whether you sequence complexity, not whether you memorize architecture. The strongest answer shows you would deliberately start simple an...";
+export const title = "Scaling 0 to 1M Users";
+export const summary = "Scaling is the systematic process of evolving application tiers, decoupling databases, caching bottlenecks, and sharding persistent layers to matches mounting traffic pressures.";
 
-const tableData_0 = [
+const tableDataTiers = [
   {
-    "change": "App + DB on separate machines",
-    "why": "Competing for CPU/RAM on one box now matters"
+    "stage": "Level 1: Single Node Monolith",
+    "users": "0 to 1,000 Users",
+    "focus": "Simplicity, rapid feature validation, low cost.",
+    "infra": "App and Database share a single server container (e.g. AWS EC2 instance)."
   },
   {
-    "change": "Add read replicas",
-    "why": "Read-heavy workloads offload primary"
+    "stage": "Level 2: Multi-Tier Cache",
+    "users": "1,000 to 100,000 Users",
+    "focus": "Offload read query pressures from primary database.",
+    "infra": "Dedicated application server + standalone DB instance + Redis cache + DB secondary replicas."
   },
   {
-    "change": "Stateless app tier with LB",
-    "why": "Horizontal scale for application compute"
+    "stage": "Level 3: Horizontal LB Scale",
+    "users": "100,000 to 500,000 Users",
+    "focus": "Eliminate server bottlenecks, support failover survivability.",
+    "infra": "Stateless app server pool behind Load Balancer (L7) + Anycast DNS + CDN edge caching."
   },
   {
-    "change": "Application-level caching (Redis/Memcached)",
-    "why": "Hot queries (sessions, config, popular content) bypass DB"
-  },
-  {
-    "change": "CDN for static assets",
-    "why": "Offload image/CSS/JS serving; reduce origin bandwidth"
-  },
-  {
-    "change": "Async workers (basic queue)",
-    "why": "Move email, thumbnail generation, notifications off the hot path"
+    "stage": "Level 4: Database Sharding",
+    "users": "500,000 to 1M+ Users",
+    "focus": "Scale database storage capacity and write throughput.",
+    "infra": "Microservices division + Kafka queue decoupling + horizontally sharded database clusters."
   }
 ];
 
-const tableData_1 = [
+const tableTradeoffs = [
   {
-    "change": "DB sharding/partitioning",
-    "why": "Single primary write throughput saturated; reads can no longer be cached"
+    "benefit": "**Stateless Server Scaling** (stateless instances let you scale application servers horizontally in seconds behind LBs)",
+    "cost": "**Database Bottleneck Pressures** (databases are stateful; scaling write capacities requires complex partition sharding)"
   },
   {
-    "change": "Service decomposition",
-    "why": "Teams grow; monolith deployment becomes bottleneck; independent scaling needed"
-  },
-  {
-    "change": "Event-driven pipelines",
-    "why": "Async boundaries for non-critical workflows (analytics, recommendation updates, search indexing)"
-  },
-  {
-    "change": "Robust observability",
-    "why": "Debugging distributed failures requires traces, structured logs, centralized metrics"
-  },
-  {
-    "change": "Rate limiting + circuit breakers",
-    "why": "Protect downstream services from cascading failure"
-  },
-  {
-    "change": "Feature flags + canary deploys",
-    "why": "Safe rollout in a distributed system"
-  }
-];
-
-const tableData_2 = [
-  {
-    "change": "Multi-region deployment",
-    "why": "Latency, regulatory compliance, disaster recovery"
-  },
-  {
-    "change": "Geo-routed DNS or Anycast",
-    "why": "Route users to nearest healthy region"
-  },
-  {
-    "change": "Cross-region replication",
-    "why": "Async replication with conflict resolution strategy"
-  },
-  {
-    "change": "Per-region data sovereignty",
-    "why": "GDPR, data localization laws"
-  },
-  {
-    "change": "Cost governance",
-    "why": "Capacity planning, spot instance usage, reserved capacity commitment"
-  }
-];
-
-const tableData_3 = [
-  {
-    "users": "1K–10K",
-    "most_common_bottleneck": "Single server CPU/RAM",
-    "fix": "Separate app + DB"
-  },
-  {
-    "users": "10K–100K",
-    "most_common_bottleneck": "DB reads",
-    "fix": "Read replicas + cache"
-  },
-  {
-    "users": "100K–1M",
-    "most_common_bottleneck": "DB writes",
-    "fix": "Sharding"
-  },
-  {
-    "users": "1M–10M",
-    "most_common_bottleneck": "Cross-service latency",
-    "fix": "Async boundaries, CQRS, regional routing"
-  },
-  {
-    "users": "10M+",
-    "most_common_bottleneck": "Hot partitions, regional consistency",
-    "fix": "Hot key isolation, geo-partitioning, eventual consistency"
-  }
-];
-
-const tableData_4 = [
-  {
-    "trap": "Microservices at day one",
-    "why_it_kills_you": "Shows you've never operated a small system",
-    "how_to_avoid": "Start with monolith; decompose only when team/scale demands it"
-  },
-  {
-    "trap": "Scaling before measuring",
-    "why_it_kills_you": "Architecture not driven by data",
-    "how_to_avoid": "Mention specific metric thresholds for each transition"
-  },
-  {
-    "trap": "Ignoring the migration",
-    "why_it_kills_you": "\"Just shard it\" without discussing how",
-    "how_to_avoid": "Discuss dual-write, shadow read, gradual cutover"
-  },
-  {
-    "trap": "No rollback strategy",
-    "why_it_kills_you": "Migrations fail; what then?",
-    "how_to_avoid": "Mention canary, feature flag, traffic mirroring before full cutover"
-  },
-  {
-    "trap": "Forgetting cost",
-    "why_it_kills_you": "Architecture costs real money",
-    "how_to_avoid": "Mention that simplicity is cheaper at low scale"
+    "benefit": "**Microservices Decoupling** (independent teams deploy isolated boundaries dynamically, boosting velocity)",
+    "cost": "**Distributed Operational Complexity** (managing distributed transactions, tracing, network latency, and RPC errors)"
   }
 ];
 
@@ -147,122 +52,186 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>This question tests whether you sequence complexity, not whether you memorize architecture. The strongest answer shows you would deliberately start simple and only add infrastructure when the previous stage's bottleneck is actually measured — not predicted. A candidate who jumps to "microservices + Kafka + Redis Cluster + 20 Cassandra nodes" for 1,000 users loses credibility instantly. A candidate who says "single server with Postgres and a backup script; we migrate to read replicas at 10K users when we measure DB read saturation &gt; 70%" wins.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">The progressive architectural roadmap to expand a software system from a single server container to a distributed microservice network.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Preventing resource exhaustion, server downtime, and write/read chokepoints under scaling workloads.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Scaffolding high-level design structures, justifying scalability, and proving architecture maturity.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <p><strong>Architecture</strong>: Single server running app + DB on same machine.</p>
-          <p><strong>What you have</strong>:</p>
-          <ul>
-  <li>Monolithic application</li>
-  <li>SQL database (Postgres/MySQL)</li>
-  <li>Cron jobs for background work</li>
-  <li>Basic monitoring (CPU, memory, disk, DB connections)</li>
-</ul>
-          <p><strong>What you deliberately do NOT have</strong>:</p>
-          <ul>
-  <li>No load balancer (single server)</li>
-  <li>No caching layer (DB buffer pool is enough)</li>
-  <li>No message queue (sync processing for everything)</li>
-  <li>No read replicas (single writer, single reader)</li>
-</ul>
-          <p><strong>When to leave this stage</strong>: When the DB hits 60–70% sustained CPU or connection pool exhaustion. Measure — don't guess.</p>
-          <h3>Stage 2: 10K to 100K Users (Separation of Concerns)</h3>
-          <p><strong>What changes</strong>:</p>
-          <ContentTable headers={["Change","Why"]} rows={tableData_0} />
-          <p><strong>What you deliberately do NOT do</strong>:</p>
-          <ul>
-  <li>No sharding (single DB primary can handle this scale with good indexing)</li>
-  <li>No microservices (monolith with background workers is operationally simpler)</li>
-  <li>No multi-region (latency not yet critical; operational cost too high)</li>
-</ul>
-          <p><strong>The architecture at this stage</strong>:</p>
-          <AsciiDiagram diagram={diagram1} />
-          <h3>Stage 3: 100K to 1M Users (Specialization)</h3>
-          <p><strong>What changes</strong>:</p>
-          <ContentTable headers={["Change","Why"]} rows={tableData_1} />
-          <p><strong>The architecture at this stage</strong>:</p>
-          <AsciiDiagram diagram={diagram2} />
-          <h3>Stage 4: Beyond 1M (Multi-Region)</h3>
-          <p><strong>What changes</strong>:</p>
-          <ContentTable headers={["Change","Why"]} rows={tableData_2} />
-          <h3>How to Present This in production environments</h3>
-          <p>Don't list all four stages. Instead:</p>
-          <ol>
-  <li>Ask: "What scale are we designing for today?"</li>
-  <li>Present the architecture for the target scale.</li>
-  <li>Then say: "If we started smaller, I'd begin with [Stage 1]. The trigger to move to the current architecture would be [specific metric threshold]. Here's the migration path..."</li>
-</ol>
-          <p>This shows you can architect both the destination AND the journey.</p>
-          <h3>Key Cross-Cutting Patterns</h3>
-          <h3>What Breaks First at Each Scale?</h3>
-          <ContentTable headers={["Users","Most common bottleneck","Fix"]} rows={tableData_3} />
-          <h3>The "Don't Jump" Rule</h3>
-          <p>Never implement a Stage 4 solution for a Stage 1 problem. Every piece of infrastructure you add:</p>
-          <ul>
-  <li>Costs money</li>
-  <li>Adds operational complexity</li>
-  <li>Adds failure modes</li>
-  <li>Requires monitoring and on-call knowledge</li>
-</ul>
-          <p>The correct answer is always: "We'd start simple, measure the bottleneck, then add only what solves the measured problem."</p>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">📦 Separate App & DB</span>
+              <p className="text-xs mt-1">First step of scaling: move the database off the application server to its own dedicated node with optimized disk I/O.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🧱 Go Stateless First</span>
+              <p className="text-xs mt-1">Store user sessions inside Redis rather than server memory. This lets you boot up/kill application nodes dynamically behind a load balancer.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🔪 Shard the Writes</span>
+              <p className="text-xs mt-1">Caches and read replicas scale reads indefinitely, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_4} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Evaluators evaluate your capability to design evolutionary systems, rather than jumping straight to complex, over-engineered architectures.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Premature optimization, wasting operational budgets on unused clusters, and system collapses due to unshielded database hotspots.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Operational budget economy, infrastructure simplicity, developer velocity, and system resilience.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p>Every product-system problem includes a scaling discussion. The ones where scaling path is THE core discussion:</p>
-          <ul>
-  <li><strong>URL Shortener</strong> (Problem 1): Cache scaling, DB partitioning as traffic grows</li>
-  <li><strong>News Feed</strong> (Problem 6): Read-heavy at all scales; different bottlenecks at 1K vs 1M vs 100M DAU</li>
-  <li><strong>Chat</strong> (Problem 7): Connection count scaling is the primary constraint</li>
-  <li><strong>Ecommerce</strong> (Problem 23): Flash-sale spikes vs steady-state traffic</li>
-  <li><strong>Scaling 0 to 1M Users</strong>: Not a separate problem — this is the mental framework applied to every problem</li>
-</ul>
+          <p className="text-sm">In a horizontally scaled system, stateless web servers leverage distributed caching and replicas to keep database utilization low:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Stage 1 (0–10K): single box, measure, don't overbuild</li>
-  <li>Stage 2 (10K–100K): separate app+DB, read replicas, cache, CDN, async workers</li>
-  <li>Stage 3 (100K–1M): sharding, service decomposition, events, observability</li>
-  <li>Stage 4 (1M+): multi-region, geo-routing, data sovereignty, cost governance</li>
-  <li>Always give a metric trigger for each transition ("when DB CPU &gt; 70% sustained...")</li>
-  <li>Always mention the migration path with safety (dual-write, shadow, canary rollback)</li>
-  <li>The "don't jump" rule: complexity matches measured need, not predicted need</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Progressive Scaling Matrix</strong>: Match the system design stage to users metrics:</li>
+          </ul>
+          <ContentTable headers={["Stage", "User Scale", "Core Focus", "Architecture Details"]} rows={tableDataTiers} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐌 The Statefulness Scaling Wall</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Storing user session data (or local caching files) directly inside application server disk/memory forces sticky routing rules. If a server dies, active users lose their state immediately.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Enforce total app statelessness by extracting session storage to an external memory tier (Redis) or utilizing JWT tokens.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐢 Primary Database Write Exhaustion</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Read replicas scale read queries infinitely, but write queries must still route to the single primary database instance, eventually exhausting disk I/O.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Introduce write-decoupling buffers (e.g. Kafka or SQS queues) or partition primary databases horizontally via sharding keys.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <p className="text-sm">At enterprise scale, monolithic components split into isolated service meshes to segment operational blast radiuses:</p>
+          <AsciiDiagram diagram={diagram2} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Progressive Scaling When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>The evaluator requests a comprehensive roadmap showing how your whiteboard design handles future user metrics leaps.</li>
+              <li>You are designing web-based transactional systems with rapid business growth expectations.</li>
+              <li>You must prove why horizontal scaling is mathematically superior to expensive high-tier hardware nodes (vertical scaling).</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Caching Patterns & Invalidation</strong>: Offloading active read queries.</li>
+            <li><strong>Database Indexing & Query Optimization</strong>: Maximizing database instance throughput boundaries.</li>
+            <li><strong>Sharding & Database Partitioning</strong>: Dynamic horizontal database expansion.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>The Shared-Nothing Architecture</h3>
+          <p className="text-sm">To scale horizontally to 1M+ active users, production systems embrace the **Shared-Nothing (SN) Architecture**. In this model:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li>Stateless app servers operate fully independently, maintaining zero shared execution locks or file handles.</li>
+            <li>Request context is passed inside cookies or transient header tokens (JWT).</li>
+            <li>Any active node can process any user request. If node A crashes, the load balancer steers packets to node B without session losses.</li>
+          </ol>
+          <p className="text-sm">This decouples the system's execution bounds completely, turning server capacity into an elastic utility.</p>
+        </div>
+      )
+    }
+  ]
 };

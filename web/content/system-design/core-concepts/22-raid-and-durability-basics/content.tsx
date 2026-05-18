@@ -1,192 +1,46 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { diagram1 } from "./ascii";
 
-export const title = "RAID and Durability Basics";
-export const summary = "RAID tests whether you understand local vs system-level durability. A candidate who says 'we have RAID, so we don't need backups' doesn't understand failure ...";
+export const title = "RAID & Durability Basics";
+export const summary = "RAID structures physical hardware redundancy across multi-disk arrays, ensuring server-level disk fault-tolerance and predictable IOPS throughput profiles.";
 
-const tableData_0 = [
+const tableRaidLevels = [
   {
-    "level": "**RAID 0**",
-    "name": "Striping",
-    "how": "Data split across disks (no redundancy)",
-    "read_performance": "N× (parallel reads)",
-    "write_performance": "N× (parallel writes)",
-    "usable_capacity__n_disks__size_s": "N × S",
-    "fault_tolerant": "0 disks (any failure = data loss)"
+    "level": "RAID 0 (Striping)",
+    "fault_tolerance": "0 Disks (Any disk failure crashes the entire partition).",
+    "read_write": "Excellent Read & Write (concurrency across all disks).",
+    "use": "Non-critical temporary caches, scratch files."
   },
   {
-    "level": "**RAID 1**",
-    "name": "Mirroring",
-    "how": "Identical copy on two disks",
-    "read_performance": "2× (can read from either)",
-    "write_performance": "1× (write to both)",
-    "usable_capacity__n_disks__size_s": "S",
-    "fault_tolerant": "1 disk"
+    "level": "RAID 1 (Mirroring)",
+    "fault_tolerance": "N - 1 Disks (Can survive until last mirrored replica fails).",
+    "read_write": "Good Read; Normal Write (must write to both mirrors).",
+    "use": "OS Boot drives, critical single-database WAL partitions."
   },
   {
-    "level": "**RAID 5**",
-    "name": "Striped with Distributed Parity",
-    "how": "Data + parity spread across N disks",
-    "read_performance": "N× (reads from data disks)",
-    "write_performance": "Slower (compute + write parity)",
-    "usable_capacity__n_disks__size_s": "(N-1) × S",
-    "fault_tolerant": "1 disk"
+    "level": "RAID 5 (Parity)",
+    "fault_tolerance": "1 Disk (Survives single disk crash via XOR parity blocks).",
+    "read_write": "Good Read; Poor Write (requires reading and re-computing parities).",
+    "use": "Large analytical read-heavy clusters, corporate NAS volumes."
   },
   {
-    "level": "**RAID 6**",
-    "name": "Striped with Double Parity",
-    "how": "Like RAID 5 with two parity blocks",
-    "read_performance": "N× (reads from data disks)",
-    "write_performance": "Even slower (two parity computations)",
-    "usable_capacity__n_disks__size_s": "(N-2) × S",
-    "fault_tolerant": "2 disks"
-  },
-  {
-    "level": "**RAID 10**",
-    "name": "Striped Mirrors (1+0)",
-    "how": "Mirror then stripe across pairs",
-    "read_performance": "N×",
-    "write_performance": "N/2×",
-    "usable_capacity__n_disks__size_s": "(N/2) × S",
-    "fault_tolerant": "1 disk per mirror pair (min)"
+    "level": "RAID 10 (1+0 Striped Mirrors)",
+    "fault_tolerance": "Up to N/2 Disks (1 disk per mirror pool).",
+    "read_write": "Ultra-fast Read & Write (combines mirroring and striping).",
+    "use": "High-throughput production database storage disks (SQL/NoSQL)."
   }
 ];
 
-const tableData_1 = [
+const tableTradeoffs = [
   {
-    "workload": "**Write-heavy database** (Postgres primary, high commit rate)",
-    "recommended_raid": "RAID 10",
-    "why": "Best write performance; no parity computation overhead"
+    "benefit": "**Server Uptime Protection** (survives hard drive hardware crashes without server reboots, maintaining SLAs)",
+    "cost": "**Storage Capacity Penalty** (mirroring and parity require 30-50% redundant capacity overheads)"
   },
   {
-    "workload": "**Read-heavy database** (read replicas, analytics)",
-    "recommended_raid": "RAID 10 or RAID 5",
-    "why": "RAID 10 for performance; RAID 5 if capacity efficiency matters"
-  },
-  {
-    "workload": "**Bulk storage / archive** (rare writes, capacity-focused)",
-    "recommended_raid": "RAID 6",
-    "why": "Best capacity efficiency; dual-disk failure protection"
-  },
-  {
-    "workload": "**Temporary / scratch data** (caching, staging, non-critical)",
-    "recommended_raid": "RAID 0",
-    "why": "Maximum performance; data loss is acceptable"
-  },
-  {
-    "workload": "**Boot volume / OS disk**",
-    "recommended_raid": "RAID 1",
-    "why": "Simple, reliable; boot recovery straightforward"
-  },
-  {
-    "workload": "**Never**",
-    "recommended_raid": "RAID 5 for write-heavy DB",
-    "why": "Write penalty from parity computation kills throughput"
-  }
-];
-
-const tableData_2 = [
-  {
-    "failure": "Disk failure (1 disk)",
-    "raid_protects": "Yes (RAID 1/5/6/10)",
-    "what_does": "RAID itself"
-  },
-  {
-    "failure": "Disk failure (2+ simultaneous)",
-    "raid_protects": "Only RAID 6 (2 disks), RAID 10 (if both mirrors fail)",
-    "what_does": "Replication across nodes"
-  },
-  {
-    "failure": "Node failure (power, hardware, OS crash)",
-    "raid_protects": "No",
-    "what_does": "Replication; failover to replica"
-  },
-  {
-    "failure": "Data corruption (bit rot, silent corruption)",
-    "raid_protects": "Limited (RAID scrub helps)",
-    "what_does": "Checksums (ZFS, end-to-end); WAL verification"
-  },
-  {
-    "failure": "Accidental deletion",
-    "raid_protects": "No",
-    "what_does": "Backups; point-in-time recovery"
-  },
-  {
-    "failure": "Ransomware / malicious deletion",
-    "raid_protects": "No",
-    "what_does": "Immutable backups; off-site replicas"
-  },
-  {
-    "failure": "Datacenter failure (fire, flood, outage)",
-    "raid_protects": "No",
-    "what_does": "Cross-region replication; off-site backups"
-  },
-  {
-    "failure": "Application bug corrupting data",
-    "raid_protects": "No",
-    "what_does": "Backups; point-in-time recovery"
-  }
-];
-
-const tableData_3 = [
-  {
-    "strategy": "**RAID**",
-    "protects_against": "Single disk failure",
-    "recovery_time": "Seconds (rebuild)",
-    "rpo": "Zero (if rebuild succeeds)"
-  },
-  {
-    "strategy": "**Replication** (sync)",
-    "protects_against": "Node failure",
-    "recovery_time": "Seconds (promote replica)",
-    "rpo": "Zero"
-  },
-  {
-    "strategy": "**Replication** (async)",
-    "protects_against": "Node failure",
-    "recovery_time": "Seconds (promote replica)",
-    "rpo": "Seconds of data loss"
-  },
-  {
-    "strategy": "**Snapshots**",
-    "protects_against": "Logical corruption, accidental deletion",
-    "recovery_time": "Minutes (restore snapshot)",
-    "rpo": "Hours (since last snapshot)"
-  },
-  {
-    "strategy": "**Backups**",
-    "protects_against": "Catastrophic failure, ransomware, corruption",
-    "recovery_time": "Hours to days (restore from backup)",
-    "rpo": "Hours to days (since last backup)"
-  },
-  {
-    "strategy": "**Off-site backups**",
-    "protects_against": "Datacenter loss",
-    "recovery_time": "Days (rebuild infrastructure)",
-    "rpo": "Hours to days"
-  }
-];
-
-const tableData_4 = [
-  {
-    "trap": "\"RAID means we don't need backups\"",
-    "why_it_kills_you": "RAID ≠ backup; different failure domains",
-    "how_to_avoid": "\"RAID for disk failure; replication for node failure; backups for datacenter/ransomware protection\""
-  },
-  {
-    "trap": "RAID 5 for write-heavy DB",
-    "why_it_kills_you": "Write penalty from parity; terrible write throughput",
-    "how_to_avoid": "\"RAID 10 for write-heavy DB; RAID 5 for read-heavy or archival\""
-  },
-  {
-    "trap": "Ignoring rebuild time",
-    "why_it_kills_you": "Large HDD RAID 5 rebuild takes hours/days; another disk failure during rebuild = total loss",
-    "how_to_avoid": "\"RAID 6 for large arrays (dual parity tolerates second failure during rebuild)\""
-  },
-  {
-    "trap": "RAID 0 for anything important",
-    "why_it_kills_you": "No redundancy; any disk failure = all data lost",
-    "how_to_avoid": "Only for scratch/cache/non-critical data"
+    "benefit": "**Enhanced IOPS Speed** (striping routes read/write queues across multiple spindles concurrently, bypassing single disk limits)",
+    "cost": "**No Disaster Protection** (does not shield against accidental file deletions, malware, or complete datacenter fires)"
   }
 ];
 
@@ -198,85 +52,186 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>RAID tests whether you understand local vs system-level durability. A candidate who says "we have RAID, so we don't need backups" doesn't understand failure domains. A candidate who chooses RAID 6 for a write-heavy database without testing shows inexperience. The key insight systems require: RAID protects against disk failure; it does NOT protect against node failure, data corruption, accidental deletion, or datacenter loss.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">RAID (Redundant Array of Independent Disks) coordinates multiple physical drives into a single logical volume managed by a hardware or software controller.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Protecting physical hosts against hardware hard drive failures and increasing disk read/write throughput concurrency.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Bare-metal server storage clusters, network-attached storage (NAS) arrays, and database hosts disk pools.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Level","Name","How","Read Performance","Write Performance","Usable Capacity (N disks, size S)","Fault Tolerant"]} rows={tableData_0} />
-          <h3>Which RAID to Choose?</h3>
-          <ContentTable headers={["Workload","Recommended RAID","Why"]} rows={tableData_1} />
-          <h3>What RAID Does NOT Protect Against</h3>
-          <p>RAID is local disk redundancy only. It does not protect against:</p>
-          <ContentTable headers={["Failure","RAID Protects?","What Does?"]} rows={tableData_2} />
-          <h3>RAID vs Replication vs Backups</h3>
-          <ContentTable headers={["Strategy","Protects Against","Recovery Time","RPO"]} rows={tableData_3} />
-          <h3>In the Cloud Era</h3>
-          <p>Cloud providers abstract RAID away. When you provision an EBS volume or managed DB:</p>
-          <ul>
-  <li>AWS EBS \<code>gp3/io2\</code>: Data is automatically replicated within an AZ (like RAID behind the scenes)</li>
-  <li>AWS RDS: Multi-AZ deployment = synchronous replication to standby (like RAID 1 across machines)</li>
-  <li>GCP Persistent Disk: Automatically replicated</li>
-</ul>
-          <p>So why learn RAID? Because:</p>
-          <ol>
-  <li>evaluators still ask about it to test storage fundamentals</li>
-  <li>On-premise / hybrid deployments need it</li>
-  <li>Understanding the concepts helps you reason about cloud durability guarantees</li>
-</ol>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">📊 Striping (Performance)</span>
+              <p className="text-xs mt-1">RAID 0 splits data files across multiple disks sequentially. This doubles read/write concurrency, but guarantees data loss on single disk crash.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🪞 Mirroring (Redundancy)</span>
+              <p className="text-xs mt-1">RAID 1 duplicates the exact same bytes onto a secondary disk clone. Ideal for zero-latency data resilience.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🧮 XOR Parity (Efficiency)</span>
+              <p className="text-xs mt-1">RAID 5 writes logical mathematical XOR blocks across drives. If one drive fails, the controller recomputes missing bytes on-the-fly.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_4} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Configuring bare-metal database instances, sizing cloud storage IOPS bounds, or planning physical high-availability datacenters.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Catastrophic host downtimes from routine hardware disk crashes, database write performance bottlenecks, and single-drive capacity halts.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Disk write IOPS throughputs, single-host liveness SLAs, hardware capacity ratios, and physical storage costs.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>KV Store</strong> (Problem 10): Storage engine uses RAID 10 for WAL + SSTable storage</li>
-  <li><strong>Blob Storage S3</strong> (Problem 15 Batch 2): Erasure coding (a modern, distributed alternative to RAID)</li>
-  <li><strong>Backup &amp; Disaster Recovery</strong> (Problem 37 Batch 3): RAID + replication + snapshots + off-site backups = layered durability</li>
-  <li><strong>Time-Series DB</strong> (Problem 16 Batch 2): RAID 10 for hot data; erasure coding for cold data</li>
-</ul>
+          <p className="text-sm">RAID levels utilize striping to scale bandwidth, mirroring to secure replication, and parities to optimize cost efficiency:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>RAID 0 = stripe (performance, no redundancy). RAID 1 = mirror (redundancy, 50% capacity).</li>
-  <li>RAID 5 = distributed parity (1 disk failure OK, write penalty). RAID 6 = double parity (2 disk failure OK).</li>
-  <li>RAID 10 = stripe of mirrors (best performance + redundancy, 50% efficiency).</li>
-  <li>Write-heavy DB {"\u2192"} RAID 10. Archive/capacity {"\u2192"} RAID 6. Cache/scratch {"\u2192"} RAID 0.</li>
-  <li>RAID protects: disk failure. RAID does NOT protect: node failure, corruption, deletion, datacenter loss.</li>
-  <li>Durability hierarchy: RAID &lt; Replication &lt; Snapshots &lt; Backups &lt; Off-site Backups</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Core RAID Level Configurations Matrix</strong>: Evaluating hardware arrays:</li>
+          </ul>
+          <ContentTable headers={["RAID Level", "Fault Tolerance Limit", "Read / Write Performance Impact", "Primary Use Case"]} rows={tableRaidLevels} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🌩️ RAID is NOT a Backup System (Fatal delusion)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Assuming RAID 1/5 redundancy guards against data loss. If a user deletes a folder or malware encrypts the filesystem, the RAID controller mirrors the deletion/corruption instantly across all drives, destroying data.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement automated, isolated **Multi-region Daily Backups** stored in distinct object storage pools featuring version retention locks.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🐢 The RAID 5 Write Parity Penalty (Write amplification)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Every write query inside a RAID 5 array requires reading the old data block, reading the old parity block, recalculating the new XOR parity, and writing both blocks to disks. This four-I/O overhead chokes high-write databases.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Banish RAID 5 from transactional write-heavy databases. Deploy **RAID 10** (striped mirrors) which provides concurrent performance without computational parity penalties.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Transactional Database Servers (RAID 10)</strong>: Enterprise database clusters combine mirroring safety and striped performance to maximize disk transaction speeds.</li>
+            <li><strong>Glacier Cold Object Storage (Erasure Coding)</strong>: Modern cloud stores bypass physical RAID limits entirely by using distributed Erasure Coding, splitting user data into N data chunks + M parity fragments distributed across separate datacenter regions.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think RAID & Disk Durability When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are designing physical database host infrastructure requiring stable server-level disk resilience.</li>
+              <li>Your disk write/read requirements outgrow the performance limitations of a single SSD drive.</li>
+              <li>You want to prove how deep systems knowledge (like RAID write penalties or XOR parities) affects cloud EBS volumes selections.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Streaming WAL events to local RAID 1/10 partitions.</li>
+            <li><strong>Storage Types: Block, File, Object</strong>: Storage abstractions mapping down to physical disks arrays.</li>
+            <li><strong>Distributed File Systems: GFS & HDFS</strong>: Managing block durability over multiple nodes decentralized.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>The XOR Math behind RAID 5</h3>
+          <p className="text-sm">To secure data with minimal storage overhead, RAID 5 leverages the logical **Exclusive OR (XOR)** operator:</p>
+          <CodeBlock language="text" code={"Data Block 1 = 10101010\nData Block 2 = 11110000\nParity Block = Block 1 ⊕ Block 2\n             = 01011010"} />
+          <p className="text-sm">If Disk A crashes (losing Data Block 1), the controller recomputes it dynamically by executing the XOR operation across the surviving drive and the parity block:</p>
+          <CodeBlock language="text" code={"Block 1 = Block 2 ⊕ Parity Block\n        = 11110000 ⊕ 01011010\n        = 10101010  (Perfect recovery!)"} />
+          <p className="text-sm">This mathematically restores missing bytes on-the-fly, sacrificing slight CPU computation cycles to achieve substantial hardware economy.</p>
+        </div>
+      )
+    }
+  ]
 };

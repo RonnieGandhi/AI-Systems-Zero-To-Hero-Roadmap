@@ -4,240 +4,55 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Redis Patterns for Interview Systems";
-export const summary = "Redis is the most frequently proposed component in system design production systems. It shows up as a cache, rate limiter, counter store, leaderboard, sessio...";
+export const summary = "Redis serves as a versatile in-memory workspace providing high-throughput data structures like Strings, Hashes, Sorted Sets, and Streams.";
 
-const tableData_0 = [
+const tableStrings = [
   {
-    "use_case": "Feature flags",
-    "problem": "\\`GET feature:dark_mode:user:123\\`"
+    "use": "Idempotency Keys",
+    "cmd": "SETEX idempotency:txn_100 \"processing\" 3600",
+    "why": "Preventing duplicate payments or processing runs"
   },
   {
-    "use_case": "Configuration cache",
-    "problem": "Cached config values with TTL"
-  },
-  {
-    "use_case": "ID counters",
-    "problem": "\\`INCR global:post_id\\` (Snowflake alternative)"
-  },
-  {
-    "use_case": "Idempotency keys",
-    "problem": "\\`SETEX idempotency:txn_id \"processing\" 3600\\` (Payment)"
-  },
-  {
-    "use_case": "Simple rate limits",
-    "problem": "\\`INCR rate:user:123\\` with TTL"
-  },
-  {
-    "use_case": "Distributed locks",
-    "problem": "\\`SET lock:resource NX EX 30\\` (with fencing token)"
+    "use": "Distributed Locks",
+    "cmd": "SET lock:resource token NX EX 30",
+    "why": "Ensuring mutually exclusive task coordination"
   }
 ];
 
-const tableData_1 = [
+const tableSortedSets = [
   {
-    "use_case": "User session cache",
-    "problem": "Store session attributes (no need to fetch full user from DB)"
+    "use": "Global Leaderboards",
+    "cmd": "ZADD rankings score user_id",
+    "why": "Retrieve rankings in $O(\\log N)$ time"
   },
   {
-    "use_case": "Shopping cart",
-    "problem": "Cart items by item_id → quantity"
-  },
-  {
-    "use_case": "Per-entity counters",
-    "problem": "User's login count, post view count (atomic per-field increment)"
-  },
-  {
-    "use_case": "Configuration objects",
-    "problem": "Feature config with multiple properties"
+    "use": "Sliding Window Rate Limiters",
+    "cmd": "ZADD rate:user timestamp timestamp",
+    "why": "Filter sliding windows atomically using epoch timestamps"
   }
 ];
 
-const tableData_2 = [
+const tableReplicaOptions = [
   {
-    "use_case": "Leaderboards",
-    "problem": "Global/daily/weekly rankings (Leaderboard)"
+    "feature": "High Availability",
+    "sentinel": "Master-Replica with Sentinels for quorum failover",
+    "cluster": "Hash-slotted shard replication (16384 total slots)"
   },
   {
-    "use_case": "Rate limiting (sliding window)",
-    "problem": "Store timestamps as scores; count in window"
-  },
-  {
-    "use_case": "Priority queues",
-    "problem": "ZADD queue:priority timestamp payload"
-  },
-  {
-    "use_case": "Time-based feeds",
-    "problem": "ZADD feed:user:123 timestamp tweet_json"
+    "feature": "Optimal Scale Dataset",
+    "sentinel": "< 25 GB memory dataset (Single-node limits)",
+    "cluster": "> 25 GB datasets (Distributed shard pools)"
   }
 ];
 
-const tableData_3 = [
+const tableTradeoffs = [
   {
-    "use_case": "Follower lists (small scale)",
-    "problem": "Membership check for follow status"
+    "benefit": "**In-Memory Latency** (executes operations in microsecond speeds by avoiding heavy disk context switches)",
+    "cost": "**Memory Space Limits** (RAM storage is highly expensive compared to SSD persistent blocks)"
   },
   {
-    "use_case": "Online users",
-    "problem": "\\`SADD online_users user:123\\` with TTL via heartbeat"
-  },
-  {
-    "use_case": "Tag/interest sets",
-    "problem": "User interests, post tags"
-  },
-  {
-    "use_case": "Unique visitor tracking",
-    "problem": "\\`SADD daily_visitors:{date} {user_id}\\`"
-  }
-];
-
-const tableData_4 = [
-  {
-    "use_case": "Notification queues",
-    "problem": "Per-user notification streams (Notification System)"
-  },
-  {
-    "use_case": "Activity feeds",
-    "problem": "Append-optimized; consumer group fan-out"
-  },
-  {
-    "use_case": "Lightweight message bus",
-    "problem": "When Kafka is overkill"
-  }
-];
-
-const tableData_5 = [
-  {
-    "use_case": "Unique visitor counts",
-    "problem": "Analytics dashboards"
-  },
-  {
-    "use_case": "Unique post viewers",
-    "problem": "Track unique views per post"
-  }
-];
-
-const tableData_6 = [
-  {
-    "use_case": "User activity streaks",
-    "problem": "\"Logged in 27 of 30 days\""
-  },
-  {
-    "use_case": "Feature access tracking",
-    "problem": "Per-user per-feature flags"
-  },
-  {
-    "use_case": "Bloom filter implementation",
-    "problem": "Efficient membership checks (see Bloom Filter concept)"
-  }
-];
-
-const tableData_7 = [
-  {
-    "feature": "**Architecture**",
-    "sentinel": "Master-replica with Sentinels for failover",
-    "cluster": "Hash-slotted shards (16384 slots)"
-  },
-  {
-    "feature": "**Failover**",
-    "sentinel": "Sentinels detect + promote replica (quorum-based)",
-    "cluster": "Each shard has own master + replicas"
-  },
-  {
-    "feature": "**Sharding**",
-    "sentinel": "No sharding (single master)",
-    "cluster": "Automatic hash-slot based"
-  },
-  {
-    "feature": "**Cross-slot ops**",
-    "sentinel": "N/A (single master)",
-    "cluster": "Multi-key ops must be on same slot (hash tag)"
-  },
-  {
-    "feature": "**Client**",
-    "sentinel": "Simple (connects to master)",
-    "cluster": "Cluster-aware client (redirects)"
-  },
-  {
-    "feature": "**Use when**",
-    "sentinel": "< 25 GB dataset, single region",
-    "cluster": "> 25 GB dataset, multi-region"
-  }
-];
-
-const tableData_8 = [
-  {
-    "mode": "**RDB** (snapshot)",
-    "how": "Dump memory to disk on timer (e.g., every 5 min if 100 keys changed)",
-    "pros": "Fast recovery, small files",
-    "cons": "Data loss since last snapshot (minutes)"
-  },
-  {
-    "mode": "**AOF** (append-only)",
-    "how": "Log every write command",
-    "pros": "Near-zero data loss (fsync every 1s)",
-    "cons": "Larger files, slower recovery"
-  },
-  {
-    "mode": "**Hybrid**",
-    "how": "RDB snapshot + AOF after snapshot",
-    "pros": "Best of both",
-    "cons": "Redis 5.0+"
-  }
-];
-
-const tableData_9 = [
-  {
-    "anti_pattern": "\"We'll store everything in Redis\"",
-    "why_it_s_bad": "Redis is in-memory; 100 TB dataset in Redis is impossibly expensive",
-    "what_to_say_instead": "\"Redis for cache/session; Cassandra/Postgres for bulk storage\""
-  },
-  {
-    "anti_pattern": "Using KEYS in production",
-    "why_it_s_bad": "O(N) scan that blocks Redis",
-    "what_to_say_instead": "Use SCAN for iteration"
-  },
-  {
-    "anti_pattern": "No TTL on keys",
-    "why_it_s_bad": "Memory leak → OOM → crash",
-    "what_to_say_instead": "\"All cache keys have TTL; eviction policy allkeys-lru as safety net\""
-  },
-  {
-    "anti_pattern": "Redis as message broker (Pub/Sub) at scale",
-    "why_it_s_bad": "No persistence, no replay, fire-and-forget",
-    "what_to_say_instead": "\"Redis Streams or Kafka for durable messaging\""
-  },
-  {
-    "anti_pattern": "Transactions (MULTI/EXEC) across shards",
-    "why_it_s_bad": "Not supported in cluster mode",
-    "what_to_say_instead": "Use Lua scripts (executed atomically)"
-  }
-];
-
-const tableData_10 = [
-  {
-    "trap": "Redis as primary DB",
-    "why_it_kills_you": "Persistence guarantees weaker than a real DB",
-    "how_to_avoid": "\"Redis is a cache + rate limiter; primary data lives in Postgres\""
-  },
-  {
-    "trap": "No eviction strategy",
-    "why_it_kills_you": "\"We'll just add more memory\" → not scalable",
-    "how_to_avoid": "Specify maxmemory + allkeys-lru"
-  },
-  {
-    "trap": "GET-then-SET race condition",
-    "why_it_kills_you": "Two servers both read 99, both increment to 100 (lost update)",
-    "how_to_avoid": "Use Lua script or Redis INCR (atomic)"
-  },
-  {
-    "trap": "No hot key awareness",
-    "why_it_kills_you": "Celebrity tweet cached on single Redis key → single-node bottleneck",
-    "how_to_avoid": "Local caching or key replication"
-  },
-  {
-    "trap": "Pub/Sub for critical messages",
-    "why_it_kills_you": "If subscriber is down, message is lost forever",
-    "how_to_avoid": "Use Redis Streams with consumer groups"
+    "benefit": "**Atomicity via Single-Threading** (avoids concurrency race conditions using serial commands)",
+    "cost": "**Single-Core Blocking** (O(N) operations like `KEYS` lock the entire engine thread for other clients)"
   }
 ];
 
@@ -249,125 +64,196 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>Redis is the most frequently proposed component in system design production systems. It shows up as a cache, rate limiter, counter store, leaderboard, session store, message broker, distributed lock, and more. evaluators want to see that you understand WHICH data structure maps to WHICH problem, and that you know the operational limits — Redis is NOT a database, and using it like one is a red flag.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">A high-performance, single-threaded in-memory key-value data store providing advanced data structures (Sorted Sets, Hashes, HyperLogLogs).</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Achieving low-latency state coordination, rate limiting, and analytics lookups under extreme query scales.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Distributed locking, sliding-window rate limiters, session caches, and leaderboards.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <h3>String — Simple Key-Value</h3>
-          <CodeBlock language="text" code={"SET user:123:name \"Alice\"\nGET user:123:name\nINCR post:456:views\nSETEX idempotency:txn_abc \"processed\" 3600"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_0} />
-          <h3>Hash — Object Cache</h3>
-          <CodeBlock language="text" code={"HSET user:123 name \"Alice\" email \"alice@example.com\" plan \"premium\"\nHGET user:123 email\nHGETALL user:123\nHINCRBY user:123 login_count 1"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_1} />
-          <h3>Sorted Set — Ordered Rankings by Score</h3>
-          <CodeBlock language="text" code={"ZADD leaderboard:daily 1000 \"user:123\" 950 \"user:456\" 800 \"user:789\"\nZREVRANGE leaderboard:daily 0 9 WITHSCORES          # Top 10\nZRANK leaderboard:daily \"user:123\"                   # User's rank\nZREVRANGEBYSCORE leaderboard:daily +inf 500 LIMIT 0 20   # Top above score 500"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_2} />
-          <p><strong>The sliding window rate limiter pattern</strong>:</p>
-          <AsciiDiagram diagram={diagram1} />
-          <h3>Set — Unique Membership</h3>
-          <CodeBlock language="text" code={"SADD followers:123 \"user:456\" \"user:789\"\nSISMEMBER followers:123 \"user:456\"\nSINTER followers:123 followers:456    # Mutual followers (expensive at scale)\nSCARD followers:123                  # Follower count"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_3} />
-          <h3>Stream — Append-Only Event Log</h3>
-          <CodeBlock language="text" code={"XADD notifications:user:123 * type \"like\" actor \"user:456\" post \"post:789\"\nXRANGE notifications:user:123 - + COUNT 20\nXREAD COUNT 10 BLOCK 5000 STREAMS notifications:user:123 0"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_4} />
-          <h3>HyperLogLog — Approximate Cardinality (12 KB)</h3>
-          <CodeBlock language="text" code={"PFADD daily_visitors:2024-01-15 user:1 user:2 user:3 ...\nPFCOUNT daily_visitors:2024-01-15     # ~unique count (0.81% error, 12 KB)\nPFMERGE weekly_visitors day1 day2 ... day7"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_5} />
-          <h3>Bitmap — Boolean per Bit</h3>
-          <CodeBlock language="text" code={"SETBIT user:123:visited_days 1 1   # Visited on Jan 1\nSETBIT user:123:visited_days 2 1   # Visited on Jan 2\nBITCOUNT user:123:visited_days      # Days visited this month"} />
-          <ContentTable headers={["Use Case","Problem"]} rows={tableData_6} />
-          <h3>Redis Operational Patterns — production-Ready</h3>
-          <h3>High Availability: Redis Sentinel vs Cluster</h3>
-          <ContentTable headers={["Feature","Sentinel","Cluster"]} rows={tableData_7} />
-          <h3>Persistence: RDB vs AOF</h3>
-          <ContentTable headers={["Mode","How","Pros","Cons"]} rows={tableData_8} />
-          <p><strong>architectural baseline</strong>: "For caching, RDB is fine — data loss just means cache misses. For rate limiting counters, AOF with \<code>appendfsync everysec\</code> — we can tolerate 1 second of data loss. For anything requiring durability, Redis is not the right tool."</p>
-          <h3>Eviction Policies</h3>
-          <p>\<code>maxmemory-policy\</code> setting:</p>
-          <ul>
-  <li>\<code>noeviction\</code>: Error on write when full (default — not good for caching)</li>
-  <li>\<code>allkeys-lru\</code>: Evict least recently used across all keys (best for caching)</li>
-  <li>\<code>volatile-lru\</code>: Evict LRU among keys with TTL</li>
-  <li>\<code>allkeys-lfu\</code>: Evict least frequently used (good for skewed popularity)</li>
-  <li>\<code>volatile-ttl\</code>: Evict keys closest to expiration</li>
-</ul>
-          <h3>Hot Key Mitigation in Redis</h3>
-          <p>Redis is single-threaded. A hot key getting 100K QPS on one Redis instance = bottleneck.</p>
-          <ol>
-  <li><strong>Local cache in app</strong>: Cache hot key value in application memory (e.g., Caffeine/Guava cache)</li>
-  <li><strong>Read replicas</strong>: Add replicas for read scaling</li>
-  <li><strong>Key replication</strong>: \<code>hot:item:0\</code>, \<code>hot:item:1\</code>, ...; clients pick randomly; writes update all copies</li>
-  <li><strong>Cluster mode</strong>: Hot key still on one shard {"\u2192"} key replication across shards</li>
-</ol>
-          <h3>Redis Anti-Patterns (Don't Do These in practical designs)</h3>
-          <ContentTable headers={["Anti-Pattern","Why it's bad","What to say instead"]} rows={tableData_9} />
-          <h3>Lua Scripting — Atomic Multi-Step Operations</h3>
-          <CodeBlock language="lua" code={"-- Atomic rate limit check + increment\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('EXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0  -- rate limited\nend\nreturn 1      -- allowed"} />
-          <p>Lua scripts execute atomically — no race conditions between GET and SET. This is critical for rate limiters and distributed counters.</p>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🧵 Single-Threaded Speed</span>
+              <p className="text-xs mt-1">Executes all commands sequentially in a single main thread, entirely eliminating multi-threaded race conditions.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">📊 Rich Data Structures</span>
+              <p className="text-xs mt-1">Never treat Redis as a basic text-string bucket. Match sorted sets, bitmaps, or streams to specific computational requirements.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🔒 Atomic Lock Guards</span>
+              <p className="text-xs mt-1">Leverage atomic primitives like `SET NX` or Lua scripts to safely coordinate transactions across multiple application workers.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_10} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">You require atomic increment counters, rate limiters, real-time leaderboards, or session trackers.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Relational database lock contentions, expensive database lookups for transient states, and slow multi-threaded sync blocks.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Write concurrency, microsecond point lookups, transaction atomicity, and memory density.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>Rate Limiter</strong> (Problem 2): Sorted set sliding window; Lua atomic scripts</li>
-  <li><strong>News Feed</strong> (Problem 6): Precomputed timeline in Redis; celebrity key replication</li>
-  <li><strong>Typeahead</strong> (Problem 12): Redis sorted sets for top-K prefix caching</li>
-  <li><strong>Chat</strong> (Problem 7): Redis for online presence (Set with TTL), recent messages cache</li>
-  <li><strong>Leaderboard</strong> (Problem 35 Batch 3): Sorted sets for rankings</li>
-  <li><strong>UUID Generator</strong> (Problem 9): INCR for sequence numbers; HINCRBY for Snowflake-like ID generation</li>
-  <li><strong>Live Likes/Reactions</strong> (Problem 10 Batch 3): Write aggregation in Redis, bulk flush to DB</li>
-  <li><strong>Distributed Cache</strong> (Problem 3): This IS a Redis architecture problem</li>
-  <li><strong>Notification System</strong> (Problem 8): Streams for per-user notification queues</li>
-  <li><strong>Distributed Lock Manager</strong> (Problem 25): SET NX EX for locks; Redlock discussion</li>
-</ul>
+          <p className="text-sm">Redis structures transient state workflows in memory. Here is how a sliding window rate limiter coordinates within a Redis ZSET:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>String: simple K/V, counters (INCR), locks, idempotency keys, rate limits</li>
-  <li>Hash: per-object attributes, session cache, per-field atomic increments</li>
-  <li>Sorted Set: rankings, sliding window rate limiters, time-ordered feeds</li>
-  <li>Set: unique membership, online status, tag/interest sets</li>
-  <li>Stream: append-only event log, consumer groups, notification queues</li>
-  <li>HyperLogLog: approximate unique counts, 12 KB fixed size</li>
-  <li>High availability: Sentinel (failover) vs Cluster (sharding)</li>
-  <li>Persistence: RDB (snapshot, minute loss) vs AOF (append log, second loss)</li>
-  <li>Eviction: allkeys-lru for caching, volatile-ttl for TTL-only data</li>
-  <li>Golden rules: always set TTL, never use KEYS in production, Lua for atomicity</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Strings & Atomic Flags</strong>: The base atomic key-value workspace:</li>
+          </ul>
+          <ContentTable headers={["Use Case", "Command Pattern", "Why It Matters"]} rows={tableStrings} />
+          
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>Sorted Sets (ZSET)</strong>: Score-based ordering maps directly to:</li>
+          </ul>
+          <ContentTable headers={["Use Case", "Command Pattern", "Why It Matters"]} rows={tableSortedSets} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-6",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
+        </div>
+      )
+    },
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🛑 O(N) Main Thread Blocker (`KEYS` Pitfall)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing commands like <code>KEYS *</code> on millions of keys scans the entire dataset sequentially. Because Redis is single-threaded, this blocks all other incoming writes and reads, triggering client connection timeouts.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Never run <code>KEYS</code> in production. Use **SCAN** to iterate incrementally via safe cursors without blocking the main event thread.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">💧 Dirty Read Failures (Asynchronous Replication)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Redis master-to-replica replication is asynchronous. If a master node crashes immediately after acknowledging a write but before replicating, promotion of the replica leads to lost updates.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, utilize the `WAIT` command to enforce synchronous replica acknowledgments.</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Sentinel vs Cluster Configuration</strong>: Structuring Redis high availability at scale:</li>
+          </ul>
+          <ContentTable headers={["Feature", "Redis Sentinel", "Redis Cluster"]} rows={tableReplicaOptions} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Redis When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You need distributed locking or high-concurrency rate limiting features.</li>
+              <li>You are building real-time player scoreboards, tracking dynamic user session counts, or unique daily visitors.</li>
+              <li>You require atomic mathematical transactions (e.g. tracking transient inventory counts) without database locks.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Caching Patterns & Invalidation</strong>: Using Redis as a transient read shielding tier.</li>
+            <li><strong>Message Queues Fundamentals</strong>: Using Redis Streams vs RabbitMQ/Kafka.</li>
+            <li><strong>Bloom Filter</strong>: Running probabilistic set lookups using Redis Bitmaps.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>Atomic Transactions via Lua Scripting</h3>
+          <p className="text-sm">To perform multi-step conditional updates without locking overhead (like verifying a user's rate limits and incrementing their requests count), execute **Lua scripts**. Redis guarantees that Lua scripts run atomically, preventing other threads from modifying the state in the middle of execution:</p>
+          <CodeBlock language="lua" code={"-- Atomic Rate Limit Check Lua\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('EXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0 -- Rejected\nend\nreturn 1 -- Allowed"} />
+          
+          <h3>Persistence Tuning: RDB vs AOF</h3>
+          <p className="text-sm">Redis offers two models to sync memory state onto persistent disk storage:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li><strong>RDB (Redis Database Backup)</strong>: Periodic point-in-time snapshots (e.g. every 5 minutes). High recovery speeds, but crashes can cause minutes of data loss.</li>
+            <li><strong>AOF (Append Only File)</strong>: Log every write operation sequentially. Minimal data loss (fsync every 1s), but larger file footprints and slower reboot times.</li>
+          </ol>
+          <p className="text-sm">**Production Best Practice**: Combine both! Use RDB snapshots for rapid disaster boots, and tail them with AOF lines to reconstruct missing transactions.</p>
+        </div>
+      )
+    }
+  ]
 };

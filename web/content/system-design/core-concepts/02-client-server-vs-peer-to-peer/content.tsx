@@ -1,123 +1,58 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { diagram1 } from "./ascii";
 
 export const title = "Client-Server vs Peer-to-Peer Architecture";
-export const summary = "evaluators want to see if you can select architecture based on workload, not dogma. The candidate who says 'everything is client-server' misses cost, resilie...";
+export const summary = "Workloads drive architecture: centralized governance demands Client-Server, while massive bulk data distribution at sub-linear cost favors Peer-to-Peer.";
 
-const tableData_0 = [
+const tableDataComparison = [
   {
-    "dimension": "**Control plane**",
-    "client_server": "Centralized",
-    "peer_to_peer": "Distributed",
+    "dimension": "Control Plane",
+    "client_server": "Strictly Centralized",
+    "peer_to_peer": "Fully Decentralized",
     "hybrid": "Centralized trackers + P2P data"
   },
   {
-    "dimension": "**Consistency**",
-    "client_server": "Strong (single source of truth)",
-    "peer_to_peer": "Eventual (anti-entropy/gossip)",
-    "hybrid": "Tunable per operation"
+    "dimension": "Consistency Model",
+    "client_server": "Strong (Single source of truth)",
+    "peer_to_peer": "Eventual (Gossip anti-entropy)",
+    "hybrid": "Tunable per chunk / operation"
   },
   {
-    "dimension": "**Scalability cost**",
-    "client_server": "Infrastructure-heavy (server farm)",
-    "peer_to_peer": "Shared across peers (peer upload)",
-    "hybrid": "Server for control, peers for bulk"
-  },
-  {
-    "dimension": "**Security & trust**",
-    "client_server": "Easier governance, ACLs, audit",
-    "peer_to_peer": "Harder — peers may be malicious",
-    "hybrid": "Server-verified chunks + P2P distribution"
-  },
-  {
-    "dimension": "**NAT/firewall issues**",
-    "client_server": "Minimal (outbound client connections)",
-    "peer_to_peer": "Significant (needs STUN/TURN/relays)",
-    "hybrid": "Relay as fallback for unreachable peers"
-  },
-  {
-    "dimension": "**Latency (first byte)**",
-    "client_server": "Server RTT",
-    "peer_to_peer": "Depends on peer distance + discovery",
-    "hybrid": "Server for bootstrap, peers for data"
-  },
-  {
-    "dimension": "**Cost profile**",
-    "client_server": "Linear with traffic",
-    "peer_to_peer": "Sub-linear (peers absorb distribution)",
-    "hybrid": "Fixed control cost + peer bandwidth"
-  },
-  {
-    "dimension": "**Failure mode**",
-    "client_server": "Server outage = system down",
-    "peer_to_peer": "Partition-tolerant, graceful degradation",
-    "hybrid": "Control plane down = no new joins"
+    "dimension": "Network Egress Cost",
+    "client_server": "Linear with traffic volume",
+    "peer_to_peer": "Sub-linear (Peers upload data)",
+    "hybrid": "Control is fixed; bulk is P2P shared"
   }
 ];
 
-const tableData_1 = [
+const tableUsage = [
   {
-    "system": "WhatsApp",
-    "architecture": "Client-server (XMPP variant)",
-    "why": "Message ordering, delivery guarantees, E2E encryption needs central relay"
+    "system": "WhatsApp Messaging",
+    "architecture": "Client-Server (XMPP Protocol)",
+    "why": "Message ordering, offline queue, and delivery receipts require centralized relays."
   },
   {
-    "system": "BitTorrent",
-    "architecture": "P2P (tracker-assisted DHT)",
-    "why": "File distribution cost, resilience to tracker failure"
+    "system": "BitTorrent Downloads",
+    "architecture": "Hybrid (Tracker-assisted P2P)",
+    "why": "Eliminates server egress costs by letting peer swarms distribute file chunks directly."
   },
   {
-    "system": "Zoom",
-    "architecture": "Client-server (SFU-based)",
-    "why": "Media server mixes/forwards streams; P2P-only fails for >2 participants"
-  },
-  {
-    "system": "Spotify (initial)",
-    "architecture": "P2P + server",
-    "why": "Saved 85% bandwidth costs; moved to server-only as CDN costs dropped"
-  },
-  {
-    "system": "Blockchain",
-    "architecture": "P2P",
-    "why": "Decentralized trust; no central authority required"
-  },
-  {
-    "system": "CDN",
-    "architecture": "Client-server (edge proxies)",
-    "why": "Cache control, invalidation, geo-routing are centrally managed"
-  },
-  {
-    "system": "Git",
-    "architecture": "Hybrid (server for coordination, peer-to-peer file transfer via pack files on fetch)",
-    "why": "Centralized source-of-truth repo, distributed clones"
+    "system": "Zoom Video Calls",
+    "architecture": "Client-Server (SFU-based)",
+    "why": "Central Selective Forwarding Units mix streams; P2P mesh fails with >3 participants."
   }
 ];
 
-const tableData_2 = [
+const tableTradeoffs = [
   {
-    "trap": "Defaulting to client-server without analysis",
-    "why_it_kills_you": "Shows you can't evaluate trade-offs",
-    "how_to_avoid": "Walk through the 3-question framework"
+    "benefit": "**Centralized Client-Server Auditing** (trivial to enforce access controls, compliance rules, and single-source-of-truth states)",
+    "cost": "**Infrastructure Egress Bills** (paying for all data delivery bandwidth, leading to multi-million dollar hosting expenses)"
   },
   {
-    "trap": "Assuming P2P is always cheaper",
-    "why_it_kills_you": "NAT traversal needs relay servers (~10% of peers); relay costs can match CDN",
-    "how_to_avoid": "Mention relay fallback costs"
-  },
-  {
-    "trap": "Ignoring incentive mechanisms",
-    "why_it_kills_you": "P2P dies without peers contributing",
-    "how_to_avoid": "Mention tit-for-tat, reputation, or BitTorrent's rarest-first"
-  },
-  {
-    "trap": "Forgetting security",
-    "why_it_kills_you": "Malicious peers inject bad data",
-    "how_to_avoid": "Mention hash verification (Merkle), chunk signing, tracker trust"
-  },
-  {
-    "trap": "No churn handling",
-    "why_it_kills_you": "Peers come and go constantly",
-    "how_to_avoid": "Mention DHT redundancy, piece rarity, redundant connections"
+    "benefit": "**Decentralized Peer Uploads** (nodes absorb the bulk of bandwidth costs, scaling throughput naturally as peer count grows)",
+    "cost": "**Malicious Peer Risks** (peers can inject corrupted chunks, spoof trackers, or leak IP addresses)"
   }
 ];
 
@@ -129,102 +64,186 @@ export const content: ConceptContent = {
   sections: [
     {
       type: "section-1",
-      title: "1. Architectural Significance & Core Principles",
+      title: "1. What It Is",
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>evaluators want to see if you can select architecture based on workload, not dogma. The candidate who says "everything is client-server" misses cost, resilience, and throughput trade-offs. The candidate who says "P2P is always better for file transfer" misses security, audit, and consistency requirements. The correct answer is always: "It depends on the control, consistency, and cost profile of the workload."</p>
+          <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-sm mt-1">Centralized client-server topologies (where clients query a master host) vs decentralized peer networks (where nodes collaborate directly as equals).</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-sm mt-1">Balancing central data governance and consistency against bulk bandwidth cost efficiency and network resilience.</p>
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-sm mt-1">Large media distribution networks, real-time communications, and centralized application gateways.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-2",
-      title: "2. Core Architecture & Design Details",
-      icon: "⬡",
+      title: "2. Core Mental Model",
+      icon: "🧠",
       content: (
         <div className="stack-md">
-          <p>Ask these three questions in order:</p>
-          <p><strong>1. Do you need centralized control?</strong> If you need strong consistency, auditing, access control, compliance — you need client-server (at minimum for the control plane, even if the data plane is P2P).</p>
-          <p><strong>2. Is bandwidth cost a major driver?</strong> If you're serving large files (video, software updates, game assets) to millions of users, P2P can cut origin/CDN egress by 80%+. This is why BitTorrent, Skype (pre-Microsoft), and WebTorrent exist.</p>
-          <p><strong>3. Can you tolerate eventual behavior?</strong> P2P systems are eventually convergent. You cannot guarantee ordering, freshness, or consistency across all peers simultaneously. If users can tolerate 2–5 seconds of staleness, P2P becomes viable.</p>
-          <h3>Comparison Table</h3>
-          <ContentTable headers={["Dimension","Client-Server","Peer-to-Peer","Hybrid"]} rows={tableData_0} />
-          <h3>When to Use Each</h3>
-          <h3>Use Client-Server When</h3>
-          <ul>
-  <li>Strong consistency or ACID semantics required (payments, ledgers, inventory)</li>
-  <li>Access control and compliance matter (GDPR, HIPAA, PCI)</li>
-  <li>Business logic must be centrally enforced (pricing, fraud rules, auth)</li>
-  <li>Debugging and audit trails are non-negotiable</li>
-</ul>
-          <h3>Use P2P When</h3>
-          <ul>
-  <li>Large file distribution dominates (video, software updates, game patches)</li>
-  <li>Bandwidth cost is a major concern at scale</li>
-  <li>Best-effort availability is acceptable (not life-critical systems)</li>
-  <li>Users are willing to contribute resources (tit-for-tat incentives)</li>
-</ul>
-          <h3>Use Hybrid (Centralized Control Plane + P2P Data Plane) When</h3>
-          <ul>
-  <li>You need content moderation or access control but want to offload bandwidth</li>
-  <li>Users need discovery (tracker) but data transfer is large and cacheable</li>
-  <li>You can serve a server-verified hash list while peers distribute chunks</li>
-</ul>
+          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">👑 Single Point of Governance</span>
+              <p className="text-xs mt-1">Client-Server is ideal when you need strong consistency, immediate audit trails, and strict schema compliance.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">🌾 Decentralized Swarm Scale</span>
+              <p className="text-xs mt-1">Peer-to-Peer is ideal when bandwidth dominates cost, and users are willing to share local upstream upload capacity.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel">
+              <span className="text-xs font-bold text-accent-2 font-mono">⚖️ Hybrid Coordinator</span>
+              <p className="text-xs mt-1">Centralize the metadata registry (tracker server) for security, but orchestrate data transfer directly P2P between peers.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-3",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "3. Why It Matters in HLD",
+      icon: "🎯",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["System","Architecture","Why"]} rows={tableData_1} />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
+              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs mt-1">Designing ultra-high egress networks (e.g. game patch downloads or video chunking) or masterless cluster states.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
+              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs mt-1">Massive cloud egress billing charges, server network interface saturations, and single-point-of-failure outages.</p>
+            </div>
+            <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
+              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs mt-1">Bandwidth scale efficiency, failover partition tolerance, and network-level distribution speed.</p>
+            </div>
+          </div>
         </div>
-      ),
+      )
     },
     {
       type: "section-4",
-      title: "4. Key Technical Pitfalls & Gotchas",
-      icon: "⚠️",
+      title: "4. Architecture & Data Flow",
+      icon: "🗺️",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Trap","Why it kills you","How to avoid"]} rows={tableData_2} />
+          <p className="text-sm">Client-Server relies on centralized routing hosts; Peer-to-Peer routes data directly across neighboring node links:</p>
+          <AsciiDiagram diagram={diagram1} />
         </div>
-      ),
+      )
     },
     {
       type: "section-5",
-      title: "3. Practical Real-World Implementations",
-      icon: "⇌",
+      title: "5. Key Characteristics",
+      icon: "📋",
       content: (
         <div className="stack-md">
-          <ul>
-  <li><strong>P2P File Transfer</strong> (Problem 30 Batch 2): Core design — tracker, DHT, piece selection, incentive model</li>
-  <li><strong>CDN</strong> (Problem 18): Why CDN is client-server, not P2P (cache control, invalidation, security)</li>
-  <li><strong>Video Conferencing</strong> (Problem 17 Batch 2): Why SFU (server-based) beats mesh (P2P) for 25+ participants</li>
-  <li><strong>Chat</strong> (Problem 7): Why WhatsApp is client-server, not P2P (message ordering, offline queue)</li>
-  <li><strong>Live Streaming</strong> (Problem 10 Batch 2): Ingest is client-server; distribution might use P2P for cost</li>
-  <li><strong>Blob Storage S3</strong> (Problem 15 Batch 2): Pure client-server — strong consistency needed</li>
-</ul>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>The Architectural Comparison Matrix</strong>: Comparing the structural dimensions:</li>
+          </ul>
+          <ContentTable headers={["Dimension", "Client-Server", "Peer-to-Peer", "Hybrid Topology"]} rows={tableDataComparison} />
         </div>
-      ),
+      )
     },
     {
       type: "section-6",
-      title: "5. Key Takeaways & Core Concepts Summary",
-      icon: "⏱️",
+      title: "6. Strategic Tradeoffs",
+      icon: "⚖️",
       content: (
         <div className="stack-md">
-          <ul>
-  <li>Decision framework: control {"\u2192"} cost {"\u2192"} consistency {"\u2192"} choose</li>
-  <li>P2P bandwidth scales with peers; server bandwidth scales with users</li>
-  <li>Hybrid = centralized control plane + decentralized data plane</li>
-  <li>P2P needs: discovery (DHT/tracker), integrity (Merkle/hash), incentives (tit-for-tat)</li>
-  <li>Always mention NAT traversal cost (~10% relay) when proposing P2P</li>
-</ul>
+          <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
-      ),
+      )
     },
-  ],
+    {
+      type: "section-7",
+      title: "7. Failure / Bottleneck Awareness",
+      icon: "⚠️",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🧱 NAT Traversal blockades (STUN/TURN relays)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Peers sit behind home routers and firewalls (symmetric NATs) which block direct inbound socket connections, preventing P2P transfers.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement **STUN** servers to discover public IPs, and fall back to public **TURN** relay servers when peer-to-peer direct paths are fully blocked (~10% of connections).</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">☠️ The Leech Starvation Trap</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In pure P2P networks, if consumers download chunks without uploading back, the network runs out of available seeds and completely starves.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Deploy game-theory incentives like BitTorrent's **Tit-for-Tat** algorithm (throttle download bandwidth for peers that refuse to upload).</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-8",
+      title: "8. Common HLD Usage",
+      icon: "💼",
+      content: (
+        <div className="stack-md">
+          <ContentTable headers={["System", "Topology Selection", "Architectural Rationale"]} rows={tableUsage} />
+        </div>
+      )
+    },
+    {
+      type: "section-9",
+      title: "9. Decision Signals",
+      icon: "🚦",
+      content: (
+        <div className="stack-md">
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Peer-to-Peer When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You are designing massive bulk distribution networks (e.g., distributing 100 GB game updates to 10M concurrent users).</li>
+              <li>You require absolute masterless partition-tolerance where any node crash must not affect remaining operations.</li>
+              <li>You want to offload high-volume edge streaming bandwidth from central host budgets to customer nodes.</li>
+            </ul>
+          </div>
+        </div>
+      )
+    },
+    {
+      type: "section-10",
+      title: "10. Related Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Gossip Membership Protocol</strong>: Managing decentralized cluster status.</li>
+            <li><strong>CDN & Edge Delivery</strong>: High-scale centralized edge proxies caching content.</li>
+            <li><strong>Consistent Hashing</strong>: Dynamic peer mapping inside DHT networks.</li>
+          </ul>
+        </div>
+      )
+    },
+    {
+      type: "section-11",
+      title: "11. Deep Dive (Optional)",
+      icon: "🤿",
+      content: (
+        <div className="stack-md">
+          <h3>Decentralized Discovery via DHT (Kademlia)</h3>
+          <p className="text-sm">To eliminate the centralized Tracker Server entirely, advanced P2P networks use a **Distributed Hash Table (DHT)** like Kademlia:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li>Both peers and file hashes are mapped to a shared 160-bit integer key space.</li>
+            <li>Distance between keys is calculated using the **XOR metric** ($d(x,y) = x \oplus y$).</li>
+            <li>Peers store routing tables containing contacts to neighbors at varying XOR distances.</li>
+            <li>To find a file chunk, peers query neighbors closer and closer to the file's hash in $O(\log N)$ hops.</li>
+          </ol>
+          <p className="text-sm">This enables fully autonomous, censorship-resistant file sharing without any central registry database.</p>
+        </div>
+      )
+    }
+  ]
 };

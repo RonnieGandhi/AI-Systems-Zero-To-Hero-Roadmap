@@ -20,6 +20,18 @@ export function CircularProgressTracker() {
   };
 
   useEffect(() => {
+    // Restrict floating controls strictly to study detail pages (skip home, sheets, list hubs)
+    const isContentPage = 
+      pathname.match(/^\/(?:system-design\/)?core-concepts\/[^/]+$/) ||
+      pathname.match(/^\/(?:machine-coding\/)?problems\/[^/]+$/) ||
+      pathname.match(/^\/machine-coding\/design-patterns\/[^/]+$/);
+
+    if (!isContentPage) {
+      setShowScrollTracker(false);
+      setShowToggleBtn(false);
+      return;
+    }
+
     const handleScroll = () => {
       // Find all system design / machine coding section cards
       let sections = Array.from(document.querySelectorAll(".prose-section-card"));

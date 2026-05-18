@@ -338,7 +338,7 @@ export const content: ProblemContent = {
           <section>
             <h3>On-Disk SSTable Format</h3>
             <p>The file is divided into sequential blocks, each compressed independently:</p>
-            <CodeBlock language="text" code={sstableLayout} />
+            <AsciiDiagram diagram={sstableLayout} />
             <ul>
               <li><strong>Data Blocks</strong> — The actual key/value pairs sorted by key. Each entry stores: <code>key | timestamp | value</code>. Multiple data blocks exist for large files.</li>
               <li><strong>Index Block (sparse)</strong> — A sparse index mapping the first key of each data block to its byte offset, enabling binary search to locate the right block.</li>

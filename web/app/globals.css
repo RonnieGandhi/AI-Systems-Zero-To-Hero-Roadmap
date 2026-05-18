@@ -2280,3 +2280,165 @@ p {
     transform: translateY(-3px);
   }
 }
+
+/* ── Problem Content Layout Enhancements ────────────────────── */
+
+.problem-content-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Beautiful custom section wrapper styles */
+.problem-section-wrapper {
+  transition: all 0.3s ease;
+}
+
+/* 1. Functional Requirements: Custom left border with bright coral highlight and soft premium backdrop */
+.problem-section-functional {
+  border-left: 4px solid var(--accent);
+  background: color-mix(in srgb, var(--accent), var(--bg-panel) 95%);
+  padding: 1.25rem;
+  border-radius: 0 12px 12px 0;
+  box-shadow: inset 0 0 10px rgba(0,0,0,0.01);
+}
+
+.problem-section-functional ul > li::before {
+  content: "✓";
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+/* 2. Non-Functional Requirements: Clean deep-teal sidebar with badge accents */
+.problem-section-non-functional {
+  border-left: 4px solid var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 95%);
+  padding: 1.25rem;
+  border-radius: 0 12px 12px 0;
+}
+
+.problem-section-non-functional ul > li::before {
+  content: "⚡";
+  color: var(--accent-2);
+  font-size: 0.8rem;
+  top: 0.35em;
+}
+
+.problem-section-non-functional ul > li strong {
+  background: color-mix(in srgb, var(--accent-2), transparent 88%);
+  color: var(--accent-2);
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  font-family: var(--font-plex-mono), monospace;
+  font-size: 0.8rem;
+  margin-right: 0.3rem;
+  display: inline-block;
+}
+
+/* 3. Capacity Estimations: Clean dashed border grid for engineering sizing maths */
+.problem-section-capacity {
+  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 98%);
+  border: 1px dashed var(--line);
+  padding: 1.25rem;
+  border-radius: 12px;
+}
+
+.problem-section-capacity h4 {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent-2);
+  margin-top: 1.25rem;
+  margin-bottom: 0.4rem;
+}
+
+.problem-section-capacity ul > li::before {
+  content: "📊";
+  font-size: 0.75rem;
+}
+
+/* 4. Component Deep Dives: Convert inner sections to gorgeous, interactive cards */
+.problem-content-layout .prose-section-body section {
+  background: color-mix(in srgb, var(--bg-panel), transparent 4%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.25rem;
+  margin-top: 1rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 4px 12px var(--shadow);
+  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+}
+
+.problem-content-layout .prose-section-body section:hover {
+  border-color: var(--accent-2);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.problem-content-layout .prose-section-body section h3 {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--fg);
+  text-transform: none;
+  letter-spacing: normal;
+  border-bottom: 2px solid color-mix(in srgb, var(--accent-2), transparent 75%);
+  padding-bottom: 0.4rem;
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.problem-content-layout .prose-section-body section h3::before {
+  content: "⚙️";
+  font-size: 0.9rem;
+}
+
+/* 5. Fault Tolerance: Orange protection border with shield points */
+.problem-section-fault-tolerance {
+  border-left: 4px solid #f2994a;
+  background: color-mix(in srgb, #f2994a, var(--bg-panel) 96%);
+  padding: 1.25rem;
+  border-radius: 0 12px 12px 0;
+}
+
+.problem-section-fault-tolerance ul > li::before {
+  content: "🛡️";
+  font-size: 0.75rem;
+  top: 0.35em;
+}
+
+/* 6. Trade-offs: Contrast dark/light background with split points */
+.problem-section-trade-offs {
+  background: color-mix(in srgb, var(--fg), var(--bg-panel) 98%);
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+  border-radius: 12px;
+}
+
+.problem-section-trade-offs p {
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.problem-section-trade-offs ul > li::before {
+  content: "⚖️";
+  font-size: 0.75rem;
+  top: 0.35em;
+}
+
+/* 7. General UI Polish within problem contents */
+.problem-content-layout .prose-section-body code {
+  background: color-mix(in srgb, var(--accent), transparent 90%);
+  color: var(--accent);
+  padding: 0.15rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  font-family: var(--font-plex-mono), monospace;
+}
+
+.problem-content-layout .prose-section-body code a {
+  color: inherit;
+}

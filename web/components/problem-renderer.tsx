@@ -89,6 +89,24 @@ function SectionAccordion({ heading, body, index }: { heading: string; body: str
   const icon = sectionIcon(heading);
   const id = `section-${index}`;
 
+  const h = heading.toLowerCase();
+  let wrapperClass = "problem-section-default";
+  if (h.includes("functional") && !h.includes("non")) {
+    wrapperClass = "problem-section-functional";
+  } else if (h.includes("non-functional")) {
+    wrapperClass = "problem-section-non-functional";
+  } else if (h.includes("capacity") || h.includes("estimat")) {
+    wrapperClass = "problem-section-capacity";
+  } else if (h.includes("fault") || h.includes("resilien")) {
+    wrapperClass = "problem-section-fault-tolerance";
+  } else if (h.includes("trade") || h.includes("deep dive")) {
+    wrapperClass = "problem-section-trade-offs";
+  } else if (h.includes("api")) {
+    wrapperClass = "problem-section-api";
+  } else if (h.includes("data model")) {
+    wrapperClass = "problem-section-data-model";
+  }
+
   return (
     <section className={`prose-section-card${open ? " prose-section-open" : ""}`}>
       <button
@@ -108,7 +126,9 @@ function SectionAccordion({ heading, body, index }: { heading: string; body: str
       </button>
       {open ? (
         <div id={id} className="prose-section-body">
-          <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</Markdown>
+          <div className={`problem-section-wrapper ${wrapperClass}`}>
+            <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</Markdown>
+          </div>
         </div>
       ) : null}
     </section>
@@ -119,7 +139,7 @@ export function ProblemRenderer({ markdown }: Props) {
   const sections = splitIntoSections(markdown);
 
   return (
-    <div className="prose-layout">
+    <div className="prose-layout problem-content-layout">
       {sections.map((section, i) => {
         if (!section.heading) {
           const cleaned = stripH1(section.body);
@@ -142,4 +162,3 @@ export function ProblemRenderer({ markdown }: Props) {
     </div>
   );
 }
-

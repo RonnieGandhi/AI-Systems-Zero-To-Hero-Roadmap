@@ -85,8 +85,9 @@ export async function POST(request: Request) {
           picture,
         },
       });
-    } catch (verifyError: any) {
+    } catch (verifyError: unknown) {
       console.error("Google ID token verification failed:", verifyError);
+      const errorMsg = verifyError instanceof Error ? verifyError.message : String(verifyError);
 
       // Support simulated offline development bypass
       if (credential === "mock-google-token-hld-prep") {
@@ -103,14 +104,15 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { success: false, message: "Invalid Google ID token.", error: verifyError.message },
+        { success: false, message: "Invalid Google ID token.", error: errorMsg },
         { status: 401 }
       );
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("API error inside /api/auth/google Route Handler:", err);
+    const errorMsg = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
-      { success: false, message: "Server error during authentication.", error: err.message },
+      { success: false, message: "Server error during authentication.", error: errorMsg },
       { status: 500 }
     );
   }

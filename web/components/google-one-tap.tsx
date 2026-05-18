@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 declare global {
   interface Window {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     google?: any;
   }
 }
@@ -33,7 +34,7 @@ export function GoogleOneTap() {
     };
   }, []);
 
-  const initGoogleOneTap = () => {
+  function initGoogleOneTap() {
     if (!window.google?.accounts?.id) {
       console.warn("Google Identity Services SDK failed to load.");
       return;
@@ -44,7 +45,7 @@ export function GoogleOneTap() {
     try {
       window.google.accounts.id.initialize({
         client_id: clientId,
-        callback: async (response: any) => {
+        callback: async (response: { credential: string }) => {
           console.log("Google One Tap credential received:", response.credential);
           
           // Send the credential token to our native Next.js API Route Handler
@@ -72,6 +73,7 @@ export function GoogleOneTap() {
       });
 
       // Display the One Tap prompt without blocking content
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       window.google.accounts.id.prompt((notification: any) => {
         if (notification.isNotDisplayed()) {
           console.log("One Tap prompt not displayed:", notification.getNotDisplayedReason());

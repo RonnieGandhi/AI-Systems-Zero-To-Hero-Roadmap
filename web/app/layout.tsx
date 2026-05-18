@@ -15,6 +15,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://thedesignround.com"),
   title: {
     default: "The Design Round – System Design & Machine Coding Prep",
     template: "%s | TDR",
@@ -25,8 +26,24 @@ export const metadata: Metadata = {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
       { url: "/logo-32.png", type: "image/png", sizes: "32x32" },
-      ],
+    ],
     apple: { url: "/logo-192.png", sizes: "192x192" },
+  },
+  openGraph: {
+    title: "The Design Round – System Design & Machine Coding Prep",
+    description: "Structured interview prep platform for system design and machine coding rounds.",
+    url: "https://thedesignround.com",
+    siteName: "The Design Round",
+    locale: "en_US",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "The Design Round – System Design & Machine Coding Prep",
+    description: "Structured interview prep platform for system design and machine coding rounds.",
+  },
+  alternates: {
+    canonical: "https://thedesignround.com",
   },
 };
 

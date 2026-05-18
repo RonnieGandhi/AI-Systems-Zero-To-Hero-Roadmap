@@ -21,9 +21,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = getMachineCodingProblemBySlug(slug);
   if (!item) return {};
+  const pageTitle = `${item.title} – LLD / Machine Coding walkthrough`;
+  const pageDesc = item.summary || `${item.title} machine coding deep dive — Object-Oriented OOP design, class diagram, design pattern application, API interface, and clean runnable code implementation.`;
+  const pageUrl = `https://thedesignround.com/machine-coding/problems/${slug}`;
   return {
-    title: `${item.title} – Machine Coding Problem`,
-    description: `${item.title} machine coding problem — OOP design, class structure, and interview implementation guide.`,
+    title: pageTitle,
+    description: pageDesc,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      title: pageTitle,
+      description: pageDesc,
+      url: pageUrl,
+      siteName: "The Design Round",
+      locale: "en_US",
+      type: "article",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: pageTitle,
+      description: pageDesc,
+    },
   };
 }
 

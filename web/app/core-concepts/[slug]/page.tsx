@@ -18,9 +18,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const concept = getCoreConceptBySlug(slug);
   if (!concept) return {};
+  const pageTitle = `${concept.title} – System Design Core Concept`;
+  const pageDesc = concept.summary || `${concept.title} system design core concepts and fundamental architecture details.`;
+  const pageUrl = `https://thedesignround.com/core-concepts/${slug}`;
   return {
-    title: `${concept.title} – Core Concept`,
-    description: concept.summary,
+    title: pageTitle,
+    description: pageDesc,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      title: pageTitle,
+      description: pageDesc,
+      url: pageUrl,
+      siteName: "The Design Round",
+      locale: "en_US",
+      type: "article",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: pageTitle,
+      description: pageDesc,
+    },
   };
 }
 

@@ -20,9 +20,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const problem = getProblemBySlug(slug);
   if (!problem) return {};
+  const pageTitle = `${problem.title} – System Design Interview walkthrough`;
+  const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
+  const pageUrl = `https://thedesignround.com/problems/${slug}`;
   return {
-    title: `${problem.title} – System Design Problem`,
-    description: `${problem.title} system design deep dive — architecture, trade-offs, and interview walkthrough.`,
+    title: pageTitle,
+    description: pageDesc,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      title: pageTitle,
+      description: pageDesc,
+      url: pageUrl,
+      siteName: "The Design Round",
+      locale: "en_US",
+      type: "article",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: pageTitle,
+      description: pageDesc,
+    },
   };
 }
 

@@ -21,9 +21,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = getMachineCodingDesignPatternBySlug(slug);
   if (!item) return {};
+  const pageTitle = `${item.title} Design Pattern – Clean Implementation`;
+  const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java/C++/Python/JS code structure, UML description, and software engineering trade-offs.`;
+  const pageUrl = `https://thedesignround.com/machine-coding/design-patterns/${slug}`;
   return {
-    title: `${item.title} – Design Pattern`,
-    description: `${item.title} design pattern — implementation guide, trade-offs, and machine coding interview notes.`,
+    title: pageTitle,
+    description: pageDesc,
+    alternates: {
+      canonical: pageUrl,
+    },
+    openGraph: {
+      title: pageTitle,
+      description: pageDesc,
+      url: pageUrl,
+      siteName: "The Design Round",
+      locale: "en_US",
+      type: "article",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: pageTitle,
+      description: pageDesc,
+    },
   };
 }
 

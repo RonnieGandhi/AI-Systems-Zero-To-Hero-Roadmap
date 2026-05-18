@@ -67,3 +67,20 @@ export interface ProblemGraph {
   /** Any additional sub-graphs keyed by name */
   subGraphs?: Record<string, GraphDefinition>;
 }
+
+// ─── Concept Types ─────────────────────────────────────────────────────────────
+
+export interface ConceptSection {
+  type: string;
+  title: string;
+  icon: string;
+  content: React.ReactNode;
+}
+
+export interface ConceptContent {
+  slug: string;
+  title: string;
+  summary: string;
+  order: number;
+  sections: ConceptSection[];
+}

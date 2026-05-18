@@ -709,6 +709,17 @@ export function getCoreConceptBySlug(slug: string): CoreConcept | undefined {
   return getAllCoreConcepts().find((concept) => concept.slug === slug);
 }
 
+import type { ConceptContent } from "@/content/content-types";
+
 export function getCoreConceptMarkdown(concept: CoreConcept): string {
-  return getConcept(concept.slug)?.content ?? "";
+  const content = getConcept(concept.slug)?.content;
+  return typeof content === "string" ? content : "";
+}
+
+export function getCoreConceptTSX(slug: string): ConceptContent | undefined {
+  const conceptModule = getConcept(slug);
+  if (conceptModule && typeof conceptModule.content === "object") {
+    return conceptModule.content as ConceptContent;
+  }
+  return undefined;
 }

@@ -5,6 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import { DiagramImage } from "./diagram-image";
+import { CodeBlock } from "@/content/components/code-block";
 
 type Props = {
   markdown: string;
@@ -64,8 +65,21 @@ const mdComponents: Components = {
     if (!src || typeof src !== "string") return null;
     return <DiagramImage src={src} alt={alt ?? ""} />;
   },
+  pre({ children }) {
+    return <>{children}</>;
+  },
   code({ className, children }) {
-    return <code className={className}>{children}</code>;
+    const match = /language-(\w+)/.exec(className || "");
+    const inline = !match;
+    if (inline) {
+      return <code className={className}>{children}</code>;
+    }
+    return (
+      <CodeBlock
+        language={match[1]}
+        code={String(children).replace(/\n$/, "")}
+      />
+    );
   },
 };
 

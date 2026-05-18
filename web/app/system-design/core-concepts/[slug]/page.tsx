@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SiteShell } from "@/components/site-shell";
-import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown } from "@/lib/content";
+import { CoreConceptRenderer } from "@/components/core-concept-renderer";
+import { TSXConceptContent } from "@/components/tsx-concept-content";
+import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -31,19 +31,26 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
     notFound();
   }
 
+  const tsxContent = getCoreConceptTSX(slug);
   const markdown = getCoreConceptMarkdown(concept);
 
   return (
     <SiteShell>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
-        <div className="stack-sm">
-          <p className="eyebrow">Core Concept</p>
-          <h1>{concept.title}</h1>
-          <p className="muted">{concept.summary}</p>
+        <div className="problem-hero">
+          <div className="problem-hero-meta">
+            <span className="problem-hero-category">Core Concept</span>
+          </div>
+          <h1 className="problem-hero-title">{concept.title}</h1>
+          <p className="muted" style={{ marginTop: "0.25rem", fontSize: "0.95rem" }}>{concept.summary}</p>
         </div>
 
-        <article className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+        <article>
+          {tsxContent ? (
+            <TSXConceptContent content={tsxContent} />
+          ) : (
+            <CoreConceptRenderer markdown={markdown} />
+          )}
         </article>
       </section>
     </SiteShell>

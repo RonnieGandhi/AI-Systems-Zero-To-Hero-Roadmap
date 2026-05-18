@@ -29,7 +29,9 @@ import * as concept_28_gossip_protocol from "./28-gossip-protocol";
 import * as concept_29_observability_and_distributed_tracing from "./29-observability-and-distributed-tracing";
 import * as concept_30_microservices_patterns_strangler_saga_outbox from "./30-microservices-patterns-strangler-saga-outbox";
 
-const registry = new Map<string, { title: string, summary: string, content: string }>();
+import type { ConceptContent } from "@/content/content-types";
+
+const registry = new Map<string, { title: string, summary: string, content: string | ConceptContent }>();
 
 registry.set("01-back-of-the-envelope-estimation", concept_01_back_of_the_envelope_estimation);
 registry.set("02-client-server-vs-peer-to-peer", concept_02_client_server_vs_peer_to_peer);

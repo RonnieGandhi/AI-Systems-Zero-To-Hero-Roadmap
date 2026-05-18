@@ -119,8 +119,19 @@ export function SiteShell({
   const sectionDescription = coreActive
     ? "Build foundational distributed-systems concepts before deep dives."
     : selectedHldSheet.description;
-  const shouldShowSystemDesignSwitcher = showSectionSwitcher && systemActive;
-  const shouldShowMachineCodingSwitcher = showSectionSwitcher && machineCodingActive;
+
+  const isSystemDesignListPage =
+    currentPath.startsWith("/system-design/sheets/") ||
+    currentPath.startsWith("/sheets/") ||
+    currentPath === "/system-design/core-concepts" ||
+    currentPath === "/core-concepts";
+
+  const isMachineCodingListPage =
+    currentPath.startsWith("/machine-coding/sheets/") ||
+    currentPath === "/machine-coding/design-patterns";
+
+  const shouldShowSystemDesignSwitcher = showSectionSwitcher && systemActive && isSystemDesignListPage;
+  const shouldShowMachineCodingSwitcher = showSectionSwitcher && machineCodingActive && isMachineCodingListPage;
 
   return (
     <div className="page-wrap">

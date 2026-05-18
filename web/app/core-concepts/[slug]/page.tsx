@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SiteShell } from "@/components/site-shell";
-import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown } from "@/lib/content";
+import { CoreConceptRenderer } from "@/components/core-concept-renderer";
+import { TSXConceptContent } from "@/components/tsx-concept-content";
+import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -31,6 +31,7 @@ export default async function CoreConceptDetailPage({ params }: Props) {
     notFound();
   }
 
+  const tsxContent = getCoreConceptTSX(slug);
   const markdown = getCoreConceptMarkdown(concept);
 
   return (
@@ -42,8 +43,12 @@ export default async function CoreConceptDetailPage({ params }: Props) {
           <p className="muted">{concept.summary}</p>
         </div>
 
-        <article className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+        <article>
+          {tsxContent ? (
+            <TSXConceptContent content={tsxContent} />
+          ) : (
+            <CoreConceptRenderer markdown={markdown} />
+          )}
         </article>
       </section>
     </SiteShell>

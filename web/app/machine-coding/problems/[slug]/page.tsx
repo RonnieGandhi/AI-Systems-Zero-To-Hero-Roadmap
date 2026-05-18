@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemRenderer } from "@/components/problem-renderer";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -46,8 +45,8 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
           <p className="muted">Practice-focused standalone content.</p>
         </div>
 
-        <article className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>
+        <article>
+          <ProblemRenderer markdown={markdown} />
         </article>
       </section>
     </SiteShell>

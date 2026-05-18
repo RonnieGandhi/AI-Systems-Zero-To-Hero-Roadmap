@@ -1414,11 +1414,15 @@ p {
   list-style: none;
   font-size: 0.89rem;
   line-height: 1.7;
+  margin-top: 0.4rem;
+  margin-bottom: 0.4rem;
 }
 
 .prose-section-body ul>li {
   padding-left: 1.4rem;
   position: relative;
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
 }
 
 .prose-section-body ul>li::before {
@@ -1430,18 +1434,59 @@ p {
   top: 0.3em;
 }
 
+/* Second-level nested ul */
+.prose-section-body ul ul,
+.prose-section-body ol ul {
+  padding-left: 1.25rem;
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+  list-style: none;
+}
+
+.prose-section-body ul ul>li::before,
+.prose-section-body ol ul>li::before {
+  content: "◦";
+  font-size: 0.85rem;
+  color: var(--muted);
+  top: 0.22em;
+}
+
+/* Third-level nested ul */
+.prose-section-body ul ul ul,
+.prose-section-body ol ul ul,
+.prose-section-body ul ol ul {
+  padding-left: 1.25rem;
+  margin-top: 0.2rem;
+  margin-bottom: 0.2rem;
+  list-style: none;
+}
+
+.prose-section-body ul ul ul>li::before,
+.prose-section-body ol ul ul>li::before,
+.prose-section-body ul ol ul>li::before {
+  content: "▪";
+  font-size: 0.65rem;
+  color: var(--muted);
+  top: 0.4em;
+}
+
+/* Top-level ordered lists */
 .prose-section-body ol {
   padding-left: 1.4rem;
   font-size: 0.89rem;
   line-height: 1.7;
   counter-reset: ol-counter;
   list-style: none;
+  margin-top: 0.4rem;
+  margin-bottom: 0.4rem;
 }
 
 .prose-section-body ol>li {
   padding-left: 0.5rem;
   position: relative;
   counter-increment: ol-counter;
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
 }
 
 .prose-section-body ol>li::before {
@@ -1453,14 +1498,66 @@ p {
   font-size: 0.82rem;
 }
 
-.prose-section-body li+li {
+/* Second-level nested ol */
+.prose-section-body ul ol,
+.prose-section-body ol ol {
+  padding-left: 1.25rem;
   margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+  counter-reset: ol-counter-2;
+  list-style: none;
 }
 
-.prose-section-body li>ul,
-.prose-section-body li>ol {
-  margin-top: 0.3rem;
-  margin-left: 0.75rem;
+.prose-section-body ul ol>li,
+.prose-section-body ol ol>li {
+  padding-left: 0.5rem;
+  position: relative;
+  counter-increment: ol-counter-2;
+}
+
+.prose-section-body ul ol>li::before,
+.prose-section-body ol ol>li::before {
+  content: counter(ol-counter-2, lower-alpha) ".";
+  position: absolute;
+  left: -1.1rem;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+/* Third-level nested ol */
+.prose-section-body ul ul ol,
+.prose-section-body ol ul ol,
+.prose-section-body ul ol ol {
+  padding-left: 1.25rem;
+  margin-top: 0.2rem;
+  margin-bottom: 0.2rem;
+  counter-reset: ol-counter-3;
+  list-style: none;
+}
+
+.prose-section-body ul ul ol>li,
+.prose-section-body ol ul ol>li,
+.prose-section-body ul ol ol>li {
+  padding-left: 0.5rem;
+  position: relative;
+  counter-increment: ol-counter-3;
+}
+
+.prose-section-body ul ul ol>li::before,
+.prose-section-body ol ul ol>li::before,
+.prose-section-body ul ol ol>li::before {
+  content: counter(ol-counter-3, lower-roman) ".";
+  position: absolute;
+  left: -1.1rem;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.prose-section-body li p {
+  margin: 0;
+  display: inline;
 }
 
 .prose-section-body pre {

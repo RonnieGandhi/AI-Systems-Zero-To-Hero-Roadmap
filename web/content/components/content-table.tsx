@@ -1,3 +1,5 @@
+import { parseMarkdownBold } from "@/lib/react-parser";
+
 type Row = Record<string, string | number>;
 
 type Props = {
@@ -14,7 +16,7 @@ export function ContentTable({ headers, rows, caption }: Props) {
         <thead>
           <tr>
             {headers.map((h) => (
-              <th key={h}>{h}</th>
+              <th key={h}>{parseMarkdownBold(h)}</th>
             ))}
           </tr>
         </thead>
@@ -24,7 +26,7 @@ export function ContentTable({ headers, rows, caption }: Props) {
               {headers.map((h, colIdx) => {
                 // 1. Direct match
                 if (row[h] !== undefined) {
-                  return <td key={h}>{row[h]}</td>;
+                  return <td key={h}>{parseMarkdownBold(row[h])}</td>;
                 }
 
                 // 2. Normalized alphanumeric case-insensitive match
@@ -32,13 +34,13 @@ export function ContentTable({ headers, rows, caption }: Props) {
                 const keys = Object.keys(row);
                 for (const k of keys) {
                   if (k.toLowerCase().replace(/[^a-z0-9]/g, "") === normHeader) {
-                    return <td key={h}>{row[k]}</td>;
+                    return <td key={h}>{parseMarkdownBold(row[k])}</td>;
                   }
                 }
 
                 // 3. Index-based match
                 if (colIdx < keys.length) {
-                  return <td key={h}>{row[keys[colIdx]]}</td>;
+                  return <td key={h}>{parseMarkdownBold(row[keys[colIdx]])}</td>;
                 }
 
                 return <td key={h}>—</td>;

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ContentSection } from "@/content/components/content-section";
 import type { ProblemContent } from "@/content/content-types";
 import type { ProblemGraph } from "@/content/content-types";
+import { parseMarkdownBold } from "@/lib/react-parser";
 
 type Props = {
   content: ProblemContent;
@@ -40,7 +41,7 @@ export function TSXProblemContent({ content, graph }: Props) {
         return (
           <ContentSection key={i} icon={section.icon} title={section.title} defaultOpen={defaultOpen || section.type === "high-level-design"}>
             <div className={`problem-section-wrapper ${wrapperClass}`}>
-              {section.content}
+              {parseMarkdownBold(section.content)}
             </div>
           </ContentSection>
         );

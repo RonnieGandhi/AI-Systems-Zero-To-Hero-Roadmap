@@ -180,6 +180,27 @@ export function SiteShell({
       ) : null}
 
       <main>{children}</main>
+
+      {/* ── GLOBAL FOOTER ── */}
+      <footer className="site-footer">
+        <div className="footer-content">
+          <div className="footer-left">
+            <span className="footer-brand">The Design Round</span>
+            <p className="footer-copyright">
+              © {new Date().getFullYear()} The Design Round. All rights reserved.
+            </p>
+          </div>
+          <div className="footer-right">
+            <Link href="/privacy" className="footer-link">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="footer-link">
+              Terms of Service
+            </Link>
+          </div>
+        </div>
+      </footer>
+
       <CircularProgressTracker />
     </div>
   );

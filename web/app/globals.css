@@ -1571,7 +1571,7 @@ p {
   line-height: 1.6;
 }
 
-.prose-section-body :not(pre) > code {
+.prose-section-body :not(pre)>code {
   background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 82%);
   color: var(--accent-2);
   padding: 0.1em 0.4em;
@@ -1978,10 +1978,19 @@ p {
 
   .site-header {
     top: 0.4rem;
+    padding: 0.6rem 0.85rem !important;
+  }
+
+  .nav-tab-main {
+    padding: 0.3rem 0.6rem !important;
+    font-size: 0.82rem !important;
   }
 
   .view-switch-inline {
-    justify-content: flex-start;
+    display: flex !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+    margin-top: 0.5rem !important;
   }
 
   .progress-head {
@@ -2001,9 +2010,25 @@ p {
     justify-content: space-between;
   }
 
+  /* Home Page Stats & Sheets */
   .home-hero {
     grid-template-columns: 1fr;
     padding: 0.95rem;
+  }
+
+  .home-hero-stats {
+    grid-template-columns: 1fr 1fr !important;
+    grid-template-rows: auto auto !important;
+    gap: 0.5rem !important;
+  }
+
+  .home-sheet-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .home-sheet-card {
+    grid-column: span 1 !important;
+    min-height: auto !important;
   }
 
   .home-lower-grid {
@@ -2024,6 +2049,91 @@ p {
 
   .home-bottom-strip {
     grid-template-columns: 1fr;
+  }
+
+  /* Explorer Filter Density */
+  .filter-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Table density and swipe scrolling */
+  .problem-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .problem-table {
+    min-width: 500px !important;
+  }
+
+  .problem-table th,
+  .problem-table td {
+    padding: 0.5rem 0.6rem !important;
+    font-size: 0.78rem !important;
+  }
+
+  .problem-table th:nth-child(3),
+  .problem-table td:nth-child(3) {
+    padding-left: 0.75rem !important;
+  }
+
+  /* Detail hero & prose adjustments */
+  .problem-hero-title {
+    font-size: 1.35rem !important;
+  }
+
+  .chip {
+    padding: 0.2rem 0.5rem !important;
+    font-size: 0.72rem !important;
+  }
+
+  .prose-section-body pre {
+    padding: 0.65rem 0.75rem !important;
+    font-size: 0.8rem !important;
+  }
+
+  .prose-section-body p,
+  .prose-section-body ul,
+  .prose-section-body ol {
+    font-size: 0.84rem !important;
+    line-height: 1.6 !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .home-hero-stats {
+    grid-template-columns: 1fr !important;
+  }
+
+  .home-hero-main h1 {
+    font-size: 1.95rem !important;
+    line-height: 1.25 !important;
+  }
+
+  .home-hero-main p.lead {
+    font-size: 0.92rem !important;
+    line-height: 1.55 !important;
+  }
+
+  .home-hero-actions {
+    flex-direction: column !important;
+    width: 100% !important;
+  }
+
+  .home-cta {
+    width: 100% !important;
+    text-align: center !important;
+  }
+
+  .brand-name {
+    display: none !important;
+  }
+
+  .brand::after {
+    content: "TDR";
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--accent);
   }
 }
 
@@ -2274,9 +2384,12 @@ p {
 }
 
 @keyframes tracker-bounce {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0);
   }
+
   50% {
     transform: translateY(-3px);
   }
@@ -2301,10 +2414,10 @@ p {
   background: color-mix(in srgb, var(--accent), var(--bg-panel) 95%);
   padding: 1.25rem;
   border-radius: 0 12px 12px 0;
-  box-shadow: inset 0 0 10px rgba(0,0,0,0.01);
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.01);
 }
 
-.problem-section-functional ul > li::before {
+.problem-section-functional ul>li::before {
   content: "✓";
   color: var(--accent);
   font-weight: 800;
@@ -2319,14 +2432,14 @@ p {
   border-radius: 0 12px 12px 0;
 }
 
-.problem-section-non-functional ul > li::before {
+.problem-section-non-functional ul>li::before {
   content: "⚡";
   color: var(--accent-2);
   font-size: 0.8rem;
   top: 0.35em;
 }
 
-.problem-section-non-functional ul > li strong {
+.problem-section-non-functional ul>li strong {
   background: color-mix(in srgb, var(--accent-2), transparent 88%);
   color: var(--accent-2);
   padding: 0.15rem 0.4rem;
@@ -2354,7 +2467,7 @@ p {
   margin-bottom: 0.4rem;
 }
 
-.problem-section-capacity ul > li::before {
+.problem-section-capacity ul>li::before {
   content: "📊";
   font-size: 0.75rem;
 }
@@ -2405,7 +2518,7 @@ p {
   border-radius: 0 12px 12px 0;
 }
 
-.problem-section-fault-tolerance ul > li::before {
+.problem-section-fault-tolerance ul>li::before {
   content: "🛡️";
   font-size: 0.75rem;
   top: 0.35em;
@@ -2424,14 +2537,14 @@ p {
   color: var(--muted);
 }
 
-.problem-section-trade-offs ul > li::before {
+.problem-section-trade-offs ul>li::before {
   content: "⚖️";
   font-size: 0.75rem;
   top: 0.35em;
 }
 
 /* 7. General UI Polish within problem contents */
-.problem-content-layout .prose-section-body :not(pre) > code {
+.problem-content-layout .prose-section-body :not(pre)>code {
   background: color-mix(in srgb, var(--accent), transparent 90%);
   color: var(--accent);
   padding: 0.15rem 0.3rem;
@@ -2447,7 +2560,8 @@ p {
 /* Accordion Toggle Floating Button Styles */
 .accordion-toggle-wrap {
   position: fixed;
-  bottom: 5.75rem; /* Exactly 1.5rem + 56px + 0.75rem above the progress tracker */
+  bottom: 5.75rem;
+  /* Exactly 1.5rem + 56px + 0.75rem above the progress tracker */
   right: 1.5rem;
   width: 56px;
   height: 56px;
@@ -2604,26 +2718,6 @@ p {
 
 @media (max-width: 1024px) {
   .floating-nav-btn {
-    top: auto;
-    bottom: 1.5rem;
-    transform: none;
-  }
-  
-  .floating-nav-btn.prev {
-    left: 1rem;
-  }
-  
-  .floating-nav-btn.next {
-    right: 1.5rem;
-  }
-
-  .floating-nav-tooltip {
     display: none !important;
   }
 }
-
-@media (max-width: 640px) {
-  .floating-nav-btn {
-    display: none !important;
-  }
-}

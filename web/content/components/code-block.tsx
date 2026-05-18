@@ -46,7 +46,7 @@ export function CodeBlock({ language, code }: Props) {
   // If the language is text/txt or not specified, render like other normal text!
   if (!language || language === "text" || language === "txt") {
     return (
-      <pre className="code-block-text-normal">
+      <pre className="code-block-text-normal" suppressHydrationWarning>
         {code}
       </pre>
     );
@@ -97,8 +97,8 @@ export function CodeBlock({ language, code }: Props) {
           )}
         </button>
       </div>
-      <pre className={`language-${normalizedLang}`}>
-        <code className={`language-${normalizedLang}`}>{code}</code>
+      <pre className={`language-${normalizedLang}`} suppressHydrationWarning>
+        <code className={`language-${normalizedLang}`} suppressHydrationWarning>{code}</code>
       </pre>
     </div>
   );

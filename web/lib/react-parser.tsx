@@ -36,8 +36,7 @@ export function parseMarkdownBold(node: ReactNode): ReactNode {
       }
     }
 
-    if (elements.length === 0) return "";
-    return elements.length === 1 ? elements[0] : <>{elements}</>;
+    return elements;
   }
 
   // Handle React elements
@@ -65,13 +64,20 @@ export function parseMarkdownBold(node: ReactNode): ReactNode {
 
   // Handle arrays of React nodes
   if (Array.isArray(node)) {
-    return node.map((child, index) => {
+    const result: ReactNode[] = [];
+    for (const child of node) {
       const processed = parseMarkdownBold(child);
-      return React.isValidElement(processed)
-        ? React.cloneElement(processed as React.ReactElement<any>, { key: index })
-        : processed;
-    });
+      if (Array.isArray(processed)) {
+        result.push(...processed);
+      } else {
+        result.push(processed);
+      }
+    }
+    return result;
   }
 
   return node;
 }
+
+
+

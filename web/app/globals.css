@@ -2442,3 +2442,46 @@ p {
 .problem-content-layout .prose-section-body code a {
   color: inherit;
 }
+
+/* Accordion Toggle Floating Button Styles */
+.accordion-toggle-wrap {
+  position: fixed;
+  bottom: 5.75rem; /* Exactly 1.5rem + 56px + 0.75rem above the progress tracker */
+  right: 1.5rem;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-panel), transparent 10%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px var(--shadow);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  z-index: 999;
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1), border-color 300ms ease, box-shadow 300ms ease;
+  user-select: none;
+}
+
+.accordion-toggle-wrap:hover {
+  transform: scale(1.08) translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 15px 35px color-mix(in srgb, var(--accent), transparent 82%);
+}
+
+.accordion-toggle-wrap:active {
+  transform: scale(0.96) translateY(0);
+}
+
+.toggle-btn-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  transition: color 200ms ease, transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.accordion-toggle-wrap:hover .toggle-btn-icon {
+  color: var(--accent);
+}

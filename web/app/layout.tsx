@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Sora } from "next/font/google";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import "./globals.css";
 
 const sora = Sora({
@@ -24,7 +25,7 @@ export const metadata: Metadata = {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
       { url: "/logo-32.png", type: "image/png", sizes: "32x32" },
-    ],
+      ],
     apple: { url: "/logo-192.png", sizes: "192x192" },
   },
 };
@@ -36,7 +37,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" data-theme="dark" className={`${sora.variable} ${plexMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>{children}</body>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        <GoogleAnalytics />
+        {children}
+      </body>
     </html>
   );
 }

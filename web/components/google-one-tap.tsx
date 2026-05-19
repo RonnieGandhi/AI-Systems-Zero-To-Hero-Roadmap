@@ -6,6 +6,7 @@ declare global {
   interface Window {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     google?: any;
+    __google_gis_initialized__?: boolean;
   }
 }
 
@@ -41,35 +42,38 @@ export function GoogleOneTap() {
       // Default to the official demo OAuth client ID if local env isn't defined yet
       const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
       try {
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: async (response: { credential: string }) => {
-            // Send the credential token to our native Next.js API Route Handler
-            try {
-              const res = await fetch("/api/auth/google", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ credential: response.credential }),
-              });
-              const data = await res.json();
-              if (data.success) {
-                setUser(data.user);
-                localStorage.setItem("tdr_user", JSON.stringify(data.user));
-                window.dispatchEvent(new Event("tdr-auth-change"));
-              } else {
-                console.error("Backend auth failed:", data.message);
+        if (!window.__google_gis_initialized__) {
+          window.google.accounts.id.initialize({
+            client_id: clientId,
+            callback: async (response: { credential: string }) => {
+              // Send the credential token to our native Next.js API Route Handler
+              try {
+                const res = await fetch("/api/auth/google", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({ credential: response.credential }),
+                });
+                const data = await res.json();
+                if (data.success) {
+                  setUser(data.user);
+                  localStorage.setItem("tdr_user", JSON.stringify(data.user));
+                  window.dispatchEvent(new Event("tdr-auth-change"));
+                } else {
+                  console.error("Backend auth failed:", data.message);
+                }
+              } catch (err) {
+                console.error("Failed to connect to authentication backend:", err);
               }
-            } catch (err) {
-              console.error("Failed to connect to authentication backend:", err);
-            }
-          },
-          auto_select: false,
-          cancel_on_tap_outside: false,
-          use_fedcm_for_prompt: false, // Bypass buggy browser-native FedCM on localhost and use classic rock-solid iframe prompt
-        });
-
+            },
+            auto_select: false,
+            cancel_on_tap_outside: false,
+            use_fedcm_for_prompt: false, // Bypass buggy browser-native FedCM on localhost and use classic rock-solid iframe prompt
+          });
+          window.__google_gis_initialized__ = true;
+        }
+ 
         // Display the One Tap prompt, catching skip events silently to maintain a pristine, log-free console
         window.google.accounts.id.prompt(() => {});
       } catch (e) {

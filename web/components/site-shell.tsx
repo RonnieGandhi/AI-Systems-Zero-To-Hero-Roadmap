@@ -218,10 +218,15 @@ export function SiteShell({
     }
   }, [isSigninOpen]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     localStorage.removeItem("tdr_user");
     if (window.google?.accounts?.id) {
       window.google.accounts.id.disableAutoSelect();
+    }
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch (e) {
+      console.error("Failed to clear secure session:", e);
     }
     window.dispatchEvent(new Event("tdr-auth-change"));
     setIsProfileOpen(false);

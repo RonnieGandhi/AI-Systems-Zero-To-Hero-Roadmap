@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         console.warn("⚠️ Supabase is not configured. User email capture bypassed (running in edge mock mode).");
       }
 
-      return NextResponse.json({
+      const response = NextResponse.json({
         success: true,
         message: "Authentication successful",
         user: {
@@ -83,13 +83,23 @@ export async function POST(request: Request) {
           picture,
         },
       });
+
+      response.cookies.set("tdr_session", userId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 30, // 30 days
+        path: "/",
+      });
+
+      return response;
     } catch (verifyError: unknown) {
       console.error("Google ID token verification failed:", verifyError);
       const errorMsg = verifyError instanceof Error ? verifyError.message : String(verifyError);
 
       // Support simulated offline development bypass
       if (credential === "mock-google-token-hld-prep") {
-        return NextResponse.json({
+        const response = NextResponse.json({
           success: true,
           message: "Mock Authentication successful",
           user: {
@@ -99,6 +109,16 @@ export async function POST(request: Request) {
             picture: "https://lh3.googleusercontent.com/a/default-user=s96-c",
           },
         });
+
+        response.cookies.set("tdr_session", "mock-12345", {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          maxAge: 60 * 60 * 24 * 30, // 30 days
+          path: "/",
+        });
+
+        return response;
       }
 
       return NextResponse.json(

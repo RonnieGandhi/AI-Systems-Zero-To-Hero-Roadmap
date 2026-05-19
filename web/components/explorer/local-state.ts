@@ -52,6 +52,75 @@ export function saveMap<T extends Record<string, unknown>>(key: string, value: T
   }
 
   window.localStorage.setItem(key, JSON.stringify(value));
+  syncProgressWithCloud();
+}
+
+let syncTimeout: NodeJS.Timeout | null = null;
+
+function syncProgressWithCloud(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const storedUser = window.localStorage.getItem("tdr_user");
+  if (!storedUser) {
+    return; // Not logged in, bypass sync
+  }
+
+  let user: any = null;
+  try {
+    user = JSON.parse(storedUser);
+  } catch {
+    return;
+  }
+
+  if (!user || !user.id) {
+    return;
+  }
+
+  if (syncTimeout) {
+    clearTimeout(syncTimeout);
+  }
+
+  // Debounce cloud update by 1.5 seconds to batch multiple rapid state toggles
+  syncTimeout = setTimeout(async () => {
+    try {
+      const keys = [
+        "hld-progress",
+        "hld-starred",
+        "hld-notes",
+        "machine-coding-problems-progress",
+        "machine-coding-problems-starred",
+        "machine-coding-problems-notes",
+        "machine-coding-patterns-progress",
+        "machine-coding-patterns-starred",
+        "machine-coding-patterns-notes",
+      ];
+
+      const progressMap: Record<string, any> = {};
+      for (const key of keys) {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          try {
+            progressMap[key] = JSON.parse(raw);
+          } catch {
+            progressMap[key] = {};
+          }
+        }
+      }
+
+      await fetch("/api/progress", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-id": user.id,
+        },
+        body: JSON.stringify({ progress: progressMap }),
+      });
+    } catch (err) {
+      console.error("Failed to sync local progress map to Supabase:", err);
+    }
+  }, 1500);
 }
 
 export function useLocalStorageMap<T extends Record<string, unknown>>(key: string): T {

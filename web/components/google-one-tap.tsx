@@ -11,7 +11,7 @@ declare global {
 }
 
 export function GoogleOneTap() {
-  const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(() => {
+  const [user, setUser] = useState<{ id: string; name: string; email: string; picture: string } | null>(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("tdr_user");
       if (stored) {
@@ -115,6 +115,97 @@ export function GoogleOneTap() {
     return () => {
       window.removeEventListener("tdr-auth-change", handleAuthChange);
     };
+  }, [user]);
+
+  // Trigger cloud sync/merge once when a user is loaded/logged-in
+  useEffect(() => {
+    if (!user) return;
+    const currentUserId = user.id;
+
+    async function pullAndMergeProgress() {
+      try {
+        const res = await fetch("/api/progress", {
+          headers: {
+            "x-user-id": currentUserId,
+          },
+        });
+        if (res.status === 401) {
+          return; // Session expired/unauthorized
+        }
+        
+        const data = await res.json();
+        if (data.success && data.progress) {
+          const cloudProgress = data.progress;
+          const keys = [
+            "hld-progress",
+            "hld-starred",
+            "hld-notes",
+            "machine-coding-problems-progress",
+            "machine-coding-problems-starred",
+            "machine-coding-problems-notes",
+            "machine-coding-patterns-progress",
+            "machine-coding-patterns-starred",
+            "machine-coding-patterns-notes",
+          ];
+
+          let localChanged = false;
+          const mergedProgress: Record<string, any> = {};
+
+          for (const key of keys) {
+            const rawLocal = localStorage.getItem(key);
+            const localMap = rawLocal ? JSON.parse(rawLocal) : {};
+            const cloudMap = cloudProgress[key] || {};
+
+            // Merge local and cloud maps
+            const mergedMap = { ...cloudMap };
+            
+            // 1. Progress and Stars: Union (if true in either, keep true)
+            if (key.endsWith("-progress") || key.endsWith("-starred")) {
+              for (const [itemId, value] of Object.entries(localMap)) {
+                if (value === true) {
+                  mergedMap[itemId] = true;
+                }
+              }
+            } else if (key.endsWith("-notes")) {
+              // 2. Custom Interview Notes: Keep the richer (longer) version
+              for (const [itemId, localNote] of Object.entries(localMap)) {
+                const cloudNote = cloudMap[itemId] || "";
+                if (typeof localNote === "string" && localNote.length > cloudNote.length) {
+                  mergedMap[itemId] = localNote;
+                }
+              }
+            }
+
+            mergedProgress[key] = mergedMap;
+
+            // Update local state if different
+            if (JSON.stringify(localMap) !== JSON.stringify(mergedMap)) {
+              localStorage.setItem(key, JSON.stringify(mergedMap));
+              localChanged = true;
+            }
+          }
+
+          if (localChanged) {
+            // Instantly notify UI observers to redraw progress circular charts and tables
+            window.dispatchEvent(new Event("hld-local-state-updated"));
+          }
+
+          // Push the final clean, fully merged consistent state back to Supabase
+          await fetch("/api/progress", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-user-id": currentUserId,
+            },
+            body: JSON.stringify({ progress: mergedProgress }),
+          });
+        }
+      } catch (err) {
+        console.error("Failed to sync and merge offline-local progress with cloud:", err);
+      }
+    }
+
+    pullAndMergeProgress();
   }, [user]);
 
   // Headless component; UI rendering is delegated to the SiteShell top navbar/header

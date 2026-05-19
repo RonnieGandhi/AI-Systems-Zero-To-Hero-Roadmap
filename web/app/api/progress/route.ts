@@ -1,0 +1,103 @@
+import { NextResponse } from "next/server";
+import { cookies, headers } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+
+// Create Supabase client
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+// Helper to authenticate request using secure tdr_session cookie or x-user-id header fallback
+async function getAuthUser() {
+  try {
+    const cookieStore = await cookies();
+    let userId = cookieStore.get("tdr_session")?.value;
+    
+    if (!userId) {
+      const headerStore = await headers();
+      userId = headerStore.get("x-user-id") || undefined;
+    }
+    
+    return userId || null;
+  } catch {
+    return null;
+  }
+}
+
+// GET: Retrieve authenticated user's cloud progress
+export async function GET() {
+  try {
+    const userId = await getAuthUser();
+    if (!userId) {
+      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!supabase) {
+      return NextResponse.json({ success: true, progress: {}, message: "Supabase not configured" });
+    }
+
+    const { data, error } = await supabase
+      .from("users")
+      .select("progress")
+      .eq("id", userId)
+      .single();
+
+    if (error) {
+      console.error("❌ Failed to fetch user progress from Supabase:", error.message);
+      return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      progress: data?.progress || {},
+    });
+  } catch (err: unknown) {
+    console.error("API error inside GET /api/progress:", err);
+    return NextResponse.json(
+      { success: false, message: "Server error during progress retrieval." },
+      { status: 500 }
+    );
+  }
+}
+
+// POST: Save/Sync authenticated user's merged progress map
+export async function POST(request: Request) {
+  try {
+    const userId = await getAuthUser();
+    if (!userId) {
+      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!supabase) {
+      return NextResponse.json({ success: true, message: "Supabase not configured (mock mode)" });
+    }
+
+    const { progress } = await request.json();
+
+    if (!progress || typeof progress !== "object") {
+      return NextResponse.json({ success: false, message: "Invalid progress map payload" }, { status: 400 });
+    }
+
+    const { error } = await supabase
+      .from("users")
+      .update({ progress })
+      .eq("id", userId);
+
+    if (error) {
+      console.error("❌ Failed to update user progress in Supabase:", error.message);
+      return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Progress synced successfully",
+    });
+  } catch (err: unknown) {
+    console.error("API error inside POST /api/progress:", err);
+    return NextResponse.json(
+      { success: false, message: "Server error during progress sync." },
+      { status: 500 }
+    );
+  }
+}

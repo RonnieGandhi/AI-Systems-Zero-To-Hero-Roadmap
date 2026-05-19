@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS public.users (
     email TEXT NOT NULL UNIQUE,                -- Verified Google Email Address
     name TEXT,                                 -- Display Name (from Google Profile)
     image_url TEXT,                            -- Avatar/Profile Image URL
+    progress JSONB DEFAULT '{}'::jsonb,        -- Unified Offline-First Sync progress map (JSONB format)
     last_login_at TIMESTAMPTZ DEFAULT NOW(),   -- Last login timestamp
     created_at TIMESTAMPTZ DEFAULT NOW()       -- Initial account creation timestamp
 );

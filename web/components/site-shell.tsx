@@ -220,6 +220,7 @@ export function SiteShell({
 
   const handleLogout = async () => {
     localStorage.removeItem("tdr_user");
+    localStorage.removeItem("tdr_sync_merged");
     if (window.google?.accounts?.id) {
       window.google.accounts.id.disableAutoSelect();
     }

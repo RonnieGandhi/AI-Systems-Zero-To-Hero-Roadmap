@@ -148,6 +148,9 @@ export function GoogleOneTap() {
             "machine-coding-patterns-notes",
           ];
 
+          // Check if we already merged local guest data for this logged-in session
+          const isSyncMerged = localStorage.getItem("tdr_sync_merged") === "true";
+
           let localChanged = false;
           const mergedProgress: Record<string, any> = {};
 
@@ -156,22 +159,28 @@ export function GoogleOneTap() {
             const localMap = rawLocal ? JSON.parse(rawLocal) : {};
             const cloudMap = cloudProgress[key] || {};
 
-            // Merge local and cloud maps
-            const mergedMap = { ...cloudMap };
-            
-            // 1. Progress and Stars: Union (if true in either, keep true)
-            if (key.endsWith("-progress") || key.endsWith("-starred")) {
-              for (const [itemId, value] of Object.entries(localMap)) {
-                if (value === true) {
-                  mergedMap[itemId] = true;
+            let mergedMap: Record<string, any> = {};
+
+            if (isSyncMerged) {
+              // Standard session load: trust the cloud as the absolute master record!
+              // This guarantees that resets, unsolves, and deletes propagate immediately!
+              mergedMap = { ...cloudMap };
+            } else {
+              // Initial login transition: perform union merge of guest data
+              mergedMap = { ...cloudMap };
+              
+              if (key.endsWith("-progress") || key.endsWith("-starred")) {
+                for (const [itemId, value] of Object.entries(localMap)) {
+                  if (value === true) {
+                    mergedMap[itemId] = true;
+                  }
                 }
-              }
-            } else if (key.endsWith("-notes")) {
-              // 2. Custom Interview Notes: Keep the richer (longer) version
-              for (const [itemId, localNote] of Object.entries(localMap)) {
-                const cloudNote = cloudMap[itemId] || "";
-                if (typeof localNote === "string" && localNote.length > cloudNote.length) {
-                  mergedMap[itemId] = localNote;
+              } else if (key.endsWith("-notes")) {
+                for (const [itemId, localNote] of Object.entries(localMap)) {
+                  const cloudNote = cloudMap[itemId] || "";
+                  if (typeof localNote === "string" && localNote.length > cloudNote.length) {
+                    mergedMap[itemId] = localNote;
+                  }
                 }
               }
             }
@@ -184,6 +193,9 @@ export function GoogleOneTap() {
               localChanged = true;
             }
           }
+
+          // Mark that initial onboarding merge has completed for this active session
+          localStorage.setItem("tdr_sync_merged", "true");
 
           if (localChanged) {
             // Instantly notify UI observers to redraw progress circular charts and tables

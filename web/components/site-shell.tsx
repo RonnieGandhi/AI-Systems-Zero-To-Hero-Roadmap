@@ -163,6 +163,36 @@ export function SiteShell({
   useEffect(() => {
     if (isSigninOpen && window.google?.accounts?.id) {
       try {
+        const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
+        
+        // Explicitly initialize identity context for the sign-in button to guarantee operation in private browsing tabs
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response: { credential: string }) => {
+            try {
+              const res = await fetch("/api/auth/google", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ credential: response.credential }),
+              });
+              const data = await res.json();
+              if (data.success) {
+                setUser(data.user);
+                localStorage.setItem("tdr_user", JSON.stringify(data.user));
+                window.dispatchEvent(new Event("tdr-auth-change"));
+                setIsSigninOpen(false);
+              } else {
+                console.error("Backend auth failed:", data.message);
+              }
+            } catch (err) {
+              console.error("Failed to connect to authentication backend:", err);
+            }
+          },
+          use_fedcm_for_prompt: false,
+        });
+
         window.google.accounts.id.renderButton(
           document.getElementById("google-signin-btn-container"),
           {

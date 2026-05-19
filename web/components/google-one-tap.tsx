@@ -65,9 +65,10 @@ export function GoogleOneTap() {
           use_fedcm_for_prompt: false, // Bypass buggy browser-native FedCM on localhost and use classic rock-solid iframe prompt
         });
 
-        // Display the One Tap prompt without blocking content
-        window.google.accounts.id.prompt();
+        // Display the One Tap prompt, catching skip events silently to maintain a pristine, log-free console
+        window.google.accounts.id.prompt(() => {});
       } catch (e) {
+        // We only keep the fatal initialization catch as an expected developer warning
         console.error("Error initializing Google One Tap:", e);
       }
     }

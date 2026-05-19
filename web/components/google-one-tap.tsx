@@ -28,6 +28,11 @@ export function GoogleOneTap() {
     function initGoogleOneTap() {
       if (user) return; // Already authenticated, do not prompt again
 
+      // Clear Google One Tap cooldown cookie on localhost to make local testing smooth and bypass 24h lockout
+      if (typeof window !== "undefined" && window.location.hostname === "localhost") {
+        document.cookie = "g_state=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+      }
+
       if (!window.google?.accounts?.id) {
         console.warn("Google Identity Services SDK failed to load.");
         return;

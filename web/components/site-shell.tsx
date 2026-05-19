@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -102,6 +103,90 @@ export function SiteShell({
   showSectionSwitcher?: boolean;
 }) {
   const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
+  const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isSigninOpen, setIsSigninOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const signinRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // 1. Defer setting mounted and reading localStorage to avoid Next.js hydration mismatch and satisfy strict state rules
+    const timer = setTimeout(() => {
+      setMounted(true);
+      const stored = localStorage.getItem("tdr_user");
+      if (stored) {
+        try {
+          setUser(JSON.parse(stored));
+        } catch {
+          localStorage.removeItem("tdr_user");
+        }
+      }
+    }, 0);
+
+    // 2. Listen to session changes
+    const handleAuthChange = () => {
+      const updated = localStorage.getItem("tdr_user");
+      if (!updated) {
+        setUser(null);
+      } else {
+        try {
+          setUser(JSON.parse(updated));
+        } catch {
+          setUser(null);
+        }
+      }
+    };
+
+    window.addEventListener("tdr-auth-change", handleAuthChange);
+
+    // 3. Handle click outside profile and sign-in dropdowns to close them
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (dropdownRef.current && !dropdownRef.current.contains(target)) {
+        setIsProfileOpen(false);
+      }
+      if (signinRef.current && !signinRef.current.contains(target)) {
+        setIsSigninOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("tdr-auth-change", handleAuthChange);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  // 4. Render standard Google button dynamically when sign-in dropdown opens
+  useEffect(() => {
+    if (isSigninOpen && window.google?.accounts?.id) {
+      try {
+        window.google.accounts.id.renderButton(
+          document.getElementById("google-signin-btn-container"),
+          {
+            theme: "outline",
+            size: "large",
+            width: 220,
+            shape: "pill",
+          }
+        );
+      } catch (e) {
+        console.error("Failed to render Google sign-in button:", e);
+      }
+    }
+  }, [isSigninOpen]);
+
+  const handleLogout = () => {
+    localStorage.removeItem("tdr_user");
+    if (window.google?.accounts?.id) {
+      window.google.accounts.id.disableAutoSelect();
+    }
+    window.dispatchEvent(new Event("tdr-auth-change"));
+    setIsProfileOpen(false);
+  };
+
   const currentPath = pathname ?? "";
   const systemActive = isSystemDesignPath(currentPath);
   const machineCodingActive = currentPath === "/machine-coding" || currentPath.startsWith("/machine-coding/");
@@ -150,7 +235,62 @@ export function SiteShell({
           </Link>
         </nav>
 
-        <ThemeToggle />
+        <div className="header-actions">
+          {mounted && (
+            user ? (
+              <div className="profile-menu" ref={dropdownRef}>
+                <button
+                  type="button"
+                  className="profile-menu-trigger"
+                  onClick={() => setIsProfileOpen(!isProfileOpen)}
+                  aria-label="User profile menu"
+                >
+                  <img
+                    src={user.picture}
+                    alt={user.name}
+                    className="profile-dp"
+                    referrerPolicy="no-referrer"
+                  />
+                </button>
+
+                {isProfileOpen && (
+                  <div className="profile-dropdown">
+                    <div className="profile-dropdown-info">
+                      <span className="profile-dropdown-name">{user.name}</span>
+                      <span className="profile-dropdown-email">{user.email}</span>
+                    </div>
+                    <div className="profile-dropdown-divider"></div>
+                    <button
+                      type="button"
+                      className="profile-dropdown-logout"
+                      onClick={handleLogout}
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="signin-menu" ref={signinRef}>
+                <button
+                  type="button"
+                  className="signin-button"
+                  onClick={() => setIsSigninOpen(!isSigninOpen)}
+                >
+                  Sign In
+                </button>
+
+                {isSigninOpen && (
+                  <div className="signin-dropdown">
+                    <span className="signin-dropdown-title">Sign in to The Design Round</span>
+                    <div id="google-signin-btn-container" className="google-btn-wrapper"></div>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+          <ThemeToggle />
+        </div>
       </header>
 
       {shouldShowSystemDesignSwitcher ? (

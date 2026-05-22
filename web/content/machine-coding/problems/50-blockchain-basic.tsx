@@ -1,0 +1,700 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Basic Blockchain";
+export const summary = "Design a simplified blockchain data structure supporting block creation with transactions, proof-of-work mining, chain validation, and chain fork resolution.";
+export const category = "Infrastructure";
+export const difficulty = 3;
+export const keyFocus = "Hashing, Chain Validation";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+class Transaction {
+    private final String sender;
+    private final String recipient;
+    private final double amount;
+    private final String signature;
+    private final long timestamp;
+
+    public Transaction(String sender, String recipient, double amount, String signature) {
+        this.sender = sender;
+        this.recipient = recipient;
+        this.amount = amount;
+        this.signature = signature;
+        this.timestamp = System.currentTimeMillis();
+    }
+
+    public String getSender() { return sender; }
+    public String getRecipient() { return recipient; }
+    public double getAmount() { return amount; }
+    public String getSignature() { return signature; }
+    public long getTimestamp() { return timestamp; }
+
+    public String hashValue() {
+        try {
+            String data = sender + ":" + recipient + ":" + amount + ":" + signature + ":" + timestamp;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = digest.digest(data.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hashBytes) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public boolean verifySignature() {
+        // Simplified cryptographic verification simulation
+        if (sender.equals("GENESIS")) return true;
+        return signature != null && !signature.isEmpty() && signature.startsWith("sig_");
+    }
+
+    @Override
+    public String toString() {
+        return sender + "->" + recipient + ":" + amount + "[" + signature + "]";
+    }
+}
+
+class Block {
+    private final int index;
+    private final long timestamp;
+    private final List<Transaction> transactions;
+    private final String previousHash;
+    private String hash;
+    private int nonce;
+
+    public Block(int index, List<Transaction> transactions, String previousHash) {
+        this.index = index;
+        this.timestamp = System.currentTimeMillis();
+        this.transactions = new ArrayList<>(transactions);
+        this.previousHash = previousHash;
+        this.nonce = 0;
+        this.hash = calculateHash();
+    }
+
+    public Block(int index, long timestamp, List<Transaction> transactions, String previousHash, int nonce, String hash) {
+        this.index = index;
+        this.timestamp = timestamp;
+        this.transactions = new ArrayList<>(transactions);
+        this.previousHash = previousHash;
+        this.nonce = nonce;
+        this.hash = hash;
+    }
+
+    public String calculateHash() {
+        try {
+            StringBuilder txData = new StringBuilder();
+            for (Transaction tx : transactions) {
+                txData.append(tx.hashValue());
+            }
+            String data = index + ":" + timestamp + ":" + txData.toString() + ":" + previousHash + ":" + nonce;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = digest.digest(data.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hashBytes) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-256 algorithm not found", e);
+        }
+    }
+
+    public void mineBlock(int difficulty) {
+        String target = new String(new char[difficulty]).replace('\\0', '0');
+        while (!hash.substring(0, difficulty).equals(target)) {
+            nonce++;
+            hash = calculateHash();
+        }
+    }
+
+    public int getIndex() { return index; }
+    public long getTimestamp() { return timestamp; }
+    public List<Transaction> getTransactions() { return new ArrayList<>(transactions); }
+    public String getPreviousHash() { return previousHash; }
+    public String getHash() { return hash; }
+    public int getNonce() { return nonce; }
+    
+    // For deliberate tampering testing
+    public void tamperTransaction(int index, Transaction tamperedTx) {
+        this.transactions.set(index, tamperedTx);
+    }
+}
+
+class Blockchain {
+    private List<Block> chain;
+    private final int difficulty;
+    private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    public Blockchain(int difficulty) {
+        this.chain = new ArrayList<>();
+        this.difficulty = difficulty;
+        // Genesis block
+        Block genesis = new Block(0, new ArrayList<>(), "0");
+        genesis.mineBlock(difficulty);
+        chain.add(genesis);
+    }
+
+    public Block getLatestBlock() {
+        rwLock.readLock().lock();
+        try {
+            return chain.get(chain.size() - 1);
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public void addBlock(Block newBlock) {
+        rwLock.writeLock().lock();
+        try {
+            newBlock.mineBlock(difficulty);
+            chain.add(newBlock);
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public boolean isChainValid() {
+        rwLock.readLock().lock();
+        try {
+            return isValidChain(this.chain, this.difficulty);
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public static boolean isValidChain(List<Block> chainToValidate, int difficulty) {
+        String target = new String(new char[difficulty]).replace('\\0', '0');
+
+        for (int i = 1; i < chainToValidate.size(); i++) {
+            Block currentBlock = chainToValidate.get(i);
+            Block previousBlock = chainToValidate.get(i - 1);
+
+            // 1. Verify self-hash integrity
+            if (!currentBlock.getHash().equals(currentBlock.calculateHash())) {
+                System.out.println("[VALIDATION FAILURE] Block " + currentBlock.getIndex() + " hash has been modified.");
+                return false;
+            }
+
+            // 2. Verify chain linkage
+            if (!currentBlock.getPreviousHash().equals(previousBlock.getHash())) {
+                System.out.println("[VALIDATION FAILURE] Block " + currentBlock.getIndex() + " previous hash mismatch.");
+                return false;
+            }
+
+            // 3. Verify Proof-of-Work difficulty prefix
+            if (!currentBlock.getHash().substring(0, difficulty).equals(target)) {
+                System.out.println("[VALIDATION FAILURE] Block " + currentBlock.getIndex() + " does not meet Proof of Work target.");
+                return false;
+            }
+
+            // 4. Verify transactions inside the block
+            for (Transaction tx : currentBlock.getTransactions()) {
+                if (!tx.verifySignature()) {
+                    System.out.println("[VALIDATION FAILURE] Invalid transaction signature detected in Block " + currentBlock.getIndex());
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public boolean resolveFork(List<Block> newChain) {
+        rwLock.writeLock().lock();
+        try {
+            if (newChain.size() > this.chain.size() && isValidChain(newChain, this.difficulty)) {
+                System.out.println("[CONSENSUS] Fork resolved! Accepted longer chain of length " + newChain.size());
+                this.chain = new ArrayList<>(newChain);
+                return true;
+            }
+            System.out.println("[CONSENSUS] Rejected incoming fork. Local chain is equal/longer or invalid.");
+            return false;
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public List<Block> getChain() {
+        rwLock.readLock().lock();
+        try {
+            return new ArrayList<>(chain);
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== INITIALIZING BLOCKCHAIN SIMULATOR (DIFFICULTY = 2) ===");
+        Blockchain mainChain = new Blockchain(2);
+
+        System.out.println("\\n=== 1. MINING INITIAL TRANSACTIONS ===");
+        List<Transaction> block1Tx = Arrays.asList(
+            new Transaction("Alice", "Bob", 50.0, "sig_alice_123"),
+            new Transaction("Bob", "Charlie", 25.0, "sig_bob_456")
+        );
+        Block block1 = new Block(1, block1Tx, mainChain.getLatestBlock().getHash());
+        mainChain.addBlock(block1);
+        System.out.println("Mined Block 1: " + block1.getHash());
+
+        List<Transaction> block2Tx = Arrays.asList(
+            new Transaction("Charlie", "David", 10.0, "sig_charlie_789")
+        );
+        Block block2 = new Block(2, block2Tx, mainChain.getLatestBlock().getHash());
+        mainChain.addBlock(block2);
+        System.out.println("Mined Block 2: " + block2.getHash());
+        System.out.println("Blockchain length: " + mainChain.getChain().size() + " | Is Valid: " + mainChain.isChainValid());
+
+        System.out.println("\\n=== 2. SIMULATING A LONGER VALID FORK (Nakamoto Consensus) ===");
+        // Duplicate the chain state up to block 1 to simulate a fork starting from block 1
+        List<Block> forkChain = new ArrayList<>();
+        forkChain.add(mainChain.getChain().get(0));
+        forkChain.add(mainChain.getChain().get(1));
+
+        // Create alternative Block 2 and 3 on the fork chain
+        List<Transaction> forkBlock2Tx = Arrays.asList(
+            new Transaction("Bob", "Eve", 40.0, "sig_bob_eve_fork")
+        );
+        Block forkBlock2 = new Block(2, forkBlock2Tx, forkChain.get(forkChain.size() - 1).getHash());
+        forkBlock2.mineBlock(2);
+        forkChain.add(forkBlock2);
+
+        List<Transaction> forkBlock3Tx = Arrays.asList(
+            new Transaction("Eve", "Alice", 15.0, "sig_eve_alice_fork")
+        );
+        Block forkBlock3 = new Block(3, forkBlock3Tx, forkChain.get(forkChain.size() - 1).getHash());
+        forkBlock3.mineBlock(2);
+        forkChain.add(forkBlock3);
+
+        System.out.println("Attempting fork resolution with fork chain length " + forkChain.size());
+        boolean resolved = mainChain.resolveFork(forkChain);
+        System.out.println("Fork resolution status: " + resolved);
+        System.out.println("New main blockchain length: " + mainChain.getChain().size());
+
+        System.out.println("\\n=== 3. TAMPER DETECTION SYSTEM ===");
+        System.out.println("Deliberately tampering block 1 with illegal transaction...");
+        Block hackedBlock = mainChain.getChain().get(1);
+        Transaction hackedTx = new Transaction("Alice", "Hacker", 9999.0, "sig_alice_stolen");
+        hackedBlock.tamperTransaction(0, hackedTx);
+
+        System.out.println("Checking blockchain validity after tampering...");
+        boolean isValid = mainChain.isChainValid();
+        System.out.println("Validity Status: " + isValid + " (Expected: false)");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+import * as crypto from "crypto";
+
+export class Transaction {
+  public readonly timestamp: number;
+
+  constructor(
+    public readonly sender: string,
+    public readonly recipient: string,
+    public readonly amount: number,
+    public readonly signature: string
+  ) {
+    this.timestamp = Date.now();
+  }
+
+  public hashValue(): string {
+    const data = \`\${this.sender}:\${this.recipient}:\${this.amount}:\${this.signature}:\${this.timestamp}\`;
+    return crypto.createHash("sha256").update(data).digest("hex");
+  }
+
+  public verifySignature(): boolean {
+    if (this.sender === "GENESIS") return true;
+    return !!this.signature && this.signature.startsWith("sig_");
+  }
+
+  public toString(): string {
+    return \`\${this.sender}->\${this.recipient}:\${this.amount}[\${this.signature}]\`;
+  }
+}
+
+export class Block {
+  public timestamp: number;
+  public nonce = 0;
+  public hash: string;
+  public readonly transactions: Transaction[];
+
+  constructor(
+    public readonly index: number,
+    transactions: Transaction[],
+    public readonly previousHash: string,
+    timestamp?: number,
+    nonce?: number,
+    hash?: string
+  ) {
+    this.transactions = [...transactions];
+    this.timestamp = timestamp ?? Date.now();
+    this.nonce = nonce ?? 0;
+    this.hash = hash ?? this.calculateHash();
+  }
+
+  public calculateHash(): string {
+    const txData = this.transactions.map(tx => tx.hashValue()).join("");
+    const data = \`\${this.index}:\${this.timestamp}:\${txData}:\${this.previousHash}:\${this.nonce}\`;
+    return crypto.createHash("sha256").update(data).digest("hex");
+  }
+
+  public mineBlock(difficulty: number): void {
+    const target = "0".repeat(difficulty);
+    while (this.hash.substring(0, difficulty) !== target) {
+      this.nonce++;
+      this.hash = this.calculateHash();
+    }
+  }
+
+  public tamperTransaction(index: number, tamperedTx: Transaction): void {
+    this.transactions[index] = tamperedTx;
+  }
+}
+
+export class Blockchain {
+  private chain: Block[] = [];
+
+  constructor(public readonly difficulty: number) {
+    const genesis = new Block(0, [], "0");
+    genesis.mineBlock(difficulty);
+    this.chain.push(genesis);
+  }
+
+  public getLatestBlock(): Block {
+    return this.chain[this.chain.length - 1];
+  }
+
+  public addBlock(newBlock: Block): void {
+    newBlock.mineBlock(this.difficulty);
+    this.chain.push(newBlock);
+  }
+
+  public isChainValid(): boolean {
+    return Blockchain.isValidChain(this.chain, this.difficulty);
+  }
+
+  public static isValidChain(chainToValidate: Block[], difficulty: number): boolean {
+    const target = "0".repeat(difficulty);
+
+    for (let i = 1; i < chainToValidate.length; i++) {
+      const currentBlock = chainToValidate[i];
+      const previousBlock = chainToValidate[i - 1];
+
+      if (currentBlock.hash !== currentBlock.calculateHash()) {
+        console.log(\`[VALIDATION] Hash mismatch in block \${currentBlock.index}\`);
+        return false;
+      }
+
+      if (currentBlock.previousHash !== previousBlock.hash) {
+        console.log(\`[VALIDATION] Connection broken between \${previousBlock.index} and \${currentBlock.index}\`);
+        return false;
+      }
+
+      if (currentBlock.hash.substring(0, difficulty) !== target) {
+        console.log(\`[VALIDATION] Block \${currentBlock.index} does not satisfy difficulty requirement.\`);
+        return false;
+      }
+
+      for (const tx of currentBlock.transactions) {
+        if (!tx.verifySignature()) {
+          console.log(\`[VALIDATION] Invalid transaction signature in block \${currentBlock.index}\`);
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+
+  public resolveFork(newChain: Block[]): boolean {
+    if (newChain.length > this.chain.length && Blockchain.isValidChain(newChain, this.difficulty)) {
+      console.log(\`[CONSENSUS] Swapping to longer chain of size \${newChain.length}\`);
+      this.chain = [...newChain];
+      return true;
+    }
+    console.log("[CONSENSUS] Rejected alternative fork.");
+    return false;
+  }
+
+  public getChain(): Block[] {
+    return [...this.chain];
+  }
+}
+
+export class Main {
+  public static run(): void {
+    console.log("=== TYPESCRIPT BLOCKCHAIN SIMULATOR ===");
+    const blockchain = new Blockchain(2);
+
+    console.log("\\n=== 1. MINING VALID TRANSACTIONS ===");
+    const b1Tx = [new Transaction("Alice", "Bob", 100, "sig_alice")];
+    const block1 = new Block(1, b1Tx, blockchain.getLatestBlock().hash);
+    blockchain.addBlock(block1);
+
+    console.log(\`Latest Hash: \${blockchain.getLatestBlock().hash}\`);
+    console.log(\`Validity: \${blockchain.isChainValid()}\`);
+
+    console.log("\\n=== 2. DETECTING FRAUDULENT TAMPERING ===");
+    const hackedTx = new Transaction("Alice", "Hacker", 10000, "sig_hacker");
+    blockchain.getChain()[1].tamperTransaction(0, hackedTx);
+
+    console.log(\`Validity after tamper: \${blockchain.isChainValid()} (Expected: false)\`);
+  }
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import hashlib
+import time
+from threading import RLock
+from typing import List
+
+class Transaction:
+    def __init__(self, sender: str, recipient: str, amount: float, signature: str):
+        self.sender = sender
+        self.recipient = recipient
+        self.amount = amount
+        self.signature = signature
+        self.timestamp = time.time()
+
+    def hash_value(self) -> str:
+        data = f"{self.sender}:{self.recipient}:{self.amount}:{self.signature}:{self.timestamp}"
+        return hashlib.sha256(data.encode('utf-8')).hexdigest()
+
+    def verify_signature(self) -> bool:
+        if self.sender == "GENESIS":
+            return True
+        return bool(self.signature and self.signature.startswith("sig_"))
+
+    def to_string(self) -> str:
+        return f"{self.sender}->{self.recipient}:{self.amount}[{self.signature}]"
+
+class Block:
+    def __init__(self, index: int, transactions: List[Transaction], previous_hash: str, timestamp: float = None, nonce: int = 0, block_hash: str = None):
+        self.index = index
+        self.timestamp = timestamp if timestamp is not None else time.time()
+        self.transactions = list(transactions)
+        self.previous_hash = previous_hash
+        self.nonce = nonce
+        self.hash = block_hash if block_hash is not None else self.calculate_hash()
+
+    def calculate_hash(self) -> str:
+        tx_data = "".join([tx.hash_value() for tx in self.transactions])
+        data = f"{self.index}:{self.timestamp}:{tx_data}:{self.previous_hash}:{self.nonce}"
+        return hashlib.sha256(data.encode('utf-8')).hexdigest()
+
+    def mine_block(self, difficulty: int):
+        target = "0" * difficulty
+        while self.hash[:difficulty] != target:
+            self.nonce += 1
+            self.hash = self.calculate_hash()
+
+    def tamper_transaction(self, index: int, tampered_tx: Transaction):
+        self.transactions[index] = tampered_tx
+
+class Blockchain:
+    def __init__(self, difficulty: int):
+        self.difficulty = difficulty
+        self.chain: List[Block] = []
+        self.lock = RLock()
+        
+        # Mine genesis block
+        genesis = Block(0, [], "0")
+        genesis.mine_block(difficulty)
+        self.chain.append(genesis)
+
+    def get_latest_block(self) -> Block:
+        with self.lock:
+            return self.chain[-1]
+
+    def add_block(self, new_block: Block):
+        with self.lock:
+            new_block.mine_block(self.difficulty)
+            self.chain.append(new_block)
+
+    def is_chain_valid(self) -> bool:
+        with self.lock:
+            return self.is_valid_chain(self.chain, self.difficulty)
+
+    @staticmethod
+    def is_valid_chain(chain_to_validate: List[Block], difficulty: int) -> bool:
+        target = "0" * difficulty
+        for i in range(1, len(chain_to_validate)):
+            current = chain_to_validate[i]
+            previous = chain_to_validate[i - 1]
+
+            if current.hash != current.calculate_hash():
+                print(f"[VALIDATION] Hash altered at block {current.index}")
+                return False
+            
+            if current.previous_hash != previous.hash:
+                print(f"[VALIDATION] Broken pointer at block {current.index}")
+                return False
+            
+            if current.hash[:difficulty] != target:
+                print(f"[VALIDATION] Inadequate PoW difficulty at block {current.index}")
+                return False
+
+            for tx in current.transactions:
+                if not tx.verify_signature():
+                    print(f"[VALIDATION] Fraudulent signature at block {current.index}")
+                    return False
+        return True
+
+    def resolve_fork(self, new_chain: List[Block]) -> bool:
+        with self.lock:
+            if len(new_chain) > len(self.chain) and self.is_valid_chain(new_chain, self.difficulty):
+                print(f"[CONSENSUS] Swapped local chain to fork chain of length {len(new_chain)}")
+                self.chain = list(new_chain)
+                return True
+            print("[CONSENSUS] Fork rejected.")
+            return False
+
+    def get_chain(self) -> List[Block]:
+        with self.lock:
+            return list(self.chain)
+
+if __name__ == '__main__':
+    print("=== PYTHON BLOCKCHAIN SIMULATION ===")
+    bc = Blockchain(difficulty=2)
+    
+    print("\\n=== 1. MINING VALID BLOCKS ===")
+    txs = [Transaction("Alice", "Bob", 42.0, "sig_alice_good")]
+    b1 = Block(1, txs, bc.get_latest_block().hash)
+    bc.add_block(b1)
+    
+    print(f"Blockchain length: {len(bc.get_chain())}")
+    print(f"Is valid: {bc.is_chain_valid()}")
+    
+    print("\\n=== 2. TAMPER ATTACK ===")
+    bc.get_chain()[1].tamper_transaction(0, Transaction("Alice", "Hacker", 99999.0, "sig_alice_good"))
+    print(f"Is valid post-tampering: {bc.is_chain_valid()} (Expected: False)")
+`;
+
+export const content: ProblemContent = {
+  slug: "50-blockchain-basic",
+  title: "Basic Blockchain",
+  order: 50,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Immutability Chain Linking</strong>: Each block stores the preceding block's cryptographic hash, forming an append-only verifiable chain.</li>
+              <li><strong>Proof-of-Work (PoW) Mining</strong>: Increments nonces repeatedly to resolve complex hashing constraints matching the target difficulty.</li>
+              <li><strong>Digital Signatures &amp; Transactions</strong>: Cryptographically signs transactions to support ownership validation.</li>
+              <li><strong>Fork Resolution (Nakamoto Consensus)</strong>: Resolves discrepancies by evaluating competitive chains and selecting the longest valid chain.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Peer-to-Peer Networking</strong>: Omits full gossiping network transport protocols (gRPC, TCP sockets).</li>
+              <li><strong>Advanced Smart Contracts</strong>: Excludes executing EVM bytecode or transaction-based decentralized state machines.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural blueprint showcasing block linking and transaction storage:</p>
+          <AsciiDiagram diagram=
+            {`Chain Model Structure:
+--------------------------------------------------------------
+Blockchain (1) ── contains ──> (Many) Blocks
+Block (1) ── holds ──> (Many) Transactions
+MiningService ── resolves hash for ──> Block`}
+          />
+          <ul>
+            <li><strong>Genesis block</strong>: Formulates the zero-index root of the trust hierarchy with a custom hardcoded previous hash.</li>
+            <li><strong>Previous Hash Pointer</strong>: Binds block sequence; any single bit modification invalidates all forward linkages.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Chain of Responsibility Pattern</strong>: Inherent in the chain linking model, where blocks validate themselves and delegate forward context checks.</li>
+            <li><strong>Strategy Pattern</strong>: Encapsulating difficulty target computation allowing smooth transitions of PoW difficulty values dynamically.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decoupled transactional models (\`Transaction\`) from storage and computation structures (\`Block\`).</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Block Verification and Consensus</h3>
+          <ol>
+            <li>Transactions are broadcasted to the memory pool.</li>
+            <li>A miner packages transactions into a candidate block.</li>
+            <li>The \`MiningService\` runs the computational PoW loop, incrementing \`nonce\` until the block hash starts with N zeros.</li>
+            <li>The mined block is added to the local blockchain instance.</li>
+            <li>Upon receiving an alternate chain fork, the \`resolveFork()\` workflow evaluates length and validates cryptographic integrity before executing a hot-swap.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Designing thread-safe data layers during computationally intensive mining tasks:
+          </p>
+          <ul>
+            <li><strong>Synchronized Access Control</strong>: Thread synchronization or mutex locks prevent race conditions on block additions and fork evaluations.</li>
+            <li><strong>Deep Cloning Chains</strong>: Returns defensive copies of block arrays to prevent external mutability bugs during continuous verification checks.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating basic proof-of-work blockchain in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};
+

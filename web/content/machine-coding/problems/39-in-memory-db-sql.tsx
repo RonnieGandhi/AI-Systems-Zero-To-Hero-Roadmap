@@ -1,0 +1,780 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "In-Memory SQL Database";
+export const summary = "Design an in-memory relational database supporting CREATE TABLE, INSERT, SELECT (with WHERE, ORDER BY, LIMIT), DELETE, and basic transactions.";
+export const category = "Infrastructure";
+export const difficulty = 4;
+export const keyFocus = "Query Parser, Row Storage";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+import java.util.function.Predicate;
+
+enum ColumnType { INTEGER, STRING }
+
+class Column {
+    private final String name;
+    private final ColumnType type;
+    private final boolean isPrimaryKey;
+
+    public Column(String name, ColumnType type, boolean isPrimaryKey) {
+        this.name = name;
+        this.type = type;
+        this.isPrimaryKey = isPrimaryKey;
+    }
+
+    public String getName() { return name; }
+    public ColumnType getType() { return type; }
+    public boolean isPrimaryKey() { return isPrimaryKey; }
+}
+
+class Table {
+    private final String name;
+    private final Map<String, Column> schema = new LinkedHashMap<>();
+    private final List<Map<String, Object>> rows = new ArrayList<>();
+    private final Map<String, Map<Object, List<Map<String, Object>>>> indexes = new ConcurrentHashMap<>();
+    private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
+    private String primaryKeyColumn = null;
+
+    public Table(String name) {
+        this.name = name;
+    }
+
+    public void addColumn(String name, ColumnType type, boolean isPrimaryKey) {
+        rwLock.writeLock().lock();
+        try {
+            Column col = new Column(name, type, isPrimaryKey);
+            schema.put(name, col);
+            if (isPrimaryKey) {
+                this.primaryKeyColumn = name;
+                // Initialize primary key index
+                indexes.put(name, new ConcurrentHashMap<>());
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public void insert(Map<String, Object> row) {
+        rwLock.writeLock().lock();
+        try {
+            validateRow(row);
+
+            // Enforce Primary Key uniqueness
+            if (primaryKeyColumn != null) {
+                Object pkVal = row.get(primaryKeyColumn);
+                if (pkVal == null) throw new IllegalArgumentException("Primary Key value cannot be null.");
+                Map<Object, List<Map<String, Object>>> pkIndex = indexes.get(primaryKeyColumn);
+                if (pkIndex.containsKey(pkVal)) {
+                    throw new IllegalArgumentException("Duplicate Primary Key exception for value: " + pkVal);
+                }
+            }
+
+            // Perform insertion
+            Map<String, Object> rowCopy = new HashMap<>(row);
+            rows.add(rowCopy);
+
+            // Update indices
+            for (String indexCol : indexes.keySet()) {
+                Object val = row.get(indexCol);
+                if (val != null) {
+                    indexes.get(indexCol).computeIfAbsent(val, k -> new CopyOnWriteArrayList<>()).add(rowCopy);
+                }
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public void delete(Predicate<Map<String, Object>> predicate) {
+        rwLock.writeLock().lock();
+        try {
+            Iterator<Map<String, Object>> iterator = rows.iterator();
+            while (iterator.hasNext()) {
+                Map<String, Object> row = iterator.next();
+                if (predicate.test(row)) {
+                    iterator.remove();
+                    // Update index maps
+                    for (String indexCol : indexes.keySet()) {
+                        Object val = row.get(indexCol);
+                        if (val != null) {
+                            List<Map<String, Object>> indexedRows = indexes.get(indexCol).get(val);
+                            if (indexedRows != null) {
+                                indexedRows.remove(row);
+                                if (indexedRows.isEmpty()) {
+                                    indexes.get(indexCol).remove(val);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public List<Map<String, Object>> select(List<String> projection, 
+                                            Predicate<Map<String, Object>> predicate,
+                                            Comparator<Map<String, Object>> orderComparator, 
+                                            int limit) {
+        rwLock.readLock().lock();
+        try {
+            List<Map<String, Object>> matched = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                if (predicate == null || predicate.test(row)) {
+                    matched.add(row);
+                }
+            }
+
+            if (orderComparator != null) {
+                matched.sort(orderComparator);
+            }
+
+            List<Map<String, Object>> result = new ArrayList<>();
+            int count = 0;
+            for (Map<String, Object> row : matched) {
+                if (limit > 0 && count >= limit) break;
+                Map<String, Object> projected = new LinkedHashMap<>();
+                for (String col : projection) {
+                    if (schema.containsKey(col)) {
+                        projected.put(col, row.get(col));
+                    }
+                }
+                result.add(projected);
+                count++;
+            }
+            return result;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    private void validateRow(Map<String, Object> row) {
+        for (Map.Entry<String, Column> entry : schema.entrySet()) {
+            String colName = entry.getKey();
+            Column col = entry.getValue();
+            Object value = row.get(colName);
+
+            if (value == null && col.isPrimaryKey()) {
+                throw new IllegalArgumentException("Primary Key column " + colName + " cannot be null.");
+            }
+
+            if (value != null) {
+                if (col.getType() == ColumnType.INTEGER && !(value instanceof Integer)) {
+                    throw new IllegalArgumentException("Invalid type for column " + colName + ". Expected Integer.");
+                }
+                if (col.getType() == ColumnType.STRING && !(value instanceof String)) {
+                    throw new IllegalArgumentException("Invalid type for column " + colName + ". Expected String.");
+                }
+            }
+        }
+    }
+
+    public List<Map<String, Object>> getRawRows() {
+        rwLock.readLock().lock();
+        try {
+            List<Map<String, Object>> copies = new ArrayList<>();
+            for (Map<String, Object> r : rows) {
+                copies.add(new HashMap<>(r));
+            }
+            return copies;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public void restoreRows(List<Map<String, Object>> backup) {
+        rwLock.writeLock().lock();
+        try {
+            rows.clear();
+            for (Map<String, Object> indexMap : indexes.values()) {
+                indexMap.clear();
+            }
+            for (Map<String, Object> r : backup) {
+                insert(r);
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+}
+
+// Transaction Session Handler
+class Transaction {
+    private final Database db;
+    private final Map<String, List<Map<String, Object>>> snapshots = new HashMap<>();
+    private boolean active = false;
+
+    public Transaction(Database db) {
+        this.db = db;
+    }
+
+    public void begin() {
+        if (active) throw new IllegalStateException("Transaction already in progress.");
+        active = true;
+        snapshots.clear();
+        for (String tableName : db.getTableNames()) {
+            Table t = db.getTable(tableName);
+            snapshots.put(tableName, t.getRawRows());
+        }
+        System.out.println("[Tx] Transaction started. Captured catalog snapshot.");
+    }
+
+    public void commit() {
+        if (!active) throw new IllegalStateException("No active transaction to commit.");
+        active = false;
+        snapshots.clear();
+        System.out.println("[Tx] Transaction committed successfully.");
+    }
+
+    public void rollback() {
+        if (!active) throw new IllegalStateException("No active transaction to rollback.");
+        active = false;
+        for (Map.Entry<String, List<Map<String, Object>>> entry : snapshots.entrySet()) {
+            Table t = db.getTable(entry.getKey());
+            if (t != null) {
+                t.restoreRows(entry.getValue());
+            }
+        }
+        snapshots.clear();
+        System.out.println("[Tx] Transaction rolled back. Restored original snapshots.");
+    }
+}
+
+class Database {
+    private final Map<String, Table> tables = new ConcurrentHashMap<>();
+
+    public void createTable(String name) {
+        tables.putIfAbsent(name.toUpperCase(), new Table(name));
+    }
+
+    public Table getTable(String name) {
+        return tables.get(name.toUpperCase());
+    }
+
+    public Set<String> getTableNames() {
+        return tables.keySet();
+    }
+}
+
+// Complete Simulation
+public class Main {
+    public static void main(String[] args) {
+        Database db = new Database();
+
+        // 1. Create table and define schema
+        db.createTable("Users");
+        Table users = db.getTable("Users");
+        users.addColumn("id", ColumnType.INTEGER, true);
+        users.addColumn("name", ColumnType.STRING, false);
+        users.addColumn("age", ColumnType.INTEGER, false);
+
+        // 2. Perform safe type-checked insertions
+        Map<String, Object> r1 = new HashMap<>();
+        r1.put("id", 1); r1.put("name", "Alice"); r1.put("age", 25);
+        users.insert(r1);
+
+        Map<String, Object> r2 = new HashMap<>();
+        r2.put("id", 2); r2.put("name", "Bob"); r2.put("age", 30);
+        users.insert(r2);
+
+        Map<String, Object> r3 = new HashMap<>();
+        r3.put("id", 3); r3.put("name", "Charlie"); r3.put("age", 22);
+        users.insert(r3);
+
+        // 3. Select with WHERE filter, ORDER BY, and LIMIT
+        System.out.println("--- Querying Users: age >= 24 ---");
+        List<Map<String, Object>> result = users.select(
+            Arrays.asList("id", "name", "age"),
+            row -> (Integer) row.get("age") >= 24,
+            (rowA, rowB) -> ((Integer) rowB.get("age")).compareTo((Integer) rowA.get("age")), // Sort age DESC
+            10
+        );
+
+        for (Map<String, Object> row : result) {
+            System.out.println(row);
+        }
+
+        // 4. Transaction simulation with ROLLBACK
+        Transaction tx = new Transaction(db);
+        tx.begin();
+
+        try {
+            Map<String, Object> r4 = new HashMap<>();
+            r4.put("id", 4); r4.put("name", "David"); r4.put("age", 28);
+            users.insert(r4);
+
+            System.out.println("Inserted row inside transaction.");
+            System.out.println("Current count: " + users.getRawRows().size());
+
+            // Force a rollback to test logic
+            throw new RuntimeException("Simulating checkout cancellation");
+        } catch (Exception e) {
+            System.out.println("Encountered exception: " + e.getMessage() + ". Performing rollback.");
+            tx.rollback();
+        }
+
+        System.out.println("Count after rollback: " + users.getRawRows().size());
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum ColumnType {
+  INTEGER = "INTEGER",
+  STRING = "STRING"
+}
+
+export class Column {
+  constructor(
+    public readonly name: string,
+    public readonly type: ColumnType,
+    public readonly isPrimaryKey: boolean
+  ) {}
+}
+
+export class Table {
+  private readonly schema = new Map<string, Column>();
+  private readonly rows: Record<string, any>[] = [];
+  private readonly indexes = new Map<string, Map<any, Record<string, any>[]>>();
+  private primaryKeyColumn: string | null = null;
+
+  constructor(public readonly name: string) {}
+
+  public addColumn(name: string, type: ColumnType, isPrimaryKey: boolean): void {
+    const col = new Column(name, type, isPrimaryKey);
+    this.schema.set(name, col);
+    if (isPrimaryKey) {
+      this.primaryKeyColumn = name;
+      this.indexes.set(name, new Map());
+    }
+  }
+
+  public insert(row: Record<string, any>): void {
+    this.validateRow(row);
+
+    if (this.primaryKeyColumn) {
+      const pkVal = row[this.primaryKeyColumn];
+      if (pkVal === undefined || pkVal === null) {
+        throw new Error("Primary Key value cannot be null.");
+      }
+      const pkIndex = this.indexes.get(this.primaryKeyColumn)!;
+      if (pkIndex.has(pkVal)) {
+        throw new Error(\`Duplicate Primary Key Exception: \${pkVal}\`);
+      }
+    }
+
+    const rowCopy = { ...row };
+    this.rows.push(rowCopy);
+
+    this.indexes.forEach((idxMap, colName) => {
+      const val = row[colName];
+      if (val !== undefined && val !== null) {
+        if (!idxMap.has(val)) {
+          idxMap.set(val, []);
+        }
+        idxMap.get(val)!.push(rowCopy);
+      }
+    });
+  }
+
+  public select(
+    projection: string[],
+    predicate?: (row: Record<string, any>) => boolean,
+    orderComparator?: (a: Record<string, any>, b: Record<string, any>) => number,
+    limit?: number
+  ): Record<string, any>[] {
+    let matched = this.rows.filter(row => !predicate || predicate(row));
+
+    if (orderComparator) {
+      matched.sort(orderComparator);
+    }
+
+    if (limit !== undefined && limit > 0) {
+      matched = matched.slice(0, limit);
+    }
+
+    return matched.map(row => {
+      const projected: Record<string, any> = {};
+      projection.forEach(col => {
+        if (this.schema.has(col)) {
+          projected[col] = row[col];
+        }
+      });
+      return projected;
+    });
+  }
+
+  private validateRow(row: Record<string, any>): void {
+    this.schema.forEach((col, colName) => {
+      const value = row[colName];
+      if (col.isPrimaryKey && (value === undefined || value === null)) {
+        throw new Error(\`Primary Key column \${colName} cannot be null.\`);
+      }
+
+      if (value !== undefined && value !== null) {
+        if (col.type === ColumnType.INTEGER && typeof value !== "number") {
+          throw new Error(\`Invalid type for column \${colName}. Expected number.\`);
+        }
+        if (col.type === ColumnType.STRING && typeof value !== "string") {
+          throw new Error(\`Invalid type for column \${colName}. Expected string.\`);
+        }
+      }
+    });
+  }
+
+  public getRawRows(): Record<string, any>[] {
+    return this.rows.map(r => ({ ...r }));
+  }
+
+  public restoreRows(backup: Record<string, any>[]): void {
+    this.rows.length = 0;
+    this.indexes.forEach(idxMap => idxMap.clear());
+    backup.forEach(r => this.insert(r));
+  }
+}
+
+export class Transaction {
+  private readonly snapshots = new Map<string, Record<string, any>[]>();
+  private active = false;
+
+  constructor(private readonly db: Database) {}
+
+  public begin(): void {
+    if (this.active) throw new Error("Transaction already active.");
+    this.active = true;
+    this.snapshots.clear();
+    this.db.getTableNames().forEach(tName => {
+      const table = this.db.getTable(tName)!;
+      this.snapshots.set(tName, table.getRawRows());
+    });
+    console.log("[Tx] Transaction snapshot catalog initialized.");
+  }
+
+  public commit(): void {
+    if (!this.active) throw new Error("No active transaction to commit.");
+    this.active = false;
+    this.snapshots.clear();
+    console.log("[Tx] Transaction changes committed.");
+  }
+
+  public rollback(): void {
+    if (!this.active) throw new Error("No active transaction to rollback.");
+    this.active = false;
+    this.snapshots.forEach((backup, tName) => {
+      const table = this.db.getTable(tName);
+      if (table) {
+        table.restoreRows(backup);
+      }
+    });
+    this.snapshots.clear();
+    console.log("[Tx] Transaction reverted successfully.");
+  }
+}
+
+export class Database {
+  private readonly tables = new Map<string, Table>();
+
+  public createTable(name: string): void {
+    this.tables.set(name.toUpperCase(), new Table(name));
+  }
+
+  public getTable(name: string): Table | undefined {
+    return this.tables.get(name.toUpperCase());
+  }
+
+  public getTableNames(): string[] {
+    return Array.from(this.tables.keys());
+  }
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+from enum import Enum
+from typing import Dict, List, Any, Callable, Optional, Set
+
+class ColumnType(Enum):
+    INTEGER = 1
+    STRING = 2
+
+class Column:
+    def __init__(self, name: str, col_type: ColumnType, is_primary_key: bool):
+        self.name = name
+        self.type = col_type
+        self.is_primary_key = is_primary_key
+
+class Table:
+    def __init__(self, name: str):
+        self.name = name
+        self.schema: Dict[str, Column] = {}
+        self.rows: List[Dict[str, Any]] = []
+        self.indexes: Dict[str, Dict[Any, List[Dict[str, Any]]]] = {}
+        self.primary_key_column: Optional[str] = None
+        self._lock = threading.RLock()
+
+    def add_column(self, name: str, col_type: ColumnType, is_primary_key: bool):
+        with self._lock:
+            col = Column(name, col_type, is_primary_key)
+            self.schema[name] = col
+            if is_primary_key:
+                self.primary_key_column = name
+                self.indexes[name] = {}
+
+    def insert(self, row: Dict[str, Any]):
+        with self._lock:
+            self._validate_row(row)
+
+            if self.primary_key_column:
+                pk_val = row.get(self.primary_key_column)
+                if pk_val is None:
+                    raise ValueError("Primary Key value cannot be null.")
+                pk_index = self.indexes[self.primary_key_column]
+                if pk_val in pk_index:
+                    raise ValueError(f"Duplicate Primary Key exception: {pk_val}")
+
+            row_copy = row.copy()
+            self.rows.append(row_copy)
+
+            for col_name, idx_map in self.indexes.items():
+                val = row.get(col_name)
+                if val is not None:
+                    if val not in idx_map:
+                        idx_map[val] = []
+                    idx_map[val].append(row_copy)
+
+    def select(self, projection: List[str], predicate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+               order_comparator: Optional[Callable[[Dict[str, Any]], Any]] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        with self._lock:
+            matched = [r for r in self.rows if predicate is None or predicate(r)]
+
+            if order_comparator:
+                # Basic python sort wrapper
+                matched.sort(key=order_comparator)
+
+            if limit is not None and limit > 0:
+                matched = matched[:limit]
+
+            result = []
+            for row in matched:
+                projected = {col: row.get(col) for col in projection if col in self.schema}
+                result.append(projected)
+            return result
+
+    def _validate_row(self, row: Dict[str, Any]):
+        for col_name, col in self.schema.items():
+            val = row.get(col_name)
+            if col.is_primary_key and val is None:
+                raise ValueError(f"Primary Key column {col_name} cannot be null.")
+
+            if val is not None:
+                if col.type == ColumnType.INTEGER and not isinstance(val, int):
+                    raise TypeError(f"Invalid type for {col_name}. Expected integer.")
+                if col.type == ColumnType.STRING and not isinstance(val, str):
+                    raise TypeError(f"Invalid type for {col_name}. Expected string.")
+
+    def get_raw_rows(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [r.copy() for r in self.rows]
+
+    def restore_rows(self, backup: List[Dict[str, Any]]):
+        with self._lock:
+            self.rows.clear()
+            for idx_map in self.indexes.values():
+                idx_map.clear()
+            for r in backup:
+                self.insert(r)
+
+class Transaction:
+    def __init__(self, db):
+        self.db = db
+        self.snapshots: Dict[str, List[Dict[str, Any]]] = {}
+        self.active = False
+        self._lock = threading.Lock()
+
+    def begin(self):
+        with self._lock:
+            if self.active:
+                raise RuntimeError("Transaction already active.")
+            self.active = True
+            self.snapshots.clear()
+            for t_name in self.db.get_table_names():
+                table = self.db.get_table(t_name)
+                self.snapshots[t_name] = table.get_raw_rows()
+            print("[Tx] In-Memory transaction started.")
+
+    def commit(self):
+        with self._lock:
+            if not self.active:
+                raise RuntimeError("No active transaction.")
+            self.active = False
+            self.snapshots.clear()
+            print("[Tx] In-Memory transaction committed.")
+
+    def rollback(self):
+        with self._lock:
+            if not self.active:
+                raise RuntimeError("No active transaction.")
+            self.active = False
+            for t_name, backup in self.snapshots.items():
+                table = self.db.get_table(t_name)
+                if table:
+                    table.restore_rows(backup)
+            self.snapshots.clear()
+            print("[Tx] In-Memory transaction rolled back.")
+
+class Database:
+    def __init__(self):
+        self.tables: Dict[str, Table] = {}
+        self._lock = threading.Lock()
+
+    def create_table(self, name: str):
+        with self._lock:
+            name_upper = name.upper()
+            if name_upper not in self.tables:
+                self.tables[name_upper] = Table(name)
+
+    def get_table(self, name: str) -> Optional[Table]:
+        with self._lock:
+            return self.tables.get(name.upper())
+
+    def get_table_names(self) -> Set[str]:
+        with self._lock:
+            return set(self.tables.keys())
+`;
+
+export const content: ProblemContent = {
+  slug: "39-in-memory-db-sql",
+  title: "In-Memory SQL Database",
+  order: 39,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Schema Definitions</strong>: Build table schema catalogs mapping column names to strict type rules.</li>
+              <li><strong>Type-Checked Inserts</strong>: Validate incoming row fields against table types before completing inserts.</li>
+              <li><strong>Filtered Query Executors</strong>: Perform SELECT selections supporting WHERE filters, sorted ORDER BY constraints, and row LIMIT values.</li>
+              <li><strong>Transactional Undo Logs</strong>: Track row mutations to support basic transaction scopes (BEGIN, COMMIT, ROLLBACK).</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No High Disk File Serialization</strong>: Bypasses persisting data pages to disk or maintaining WAL logs.</li>
+              <li><strong>No Complex SQL Joins (Hash/Merge Joins)</strong>: Excludes foreign key relationships, multi-table joins, or sub-query parsers.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between schemas, query builders, and row lists:</p>
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
+--------------------------------------------------------------
+Database (1) ── contains ──> (Many) Table
+Table (1) ── maintains ──> (1) Schema (Column Map)
+Table (1) ── stores ──> (Many) Column
+Table (1) ── retains ──> (Many) Index Map
+Transaction (1) ── operates ──> (1) Database`}
+          />
+          <ul>
+            <li><strong>Polymorphic Schemas</strong>: <code>Table</code> stores row records and maps column definitions.</li>
+            <li><strong>Row Documents</strong>: Rows are stored as fast primitive maps matching column names to values.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Interpreter/Command Pattern (Database Commands)</strong>:
+              Decoupling database executions into distinct operation commands (Insert, Select, Delete) helps support atomic undo executions for robust rollbacks, satisfying OCP.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>Table</code> manages row storage; <code>Transaction</code> tracks catalog states; <code>Database</code> manages table registers.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Transaction & Rollback Lifecycle</h3>
+          <ol>
+            <li>Caller initiates transaction block: <code>beginTransaction()</code>.</li>
+            <li>Enable transactional tracking and instantiate undo logs.</li>
+            <li>Perform insert: <code>insert("users", newRow)</code>.
+              <ol type="a">
+                <li>Validate columns against target types.</li>
+                <li>Write insert records and original states into the transaction undo log.</li>
+              </ol>
+            </li>
+            <li>If user executes <code>commit()</code>: clear undo log and finalize transaction status.</li>
+            <li>If user executes <code>rollback()</code>:
+              <ol type="a">
+                <li>Read undo logs in reverse order.</li>
+                <li>Remove inserted rows to restore original database state.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When multiple threads insert, select, and delete rows in parallel:
+          </p>
+          <ul>
+            <li><strong>Read-Write Locking</strong>: Guard table mutations with reentrant read-write locks, ensuring thread-safe reads in parallel while maintaining absolute write serialization.</li>
+            <li><strong>Isolated Transaction Snapshots</strong>: Keep uncommitted updates isolated to transaction contexts to prevent dirty reads.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating SQL executors in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

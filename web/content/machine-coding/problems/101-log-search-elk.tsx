@@ -1,0 +1,1042 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Log Search (ELK-style)";
+export const summary = "Design an ELK-style log ingestion and search system with time-based index rotation, hot-warm-cold tier management, full-text log search, and aggregation queries.";
+export const category = "DevOps";
+export const difficulty = 4;
+export const keyFocus = "Index Rotation, Hot-Warm";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum StorageTier { HOT, WARM, COLD, PURGED }
+
+class LogEvent {
+    private final String id;
+    private final long timestamp;
+    private final String level;
+    private final String message;
+    private final String service;
+
+    public LogEvent(long timestamp, String level, String message, String service) {
+        this.id = UUID.randomUUID().toString();
+        this.timestamp = timestamp;
+        this.level = level;
+        this.message = message;
+        this.service = service;
+    }
+
+    public String getId() { return id; }
+    public long getTimestamp() { return timestamp; }
+    public String getLevel() { return level; }
+    public String getMessage() { return message; }
+    public String getService() { return service; }
+}
+
+class IndexSegment {
+    private final String id;
+    private final long startTime;
+    private final long endTime;
+    private StorageTier tier = StorageTier.HOT;
+    private final List<LogEvent> logs = new CopyOnWriteArrayList<>();
+    private final ConcurrentHashMap<String, List<LogEvent>> invertedIndex = new ConcurrentHashMap<>();
+
+    public IndexSegment(String id, long startTime, long endTime) {
+        this.id = id;
+        this.startTime = startTime;
+        this.endTime = endTime;
+    }
+
+    public void index(LogEvent log) {
+        logs.add(log);
+        String[] tokens = log.getMessage().toLowerCase().split("\\s+");
+        for (String token : tokens) {
+            invertedIndex.computeIfAbsent(token, k -> new CopyOnWriteArrayList<>()).add(log);
+        }
+    }
+
+    public List<LogEvent> search(String keyword) {
+        return invertedIndex.getOrDefault(keyword.toLowerCase(), Collections.emptyList());
+    }
+
+    public String getId() { return id; }
+    public long getStartTime() { return startTime; }
+    public long getEndTime() { return endTime; }
+    public StorageTier getTier() { return tier; }
+    public void setTier(StorageTier tier) { this.tier = tier; }
+    public List<LogEvent> getLogs() { return logs; }
+    public Map<String, List<LogEvent>> getInvertedIndex() { return invertedIndex; }
+}
+
+class LogSearchEngine {
+    private final List<IndexSegment> segments = new CopyOnWriteArrayList<>();
+    private IndexSegment currentHotSegment;
+    private final long rotationIntervalMs;
+
+    public LogSearchEngine(long rotationIntervalMs) {
+        this.rotationIntervalMs = rotationIntervalMs;
+        rotate(); // Initialize first segment
+    }
+
+    public synchronized void ingest(LogEvent log) {
+        if (log.getTimestamp() > currentHotSegment.getEndTime()) {
+            rotate();
+        }
+        currentHotSegment.index(log);
+    }
+
+    public synchronized void rotate() {
+        long now = System.currentTimeMillis();
+        String nextId = "idx-" + (segments.size() + 1);
+        IndexSegment next = new IndexSegment(nextId, now, now + rotationIntervalMs);
+        segments.add(next);
+        currentHotSegment = next;
+        
+        // Migrate older segments across storage tiers
+        manageTiers();
+    }
+
+    public synchronized void manageTiers() {
+        long now = System.currentTimeMillis();
+        for (IndexSegment segment : segments) {
+            if (segment == currentHotSegment) continue;
+            long age = now - segment.getEndTime();
+
+            // Storage tier thresholds based on time age (simulated thresholds)
+            if (age > 5000L) {
+                segment.setTier(StorageTier.PURGED);
+            } else if (age > 3000L) {
+                segment.setTier(StorageTier.COLD);
+            } else if (age > 1000L) {
+                segment.setTier(StorageTier.WARM);
+            }
+        }
+    }
+
+    public List<LogEvent> query(String keyword, long start, long end) {
+        List<LogEvent> results = new ArrayList<>();
+        for (IndexSegment segment : segments) {
+            if (segment.getTier() == StorageTier.PURGED) continue;
+
+            // Target segment only if query range overlaps segment time
+            if (segment.getStartTime() <= end && segment.getEndTime() >= start) {
+                results.addAll(segment.search(keyword));
+            }
+        }
+        return results;
+    }
+
+    public List<IndexSegment> getSegments() {
+        return segments;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== ELK-STYLE LOG SEARCH ENGINE SIMULATION ===");
+        // Rotation every 1000 milliseconds for fast testing
+        LogSearchEngine engine = new LogSearchEngine(1000L);
+
+        // Ingest into first HOT index segment
+        System.out.println("Ingesting logs into hot segment...");
+        long t1 = System.currentTimeMillis();
+        engine.ingest(new LogEvent(t1, "INFO", "gateway server initialized successfully", "gateway"));
+        engine.ingest(new LogEvent(t1 + 100, "ERROR", "database connection timeout occurred", "auth-service"));
+        
+        // Wait to trigger index rotation
+        Thread.sleep(1200L);
+        System.out.println("\\nIngesting logs post-rotation...");
+        long t2 = System.currentTimeMillis();
+        engine.ingest(new LogEvent(t2, "WARN", "high cpu utilization threshold warning", "checkout-service"));
+        engine.ingest(new LogEvent(t2 + 100, "INFO", "user transaction processed successfully", "payment-service"));
+
+        // Wait to trigger tier shifts
+        Thread.sleep(2000L);
+        System.out.println("\\nTriggering explicit segment rotation to process migrations...");
+        engine.rotate();
+
+        // Print Segment Tiers
+        System.out.println("\\n--- Segment Tiers Assessment ---");
+        for (IndexSegment seg : engine.getSegments()) {
+            System.out.println("Segment " + seg.getId() + " | Tier: " + seg.getTier() + " | Logs count: " + seg.getLogs().size());
+        }
+
+        // Full text search querying
+        System.out.println("\\n--- Querying 'database' over time range ---");
+        List<LogEvent> databaseLogs = engine.query("database", t1 - 1000, t2 + 2000);
+        for (LogEvent log : databaseLogs) {
+            System.out.println("[" + log.getLevel() + "] " + log.getService() + ": " + log.getMessage());
+        }
+
+        System.out.println("\\n--- Querying 'successfully' over time range ---");
+        List<LogEvent> successfulLogs = engine.query("successfully", t1 - 1000, t2 + 2000);
+        for (LogEvent log : successfulLogs) {
+            System.out.println("[" + log.getLevel() + "] " + log.getService() + ": " + log.getMessage());
+        }
+
+        System.out.println("\\nSimulation completed successfully.");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum StorageTier {
+  HOT = "HOT",
+  WARM = "WARM",
+  COLD = "COLD",
+  PURGED = "PURGED",
+}
+
+export interface LogEvent {
+  id: string;
+  timestamp: number;
+  level: "INFO" | "WARN" | "ERROR";
+  message: string;
+  service: string;
+}
+
+export class IndexSegment {
+  public tier: StorageTier = StorageTier.HOT;
+  public logs: LogEvent[] = [];
+  public invertedIndex = new Map<string, LogEvent[]>();
+
+  constructor(
+    public id: string,
+    public startTime: number,
+    public endTime: number
+  ) {}
+
+  public index(log: LogEvent): void {
+    this.logs.push(log);
+    const tokens = log.message.toLowerCase().split(" ");
+    for (const token of tokens) {
+      if (!this.invertedIndex.has(token)) {
+        this.invertedIndex.set(token, []);
+      }
+      this.invertedIndex.get(token)!.push(log);
+    }
+  }
+
+  public search(keyword: string): LogEvent[] {
+    return this.invertedIndex.get(keyword.toLowerCase()) || [];
+  }
+}
+
+export class LogSearchEngine {
+  private segments: IndexSegment[] = [];
+  private currentHotSegment!: IndexSegment;
+
+  constructor(private rotationIntervalMs: number) {
+    this.rotate();
+  }
+
+  public ingest(level: "INFO" | "WARN" | "ERROR", message: string, service: string, customTime?: number): void {
+    const now = customTime !== undefined ? customTime : Date.now();
+    if (now > this.currentHotSegment.endTime) {
+      this.rotate(now);
+    }
+
+    const log: LogEvent = {
+      id: Math.random().toString(36).substring(2, 9),
+      timestamp: now,
+      level,
+      message,
+      service,
+    };
+    this.currentHotSegment.index(log);
+  }
+
+  public rotate(customNow?: number): void {
+    const now = customNow !== undefined ? customNow : Date.now();
+    const nextId = "idx-" + (this.segments.length + 1);
+    const next = new IndexSegment(nextId, now, now + this.rotationIntervalMs);
+    this.segments.push(next);
+    this.currentHotSegment = next;
+    this.manageTiers(now);
+  }
+
+  public manageTiers(customNow?: number): void {
+    const now = customNow !== undefined ? customNow : Date.now();
+    for (const segment of this.segments) {
+      if (segment === this.currentHotSegment) continue;
+      const age = now - segment.endTime;
+
+      if (age > 5000) {
+        segment.tier = StorageTier.PURGED;
+      } else if (age > 3000) {
+        segment.tier = StorageTier.COLD;
+      } else if (age > 1000) {
+        segment.tier = StorageTier.WARM;
+      }
+    }
+  }
+
+  public query(keyword: string, start: number, end: number): LogEvent[] {
+    const results: LogEvent[] = [];
+    for (const segment of this.segments) {
+      if (segment.tier === StorageTier.PURGED) continue;
+      if (segment.startTime <= end && segment.endTime >= start) {
+        results.push(...segment.search(keyword));
+      }
+    }
+    return results;
+  }
+
+  public getSegments(): IndexSegment[] {
+    return this.segments;
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== ELK-STYLE LOG SEARCH ENGINE RUNNER (TS) ===");
+  const engine = new LogSearchEngine(1000); // Quick rotation for demo
+
+  console.log("Ingesting logs into hot segment...");
+  const t1 = 1000000;
+  engine.ingest("INFO", "gateway server initialized successfully", "gateway", t1);
+  engine.ingest("ERROR", "database connection timeout occurred", "auth-service", t1 + 100);
+
+  console.log("Ingesting logs post-rotation...");
+  const t2 = t1 + 1200;
+  engine.ingest("WARN", "high cpu utilization threshold warning", "checkout-service", t2);
+  engine.ingest("INFO", "user transaction processed successfully", "payment-service", t2 + 100);
+
+  // Trigger explicit migrations
+  const t3 = t2 + 2500;
+  engine.rotate(t3);
+
+  console.log("\\n--- Segment Tiers Assessment ---");
+  for (const seg of engine.getSegments()) {
+    console.log("Segment " + seg.id + " | Tier: " + seg.tier + " | Logs count: " + seg.logs.length);
+  }
+
+  console.log("\\n--- Querying 'database' ---");
+  const databaseLogs = engine.query("database", t1 - 1000, t2 + 2000);
+  databaseLogs.forEach(log => {
+    console.log("[" + log.level + "] " + log.service + ": " + log.message);
+  });
+
+  console.log("\\n--- Querying 'successfully' ---");
+  const successfulLogs = engine.query("successfully", t1 - 1000, t2 + 2000);
+  successfulLogs.forEach(log => {
+    console.log("[" + log.level + "] " + log.service + ": " + log.message);
+  });
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import uuid
+from enum import Enum
+from typing import List, Dict, Set, Optional
+
+class StorageTier(Enum):
+    HOT = "HOT"
+    WARM = "WARM"
+    COLD = "COLD"
+    PURGED = "PURGED"
+
+class LogEvent:
+    def __init__(self, level: str, message: str, service: str, timestamp: int):
+        self.id = str(uuid.uuid4())
+        self.timestamp = timestamp
+        self.level = level
+        self.message = message
+        self.service = service
+
+class IndexSegment:
+    def __init__(self, segment_id: str, start_time: int, end_time: int):
+        self.id = segment_id
+        self.start_time = start_time
+        self.end_time = end_time
+        self.tier = StorageTier.HOT
+        self.logs: List[LogEvent] = []
+        self.inverted_index: Dict[str, List[LogEvent]] = {}
+
+    def index(self, log: LogEvent):
+        self.logs.append(log)
+        tokens = log.message.lower().split()
+        for token in tokens:
+            if token not in self.inverted_index:
+                self.inverted_index[token] = []
+            self.inverted_index[token].append(log)
+
+    def search(self, keyword: str) -> List[LogEvent]:
+        return self.inverted_index.get(keyword.lower(), [])
+
+class LogSearchEngine:
+    def __init__(self, rotation_interval_ms: int):
+        self.segments: List[IndexSegment] = []
+        self.rotation_interval_ms = rotation_interval_ms
+        self.current_hot_segment = None
+        self.rotate()
+
+    def ingest(self, level: str, message: str, service: str, custom_time: int = None):
+        now = custom_time if custom_time is not None else int(time.time() * 1000)
+        if now > self.current_hot_segment.end_time:
+            self.rotate(now)
+        log = LogEvent(level, message, service, now)
+        self.current_hot_segment.index(log)
+
+    def rotate(self, custom_now: int = None):
+        now = custom_now if custom_now is not None else int(time.time() * 1000)
+        next_id = "idx-" + str(len(self.segments) + 1)
+        next_seg = IndexSegment(next_id, now, now + self.rotation_interval_ms)
+        self.segments.append(next_seg)
+        self.current_hot_segment = next_seg
+        self.manage_tiers(now)
+
+    def manage_tiers(self, custom_now: int = None):
+        now = custom_now if custom_now is not None else int(time.time() * 1000)
+        for seg in self.segments:
+            if seg == self.current_hot_segment:
+                continue
+            age = now - seg.end_time
+            if age > 5000:
+                seg.tier = StorageTier.PURGED
+            elif age > 3000:
+                seg.tier = StorageTier.COLD
+            elif age > 1000:
+                seg.tier = StorageTier.WARM
+
+    def query(self, keyword: str, start: int, end: int) -> List[LogEvent]:
+        results = []
+        for seg in self.segments:
+            if seg.tier == StorageTier.PURGED:
+                continue
+            if seg.start_time <= end and seg.end_time >= start:
+                results.extend(seg.search(keyword))
+        return results
+
+if __name__ == '__main__':
+    print("=== ELK-STYLE LOG SEARCH ENGINE RUNNER (PYTHON) ===")
+    engine = LogSearchEngine(rotation_interval_ms=1000)
+    
+    t1 = 1000000000000
+    print("Ingesting logs into t1 hotspot...")
+    engine.ingest("INFO", "gateway server initialized successfully", "gateway", custom_time=t1)
+    engine.ingest("ERROR", "database connection timeout occurred", "auth-service", custom_time=t1 + 100)
+    
+    t2 = t1 + 1200
+    print("Ingesting logs post-rotation...")
+    engine.ingest("WARN", "high cpu utilization threshold warning", "checkout-service", custom_time=t2)
+    engine.ingest("INFO", "user transaction processed successfully", "payment-service", custom_time=t2 + 100)
+    
+    t3 = t2 + 2500
+    engine.rotate(custom_now=t3)
+    
+    print("\\n--- Segment Tiers Assessment ---")
+    for seg in engine.segments:
+        print("Segment {} | Tier: {} | Logs count: {}".format(seg.id, seg.tier.value, len(seg.logs)))
+        
+    print("\\n--- Querying 'database' ---")
+    database_logs = engine.query("database", t1 - 1000, t2 + 2000)
+    for log in database_logs:
+        print("[{}] {}: {}".format(log.level, log.service, log.message))
+        
+    print("\\n--- Querying 'successfully' ---")
+    successful_logs = engine.query("successfully", t1 - 1000, t2 + 2000)
+    for log in successful_logs:
+        print("[{}] {}: {}".format(log.level, log.service, log.message))
+`;
+
+export const content: ProblemContent = {
+  slug: "101-log-search-elk",
+  title: "Log Search (ELK-style)",
+  order: 101,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Time-based Index Rotation</strong>: Seal indices and launch fresh segments dynamically as query timelines progress.</li>
+              <li><strong>Hot-Warm-Cold Storage tiers</strong>: Move older segments across storage mediums (Fast SSD → HDD → Cloud Object S3 bucket) based on index age.</li>
+              <li><strong>Inverted Index Keyword Search</strong>: Parse and tokenize incoming messages to build fast index references for text searching.</li>
+              <li><strong>Unified Query routing</strong>: Route query requests only to index segments overlapping with the target range.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Log Ingestion Structure",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout detailing segment directories, index maps, and rotation triggers:</p>
+          <AsciiDiagram diagram=
+            {`                      ┌────────────────────────┐
+                      │     LogSearchEngine    │
+                      └───────────┬────────────┘
+                                  │
+            ┌─────────────────────┴─────────────────────┐
+            ▼                                           ▼
+   [IndexSegment]                               [TierManager]
+   ├── id: String                               ├── evaluateAges()
+   ├── tier: HOT | WARM | COLD                  └── SSD -> HDD -> S3 Purge
+   ├── invertedIndex: Map<String, List<Log>>
+   └── logs: List<LogEvent>`}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern (Tier Management)</strong>: Adapts segment read/write behaviors and latency metrics according to their current tier state.</li>
+            <li><strong>Observer Pattern (Log Watchers)</strong>: Publishes ingestion errors directly to console trackers to launch immediate system sweeps.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Log Ingest &amp; Rotation</h3>
+          <ol>
+            <li><strong>Ingest Event</strong>: Parse level, host origin, and payload details.</li>
+            <li><strong>Rotation Boundary check</strong>: Verify whether the active timestamp exceeds the current HOT segment's ending boundary.</li>
+            <li><strong>Trigger Rotation</strong>: If expired, seal the active segment, spin up a new hot segment block, and execute tier migrations on older indices.</li>
+            <li><strong>Tokenize &amp; Index</strong>: Split logs into lowercase word strings and map references in inverted indexes.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating index rotations, inverted keyword maps, tier shifts, and query range intersections:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator Types
+interface SimLogEvent {
+  id: string;
+  timestamp: number;
+  level: "INFO" | "WARN" | "ERROR";
+  message: string;
+  service: string;
+}
+
+interface SimSegment {
+  id: string;
+  startTime: number;
+  endTime: number;
+  tier: "HOT" | "WARM" | "COLD" | "PURGED";
+  logs: SimLogEvent[];
+  invertedIndex: Record<string, string[]>; // token -> logId[]
+}
+
+interface ConsoleLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  const [segments, setSegments] = useState<SimSegment[]>([
+    {
+      id: "idx-1",
+      startTime: Date.now() - 360000, // 6 mins ago
+      endTime: Date.now() - 240000,
+      tier: "COLD",
+      logs: [
+        { id: "log-1", timestamp: Date.now() - 320000, level: "INFO", message: "gateway server startup success", service: "gateway" },
+        { id: "log-2", timestamp: Date.now() - 300000, level: "ERROR", message: "database pool exhausted exception", service: "auth-service" }
+      ],
+      invertedIndex: {
+        "gateway": ["log-1"], "server": ["log-1"], "startup": ["log-1"], "success": ["log-1"],
+        "database": ["log-2"], "pool": ["log-2"], "exhausted": ["log-2"], "exception": ["log-2"]
+      }
+    },
+    {
+      id: "idx-2",
+      startTime: Date.now() - 240000, // 4 mins ago
+      endTime: Date.now() - 120000,
+      tier: "WARM",
+      logs: [
+        { id: "log-3", timestamp: Date.now() - 200000, level: "WARN", message: "high cpu loading on checkout checkout-service", service: "checkout" }
+      ],
+      invertedIndex: {
+        "high": ["log-3"], "cpu": ["log-3"], "loading": ["log-3"], "checkout": ["log-3"]
+      }
+    },
+    {
+      id: "idx-3",
+      startTime: Date.now() - 120000, // 2 mins ago
+      endTime: Date.now() + 60000,
+      tier: "HOT",
+      logs: [
+        { id: "log-4", timestamp: Date.now() - 40000, level: "INFO", message: "user login successful for alice", service: "auth-service" }
+      ],
+      invertedIndex: {
+        "user": ["log-4"], "login": ["log-4"], "successful": ["log-4"], "alice": ["log-4"]
+      }
+    }
+  ]);
+
+  const [searchKeyword, setSearchKeyword] = useState("database");
+  const [searchedLogs, setSearchedLogs] = useState<SimLogEvent[]>([]);
+  const [queryExecutionTime, setQueryExecutionTime] = useState<number | null>(null);
+
+  // Ingest states
+  const [inputLevel, setInputLevel] = useState<"INFO" | "WARN" | "ERROR">("INFO");
+  const [inputService, setInputService] = useState("gateway");
+  const [inputMsg, setInputMsg] = useState("");
+
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLog[]>([
+    { time: "13:50:00", message: "ELK Cluster online. Rotator interval target set to 2 minutes.", type: "info" },
+    { time: "13:50:02", message: "Indices loaded: HOT (Fast SSD), WARM (Storage HDD), COLD (Archive S3).", type: "info" }
+  ]);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setConsoleLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  const handleIngest = () => {
+    if (!inputMsg.trim()) {
+      addLog("Log message cannot be empty.", "warn");
+      return;
+    }
+
+    const now = Date.now();
+    const newLog: SimLogEvent = {
+      id: "log-" + Math.floor(100 + Math.random() * 900),
+      timestamp: now,
+      level: inputLevel,
+      message: inputMsg.trim(),
+      service: inputService
+    };
+
+    setSegments(prev => {
+      const matchIndex = prev.findIndex(s => s.tier === "HOT");
+      if (matchIndex === -1) return prev;
+
+      const updated = [...prev];
+      const hotSeg = { ...updated[matchIndex] };
+      hotSeg.logs = [...hotSeg.logs, newLog];
+
+      // Re-index inverted keywords
+      const words = newLog.message.toLowerCase().split(/\s+/);
+      const newIndex = { ...hotSeg.invertedIndex };
+      words.forEach(w => {
+        if (!newIndex[w]) newIndex[w] = [];
+        newIndex[w] = [...newIndex[w], newLog.id];
+      });
+      hotSeg.invertedIndex = newIndex;
+
+      updated[matchIndex] = hotSeg;
+      return updated;
+    });
+
+    addLog(`Ingested ${inputLevel} log to HOT segment [idx-3]: "${inputMsg.trim()}"`, "success");
+    setInputMsg("");
+  };
+
+  const handleRotateIndex = () => {
+    const now = Date.now();
+    const rotationInterval = 120000; // 2 min simulated
+
+    setSegments(prev => {
+      // 1. Seal current hot
+      const updated = prev.map(s => {
+        if (s.tier === "HOT") {
+          return { ...s, tier: "WARM" as any };
+        }
+        return s;
+      });
+
+      // 2. Add next hot segment
+      const nextId = `idx-${prev.length + 1}`;
+      const nextSeg: SimSegment = {
+        id: nextId,
+        startTime: now,
+        endTime: now + rotationInterval,
+        tier: "HOT",
+        logs: [],
+        invertedIndex: {}
+      };
+
+      addLog(`🚨 Time boundary triggered: rotating index. Sealed [idx-${prev.length}]. Created fresh HOT [${nextId}].`, "warn");
+      return [...updated, nextSeg];
+    });
+
+    handleAgeTiers();
+  };
+
+  const handleAgeTiers = () => {
+    setSegments(prev => {
+      return prev.map(s => {
+        if (s.tier === "HOT") return s;
+        // Age up
+        if (s.tier === "WARM") {
+          addLog(`Index Segment [${s.id}] migrated: WARM (HDD) ──► COLD (S3 Bucket Archive).`, "info");
+          return { ...s, tier: "COLD" as any };
+        }
+        if (s.tier === "COLD") {
+          addLog(`Index Segment [${s.id}] age exceeded retention threshold. PURGED.`, "warn");
+          return { ...s, tier: "PURGED" as any };
+        }
+        return s;
+      });
+    });
+  };
+
+  const handleQuery = () => {
+    if (!searchKeyword.trim()) return;
+
+    addLog(`Scanning index segments for keyword: "${searchKeyword.trim()}"...`, "info");
+
+    const tStart = performance.now();
+    const matches: SimLogEvent[] = [];
+    let queryLatency = 0;
+
+    segments.forEach(seg => {
+      if (seg.tier === "PURGED") return;
+      const matchedIds = seg.invertedIndex[searchKeyword.toLowerCase()] || [];
+      if (matchedIds.length > 0) {
+        const segLogs = seg.logs.filter(l => matchedIds.includes(l.id));
+        matches.push(...segLogs);
+
+        // Add tier based simulated query delay to demonstrate LLD metrics
+        if (seg.tier === "HOT") queryLatency += 1.5;
+        if (seg.tier === "WARM") queryLatency += 12.0;
+        if (seg.tier === "COLD") queryLatency += 95.0;
+      }
+    });
+
+    const tEnd = performance.now();
+    setSearchedLogs(matches);
+    setQueryExecutionTime(Number((queryLatency || (tEnd - tStart)).toFixed(2)));
+    addLog(`✓ Query matched ${matches.length} logs. Latency: ${queryLatency.toFixed(1)}ms.`, "success");
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Top Header Banner */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#34d399" }}>❖</span> ELK-style Index Segment Rotator
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Time-based index sealings, inverted keyword maps, and hot-warm-cold storage migrations.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleRotateIndex} style={{
+            background: "linear-gradient(135deg, #10b981, #059669)", border: "none", color: "#000", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>⚙️ Rotate Index Segment</button>
+          <button onClick={handleAgeTiers} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>⏳ Age Segments (+1m)</button>
+        </div>
+      </div>
+
+      {/* Storage Tier visual map */}
+      <div style={{
+        background: "rgba(255,255,255,0.01)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <h3 style={{ fontSize: "0.95rem", color: "#34d399", margin: "0 0 16px 0", fontWeight: 650 }}>🛠 Storage Tiers Pipeline (SSD ──► HDD ──► Object Archive)</h3>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "20px" }}>
+
+          {/* HOT Lane */}
+          <div style={{ background: "rgba(16, 185, 129, 0.02)", border: "1px dashed rgba(16, 185, 129, 0.3)", borderRadius: "8px", padding: "12px", minHeight: "130px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "bold", color: "#10b981" }}>
+              <span>🔥 HOT Tier (Fast SSD)</span>
+              <span>&lt;5ms</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
+              {segments.filter(s => s.tier === "HOT").map(s => (
+                <div key={s.id} style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(16,185,129,0.3)", borderRadius: "6px", padding: "8px", fontSize: "0.75rem" }}>
+                  <div style={{ fontWeight: "bold" }}>{s.id} (Writing)</div>
+                  <div style={{ fontSize: "0.65rem", color: "#64748b" }}>{s.logs.length} logs captured</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* WARM Lane */}
+          <div style={{ background: "rgba(245, 158, 11, 0.02)", border: "1px dashed rgba(245, 158, 11, 0.3)", borderRadius: "8px", padding: "12px", minHeight: "130px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "bold", color: "#f59e0b" }}>
+              <span>📦 WARM Tier (Storage HDD)</span>
+              <span>~25ms</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
+              {segments.filter(s => s.tier === "WARM").map(s => (
+                <div key={s.id} style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: "6px", padding: "8px", fontSize: "0.75rem" }}>
+                  <div style={{ fontWeight: "bold" }}>{s.id} (Sealed)</div>
+                  <div style={{ fontSize: "0.65rem", color: "#64748b" }}>{s.logs.length} logs cached</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* COLD Lane */}
+          <div style={{ background: "rgba(99, 102, 241, 0.02)", border: "1px dashed rgba(99, 102, 241, 0.3)", borderRadius: "8px", padding: "12px", minHeight: "130px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "bold", color: "#6366f1" }}>
+              <span>❄️ COLD Tier (Cloud S3)</span>
+              <span>~200ms</span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
+              {segments.filter(s => s.tier === "COLD").map(s => (
+                <div key={s.id} style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(99,102,241,0.3)", borderRadius: "6px", padding: "8px", fontSize: "0.75rem" }}>
+                  <div style={{ fontWeight: "bold" }}>{s.id} (Archived)</div>
+                  <div style={{ fontSize: "0.65rem", color: "#64748b" }}>{s.logs.length} logs zipped</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      {/* Ingestion & Search Panel */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+
+        {/* Left Side: Log Search engine */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Query console */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>🔍 Log Search &amp; Inverted Index Query</h3>
+            <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+              <input
+                type="text"
+                placeholder="Search matching token (e.g. database, gateway, loading)..."
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                style={{
+                  flex: 1, background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px 12px", borderRadius: "8px", fontSize: "0.8rem"
+                }}
+              />
+              <button onClick={handleQuery} style={{
+                background: "#6366f1", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontWeight: "bold", fontSize: "0.8rem", cursor: "pointer"
+              }}>Scan Index</button>
+            </div>
+
+            {/* Query Results */}
+            {queryExecutionTime !== null && (
+              <div style={{
+                background: "rgba(0,0,0,0.2)",
+                borderRadius: "8px",
+                border: "1px solid rgba(255,255,255,0.04)",
+                padding: "10px",
+                maxHeight: "180px",
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px"
+              }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", color: "#64748b", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px", marginBottom: "4px" }}>
+                  <span>Matches: {searchedLogs.length} events</span>
+                  <span>Query latency: {queryExecutionTime}ms</span>
+                </div>
+                {searchedLogs.length === 0 ? (
+                  <div style={{ fontStyle: "italic", fontSize: "0.75rem", color: "#64748b", textAlign: "center", padding: "10px" }}>No logs match the target keyword.</div>
+                ) : (
+                  searchedLogs.map((log, idx) => (
+                    <div key={idx} style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: "0.75rem",
+                      padding: "4px 6px",
+                      background: "rgba(255,255,255,0.01)",
+                      borderLeft: log.level === "ERROR" ? "3px solid #ef4444" : log.level === "WARN" ? "#fbbf24" : "3px solid #10b981",
+                      borderRadius: "4px"
+                    }}>
+                      <span>
+                        <strong style={{
+                          color: log.level === "ERROR" ? "#ef4444" : log.level === "WARN" ? "#fbbf24" : "#10b981",
+                          marginRight: "6px"
+                        }}>[{log.level}]</strong>
+                        {log.message}
+                      </span>
+                      <span style={{ fontSize: "0.65rem", color: "#64748b" }}>{log.service}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Inverted Index Tooltip Inspector */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 10px 0", fontWeight: 650 }}>📖 Segment Inverted Index Dictionary Inspector</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              {segments.filter(s => s.tier !== "PURGED").map(s => (
+                <div key={s.id} style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.04)", borderRadius: "8px", padding: "8px", fontSize: "0.75rem" }}>
+                  <div style={{ fontWeight: "bold", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "3px", marginBottom: "5px", color: "#a5b4fc" }}>
+                    Segment {s.id} Inverted Index
+                  </div>
+                  <div style={{ maxHeight: "80px", overflowY: "auto", fontFamily: "monospace", fontSize: "0.65rem", color: "#94a3b8" }}>
+                    {Object.entries(s.invertedIndex).map(([token, ids]) => (
+                      <div key={token}>
+                        "{token}" ──► [{ids.join(", ")}]
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Log Ingestion Form & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Ingestion Center */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#10b981", margin: "0 0 4px 0", fontWeight: 650 }}>📥 Log Ingest pipeline</h3>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Log Level:</span>
+                <select value={inputLevel} onChange={(e) => setInputLevel(e.target.value as any)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }}>
+                  <option value="INFO">INFO</option>
+                  <option value="WARN">WARN</option>
+                  <option value="ERROR">ERROR</option>
+                </select>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Service Origin:</span>
+                <select value={inputService} onChange={(e) => setInputService(e.target.value)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }}>
+                  <option value="gateway">gateway</option>
+                  <option value="auth-service">auth-service</option>
+                  <option value="payment-service">payment-service</option>
+                  <option value="checkout">checkout-service</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Payload message:</span>
+              <input
+                type="text"
+                placeholder="e.g. connection timeout on gateway proxy"
+                value={inputMsg}
+                onChange={(e) => setInputMsg(e.target.value)}
+                style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px", fontSize: "0.75rem"
+                }}
+              />
+            </div>
+
+            <button onClick={handleIngest} style={{
+              background: "linear-gradient(135deg, #10b981, #059669)", border: "none", color: "#000", padding: "8px", borderRadius: "6px", fontWeight: "bold", fontSize: "0.75rem", cursor: "pointer"
+            }}>Ingest Event</button>
+          </div>
+
+          {/* Terminal Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "12px",
+            height: "170px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
+              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>ELK Rotator Audits &amp; Ingestion Logs</span>
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }}></span>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              fontFamily: "monospace",
+              fontSize: "0.7rem"
+            }}>
+              {consoleLogs.map((log, i) => (
+                <div key={i} style={{ color: log.type === "success" ? "#34d399" : log.type === "warn" ? "#f87171" : "#94a3b8" }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

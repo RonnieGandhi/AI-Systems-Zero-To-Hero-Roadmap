@@ -19,7 +19,7 @@ You have an algorithm with a fixed sequence of steps, but some steps vary across
 abstract class DataProcessor {
     // Template method — defines the skeleton
     public final void process(String data) {
-        System.out.println("\n=== Processing " + getProcessorName() + " ===");
+        System.out.println("\\n=== Processing " + getProcessorName() + " ===");
         String parsed = parse(data);
         boolean valid = validate(parsed);
         if (!valid) {

@@ -1,0 +1,1135 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Crypto Exchange";
+export const summary = "Design a cryptocurrency exchange supporting order book trading, hot/cold wallet architecture, block confirmation tracking, and withdrawal security controls.";
+export const category = "Fintech";
+export const difficulty = 4;
+export const keyFocus = "Hot/Cold Wallet, Block Confirmation";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum TransactionStatus {
+    PENDING_CONFIRMATION, CONFIRMED, REJECTED, PENDING_MANUAL_AUDIT, COMPLETED
+}
+
+class DepositTransaction {
+    private final String id;
+    private final String userId;
+    private final double amount;
+    private final String txHash;
+    private int confirmations;
+    private TransactionStatus status;
+
+    public DepositTransaction(String userId, double amount, String txHash) {
+        this.id = UUID.randomUUID().toString().substring(0, 8);
+        this.userId = userId;
+        this.amount = amount;
+        this.txHash = txHash;
+        this.confirmations = 0;
+        this.status = TransactionStatus.PENDING_CONFIRMATION;
+    }
+
+    public String getId() { return id; }
+    public String getUserId() { return userId; }
+    public double getAmount() { return amount; }
+    public String getTxHash() { return txHash; }
+    public int getConfirmations() { return confirmations; }
+    public TransactionStatus getStatus() { return status; }
+
+    public void incrementConfirmations(int targetConfirmations) {
+        if (this.status != TransactionStatus.PENDING_CONFIRMATION) return;
+        this.confirmations++;
+        if (this.confirmations >= targetConfirmations) {
+            this.status = TransactionStatus.CONFIRMED;
+        }
+    }
+}
+
+class WithdrawalRequest {
+    private final String id;
+    private final String userId;
+    private final double amount;
+    private final String targetAddress;
+    private TransactionStatus status;
+
+    public WithdrawalRequest(String userId, double amount, String targetAddress) {
+        this.id = "WTH_" + UUID.randomUUID().toString().substring(0, 8);
+        this.userId = userId;
+        this.amount = amount;
+        this.targetAddress = targetAddress;
+        this.status = amount > 1.0 ? TransactionStatus.PENDING_MANUAL_AUDIT : TransactionStatus.PENDING_CONFIRMATION;
+    }
+
+    public String getId() { return id; }
+    public String getUserId() { return userId; }
+    public double getAmount() { return amount; }
+    public String getTargetAddress() { return targetAddress; }
+    public TransactionStatus getStatus() { return status; }
+    public void setStatus(TransactionStatus status) { this.status = status; }
+}
+
+class ExchangeWalletSystem {
+    private double hotWalletBalance = 2.0; // Liquidity pool (e.g. BTC)
+    private double coldWalletBalance = 98.0; // offline custody
+    private static final double HOT_WALLETS_CAP = 10.0; // Max allowed hot liquidity
+    
+    public double getHotWalletBalance() { return hotWalletBalance; }
+    public double getColdWalletBalance() { return coldWalletBalance; }
+
+    public synchronized void creditHotWallet(double amount) {
+        this.hotWalletBalance += amount;
+        // Sweep check: auto sweep to cold if it exceeds cap
+        if (this.hotWalletBalance > HOT_WALLETS_CAP) {
+            double excess = this.hotWalletBalance - 2.0; // Keep 2.0 BTC base liquidity
+            sweepToCold(excess);
+        }
+    }
+
+    public synchronized boolean debitHotWallet(double amount) {
+        if (this.hotWalletBalance < amount) return false;
+        this.hotWalletBalance -= amount;
+        return true;
+    }
+
+    private void sweepToCold(double amount) {
+        this.hotWalletBalance -= amount;
+        this.coldWalletBalance += amount;
+        System.out.println("SWEEP DAEMON: Swept " + amount + " BTC to Offline Cold custody vault.");
+    }
+
+    public synchronized void withdrawFromCold(double amount) {
+        if (this.coldWalletBalance < amount) {
+            throw new IllegalArgumentException("Cold vault liquidity overflow");
+        }
+        this.coldWalletBalance -= amount;
+        this.hotWalletBalance += amount;
+    }
+}
+
+class DepositMonitor {
+    private final List<DepositTransaction> activeDeposits = new CopyOnWriteArrayList<>();
+    private final Map<String, Double> userBalances = new ConcurrentHashMap<>();
+    private static final int TARGET_CONFIRMATIONS = 6;
+    private final ExchangeWalletSystem walletSystem;
+
+    public DepositMonitor(ExchangeWalletSystem walletSystem) {
+        this.walletSystem = walletSystem;
+    }
+
+    public void registerDeposit(String userId, double amount, String txHash) {
+        activeDeposits.add(new DepositTransaction(userId, amount, txHash));
+    }
+
+    public void onNewBlockMined() {
+        for (DepositTransaction tx : activeDeposits) {
+            if (tx.getStatus() == TransactionStatus.PENDING_CONFIRMATION) {
+                tx.incrementConfirmations(TARGET_CONFIRMATIONS);
+                if (tx.getStatus() == TransactionStatus.CONFIRMED) {
+                    // Credit user balance atomically
+                    userBalances.merge(tx.getUserId(), tx.getAmount(), Double::sum);
+                    // Credit Hot Wallet liquidity
+                    walletSystem.creditHotWallet(tx.getAmount());
+                }
+            }
+        }
+    }
+
+    public double getUserBalance(String userId) {
+        return userBalances.getOrDefault(userId, 0.0);
+    }
+
+    public Map<String, Double> getUserBalances() { return userBalances; }
+    public List<DepositTransaction> getActiveDeposits() { return activeDeposits; }
+}
+
+class WithdrawalService {
+    private final ExchangeWalletSystem walletSystem;
+    private final Map<String, Double> userBalances;
+    private final List<WithdrawalRequest> requests = new CopyOnWriteArrayList<>();
+
+    public WithdrawalService(ExchangeWalletSystem walletSystem, Map<String, Double> userBalances) {
+        this.walletSystem = walletSystem;
+        this.userBalances = userBalances;
+    }
+
+    public boolean requestWithdrawal(String userId, double amount, String targetAddress) {
+        double currentBal = userBalances.getOrDefault(userId, 0.0);
+        if (currentBal < amount) return false;
+
+        // Deduct balance instantly to lock fund availability
+        userBalances.put(userId, currentBal - amount);
+
+        WithdrawalRequest req = new WithdrawalRequest(userId, amount, targetAddress);
+        requests.add(req);
+
+        if (req.getStatus() == TransactionStatus.PENDING_CONFIRMATION) {
+            // Process automatically from hot wallet
+            if (walletSystem.debitHotWallet(amount)) {
+                req.setStatus(TransactionStatus.COMPLETED);
+            } else {
+                req.setStatus(TransactionStatus.PENDING_MANUAL_AUDIT); // Hot wallet dry-out fallback
+            }
+        }
+        return true;
+    }
+
+    public void approveManualWithdrawal(String requestId) {
+        for (WithdrawalRequest req : requests) {
+            if (req.getId().equals(requestId) && req.getStatus() == TransactionStatus.PENDING_MANUAL_AUDIT) {
+                if (walletSystem.debitHotWallet(req.getAmount())) {
+                    req.setStatus(TransactionStatus.COMPLETED);
+                } else {
+                    // Replenish hot wallet from cold storage
+                    walletSystem.withdrawFromCold(req.getAmount());
+                    walletSystem.debitHotWallet(req.getAmount());
+                    req.setStatus(TransactionStatus.COMPLETED);
+                }
+                break;
+            }
+        }
+    }
+
+    public List<WithdrawalRequest> getRequests() { return requests; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        ExchangeWalletSystem walletSystem = new ExchangeWalletSystem();
+        DepositMonitor depositMonitor = new DepositMonitor(walletSystem);
+        WithdrawalService withdrawalService = new WithdrawalService(walletSystem, depositMonitor.getUserBalances());
+
+        System.out.println("=== INITIAL BALANCES ===");
+        System.out.println("Hot Wallet: " + walletSystem.getHotWalletBalance() + " BTC");
+        System.out.println("Cold Wallet: " + walletSystem.getColdWalletBalance() + " BTC");
+
+        System.out.println("\\n=== DEPOSIT PROCESS ===");
+        depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+
+        for (int block = 1; block <= 6; block++) {
+            depositMonitor.onNewBlockMined();
+            System.out.println("Block " + block + " mined. Alice Balance: " + depositMonitor.getUserBalance("alice") + " BTC | Hot Wallet: " + walletSystem.getHotWalletBalance() + " BTC");
+        }
+
+        System.out.println("Cold Wallet Balance: " + walletSystem.getColdWalletBalance() + " BTC");
+
+        System.out.println("\\n=== AUTOMATED WITHDRAWAL ===");
+        System.out.println("Alice requests 0.5 BTC withdrawal...");
+        withdrawalService.requestWithdrawal("alice", 0.5, "address_xyz");
+        System.out.println("Alice balance: " + depositMonitor.getUserBalance("alice") + " BTC | Hot Wallet: " + walletSystem.getHotWalletBalance() + " BTC");
+
+        System.out.println("\\n=== LARGE WITHDRAWAL (AUDIT FLOW) ===");
+        System.out.println("Alice requests 2.5 BTC withdrawal...");
+        withdrawalService.requestWithdrawal("alice", 2.5, "address_abc");
+        
+        for (WithdrawalRequest req : withdrawalService.getRequests()) {
+            System.out.println("Request: " + req.getId() + " | Amount: " + req.getAmount() + " | Status: " + req.getStatus());
+            if (req.getStatus() == TransactionStatus.PENDING_MANUAL_AUDIT) {
+                System.out.println("Approving " + req.getId() + " manually...");
+                withdrawalService.approveManualWithdrawal(req.getId());
+                System.out.println("Request Status after audit: " + req.getStatus());
+            }
+        }
+
+        System.out.println("\\n=== FINAL STATE ===");
+        System.out.println("Alice Balance: " + depositMonitor.getUserBalance("alice") + " BTC");
+        System.out.println("Hot Wallet: " + walletSystem.getHotWalletBalance() + " BTC");
+        System.out.println("Cold Wallet: " + walletSystem.getColdWalletBalance() + " BTC");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum TransactionStatus {
+  PENDING_CONFIRMATION = "PENDING_CONFIRMATION",
+  CONFIRMED = "CONFIRMED",
+  PENDING_MANUAL_AUDIT = "PENDING_MANUAL_AUDIT",
+  COMPLETED = "COMPLETED"
+}
+
+export interface DepositTransaction {
+  id: string;
+  userId: string;
+  amount: number;
+  txHash: string;
+  confirmations: number;
+  status: TransactionStatus;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  userId: string;
+  amount: number;
+  targetAddress: string;
+  status: TransactionStatus;
+}
+
+export class ExchangeWalletSystem {
+  constructor(
+    public hotBalance: number = 2.0,
+    public coldBalance: number = 98.0,
+    private hotCap: number = 10.0
+  ) {}
+
+  public creditHot(amount: number, onSweep: (excess: number) => void): void {
+    this.hotBalance += amount;
+    if (this.hotBalance > this.hotCap) {
+      const excess = this.hotBalance - 2.0; // Keep base liquidity in hot
+      this.hotBalance -= excess;
+      this.coldBalance += excess;
+      onSweep(excess);
+    }
+  }
+
+  public debitHot(amount: number): boolean {
+    if (this.hotBalance < amount) return false;
+    this.hotBalance -= amount;
+    return true;
+  }
+
+  public pullFromCold(amount: number): void {
+    if (this.coldBalance < amount) throw new Error("Cold liquidity overflow");
+    this.coldBalance -= amount;
+    this.hotBalance += amount;
+  }
+}
+
+export class DepositMonitor {
+  private activeDeposits: DepositTransaction[] = [];
+  public userBalances = new Map<string, number>();
+  private readonly TARGET_CONFIRMATIONS = 6;
+
+  constructor(private walletSystem: ExchangeWalletSystem) {}
+
+  public registerDeposit(userId: string, amount: number, txHash: string): void {
+    this.activeDeposits.push({
+      id: Math.random().toString(36).substring(7),
+      userId,
+      amount,
+      txHash,
+      confirmations: 0,
+      status: TransactionStatus.PENDING_CONFIRMATION
+    });
+  }
+
+  public onNewBlockMined(onSweep: (excess: number) => void): void {
+    for (const tx of this.activeDeposits) {
+      if (tx.status === TransactionStatus.PENDING_CONFIRMATION) {
+        tx.confirmations++;
+        if (tx.confirmations >= this.TARGET_CONFIRMATIONS) {
+          tx.status = TransactionStatus.CONFIRMED;
+          const current = this.userBalances.get(tx.userId) ?? 0;
+          this.userBalances.set(tx.userId, current + tx.amount);
+          this.walletSystem.creditHot(tx.amount, onSweep);
+        }
+      }
+    }
+  }
+
+  public getUserBalance(userId: string): number {
+    return this.userBalances.get(userId) ?? 0;
+  }
+
+  public getActiveDeposits(): DepositTransaction[] {
+    return this.activeDeposits;
+  }
+}
+
+export class WithdrawalService {
+  private requests: WithdrawalRequest[] = [];
+
+  constructor(
+    private walletSystem: ExchangeWalletSystem,
+    private userBalances: Map<string, number>
+  ) {}
+
+  public requestWithdrawal(userId: string, amount: number, targetAddress: string): boolean {
+    const balance = this.userBalances.get(userId) ?? 0;
+    if (balance < amount) return false;
+
+    this.userBalances.set(userId, balance - amount);
+
+    const status = amount > 1.0 ? TransactionStatus.PENDING_MANUAL_AUDIT : TransactionStatus.PENDING_CONFIRMATION;
+    const req: WithdrawalRequest = {
+      id: "WTH_" + Math.random().toString(36).substring(7),
+      userId,
+      amount,
+      targetAddress,
+      status
+    };
+    this.requests.push(req);
+
+    if (req.status === TransactionStatus.PENDING_CONFIRMATION) {
+      if (this.walletSystem.debitHot(amount)) {
+        req.status = TransactionStatus.COMPLETED;
+      } else {
+        req.status = TransactionStatus.PENDING_MANUAL_AUDIT; // fallback
+      }
+    }
+    return true;
+  }
+
+  public approveManualWithdrawal(requestId: string): void {
+    const req = this.requests.find(r => r.id === requestId);
+    if (req && req.status === TransactionStatus.PENDING_MANUAL_AUDIT) {
+      if (this.walletSystem.debitHot(req.amount)) {
+        req.status = TransactionStatus.COMPLETED;
+      } else {
+        this.walletSystem.pullFromCold(req.amount);
+        this.walletSystem.debitHot(req.amount);
+        req.status = TransactionStatus.COMPLETED;
+      }
+    }
+  }
+
+  public getRequests(): WithdrawalRequest[] {
+    return this.requests;
+  }
+}
+
+export function runDemo(): void {
+  const walletSystem = new ExchangeWalletSystem();
+  const depositMonitor = new DepositMonitor(walletSystem);
+  const withdrawalService = new WithdrawalService(walletSystem, depositMonitor.userBalances);
+
+  console.log("=== INITIAL BALANCES ===");
+  console.log("Hot Wallet: " + walletSystem.hotBalance + " BTC");
+  console.log("Cold Wallet: " + walletSystem.coldBalance + " BTC");
+
+  console.log("\\n=== DEPOSIT PROCESS ===");
+  depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+
+  for (let block = 1; block <= 6; block++) {
+    depositMonitor.onNewBlockMined((excess) => {
+      console.log("Swept " + excess + " BTC to Offline Cold Vault!");
+    });
+    console.log("Block " + block + " mined. Alice Balance: " + depositMonitor.getUserBalance("alice") + " BTC | Hot Wallet: " + walletSystem.hotBalance + " BTC");
+  }
+
+  console.log("Cold Wallet after confirmations: " + walletSystem.coldBalance + " BTC");
+
+  console.log("\\n=== WITHDRAWALS ===");
+  console.log("Alice requests 0.5 BTC (Auto-approved):");
+  withdrawalService.requestWithdrawal("alice", 0.5, "address_xyz");
+  console.log("Alice Balance: " + depositMonitor.getUserBalance("alice") + " BTC | Hot Wallet: " + walletSystem.hotBalance);
+
+  console.log("\\nAlice requests 2.5 BTC (Flagged for Audit):");
+  withdrawalService.requestWithdrawal("alice", 2.5, "address_abc");
+  
+  const requests = withdrawalService.getRequests();
+  requests.forEach(req => {
+    console.log("Request: " + req.id + " | Amount: " + req.amount + " | Status: " + req.status);
+    if (req.status === TransactionStatus.PENDING_MANUAL_AUDIT) {
+      console.log("Approving " + req.id + "...");
+      withdrawalService.approveManualWithdrawal(req.id);
+    }
+  });
+
+  console.log("\\n=== FINAL STATE ===");
+  console.log("Alice Balance: " + depositMonitor.getUserBalance("alice") + " BTC");
+  console.log("Hot Wallet: " + walletSystem.hotBalance + " BTC");
+  console.log("Cold Wallet: " + walletSystem.coldBalance + " BTC");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import uuid
+from enum import Enum
+from typing import List, Dict, Optional
+
+class TransactionStatus(Enum):
+    PENDING_CONFIRMATION = "PENDING_CONFIRMATION"
+    CONFIRMED = "CONFIRMED"
+    PENDING_MANUAL_AUDIT = "PENDING_MANUAL_AUDIT"
+    COMPLETED = "COMPLETED"
+
+class DepositTransaction:
+    def __init__(self, user_id: str, amount: float, tx_hash: str):
+        self.id = str(uuid.uuid4())[:8]
+        self.user_id = user_id
+        self.amount = amount
+        self.tx_hash = tx_hash
+        self.confirmations = 0
+        self.status = TransactionStatus.PENDING_CONFIRMATION
+
+    def increment(self, target: int) -> bool:
+        if self.status != TransactionStatus.PENDING_CONFIRMATION:
+            return False
+        self.confirmations += 1
+        if self.confirmations >= target:
+            self.status = TransactionStatus.CONFIRMED
+            return True
+        return False
+
+class WithdrawalRequest:
+    def __init__(self, user_id: str, amount: float, target_address: str):
+        self.id = "WTH_" + str(uuid.uuid4())[:8]
+        self.user_id = user_id
+        self.amount = amount
+        self.target_address = target_address
+        self.status = TransactionStatus.PENDING_MANUAL_AUDIT if amount > 1.0 else TransactionStatus.PENDING_CONFIRMATION
+
+class ExchangeWalletSystem:
+    def __init__(self, hot_balance: float = 2.0, cold_balance: float = 98.0, hot_cap: float = 10.0):
+        self.hot_balance = hot_balance
+        self.cold_balance = cold_balance
+        self.hot_cap = hot_cap
+
+    def credit_hot(self, amount: float) -> Optional[float]:
+        self.hot_balance += amount
+        if self.hot_balance > self.hot_cap:
+            excess = self.hot_balance - 2.0
+            self.hot_balance -= excess
+            self.cold_balance += excess
+            return excess
+        return None
+
+    def debit_hot(self, amount: float) -> bool:
+        if self.hot_balance < amount:
+            return False
+        self.hot_balance -= amount
+        return True
+
+    def pull_from_cold(self, amount: float):
+        if self.cold_balance < amount:
+            raise ValueError("Cold vault liquidity overflow")
+        self.cold_balance -= amount
+        self.hot_balance += amount
+
+class DepositMonitor:
+    def __init__(self, wallet_system: ExchangeWalletSystem):
+        self.wallet_system = wallet_system
+        self.active_deposits: List[DepositTransaction] = []
+        self.user_balances: Dict[str, float] = {}
+        self.target_confirmations = 6
+
+    def register_deposit(self, user_id: str, amount: float, tx_hash: str):
+        self.active_deposits.append(DepositTransaction(user_id, amount, tx_hash))
+
+    def on_new_block_mined(self) -> List[float]:
+        sweeps = []
+        for tx in self.active_deposits:
+            if tx.status == TransactionStatus.PENDING_CONFIRMATION:
+                if tx.increment(self.target_confirmations):
+                    self.user_balances[tx.user_id] = self.user_balances.get(tx.user_id, 0.0) + tx.amount
+                    excess = self.wallet_system.credit_hot(tx.amount)
+                    if excess is not None:
+                        sweeps.append(excess)
+        return sweeps
+
+    def get_user_balance(self, user_id: str) -> float:
+        return self.user_balances.get(user_id, 0.0)
+
+class WithdrawalService:
+    def __init__(self, wallet_system: ExchangeWalletSystem, user_balances: Dict[str, float]):
+        self.wallet_system = wallet_system
+        self.user_balances = user_balances
+        self.requests: List[WithdrawalRequest] = []
+
+    def request_withdrawal(self, user_id: str, amount: float, target_address: str) -> bool:
+        current_bal = self.user_balances.get(user_id, 0.0)
+        if current_bal < amount:
+            return False
+        self.user_balances[user_id] = current_bal - amount
+        req = WithdrawalRequest(user_id, amount, target_address)
+        self.requests.append(req)
+        if req.status == TransactionStatus.PENDING_CONFIRMATION:
+            if self.wallet_system.debit_hot(amount):
+                req.status = TransactionStatus.COMPLETED
+            else:
+                req.status = TransactionStatus.PENDING_MANUAL_AUDIT
+        return True
+
+    def approve_manual_withdrawal(self, request_id: str):
+        for req in self.requests:
+            if req.id == request_id and req.status == TransactionStatus.PENDING_MANUAL_AUDIT:
+                if not self.wallet_system.debit_hot(req.amount):
+                    self.wallet_system.pull_from_cold(req.amount)
+                    self.wallet_system.debit_hot(req.amount)
+                req.status = TransactionStatus.COMPLETED
+                break
+
+if __name__ == '__main__':
+    wallet_system = ExchangeWalletSystem()
+    deposit_monitor = DepositMonitor(wallet_system)
+    withdrawal_service = WithdrawalService(wallet_system, deposit_monitor.user_balances)
+
+    print("=== INITIAL BALANCES ===")
+    print("Hot Wallet: " + str(wallet_system.hot_balance) + " BTC")
+    print("Cold Wallet: " + str(wallet_system.cold_balance) + " BTC")
+
+    print("\\n=== DEPOSIT & BLOCK WATCHING ===")
+    deposit_monitor.register_deposit("alice", 9.0, "tx_deposit_xyz")
+
+    for block in range(1, 7):
+        sweeps = deposit_monitor.on_new_block_mined()
+        for s in sweeps:
+            print("Swept " + str(s) + " BTC to Offline Cold custody vault!")
+        print("Block " + str(block) + " mined. Alice Balance: " + str(deposit_monitor.get_user_balance("alice")) + " BTC | Hot Wallet: " + str(wallet_system.hot_balance) + " BTC")
+
+    print("\\n=== AUTOMATED WITHDRAWAL ===")
+    withdrawal_service.request_withdrawal("alice", 0.5, "address_xyz")
+    withdrawal_service.request_withdrawal("alice", 2.5, "address_abc")
+    
+    for req in withdrawal_service.requests:
+        if req.status == TransactionStatus.PENDING_MANUAL_AUDIT:
+            withdrawal_service.approve_manual_withdrawal(req.id)
+
+    print("\\n=== FINAL STATE ===")
+    print("Alice Balance: " + str(deposit_monitor.get_user_balance("alice")) + " BTC")
+    print("Hot Wallet: " + str(wallet_system.hot_balance) + " BTC")
+    print("Cold Wallet: " + str(wallet_system.cold_balance) + " BTC")
+`;
+
+export const content: ProblemContent = {
+  slug: "95-crypto-exchange",
+  title: "Crypto Exchange",
+  order: 95,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Block Confirmation Monitors</strong>: Scans and tracks confirmation heights before crediting deposit values to user accounts.</li>
+              <li><strong>Hot/Cold Wallet Storage</strong>: Segregates trade pools into highly-liquid <code>Hot</code> pools (e.g. max 10 BTC) and off-chain vault <code>Cold</code> storages.</li>
+              <li><strong>Large-Value Withdrawal Reviews</strong>: Routes transactions exceeding set threshold filters (e.g. &gt; 1 BTC) through dynamic manual audits.</li>
+              <li><strong>Hot Pool Sweepers</strong>: Monitors excessive pool capacities and automatically sweeps overflows down to cold vaults.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Exchange Wallet Topology",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Exchange entity layouts, blockchain watchers, and audit checkpoints:</p>
+          <AsciiDiagram diagram=
+            {`                  ┌──────────────────────┐
+                  │ ExchangeWalletSystem │
+                  └──────────┬───────────┘
+                             │
+            ┌────────────────┴────────────────┐
+            ▼                                 ▼
+   [DepositMonitor]                  [WithdrawalService]
+   ├── block incrementer (CAS)       ├── Auto (Hot Pool <= 1.0 BTC)
+   └── N confirmations checker       └── Manual (Cold Pool > 1.0 BTC)
+            │
+            ▼ (Triggers dynamic triggers)
+   [Cold/Hot Sweeper Pool]`}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Observer Pattern (Block Watchers)</strong>: Distributes block mining events to pending lists, executing checks and version upgrades in parallel.</li>
+            <li><strong>Chain of Responsibility (Approval Filters)</strong>: Channels withdrawals through rules (limit limits, AML/KYC checks, and multi-sig triggers) sequentially.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Deposit &amp; Sweep Logic</h3>
+          <ol>
+            <li><strong>Deposit Detection</strong>: Receive blockchain notification. Queue entry with <code>Confirmations = 0</code>.</li>
+            <li><strong>Block Miner Tick</strong>: Every mined block increments confirmation counter.</li>
+            <li><strong>Settle Balance</strong>: At 6 confirmations, update matching customer balances, and credit Hot Wallet pool.</li>
+            <li><strong>Excess Pool Sweep</strong>: If <code>Hot Wallet balance &gt; 10.0 BTC</code>, sweep variance to Offline Custody vaults.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating blockchain monitoring, automatic sweeps, block tracking, and manual reviews:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator
+interface SimDeposit {
+  id: string;
+  userId: string;
+  amount: number;
+  txHash: string;
+  confirmations: number;
+  status: "PENDING" | "CONFIRMED";
+}
+
+interface SimWithdrawal {
+  id: string;
+  userId: string;
+  amount: number;
+  address: string;
+  status: "PENDING_AUDIT" | "COMPLETED";
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  // Exchange Wallet Balances
+  const [hotBalance, setHotBalance] = useState<number>(3.50);
+  const [coldBalance, setColdBalance] = useState<number>(96.50);
+  const hotCap = 10.0;
+
+  // Alice's personal account balances
+  const [userBalance, setUserBalance] = useState<number>(1.25); // In BTC
+
+  const [deposits, setDeposits] = useState<SimDeposit[]>([
+    { id: "DEP_901", userId: "Alice", amount: 0.85, txHash: "0x3afb2c...", confirmations: 3, status: "PENDING" }
+  ]);
+
+  const [withdrawals, setWithdrawals] = useState<SimWithdrawal[]>([
+    { id: "WTH_201", userId: "Alice", amount: 2.50, address: "bc1qxy...", status: "PENDING_AUDIT" }
+  ]);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Deposit scanner online. Awaiting block updates.", type: "info" }
+  ]);
+
+  // Form states
+  const [depAmount, setDepAmount] = useState<number>(1.5);
+  const [withAmount, setWithAmount] = useState<number>(0.8);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  // Mine Block helper
+  const handleMineBlock = () => {
+    addLog("Mining next Bitcoin block on network...", "info");
+
+    setDeposits(prev =>
+      prev.map(tx => {
+        if (tx.status === "PENDING") {
+          const nextConf = tx.confirmations + 1;
+          const isConfirmed = nextConf >= 6;
+
+          if (isConfirmed) {
+            addLog(`Deposit [${tx.id}] reached 6 block confirmations. Crediting user account!`, "success");
+
+            // Credit Alice Account balance
+            setUserBalance(b => Number((b + tx.amount).toFixed(4)));
+
+            // Settle Hot Wallet liquidity
+            setHotBalance(h => {
+              const nextHot = h + tx.amount;
+              if (nextHot > hotCap) {
+                const excess = nextHot - 2.0; // Leave 2.0 BTC base liquidity in hot
+                addLog(`🚨 Hot Wallet exceeded capacity (${nextHot.toFixed(2)} BTC). Auto-sweeping ${excess.toFixed(2)} BTC to cold custody vaults.`, "warn");
+                setColdBalance(c => Number((c + excess).toFixed(4)));
+                return 2.0;
+              }
+              return Number(nextHot.toFixed(4));
+            });
+
+            return { ...tx, confirmations: 6, status: "CONFIRMED" };
+          }
+
+          addLog(`Deposit [${tx.id}] confirmations updated: ${nextConf}/6`, "info");
+          return { ...tx, confirmations: nextConf };
+        }
+        return tx;
+      })
+    );
+  };
+
+  // Register deposit
+  const handleDeposit = () => {
+    const hash = "0x" + Math.random().toString(16).substring(2, 8) + "...";
+    const depId = `DEP_${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newDep: SimDeposit = {
+      id: depId,
+      userId: "Alice",
+      amount: depAmount,
+      txHash: hash,
+      confirmations: 0,
+      status: "PENDING"
+    };
+
+    setDeposits(prev => [newDep, ...prev]);
+    addLog(`Broadcast deposit tx [${depId}]: Alice sent ${depAmount} BTC. Status: Pending confirmations.`, "info");
+  };
+
+  // Register Withdrawal
+  const handleWithdrawal = () => {
+    if (userBalance < withAmount) {
+      addLog("Withdrawal failed: Insufficient user exchange account balance.", "warn");
+      return;
+    }
+
+    const withId = `WTH_${Math.floor(1000 + Math.random() * 9000)}`;
+    const needsAudit = withAmount > 1.0;
+
+    // Deduct user balance immediately
+    setUserBalance(prev => Number((prev - withAmount).toFixed(4)));
+
+    const newWithdrawal: SimWithdrawal = {
+      id: withId,
+      userId: "Alice",
+      amount: withAmount,
+      address: "bc1qxy...",
+      status: needsAudit ? "PENDING_AUDIT" : "COMPLETED"
+    };
+
+    setWithdrawals(prev => [newWithdrawal, ...prev]);
+    addLog(`Requested withdrawal of ${withAmount} BTC.`, "info");
+
+    if (needsAudit) {
+      addLog(`⚠️ Large withdrawal [${withId}] exceeding 1.0 BTC flagged! Routed to admin checklist manual audit.`, "warn");
+    } else {
+      // Auto debit hot wallet
+      setHotBalance(prev => {
+        if (prev >= withAmount) {
+          addLog(`✓ Automated withdrawal approved! Dispatched from Hot Wallet liquidity pool.`, "success");
+          return Number((prev - withAmount).toFixed(4));
+        } else {
+          addLog("Hot wallet liquidity low. Routing automated withdrawal to manual replenish queue.", "warn");
+          // Fallback to pending manual
+          newWithdrawal.status = "PENDING_AUDIT";
+          return prev;
+        }
+      });
+    }
+  };
+
+  // Approve manual audit withdrawal
+  const handleApproveAudit = (id: string) => {
+    const target = withdrawals.find(w => w.id === id);
+    if (!target) return;
+
+    setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status: "COMPLETED" } : w));
+
+    // Debit hot wallet or pull cold first
+    setHotBalance(prev => {
+      if (prev >= target.amount) {
+        addLog(`✓ Manual Audit Succeeded: Dispatched ${target.amount} BTC from Hot pool.`, "success");
+        return Number((prev - target.amount).toFixed(4));
+      } else {
+        // pull from cold first
+        const replenishment = target.amount + 1.0; // pull extra base liquidity too
+        addLog(`Replenishing Hot Wallet from Cold Custody vaults: pulling +${replenishment} BTC...`, "info");
+        setColdBalance(c => Number((c - replenishment).toFixed(4)));
+        addLog(`✓ Manual Audit Succeeded: Dispatched ${target.amount} BTC post replenishment.`, "success");
+        return Number((prev + replenishment - target.amount).toFixed(4));
+      }
+    });
+  };
+
+  const handleReset = () => {
+    setHotBalance(3.50);
+    setColdBalance(96.50);
+    setUserBalance(1.25);
+    setDeposits([{ id: "DEP_901", userId: "Alice", amount: 0.85, txHash: "0x3afb2c...", confirmations: 3, status: "PENDING" }]);
+    setWithdrawals([{ id: "WTH_201", userId: "Alice", amount: 2.50, address: "bc1qxy...", status: "PENDING_AUDIT" }]);
+    setLogs([{ time: "13:50:00", message: "Deposit scanner online. Awaiting block updates.", type: "info" }]);
+  };
+
+  const ratioHot = (hotBalance / (hotBalance + coldBalance)) * 100;
+  const ratioCold = (coldBalance / (hotBalance + coldBalance)) * 100;
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Header Banner */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#fbbf24" }}>❖</span> Institutional Custody Crypto Exchange
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Block confirmation trackers, hot/cold liquidity ratios, and automated excess-to-cold pool sweeps.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleMineBlock} style={{
+            background: "linear-gradient(135deg, #10b981, #059669)", border: "none", color: "#000", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>⛏ Mine Next Block</button>
+          <button onClick={handleReset} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>🔄 Reset Exchange</button>
+        </div>
+      </div>
+
+      {/* Vault Custody Balances Ratio */}
+      <div style={{
+        background: "rgba(255,255,255,0.01)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <h3 style={{ fontSize: "0.95rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>🔐 Custody Liquidity Split Ratio (Target: 95% Cold / 5% Hot)</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
+
+          <div style={{ background: "rgba(255,255,255,0.01)", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.04)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", color: "#94a3b8" }}>
+              <span>🔥 Online Hot Wallet Liquidity Pool:</span>
+              <span style={{ color: "#ef4444", fontWeight: "bold" }}>{hotBalance.toFixed(4)} BTC ({ratioHot.toFixed(1)}%)</span>
+            </div>
+            <div style={{ height: "6px", background: "rgba(255,255,255,0.08)", borderRadius: "3px", marginTop: "8px", overflow: "hidden" }}>
+              <div style={{ width: `${ratioHot}%`, height: "100%", background: "#ef4444" }}></div>
+            </div>
+          </div>
+
+          <div style={{ background: "rgba(255,255,255,0.01)", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.04)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", color: "#94a3b8" }}>
+              <span>🔒 Offline Cold Custody Vault:</span>
+              <span style={{ color: "#10b981", fontWeight: "bold" }}>{coldBalance.toFixed(4)} BTC ({ratioCold.toFixed(1)}%)</span>
+            </div>
+            <div style={{ height: "6px", background: "rgba(255,255,255,0.08)", borderRadius: "3px", marginTop: "8px", overflow: "hidden" }}>
+              <div style={{ width: `${ratioCold}%`, height: "100%", background: "#10b981" }}></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      {/* Main interaction grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
+
+        {/* Left Side: Operations */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* User Account Portfolio */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center"
+          }}>
+            <div>
+              <span style={{ fontSize: "0.8rem", color: "#64748b" }}>User Profile: Alice Exchange Account</span>
+              <h3 style={{ margin: "4px 0 0 0", fontSize: "1.2rem", color: "#fff" }}>{userBalance.toFixed(4)} BTC</h3>
+            </div>
+            <span style={{
+              background: "rgba(16, 185, 129, 0.12)", color: "#10b981", padding: "4px 10px", borderRadius: "6px", fontSize: "0.8rem", fontWeight: "bold"
+            }}>Verified KYC</span>
+          </div>
+
+          {/* Form Actions (Deposit / Withdraw) */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+
+            {/* Deposit Box */}
+            <div style={{
+              background: "rgba(255, 255, 255, 0.02)",
+              border: "1px solid rgba(255, 255, 255, 0.06)",
+              borderRadius: "12px",
+              padding: "16px"
+            }}>
+              <h3 style={{ fontSize: "0.9rem", color: "#10b981", margin: "0 0 12px 0", fontWeight: 650 }}>📥 Deposit BTC to Exchange</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <label style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Deposit Amount (BTC):</label>
+                <input type="number" value={depAmount} onChange={(e) => setDepAmount(Math.max(0.1, parseFloat(e.target.value) || 0))} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }} />
+                <button onClick={handleDeposit} style={{
+                  background: "#10b981", border: "none", color: "#000", padding: "10px", borderRadius: "8px", fontWeight: "bold", cursor: "pointer"
+                }}>Broadcast Deposit</button>
+              </div>
+            </div>
+
+            {/* Withdraw Box */}
+            <div style={{
+              background: "rgba(255, 255, 255, 0.02)",
+              border: "1px solid rgba(255, 255, 255, 0.06)",
+              borderRadius: "12px",
+              padding: "16px"
+            }}>
+              <h3 style={{ fontSize: "0.9rem", color: "#ef4444", margin: "0 0 12px 0", fontWeight: 650 }}>📤 Withdraw BTC from Exchange</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <label style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Withdraw Amount (BTC):</label>
+                <input type="number" value={withAmount} onChange={(e) => setWithAmount(Math.max(0.1, parseFloat(e.target.value) || 0))} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }} />
+                <button onClick={handleWithdrawal} style={{
+                  background: "#ef4444", border: "none", color: "#fff", padding: "10px", borderRadius: "8px", fontWeight: "bold", cursor: "pointer"
+                }}>Submit Withdrawal</button>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Pending blockchain deposit tracker */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>⏳ Blockchain Deposit Confirmation Tracker</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {deposits.map(tx => (
+                <div key={tx.id} style={{
+                  background: "rgba(0,0,0,0.2)",
+                  border: "1px solid rgba(255,255,255,0.04)",
+                  padding: "10px",
+                  borderRadius: "8px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center"
+                }}>
+                  <div>
+                    <span style={{ fontWeight: "bold", fontSize: "0.8rem", color: "#fff" }}>{tx.id}</span>
+                    <span style={{ color: "#64748b", fontSize: "0.7rem", marginLeft: "6px" }}>hash: {tx.txHash}</span>
+                    <div style={{ color: "#94a3b8", fontSize: "0.75rem", marginTop: "2px" }}>Amount: {tx.amount} BTC</div>
+                  </div>
+
+                  <div>
+                    <span style={{
+                      background: tx.status === "CONFIRMED" ? "rgba(16, 185, 129, 0.12)" : "rgba(234, 179, 8, 0.12)",
+                      color: tx.status === "CONFIRMED" ? "#4ade80" : "#fbbf24",
+                      padding: "4px 8px",
+                      borderRadius: "6px",
+                      fontSize: "0.75rem",
+                      fontWeight: "bold"
+                    }}>
+                      {tx.status === "CONFIRMED" ? "CONFIRMED" : `${tx.confirmations}/6 confs`}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Manual Audit Reviews & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Withdrawal Manual Audits */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px",
+            maxHeight: "220px",
+            overflowY: "auto"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 10px 0", fontWeight: 650 }}>📋 Manual Audit Checkpoints</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {withdrawals.filter(w => w.status === "PENDING_AUDIT").length === 0 ? (
+                <div style={{ color: "#64748b", fontSize: "0.75rem", textAlign: "center", padding: "15px 0" }}>No pending manual audits currently.</div>
+              ) : (
+                withdrawals.filter(w => w.status === "PENDING_AUDIT").map(w => (
+                  <div key={w.id} style={{
+                    background: "rgba(255,255,255,0.01)",
+                    border: "1px solid rgba(255,255,255,0.04)",
+                    borderRadius: "8px",
+                    padding: "8px 10px",
+                    fontSize: "0.75rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center"
+                  }}>
+                    <div>
+                      <span style={{ fontWeight: "bold", color: "#fbbf24" }}>{w.id}</span>
+                      <div style={{ color: "#94a3b8", marginTop: "2px" }}>Amount: {w.amount} BTC</div>
+                    </div>
+                    <button onClick={() => handleApproveAudit(w.id)} style={{
+                      background: "rgba(16, 185, 129, 0.15)", border: "1px solid rgba(16, 185, 129, 0.4)", color: "#4ade80", padding: "4px 8px", borderRadius: "6px", cursor: "pointer", fontWeight: "bold"
+                    }}>Approve &amp; Send</button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Terminal Daemon Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "220px",
+            display: "flex",
+            flexDirection: "column"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 Custody Sweep Daemon Logs</span>
+              <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", fontSize: "0.7rem", cursor: "pointer" }}>Clear</button>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              fontFamily: "monospace",
+              fontSize: "0.75rem"
+            }}>
+              {logs.map((log, idx) => (
+                <div key={idx} style={{
+                  color: log.type === "success" ? "#4ade80" : log.type === "warn" ? "#fbbf24" : "#94a3b8"
+                }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

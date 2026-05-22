@@ -125,7 +125,7 @@ public class Main {
             totalDiscount += item.accept(discountCalc);
         }
 
-        System.out.println("\nTotal tax: \$" + totalTax);
+        System.out.println("\\nTotal tax: \$" + totalTax);
         System.out.println("Total discount: \$" + totalDiscount);
     }
 }

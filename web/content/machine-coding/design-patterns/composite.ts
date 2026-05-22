@@ -81,7 +81,7 @@ public class Main {
 
         // Uniform operation on tree
         root.display("");
-        System.out.println("\nTotal size: " + root.getSize() + " bytes");
+        System.out.println("\\nTotal size: " + root.getSize() + " bytes");
     }
 }
 // @python

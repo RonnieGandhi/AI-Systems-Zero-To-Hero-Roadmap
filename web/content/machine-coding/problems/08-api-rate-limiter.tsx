@@ -1,0 +1,514 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "API Rate Limiter";
+export const summary = "Design a thread-safe API rate limiter supporting multiple algorithms (token bucket, sliding window) configurable per client, with fail-open and fail-closed modes.";
+export const category = "Infrastructure";
+export const difficulty = 3;
+export const keyFocus = "Token Bucket, Sliding Window";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
+
+interface RateLimiter {
+    boolean allow();
+}
+
+class TokenBucketLimiter implements RateLimiter {
+    private final double capacity;
+    private final double refillRateMs; // tokens per millisecond
+    private double tokens;
+    private long lastRefillTime;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public TokenBucketLimiter(double capacity, double refillRatePerSecond) {
+        this.capacity = capacity;
+        this.refillRateMs = refillRatePerSecond / 1000.0;
+        this.tokens = capacity;
+        this.lastRefillTime = System.currentTimeMillis();
+    }
+
+    @Override
+    public boolean allow() {
+        lock.lock();
+        try {
+            refill();
+            if (tokens >= 1.0) {
+                tokens -= 1.0;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void refill() {
+        long now = System.currentTimeMillis();
+        double added = (now - lastRefillTime) * refillRateMs;
+        if (added > 0.0) {
+            tokens = Math.min(capacity, tokens + added);
+            lastRefillTime = now;
+        }
+    }
+}
+
+class SlidingWindowLogLimiter implements RateLimiter {
+    private final int limit;
+    private final long windowSizeMs;
+    private final List<Long> requestLog = new ArrayList<>();
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public SlidingWindowLogLimiter(int limit, long windowSizeMs) {
+        this.limit = limit;
+        this.windowSizeMs = windowSizeMs;
+    }
+
+    @Override
+    public boolean allow() {
+        lock.lock();
+        try {
+            long now = System.currentTimeMillis();
+            long boundary = now - windowSizeMs;
+
+            // Evict expired timestamps
+            requestLog.removeIf(t -> t < boundary);
+
+            if (requestLog.size() < limit) {
+                requestLog.add(now);
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+}
+
+class LeakyBucketLimiter implements RateLimiter {
+    private final double capacity;
+    private final double leakRateMs; // water units per millisecond
+    private double waterLevel = 0.0;
+    private long lastLeakTime;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public LeakyBucketLimiter(double capacity, double leakRatePerSecond) {
+        this.capacity = capacity;
+        this.leakRateMs = leakRatePerSecond / 1000.0;
+        this.lastLeakTime = System.currentTimeMillis();
+    }
+
+    @Override
+    public boolean allow() {
+        lock.lock();
+        try {
+            leak();
+            if (waterLevel + 1.0 <= capacity) {
+                waterLevel += 1.0;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void leak() {
+        long now = System.currentTimeMillis();
+        double leaked = (now - lastLeakTime) * leakRateMs;
+        if (leaked > 0.0) {
+            waterLevel = Math.max(0.0, waterLevel - leaked);
+            lastLeakTime = now;
+        }
+    }
+}
+
+class RateLimiterService {
+    private final Map<String, RateLimiter> limiters = new ConcurrentHashMap<>();
+    private boolean failOpen = true;
+
+    public void setFailOpen(boolean failOpen) {
+        this.failOpen = failOpen;
+    }
+
+    public void registerClient(String clientId, String type, double limit, double rate) {
+        if ("token_bucket".equalsIgnoreCase(type)) {
+            limiters.put(clientId, new TokenBucketLimiter(limit, rate));
+        } else if ("sliding_window".equalsIgnoreCase(type)) {
+            limiters.put(clientId, new SlidingWindowLogLimiter((int)limit, (long)rate));
+        } else if ("leaky_bucket".equalsIgnoreCase(type)) {
+            limiters.put(clientId, new LeakyBucketLimiter(limit, rate));
+        }
+    }
+
+    public boolean isAllowed(String clientId) {
+        RateLimiter limiter = limiters.get(clientId);
+        if (limiter == null) {
+            return failOpen; // Fail-open configuration preservation
+        }
+        return limiter.allow();
+    }
+}
+
+// ─── DRIVER CLASS ──────────────────────────────────────────────────────────
+public class RateLimiterDriver {
+    public static void main(String[] args) throws Exception {
+        System.out.println("=== API RATE LIMITER DRIVER SIMULATION ===");
+        RateLimiterService service = new RateLimiterService();
+
+        // Register client A: Token Bucket (Capacity 2, refill rate 1 per second)
+        service.registerClient("ClientA", "token_bucket", 2.0, 1.0);
+        // Register client B: Sliding Window Log (Limit 2, window size 1 second)
+        service.registerClient("ClientB", "sliding_window", 2.0, 1000.0);
+
+        System.out.println("\\n--- ClientA (Token Bucket) Burst test ---");
+        System.out.println("Req 1: " + (service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED"));
+        System.out.println("Req 2: " + (service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED"));
+        System.out.println("Req 3: " + (service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED")); // should block
+
+        System.out.println("Waiting 1.1 seconds for refill...");
+        Thread.sleep(1100);
+        System.out.println("Req 4 (after wait): " + (service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED")); // allowed
+
+        System.out.println("\\n--- ClientB (Sliding Window) test ---");
+        System.out.println("Req 1: " + (service.isAllowed("ClientB") ? "ALLOWED" : "BLOCKED"));
+        System.out.println("Req 2: " + (service.isAllowed("ClientB") ? "ALLOWED" : "BLOCKED"));
+        System.out.println("Req 3: " + (service.isAllowed("ClientB") ? "ALLOWED" : "BLOCKED")); // should block
+
+        System.out.println("\\n--- Fail-Safe Mode Preservation test ---");
+        System.out.println("Unregistered client request (Fail-Open): " + (service.isAllowed("ClientUnknown") ? "ALLOWED" : "BLOCKED"));
+        service.setFailOpen(false);
+        System.out.println("Unregistered client request (Fail-Closed): " + (service.isAllowed("ClientUnknown") ? "ALLOWED" : "BLOCKED"));
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export interface RateLimiter {
+  allow(): boolean;
+}
+
+export class TokenBucketLimiter implements RateLimiter {
+  private tokens: number;
+  private lastRefillTime: number;
+
+  constructor(
+    private readonly capacity: number,
+    private readonly refillRatePerSecond: number
+  ) {
+    this.tokens = capacity;
+    this.lastRefillTime = Date.now();
+  }
+
+  public allow(): boolean {
+    this.refill();
+    if (this.tokens >= 1.0) {
+      this.tokens -= 1.0;
+      return true;
+    }
+    return false;
+  }
+
+  private refill(): void {
+    const now = Date.now();
+    const refillRateMs = this.refillRatePerSecond / 1000.0;
+    const added = (now - this.lastRefillTime) * refillRateMs;
+    if (added > 0.0) {
+      this.tokens = Math.min(this.capacity, this.tokens + added);
+      this.lastRefillTime = now;
+    }
+  }
+}
+
+export class SlidingWindowLogLimiter implements RateLimiter {
+  private requestLog: number[] = [];
+
+  constructor(
+    private readonly limit: number,
+    private readonly windowSizeMs: number
+  ) {}
+
+  public allow(): boolean {
+    const now = Date.now();
+    const boundary = now - this.windowSizeMs;
+
+    // Evict expired timestamps
+    this.requestLog = this.requestLog.filter((t) => t >= boundary);
+
+    if (this.requestLog.length < this.limit) {
+      this.requestLog.push(now);
+      return true;
+    }
+    return false;
+  }
+}
+
+export class RateLimiterService {
+  private limiters: Map<string, RateLimiter> = new Map();
+  private failOpen = true;
+
+  public setFailOpen(value: boolean): void {
+    this.failOpen = value;
+  }
+
+  public registerClient(
+    clientId: string,
+    type: "token_bucket" | "sliding_window",
+    limit: number,
+    rate: number
+  ): void {
+    if (type === "token_bucket") {
+      this.limiters.set(clientId, new TokenBucketLimiter(limit, rate));
+    } else {
+      this.limiters.set(clientId, new SlidingWindowLogLimiter(limit, rate));
+    }
+  }
+
+  public isAllowed(clientId: string): boolean {
+    const limiter = this.limiters.get(clientId);
+    if (!limiter) {
+      return this.failOpen;
+    }
+    return limiter.allow();
+  }
+}
+
+// ─── DRIVER EXECUTION ───────────────────────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== API RATE LIMITER DRIVER ===");
+  const service = new RateLimiterService();
+  service.registerClient("ClientA", "token_bucket", 2, 1); // 2 capacity, 1/sec refill
+
+  console.log("Burst req 1:", service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED");
+  console.log("Burst req 2:", service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED");
+  console.log("Burst req 3:", service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED"); // should block
+
+  setTimeout(() => {
+    console.log("Req after 1.2 seconds:", service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED"); // allowed
+  }, 1200);
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import time
+import threading
+
+class RateLimiter:
+    def allow(self) -> bool:
+        pass
+
+class TokenBucketLimiter(RateLimiter):
+    def __init__(self, capacity: float, refill_rate_per_sec: float):
+        self.capacity = capacity
+        self.refill_rate_ms = refill_rate_per_sec / 1000.0
+        self.tokens = capacity
+        self.last_refill_time = time.time() * 1000
+        self.lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self.lock:
+            self._refill()
+            if self.tokens >= 1.0:
+                self.tokens -= 1.0
+                return True
+            return False
+
+    def _refill(self):
+        now = time.time() * 1000
+        added = (now - self.last_refill_time) * self.refill_rate_ms
+        if added > 0.0:
+            self.tokens = min(self.capacity, self.tokens + added)
+            self.last_refill_time = now
+
+class SlidingWindowLogLimiter(RateLimiter):
+    def __init__(self, limit: int, window_size_ms: int):
+        self.limit = limit
+        self.window_size_ms = window_size_ms
+        self.request_log = []
+        self.lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self.lock:
+            now = time.time() * 1000
+            boundary = now - self.window_size_ms
+
+            # Evict stale timestamps
+            self.request_log = [t for t in self.request_log if t >= boundary]
+
+            if len(self.request_log) < self.limit:
+                self.request_log.append(now)
+                return True
+            return False
+
+class RateLimiterService:
+    def __init__(self):
+        self.limiters = {}
+        self.fail_open = True
+        self.lock = threading.Lock()
+
+    def set_fail_open(self, value: bool):
+        self.fail_open = value
+
+    def register_client(self, client_id: str, limiter_type: str, limit: float, rate: float):
+        with self.lock:
+            if limiter_type == "token_bucket":
+                self.limiters[client_id] = TokenBucketLimiter(limit, rate)
+            elif limiter_type == "sliding_window":
+                self.limiters[client_id] = SlidingWindowLogLimiter(int(limit), int(rate))
+
+    def is_allowed(self, client_id: str) -> bool:
+        limiter = self.limiters.get(client_id)
+        if not limiter:
+            return self.fail_open
+        return limiter.allow()
+
+if __name__ == "__main__":
+    print("=== RUNNING API RATE LIMITER PYTHON DRIVER ===")
+    service = RateLimiterService()
+    service.register_client("ClientA", "token_bucket", 2.0, 1.0)
+
+    print(f"Req 1: {'ALLOWED' if service.is_allowed('ClientA') else 'BLOCKED'}")
+    print(f"Req 2: {'ALLOWED' if service.is_allowed('ClientA') else 'BLOCKED'}")
+    print(f"Req 3: {'ALLOWED' if service.is_allowed('ClientA') else 'BLOCKED'}")
+
+    print("Waiting 1.2s...")
+    time.sleep(1.2)
+    print(f"Req 4: {'ALLOWED' if service.is_allowed('ClientA') else 'BLOCKED'}")
+`;
+
+export const content: ProblemContent = {
+  slug: "08-api-rate-limiter",
+  title: "API Rate Limiter",
+  order: 8,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Pluggable Algorithms</strong>: Supports dynamic strategies including Token Bucket, Leaky Bucket, and Sliding Window Log configurations.</li>
+              <li><strong>Lazy Evaluation Math</strong>: Refills and leaks are calculated on-the-fly dynamically on arrival of requests, preventing background resource hogging.</li>
+              <li><strong>Fail-Safe Modes</strong>: Preservation parameters that offer swappable fail-open and fail-closed rules on unregistered client lookups.</li>
+              <li><strong>Fine-Grained Thread Safety</strong>: Direct mutex locking on rate-limiter objects to prevent race conditions during heavy concurrent spikes.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Distributed Cache Integration</strong>: All limit state structures are localized in-memory. Out-of-scope to coordinate network transactions.</li>
+              <li><strong>No Client IP Geolocation Parsing</strong>: Client unique identity mapping is managed upstream by API gateways.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural blueprint showing Strategy abstractions and client limit containers:</p>
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
+--------------------------------------------------------------
+RateLimiterService (1) ── maps ──> (Many) RateLimiter [Interface]
+RateLimiter <|-- TokenBucketLimiter, SlidingWindowLogLimiter, LeakyBucketLimiter
+RateLimiter (1) ── holds ──> ReentrantLock, lastRefillTime`}
+          />
+          <ul>
+            <li><strong>Polymorphic Limiters</strong>: Different limiting rules implement a common <code>RateLimiter</code> interface, letting the service orchestrate algorithms transparently.</li>
+            <li><strong>Fail-Safe Controller</strong>: <code>RateLimiterService</code> routes incoming calls to the registered strategy, falling back on custom safety parameters.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern (Limiting Policies)</strong>:
+              By implementing swappable strategies (Token Bucket, Sliding Window Log, Leaky Bucket) conforming to a common contract, the system is fully Open-Closed compliant.
+            </li>
+            <li><strong>Lazy Evaluation Pattern (Resource Protection)</strong>:
+              State computations (refilling buckets and leaking water levels) happen on-demand on incoming requests, avoiding thread pool timers.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              Each concrete limiter class is only responsible for calculating its algorithmic metrics. The service is responsible for mapping client IDs and failover behavior.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>1. Lazy Token Bucket Check Workflow</h3>
+          <ol>
+            <li>Client invokes <code>isAllowed(clientId)</code>.</li>
+            <li>If client is unregistered, fallback to return the <code>failOpen</code> boolean parameter.</li>
+            <li>Acquire exclusive ReentrantLock on client's limiter.</li>
+            <li>Execute Lazy Refill check:
+              <ol type="a">
+                <li><code>addedTokens = (currentTime - lastRefillTime) * refillRatePerMs</code>.</li>
+                <li><code>tokens = min(capacity, tokens + addedTokens)</code>.</li>
+                <li>Set <code>lastRefillTime = currentTime</code>.</li>
+              </ol>
+            </li>
+            <li>Verify balance:
+              <ol type="a">
+                <li>If <code>tokens &gt;= 1.0</code>, deduct 1.0 token and return <code>true</code>.</li>
+                <li>Otherwise, reject request and return <code>false</code>.</li>
+              </ol>
+            </li>
+            <li>Release lock.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            API Gateways evaluate rate limiting metrics concurrently across multiple incoming request threads:
+          </p>
+          <ul>
+            <li><strong>Client-Level Mutex Locks</strong>: Encapsulate operations behind a local <code>ReentrantLock</code> instance, ensuring multi-threaded requests are serialized per client without blocking other clients.</li>
+            <li><strong>Concurrent Collections</strong>: Store mappings in thread-safe <code>ConcurrentHashMap</code> configurations to accommodate dynamic runtime registrations.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs showing thread-safe token bucket and sliding window log limits in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};
+

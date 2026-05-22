@@ -1,0 +1,1192 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Digital Wallet (Advanced)";
+export const summary = "Design a digital wallet with serialized, strongly consistent balance updates, optimistic concurrency control, double-entry ledger, and real-time fraud hold.";
+export const category = "Fintech";
+export const difficulty = 4;
+export const keyFocus = "Serialized Balance Updates";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum WalletStatus {
+    ACTIVE, SUSPENDED, UNDER_REVIEW
+}
+
+class Wallet {
+    private final String walletId;
+    private final String ownerName;
+    private final String currency;
+    private double balance;
+    private double heldAmount; // Fraud / auth holds
+    private int version; // For OCC
+    private WalletStatus status;
+
+    public Wallet(String walletId, String ownerName, double initialBalance, String currency) {
+        this.walletId = walletId;
+        this.ownerName = ownerName;
+        this.balance = initialBalance;
+        this.heldAmount = 0.0;
+        this.version = 1;
+        this.currency = currency;
+        this.status = WalletStatus.ACTIVE;
+    }
+
+    public String getWalletId() { return walletId; }
+    public String getOwnerName() { return ownerName; }
+    public synchronized double getBalance() { return balance; }
+    public synchronized double getHeldAmount() { return heldAmount; }
+    public synchronized double getAvailableBalance() { return balance - heldAmount; }
+    public synchronized int getVersion() { return version; }
+    public String getCurrency() { return currency; }
+    public synchronized WalletStatus getStatus() { return status; }
+    public synchronized void setStatus(WalletStatus status) { this.status = status; }
+
+    public synchronized boolean compareAndSwapBalance(double oldBalance, double newBalance, int expectedVersion) {
+        if (this.balance == oldBalance && this.version == expectedVersion) {
+            this.balance = newBalance;
+            this.version++;
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized boolean compareAndSwapHold(double oldHold, double newHold, int expectedVersion) {
+        if (this.heldAmount == oldHold && this.version == expectedVersion) {
+            this.heldAmount = newHold;
+            this.version++;
+            return true;
+        }
+        return false;
+    }
+}
+
+class LedgerEntry {
+    private final String entryId;
+    private final String debitWalletId;
+    private final String creditWalletId;
+    private final double amount;
+    private final String referenceId;
+    private final long timestamp;
+
+    public LedgerEntry(String debitWalletId, String creditWalletId, double amount, String referenceId) {
+        this.entryId = UUID.randomUUID().toString();
+        this.debitWalletId = debitWalletId;
+        this.creditWalletId = creditWalletId;
+        this.amount = amount;
+        this.referenceId = referenceId;
+        this.timestamp = System.currentTimeMillis();
+    }
+
+    public String getEntryId() { return entryId; }
+    public String getDebitWalletId() { return debitWalletId; }
+    public String getCreditWalletId() { return creditWalletId; }
+    public double getAmount() { return amount; }
+    public String getReferenceId() { return referenceId; }
+    public long getTimestamp() { return timestamp; }
+}
+
+class WalletService {
+    private final Map<String, Wallet> wallets = new ConcurrentHashMap<>();
+    private final List<LedgerEntry> ledger = new CopyOnWriteArrayList<>();
+    private static final int MAX_OCC_RETRIES = 5;
+
+    public void addWallet(Wallet wallet) {
+        wallets.put(wallet.getWalletId(), wallet);
+    }
+
+    public Wallet getWallet(String id) {
+        return wallets.get(id);
+    }
+
+    public boolean transfer(String fromId, String toId, double amount, String referenceId) {
+        Wallet from = wallets.get(fromId);
+        Wallet to = wallets.get(toId);
+
+        if (from == null || to == null) return false;
+        if (from.getStatus() != WalletStatus.ACTIVE || to.getStatus() != WalletStatus.ACTIVE) return false;
+
+        // Resource ordering to prevent deadlock
+        Wallet firstLock = fromId.compareTo(toId) < 0 ? from : to;
+        Wallet secondLock = fromId.compareTo(toId) < 0 ? to : from;
+
+        int retry = 0;
+        while (retry < MAX_OCC_RETRIES) {
+            double fromBalance = from.getBalance();
+            double fromHold = from.getHeldAmount();
+            int fromVersion = from.getVersion();
+
+            double toBalance = to.getBalance();
+            int toVersion = to.getVersion();
+
+            if (fromBalance - fromHold < amount) {
+                throw new IllegalArgumentException("Insufficient active funds for debit");
+            }
+
+            double newFromBalance = fromBalance - amount;
+            double newToBalance = toBalance + amount;
+
+            synchronized (firstLock) {
+                synchronized (secondLock) {
+                    if (from.getVersion() == fromVersion && to.getVersion() == toVersion) {
+                        if (from.compareAndSwapBalance(fromBalance, newFromBalance, fromVersion) &&
+                            to.compareAndSwapBalance(toBalance, newToBalance, toVersion)) {
+                            ledger.add(new LedgerEntry(fromId, toId, amount, referenceId));
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            retry++;
+            try {
+                Thread.sleep(10 + ThreadLocalRandom.current().nextInt(15));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    public List<LedgerEntry> getLedger() { return ledger; }
+}
+
+class FraudHoldService {
+    public boolean placeHold(Wallet wallet, double amount) {
+        while (true) {
+            double currentHold = wallet.getHeldAmount();
+            double available = wallet.getAvailableBalance();
+            int currentVersion = wallet.getVersion();
+
+            if (available < amount) return false;
+
+            if (wallet.compareAndSwapHold(currentHold, currentHold + amount, currentVersion)) {
+                return true;
+            }
+        }
+    }
+
+    public boolean releaseHold(Wallet wallet, double amount) {
+        while (true) {
+            double currentHold = wallet.getHeldAmount();
+            int currentVersion = wallet.getVersion();
+
+            if (currentHold < amount) return false;
+
+            if (wallet.compareAndSwapHold(currentHold, currentHold - amount, currentVersion)) {
+                return true;
+            }
+        }
+    }
+}
+
+class BalanceReconciler {
+    public boolean reconcile(Wallet wallet, List<LedgerEntry> ledger, double initialBalance) {
+        double credits = ledger.stream()
+            .filter(e -> e.getCreditWalletId().equals(wallet.getWalletId()))
+            .mapToDouble(LedgerEntry::getAmount).sum();
+
+        double debits = ledger.stream()
+            .filter(e -> e.getDebitWalletId().equals(wallet.getWalletId()))
+            .mapToDouble(LedgerEntry::getAmount).sum();
+
+        double expectedBalance = initialBalance + credits - debits;
+        return Math.abs(wallet.getBalance() - expectedBalance) < 0.001;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== DIGITAL WALLET ADVANCED DEMO (JAVA) ===");
+
+        WalletService walletService = new WalletService();
+        FraudHoldService fraudHoldService = new FraudHoldService();
+        BalanceReconciler reconciler = new BalanceReconciler();
+
+        Wallet alice = new Wallet("W_ALICE", "Alice", 500.0, "USD");
+        Wallet bob = new Wallet("W_BOB", "Bob", 250.0, "USD");
+        Wallet system = new Wallet("W_SYSTEM", "System Escrow", 1000.0, "USD");
+
+        walletService.addWallet(alice);
+        walletService.addWallet(bob);
+        walletService.addWallet(system);
+
+        System.out.println("Initial balances:");
+        System.out.println("Alice: $" + alice.getBalance() + " (v" + alice.getVersion() + ")");
+        System.out.println("Bob: $" + bob.getBalance() + " (v" + bob.getVersion() + ")");
+
+        System.out.println("\\n--- Executing OCC Transfer: System to Alice $150 ---");
+        boolean t1 = walletService.transfer("W_SYSTEM", "W_ALICE", 150.0, "TX_101");
+        System.out.println("Transfer Success: " + t1);
+        System.out.println("Alice Balance: $" + alice.getBalance() + " (v" + alice.getVersion() + ")");
+
+        System.out.println("\\n--- Placing Fraud Hold of $50 on Bob ---");
+        boolean h1 = fraudHoldService.placeHold(bob, 50.0);
+        System.out.println("Hold Placed: " + h1);
+        System.out.println("Bob Total Balance: $" + bob.getBalance());
+        System.out.println("Bob Available Funds: $" + bob.getAvailableBalance());
+
+        System.out.println("\\n--- Performing Audit Reconciliation ---");
+        boolean aliceReconciled = reconciler.reconcile(alice, walletService.getLedger(), 500.0);
+        System.out.println("Alice Ledger Reconciled: " + aliceReconciled);
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum WalletStatus {
+  ACTIVE = "ACTIVE",
+  SUSPENDED = "SUSPENDED",
+  UNDER_REVIEW = "UNDER_REVIEW"
+}
+
+export class Wallet {
+  public heldAmount = 0.0;
+  public version = 1;
+  public status = WalletStatus.ACTIVE;
+
+  constructor(
+    public walletId: string,
+    public ownerName: string,
+    public balance: number,
+    public currency: string
+  ) {}
+
+  public getAvailableBalance(): number {
+    return this.balance - this.heldAmount;
+  }
+
+  public compareAndSwapBalance(oldBal: number, newBal: number, version: number): boolean {
+    if (this.balance === oldBal && this.version === version) {
+      this.balance = newBal;
+      this.version++;
+      return true;
+    }
+    return false;
+  }
+
+  public compareAndSwapHold(oldHold: number, newHold: number, version: number): boolean {
+    if (this.heldAmount === oldHold && this.version === version) {
+      this.heldAmount = newHold;
+      this.version++;
+      return true;
+    }
+    return false;
+  }
+}
+
+export interface LedgerEntry {
+  entryId: string;
+  debitWalletId: string;
+  creditWalletId: string;
+  amount: number;
+  referenceId: string;
+  timestamp: number;
+}
+
+export class WalletService {
+  private wallets = new Map<string, Wallet>();
+  private ledger: LedgerEntry[] = [];
+  private static MAX_OCC_RETRIES = 5;
+
+  public addWallet(wallet: Wallet): void {
+    this.wallets.set(wallet.walletId, wallet);
+  }
+
+  public getWallet(id: string): Wallet | undefined {
+    return this.wallets.get(id);
+  }
+
+  public transfer(fromId: string, toId: string, amount: number, referenceId: string): boolean {
+    const from = this.wallets.get(fromId);
+    const to = this.wallets.get(toId);
+
+    if (!from || !to) return false;
+    if (from.status !== WalletStatus.ACTIVE || to.status !== WalletStatus.ACTIVE) return false;
+
+    let retry = 0;
+    while (retry < WalletService.MAX_OCC_RETRIES) {
+      const fromBal = from.balance;
+      const fromHold = from.heldAmount;
+      const fromVer = from.version;
+
+      const toBal = to.balance;
+      const toVer = to.version;
+
+      if (fromBal - fromHold < amount) {
+        throw new Error("Insufficient active funds for debit");
+      }
+
+      const newFromBal = fromBal - amount;
+      const newToBal = toBal + amount;
+
+      if (from.version === fromVer && to.version === toVer) {
+        const fromOk = from.compareAndSwapBalance(fromBal, newFromBal, fromVer);
+        const toOk = to.compareAndSwapBalance(toBal, newToBal, toVer);
+
+        if (fromOk && toOk) {
+          const entry: LedgerEntry = {
+            entryId: Math.random().toString(36).substring(2, 9),
+            debitWalletId: fromId,
+            creditWalletId: toId,
+            amount: amount,
+            referenceId: referenceId,
+            timestamp: Date.now()
+          };
+          this.ledger.push(entry);
+          return true;
+        }
+      }
+      retry++;
+    }
+    return false;
+  }
+
+  public getLedger(): LedgerEntry[] {
+    return this.ledger;
+  }
+}
+
+export class FraudHoldService {
+  public placeHold(wallet: Wallet, amount: number): boolean {
+    while (true) {
+      const currentHold = wallet.heldAmount;
+      const available = wallet.getAvailableBalance();
+      const currentVer = wallet.version;
+
+      if (available < amount) return false;
+
+      if (wallet.compareAndSwapHold(currentHold, currentHold + amount, currentVer)) {
+        return true;
+      }
+    }
+  }
+
+  public releaseHold(wallet: Wallet, amount: number): boolean {
+    while (true) {
+      const currentHold = wallet.heldAmount;
+      const currentVer = wallet.version;
+
+      if (currentHold < amount) return false;
+
+      if (wallet.compareAndSwapHold(currentHold, currentHold - amount, currentVer)) {
+        return true;
+      }
+    }
+  }
+}
+
+export class BalanceReconciler {
+  public reconcile(wallet: Wallet, ledger: LedgerEntry[], initialBalance: number): boolean {
+    const credits = ledger
+      .filter(e => e.creditWalletId === wallet.walletId)
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    const debits = ledger
+      .filter(e => e.debitWalletId === wallet.walletId)
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    const expectedBalance = initialBalance + credits - debits;
+    return Math.abs(wallet.balance - expectedBalance) < 0.001;
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== DIGITAL WALLET ADVANCED DEMO (TS) ===");
+
+  const walletService = new WalletService();
+  const fraudHoldService = new FraudHoldService();
+  const reconciler = new BalanceReconciler();
+
+  const alice = new Wallet("W_ALICE", "Alice", 500.0, "USD");
+  const bob = new Wallet("W_BOB", "Bob", 250.0, "USD");
+  const system = new Wallet("W_SYSTEM", "System Escrow", 1000.0, "USD");
+
+  walletService.addWallet(alice);
+  walletService.addWallet(bob);
+  walletService.addWallet(system);
+
+  console.log("Initial Balance (Alice): " + alice.balance + " (v" + alice.version + ")");
+  console.log("Initial Balance (Bob): " + bob.balance + " (v" + bob.version + ")");
+
+  console.log("\\nExecuting OCC Transfer: System -> Alice $150");
+  const t1 = walletService.transfer("W_SYSTEM", "W_ALICE", 150.0, "TX_101");
+  console.log("Transfer Success: " + t1);
+  console.log("Alice Balance: " + alice.balance + " (v" + alice.version + ")");
+
+  console.log("\\nPlacing Fraud Hold of $50 on Bob");
+  const h1 = fraudHoldService.placeHold(bob, 50.0);
+  console.log("Hold Placed: " + h1);
+  console.log("Bob Available Balance: " + bob.getAvailableBalance());
+
+  console.log("\\nReconciling ledger records...");
+  const aliceReconciled = reconciler.reconcile(alice, walletService.getLedger(), 500.0);
+  console.log("Alice Reconciled: " + aliceReconciled);
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import uuid
+import time
+from enum import Enum
+from typing import List, Dict
+
+class WalletStatus(Enum):
+    ACTIVE = "ACTIVE"
+    SUSPENDED = "SUSPENDED"
+    UNDER_REVIEW = "UNDER_REVIEW"
+
+class Wallet:
+    def __init__(self, wallet_id: str, owner_name: str, initial_balance: float, currency: str):
+        self.wallet_id = wallet_id
+        self.owner_name = owner_name
+        self.balance = initial_balance
+        self.held_amount = 0.0
+        self.version = 1
+        self.currency = currency
+        self.status = WalletStatus.ACTIVE
+
+    @property
+    def available_balance(self) -> float:
+        return self.balance - self.held_amount
+
+    def compare_and_swap_balance(self, old_bal: float, new_bal: float, version: int) -> bool:
+        if self.balance == old_bal and self.version == version:
+            self.balance = new_bal
+            self.version += 1
+            return True
+        return False
+
+    def compare_and_swap_hold(self, old_hold: float, new_hold: float, version: int) -> bool:
+        if self.held_amount == old_hold and self.version == version:
+            self.held_amount = new_hold
+            self.version += 1
+            return True
+        return False
+
+class LedgerEntry:
+    def __init__(self, debit_wallet_id: str, credit_wallet_id: str, amount: float, reference_id: str):
+        self.entry_id = str(uuid.uuid4())
+        self.debit_wallet_id = debit_wallet_id
+        self.credit_wallet_id = credit_wallet_id
+        self.amount = amount
+        self.reference_id = reference_id
+        self.timestamp = int(time.time() * 1000)
+
+class WalletService:
+    def __init__(self):
+        self.wallets: Dict[str, Wallet] = {}
+        self.ledger: List[LedgerEntry] = []
+        self.max_occ_retries = 5
+
+    def add_wallet(self, wallet: Wallet):
+        self.wallets[wallet.wallet_id] = wallet
+
+    def get_wallet(self, wallet_id: str) -> Wallet:
+        return self.wallets.get(wallet_id)
+
+    def transfer(self, from_id: str, to_id: str, amount: float, reference_id: str) -> bool:
+        from_wallet = self.wallets.get(from_id)
+        to_wallet = self.wallets.get(to_id)
+
+        if not from_wallet or not to_wallet:
+            return False
+
+        if from_wallet.status != WalletStatus.ACTIVE or to_wallet.status != WalletStatus.ACTIVE:
+            return False
+
+        retry = 0
+        while retry < self.max_occ_retries:
+            from_bal = from_wallet.balance
+            from_hold = from_wallet.held_amount
+            from_ver = from_wallet.version
+
+            to_bal = to_wallet.balance
+            to_ver = to_wallet.version
+
+            if from_bal - from_hold < amount:
+                raise ValueError("Insufficient active funds for debit")
+
+            new_from_bal = from_bal - amount
+            new_to_bal = to_bal + amount
+
+            if from_wallet.version == from_ver and to_wallet.version == to_ver:
+                if (from_wallet.compare_and_swap_balance(from_bal, new_from_bal, from_ver) and
+                        to_wallet.compare_and_swap_balance(to_bal, new_to_bal, to_ver)):
+                    entry = LedgerEntry(from_id, to_id, amount, reference_id)
+                    self.ledger.append(entry)
+                    return True
+
+            retry += 1
+            time.sleep(0.01)
+        return False
+
+class FraudHoldService:
+    def place_hold(self, wallet: Wallet, amount: float) -> bool:
+        while True:
+            current_hold = wallet.held_amount
+            available = wallet.available_balance
+            current_ver = wallet.version
+
+            if available < amount:
+                return False
+
+            if wallet.compare_and_swap_hold(current_hold, current_hold + amount, current_ver):
+                return True
+
+    def release_hold(self, wallet: Wallet, amount: float) -> bool:
+        while True:
+            current_hold = wallet.held_amount
+            current_ver = wallet.version
+
+            if current_hold < amount:
+                return False
+
+            if wallet.compare_and_swap_hold(current_hold, current_hold - amount, current_ver):
+                return True
+
+class BalanceReconciler:
+    def reconcile(self, wallet: Wallet, ledger: List[LedgerEntry], initial_balance: float) -> bool:
+        credits = sum(e.amount for e in ledger if e.credit_wallet_id == wallet.wallet_id)
+        debits = sum(e.amount for e in ledger if e.debit_wallet_id == wallet.wallet_id)
+        expected = initial_balance + credits - debits
+        return abs(wallet.balance - expected) < 0.001
+
+if __name__ == '__main__':
+    print("=== DIGITAL WALLET ADVANCED DEMO (PYTHON) ===")
+    
+    wallet_service = WalletService()
+    fraud_service = FraudHoldService()
+    reconciler = BalanceReconciler()
+
+    alice = Wallet("W_ALICE", "Alice", 500.0, "USD")
+    bob = Wallet("W_BOB", "Bob", 250.0, "USD")
+    system = Wallet("W_SYSTEM", "System Escrow", 1000.0, "USD")
+
+    wallet_service.add_wallet(alice)
+    wallet_service.add_wallet(bob)
+    wallet_service.add_wallet(system)
+
+    print("Initial Alice Balance: " + str(alice.balance) + " (v" + str(alice.version) + ")")
+    print("Initial Bob Balance: " + str(bob.balance) + " (v" + str(bob.version) + ")")
+
+    print("\\nExecuting OCC Transfer: System -> Alice 150")
+    t1 = wallet_service.transfer("W_SYSTEM", "W_ALICE", 150.0, "TX_101")
+    print("Transfer Success: " + str(t1))
+    print("Alice Balance: " + str(alice.balance) + " (v" + str(alice.version) + ")")
+
+    print("\\nPlacing Fraud Hold of 50 on Bob")
+    h1 = fraud_service.place_hold(bob, 50.0)
+    print("Hold Placed: " + str(h1))
+    print("Bob Available: " + str(bob.available_balance))
+
+    print("\\nReconciling ledger...")
+    alice_reconciled = reconciler.reconcile(alice, wallet_service.ledger, 500.0)
+    print("Alice Reconciled: " + str(alice_reconciled))
+`;
+
+export const content: ProblemContent = {
+  slug: "92-digital-wallet-advanced",
+  title: "Digital Wallet (Advanced)",
+  order: 92,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Serialized Dynamic Transfers</strong>: Processes transfers with strong transactional consistency across multi-wallet transfers.</li>
+              <li><strong>OCC Conflict Protection</strong>: Restricts double-spending by failing/retrying transactions on conflicting version check validations.</li>
+              <li><strong>Auditable Double-Entry Ledger</strong>: Every single transaction creates matching Debit and Credit lines synchronously.</li>
+              <li><strong>Real-time Fraud Locks</strong>: Dynamically quarantines funds without altering aggregate account registers until review completion.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Architecture & Schema",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>System components map for balance mutators, fraud services, and reconciling engines:</p>
+          <AsciiDiagram diagram=
+            {`  ┌──────────────────┐
+  │  WalletService   │ ◄─── Transfers & CAS Retry Orchestrator
+  └────────┬─────────┘
+           │
+           ├───────────────┬────────────────┐
+           ▼               ▼                ▼
+     [Wallet Model]   [Ledger Database] [BalanceReconciler]
+     ├── version      ├── Debit records └── Checks: Sum(Credits) -
+     └── balance      └── Credit records     Sum(Debits) == Wallet`}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Core Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Optimistic Concurrency Control (OCC)</strong>: Avoids heavy lock contention on high-load wallets by comparing versions during writes, ensuring microsecond updates under parallel transactions.</li>
+            <li><strong>Transaction Script Pattern</strong>: Orchestrates double-entry ledger entries and CAS statements under single transaction scopes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Transaction CAS Loop Flow</h3>
+          <ol>
+            <li><strong>Read Phase</strong>: Query current wallet balances, hold levels, and version offsets.</li>
+            <li><strong>Validate Available Funds</strong>: Ensure <code>Balance - Held &gt;= TransferAmount</code>.</li>
+            <li><strong>Compare-And-Swap Step</strong>: Perform atomic check-and-write. If version mismatch occurs, increment retry count and restart loop.</li>
+            <li><strong>Double-Entry Commit</strong>: Append synchronized matching credit and debit entries to the ledger storage.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating retry loops, CAS, double entry ledger logs, and reconciliation audits:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator
+interface SimWallet {
+  id: string;
+  name: string;
+  balance: number;
+  held: number;
+  version: number;
+  status: "ACTIVE" | "SUSPENDED" | "UNDER_REVIEW";
+}
+
+interface SimLedger {
+  id: string;
+  fromId: string;
+  toId: string;
+  amount: number;
+  ref: string;
+  time: string;
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn" | "error";
+}
+
+function Simulator() {
+  const [wallets, setWallets] = useState<SimWallet[]>([
+    { id: "W1", name: "Alice Dev", balance: 500.00, held: 0.00, version: 1, status: "ACTIVE" },
+    { id: "W2", name: "Bob Trader", balance: 250.00, held: 50.00, version: 1, status: "ACTIVE" },
+    { id: "W3", name: "System Escrow", balance: 1000.00, held: 0.00, version: 1, status: "ACTIVE" }
+  ]);
+
+  const [ledger, setLedger] = useState<SimLedger[]>([
+    { id: "TX_1001", fromId: "W3", toId: "W1", amount: 150.00, ref: "Escrow Grant", time: "13:40:00" },
+    { id: "TX_1002", fromId: "W3", toId: "W2", amount: 50.00, ref: "Escrow Grant", time: "13:42:00" }
+  ]);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Digital wallet ledger initialized. Balances synced.", type: "info" }
+  ]);
+
+  // Form states
+  const [sourceId, setSourceId] = useState<string>("W1");
+  const [destId, setDestId] = useState<string>("W2");
+  const [transferAmount, setTransferAmount] = useState<number>(50);
+  const [holdAmount, setHoldAmount] = useState<number>(30);
+  const [holdWalletId, setHoldWalletId] = useState<string>("W1");
+
+  const addLog = (message: string, type: "info" | "success" | "warn" | "error" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  // Perform Double-Entry Transfer with OCC Visualizer
+  const handleTransfer = () => {
+    addLog(`Initiating OCC Transfer: ${sourceId} ──► ${destId} ($${transferAmount})`, "info");
+
+    if (sourceId === destId) {
+      addLog("Source wallet and destination wallet cannot be identical.", "error");
+      return;
+    }
+
+    const src = wallets.find(w => w.id === sourceId)!;
+    const dst = wallets.find(w => w.id === destId)!;
+
+    if (src.balance - src.held < transferAmount) {
+      addLog(`Aborted: Wallet ${sourceId} has insufficient active available balance.`, "error");
+      return;
+    }
+
+    // Simulate CAS Lock & Version comparison
+    const srcOldVer = src.version;
+    const dstOldVer = dst.version;
+
+    addLog(`Read Phase completed. Versions: [${src.id} v${srcOldVer}], [${dst.id} v${dstOldVer}]`, "info");
+
+    setTimeout(() => {
+      // Execute Compare And Swap
+      setWallets(prev => {
+        const activeSrc = prev.find(w => w.id === sourceId)!;
+        const activeDst = prev.find(w => w.id === destId)!;
+
+        // Perform validation check
+        if (activeSrc.version !== srcOldVer || activeDst.version !== dstOldVer) {
+          addLog("🚨 CAS Mismatch Conflict detected! Another thread mutated database first.", "error");
+          addLog("Retrying transaction sequence with fresh version read...", "warn");
+          return prev;
+        }
+
+        addLog("CAS Check Succeeded. Writing changes and incrementing versions.", "success");
+
+        return prev.map(w => {
+          if (w.id === sourceId) {
+            return { ...w, balance: w.balance - transferAmount, version: w.version + 1 };
+          }
+          if (w.id === destId) {
+            return { ...w, balance: w.balance + transferAmount, version: w.version + 1 };
+          }
+          return w;
+        });
+      });
+
+      const txId = `TX_${Math.floor(1000 + Math.random() * 9000)}`;
+      const time = new Date().toTimeString().split(" ")[0];
+
+      setLedger(prev => [
+        { id: txId, fromId: sourceId, toId: destId, amount: transferAmount, ref: "Transfer", time },
+        ...prev
+      ]);
+      addLog(`Double-entry recorded: Debit ${sourceId} -$${transferAmount} | Credit ${destId} +$${transferAmount}`, "success");
+    }, 400);
+  };
+
+  // Concurrency Conflict Simulation
+  const simulateConcurrencyConflicts = () => {
+    addLog("⚡ High Concurrency Triggered: Submitting 3 parallel payments from W1 simultaneously!", "warn");
+
+    // Capture initial shared read state
+    const src = wallets.find(w => w.id === "W1")!;
+    const dst = wallets.find(w => w.id === "W2")!;
+    const initialVersion = src.version;
+
+    addLog(`All 3 parallel requests read Version: W1 = v${initialVersion}`, "info");
+
+    // Request 1: Succeeds
+    setTimeout(() => {
+      setWallets(prev => {
+        const active = prev.find(w => w.id === "W1")!;
+        if (active.version === initialVersion) {
+          addLog("Thread 1: W1 version verified. Debit -$10 succeeded. v1 ──► v2.", "success");
+          return prev.map(w => {
+            if (w.id === "W1") return { ...w, balance: w.balance - 10, version: w.version + 1 };
+            if (w.id === "W2") return { ...w, balance: w.balance + 10, version: w.version + 1 };
+            return w;
+          });
+        }
+        return prev;
+      });
+    }, 100);
+
+    // Request 2: Mismatch & Retries
+    setTimeout(() => {
+      addLog("Thread 2 check: Expecting W1 version v1...", "info");
+      setWallets(prev => {
+        const active = prev.find(w => w.id === "W1")!;
+        if (active.version !== initialVersion) {
+          addLog(`🚨 Thread 2 Conflict! Found v${active.version}. Retrying and applying transaction dynamically...`, "error");
+          // retry logic updates
+          return prev.map(w => {
+            if (w.id === "W1") return { ...w, balance: w.balance - 10, version: w.version + 1 };
+            if (w.id === "W2") return { ...w, balance: w.balance + 10, version: w.version + 1 };
+            return w;
+          });
+        }
+        return prev;
+      });
+    }, 300);
+
+    // Request 3: Mismatch & Retries
+    setTimeout(() => {
+      addLog("Thread 3 check: Expecting W1 version v1...", "info");
+      setWallets(prev => {
+        const active = prev.find(w => w.id === "W1")!;
+        if (active.version !== initialVersion) {
+          addLog(`🚨 Thread 3 Conflict! Found v${active.version}. Auto-reconciling transaction values.`, "error");
+          return prev.map(w => {
+            if (w.id === "W1") return { ...w, balance: w.balance - 10, version: w.version + 1 };
+            if (w.id === "W2") return { ...w, balance: w.balance + 10, version: w.version + 1 };
+            return w;
+          });
+        }
+        return prev;
+      });
+    }, 500);
+  };
+
+  // Fraud Hold Placement
+  const handlePlaceHold = () => {
+    const target = wallets.find(w => w.id === holdWalletId)!;
+    if (target.balance - target.held < holdAmount) {
+      addLog("Hold rejected: Target wallet has insufficient available balance.", "error");
+      return;
+    }
+
+    setWallets(prev => prev.map(w => {
+      if (w.id === holdWalletId) {
+        return { ...w, held: w.held + holdAmount, version: w.version + 1 };
+      }
+      return w;
+    }));
+    addLog(`Quarantine Hold of $${holdAmount} locked on ${holdWalletId}. Total balance unchanged. Available balance decreased.`, "warn");
+  };
+
+  const handleReleaseHold = () => {
+    const target = wallets.find(w => w.id === holdWalletId)!;
+    if (target.held < holdAmount) {
+      addLog("Hold release rejected: Target held amount is less than release amount.", "error");
+      return;
+    }
+
+    setWallets(prev => prev.map(w => {
+      if (w.id === holdWalletId) {
+        return { ...w, held: w.held - holdAmount, version: w.version + 1 };
+      }
+      return w;
+    }));
+    addLog(`Released Hold of $${holdAmount} on ${holdWalletId}. Available funds restored.`, "success");
+  };
+
+  // Audit Reconciliation Checks
+  const handleReconcile = () => {
+    addLog("Executing Balance Reconciliation Check...", "info");
+    let isConsistent = true;
+
+    wallets.forEach(wallet => {
+      // Calculate ledger offset: Net transfers in - out
+      const totalCredit = ledger
+        .filter(l => l.toId === wallet.id)
+        .reduce((sum, l) => sum + l.amount, 0);
+
+      const totalDebit = ledger
+        .filter(l => l.fromId === wallet.id)
+        .reduce((sum, l) => sum + l.amount, 0);
+
+      const netDelta = totalCredit - totalDebit;
+
+      // Escrow grant offset
+      let initialOffset = 0;
+      if (wallet.id === "W1") initialOffset = 350;
+      if (wallet.id === "W2") initialOffset = 200;
+      if (wallet.id === "W3") initialOffset = 1200;
+
+      const calculatedBalance = initialOffset + netDelta;
+
+      if (Math.abs(wallet.balance - calculatedBalance) > 0.01) {
+        isConsistent = false;
+        addLog(`❌ Audit mismatch on wallet ${wallet.id}! Ledger expected: $${calculatedBalance}, Found: $${wallet.balance}`, "error");
+      }
+    });
+
+    if (isConsistent) {
+      addLog("✓ Double-entry Ledger Reconciliation Succeeded! Zero variance verified.", "success");
+    }
+  };
+
+  const handleReset = () => {
+    setWallets([
+      { id: "W1", name: "Alice Dev", balance: 500.00, held: 0.00, version: 1, status: "ACTIVE" },
+      { id: "W2", name: "Bob Trader", balance: 250.00, held: 50.00, version: 1, status: "ACTIVE" },
+      { id: "W3", name: "System Escrow", balance: 1000.00, held: 0.00, version: 1, status: "ACTIVE" }
+    ]);
+    setLedger([
+      { id: "TX_1001", fromId: "W3", toId: "W1", amount: 150.00, ref: "Escrow Grant", time: "13:40:00" },
+      { id: "TX_1002", fromId: "W3", toId: "W2", amount: 50.00, ref: "Escrow Grant", time: "13:42:00" }
+    ]);
+    setLogs([{ time: "13:50:00", message: "Digital wallet ledger initialized. Balances synced.", type: "info" }]);
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Header Banner */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#3b82f6" }}>❖</span> Fintech Core Digital Wallet Simulator
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Optimistic Concurrency Control (OCC) triggers, double-entry ledger audits, and real-time fraud locks.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleReconcile} style={{
+            background: "rgba(59, 130, 246, 0.15)", border: "1px solid rgba(59, 130, 246, 0.3)", color: "#60a5fa", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>✓ Audit Ledger</button>
+          <button onClick={handleReset} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>🔄 Reset Wallet</button>
+        </div>
+      </div>
+
+      {/* Main wallets grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "16px" }}>
+        {wallets.map(wallet => (
+          <div key={wallet.id} style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+            transition: "all 0.3s"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: "0.95rem", color: "#fff" }}>{wallet.name}</h4>
+                <span style={{ fontSize: "0.7rem", color: "#64748b" }}>ID: {wallet.id}</span>
+              </div>
+              <span style={{
+                background: "rgba(59, 130, 246, 0.12)",
+                color: "#60a5fa",
+                fontSize: "0.75rem",
+                padding: "2px 6px",
+                borderRadius: "4px",
+                fontFamily: "monospace"
+              }}>ver: {wallet.version}</span>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                <span style={{ color: "#94a3b8" }}>Total Balance:</span>
+                <span style={{ fontWeight: "bold", color: "#fff" }}>${wallet.balance.toFixed(2)}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                <span style={{ color: "#94a3b8" }}>Fraud holds:</span>
+                <span style={{ color: wallet.held > 0 ? "#f87171" : "#64748b", fontWeight: "bold" }}>-${wallet.held.toFixed(2)}</span>
+              </div>
+              <div style={{ height: "1px", background: "rgba(255,255,255,0.06)", margin: "4px 0" }}></div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", fontWeight: "bold" }}>
+                <span style={{ color: "#60a5fa" }}>Available Funds:</span>
+                <span style={{ color: "#4ade80" }}>${(wallet.balance - wallet.held).toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Control Widgets Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+
+        {/* Left Side: Actions */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Transfer Funds Widget */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#60a5fa", margin: "0 0 12px 0", fontWeight: 650 }}>💸 Execute Balance Transfer (OCC CAS)</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 120px", gap: "12px", alignItems: "flex-end" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Debtor Source:</label>
+                <select value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }}>
+                  {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Creditor Dest:</label>
+                <select value={destId} onChange={(e) => setDestId(e.target.value)} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }}>
+                  {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Amt ($):</label>
+                <input type="number" value={transferAmount} onChange={(e) => setTransferAmount(Math.max(1, parseInt(e.target.value) || 0))} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "14px" }}>
+              <button onClick={handleTransfer} style={{
+                flex: 1, background: "#3b82f6", border: "none", borderRadius: "8px", color: "#fff", padding: "10px", fontWeight: "bold", cursor: "pointer"
+              }}>Submit OCC Transfer</button>
+
+              <button onClick={simulateConcurrencyConflicts} style={{
+                background: "rgba(234, 179, 8, 0.12)", border: "1px solid rgba(234, 179, 8, 0.3)", borderRadius: "8px", color: "#fbbf24", padding: "10px 16px", cursor: "pointer", fontWeight: "bold"
+              }}>⚡ Simulate Concurrency Conflict</button>
+            </div>
+          </div>
+
+          {/* Fraud Holds Widget */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#60a5fa", margin: "0 0 12px 0", fontWeight: 650 }}>🔒 Fraud Quarantine Holds</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", alignItems: "flex-end" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Wallet under review:</label>
+                <select value={holdWalletId} onChange={(e) => setHoldWalletId(e.target.value)} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }}>
+                  {wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Quarantine Amt ($):</label>
+                <input type="number" value={holdAmount} onChange={(e) => setHoldAmount(Math.max(1, parseInt(e.target.value) || 0))} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "14px" }}>
+              <button onClick={handlePlaceHold} style={{
+                flex: 1, background: "rgba(239, 68, 68, 0.15)", border: "1px solid rgba(239, 68, 68, 0.4)", borderRadius: "8px", color: "#f87171", padding: "10px", fontWeight: "bold", cursor: "pointer"
+              }}>Apply Fraud Hold</button>
+              <button onClick={handleReleaseHold} style={{
+                flex: 1, background: "rgba(16, 185, 129, 0.15)", border: "1px solid rgba(16, 185, 129, 0.4)", borderRadius: "8px", color: "#4ade80", padding: "10px", fontWeight: "bold", cursor: "pointer"
+              }}>Release Held Funds</button>
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Ledger & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+
+          {/* Double entry ledger registry */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.06)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "180px",
+            overflowY: "auto"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#60a5fa", margin: "0 0 10px 0", fontWeight: 650 }}>🗒️ Double-Entry Ledger Book</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {ledger.map(tx => (
+                <div key={tx.id} style={{
+                  background: "rgba(255,255,255,0.01)",
+                  border: "1px solid rgba(255,255,255,0.04)",
+                  borderRadius: "8px",
+                  padding: "8px 10px",
+                  fontSize: "0.75rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center"
+                }}>
+                  <div>
+                    <span style={{ color: "#60a5fa", fontWeight: "bold" }}>{tx.id}</span>
+                    <span style={{ color: "#94a3b8", marginLeft: "6px" }}>{tx.ref}</span>
+                    <div style={{ color: "#64748b", marginTop: "2px" }}>Debited: {tx.fromId} | Credited: {tx.toId}</div>
+                  </div>
+                  <span style={{ fontWeight: "bold", color: "#4ade80" }}>${tx.amount.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Core system terminal logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "180px",
+            display: "flex",
+            flexDirection: "column"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 Wallet Engine Daemon Logs</span>
+              <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", fontSize: "0.7rem", cursor: "pointer" }}>Clear</button>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              fontFamily: "monospace",
+              fontSize: "0.75rem"
+            }}>
+              {logs.map((log, idx) => (
+                <div key={idx} style={{
+                  color: log.type === "success" ? "#4ade80" : log.type === "error" ? "#f87171" : log.type === "warn" ? "#fbbf24" : "#94a3b8"
+                }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

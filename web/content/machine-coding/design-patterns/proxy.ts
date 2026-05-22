@@ -81,7 +81,7 @@ public class Main {
         System.out.println("Image created — no loading yet");
         img.display();  // Loads only now
 
-        System.out.println("\n--- Protection Proxy ---");
+        System.out.println("\\n--- Protection Proxy ---");
         Image protectedImg = new ProtectedImageProxy("confidential.png", "USER");
         protectedImg.display();  // Denied
 

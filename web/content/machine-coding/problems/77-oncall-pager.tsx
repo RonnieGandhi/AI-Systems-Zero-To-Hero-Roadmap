@@ -1,0 +1,800 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "On-Call Pager / Escalation System";
+export const summary = "Design an on-call escalation system that manages alert routing, escalation policies with timeouts, acknowledgment tracking, and rotation schedules.";
+export const category = "DevOps";
+export const difficulty = 3;
+export const keyFocus = "Escalation State Machine";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+enum AlertStatus {
+    FIRING, ACKNOWLEDGED, RESOLVED
+}
+
+class Alert {
+    private final String alertId;
+    private final String serviceId;
+    private final String signature;
+    private final String title;
+    private final long createdAt;
+    private final AtomicReference<AlertStatus> status = new AtomicReference<>(AlertStatus.FIRING);
+    private volatile int currentLevelIndex = 0;
+    private volatile String acknowledgedBy = null;
+    private volatile long acknowledgedAt = 0L;
+
+    public Alert(String alertId, String serviceId, String signature, String title) {
+        this.alertId = alertId;
+        this.serviceId = serviceId;
+        this.signature = signature;
+        this.title = title;
+        this.createdAt = System.currentTimeMillis();
+    }
+
+    public String getAlertId() { return alertId; }
+    public String getServiceId() { return serviceId; }
+    public String getSignature() { return signature; }
+    public String getTitle() { return title; }
+    public long getCreatedAt() { return createdAt; }
+    public AlertStatus getStatus() { return status.get(); }
+    public boolean compareAndSetStatus(AlertStatus expect, AlertStatus update) {
+        return status.compareAndSet(expect, update);
+    }
+    public int getCurrentLevelIndex() { return currentLevelIndex; }
+    public void incrementLevelIndex() { this.currentLevelIndex++; }
+    public String getAcknowledgedBy() { return acknowledgedBy; }
+    public void setAcknowledgedBy(String responder) { this.acknowledgedBy = responder; }
+    public long getAcknowledgedAt() { return acknowledgedAt; }
+    public void setAcknowledgedAt(long timeMs) { this.acknowledgedAt = timeMs; }
+}
+
+class EscalationLevel {
+    private final int level;
+    private final String targetRoleOrTeam; // e.g., "PRIMARY_ONCALL", "SECONDARY_ONCALL", "SRE_TEAM"
+    private final int timeoutSeconds;
+
+    public EscalationLevel(int level, String targetRoleOrTeam, int timeoutSeconds) {
+        this.level = level;
+        this.targetRoleOrTeam = targetRoleOrTeam;
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    public int getLevel() { return level; }
+    public String getTargetRoleOrTeam() { return targetRoleOrTeam; }
+    public int getTimeoutSeconds() { return timeoutSeconds; }
+}
+
+class EscalationPolicy {
+    private final String policyId;
+    private final String serviceId;
+    private final List<EscalationLevel> levels;
+
+    public EscalationPolicy(String policyId, String serviceId, List<EscalationLevel> levels) {
+        this.policyId = policyId;
+        this.serviceId = serviceId;
+        this.levels = new ArrayList<>(levels);
+    }
+
+    public String getPolicyId() { return policyId; }
+    public String getServiceId() { return serviceId; }
+    public List<EscalationLevel> getLevels() { return levels; }
+}
+
+class OnCallSchedule {
+    private final String scheduleId;
+    private final List<String> engineers;
+    private final long shiftDurationMs;
+    private final long epochStartMs;
+
+    public OnCallSchedule(String scheduleId, List<String> engineers, long shiftDurationMs, long epochStartMs) {
+        this.scheduleId = scheduleId;
+        this.engineers = new ArrayList<>(engineers);
+        this.shiftDurationMs = shiftDurationMs;
+        this.epochStartMs = epochStartMs;
+    }
+
+    public String resolveOnCall(long timestampMs) {
+        if (engineers.isEmpty()) return "UNASSIGNED";
+        long timeSinceEpoch = timestampMs - epochStartMs;
+        if (timeSinceEpoch < 0) timeSinceEpoch = 0;
+        int index = (int) ((timeSinceEpoch / shiftDurationMs) % engineers.size());
+        return engineers.get(index);
+    }
+}
+
+interface NotificationDispatcher {
+    void dispatch(String engineerName, String alertId, String message);
+}
+
+class ConsoleNotificationDispatcher implements NotificationDispatcher {
+    @Override
+    public void dispatch(String engineerName, String alertId, String message) {
+        System.out.println("PAGE SENT -> Engineer: " + engineerName + " | Alert: " + alertId + " | Message: " + message);
+    }
+}
+
+class EscalationManager {
+    private final ConcurrentHashMap<String, Alert> activeAlerts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, EscalationPolicy> policies = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, OnCallSchedule> schedules = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ScheduledFuture<?>> pendingTasks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> lastAlertTimeMap = new ConcurrentHashMap<>(); // serviceId:signature -> timestamp
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
+    private final NotificationDispatcher dispatcher;
+    private final long deduplicationWindowMs = 60000; // 1-minute alert suppression
+
+    public EscalationManager(NotificationDispatcher dispatcher) {
+        this.dispatcher = dispatcher;
+    }
+
+    public void addPolicy(EscalationPolicy policy) {
+        policies.put(policy.getServiceId(), policy);
+    }
+
+    public void addSchedule(String role, OnCallSchedule schedule) {
+        schedules.put(role, schedule);
+    }
+
+    public String triggerAlert(String serviceId, String signature, String title) {
+        String dedupKey = serviceId + ":" + signature;
+        long now = System.currentTimeMillis();
+        
+        // 1. Deduplication validation check
+        Long lastTriggered = lastAlertTimeMap.get(dedupKey);
+        if (lastTriggered != null && (now - lastTriggered < deduplicationWindowMs)) {
+            System.out.println("DEDUPLICATED -> Suppressed redundant alert for service: " + serviceId + " (" + title + ")");
+            return null;
+        }
+        lastAlertTimeMap.put(dedupKey, now);
+
+        String alertId = UUID.randomUUID().toString();
+        Alert alert = new Alert(alertId, serviceId, signature, title);
+        activeAlerts.put(alertId, alert);
+
+        System.out.println("ALERT FIRING -> ID: " + alertId + " | Service: " + serviceId + " | Title: " + title);
+        
+        // Start escalation state machine
+        executeEscalationLevel(alertId);
+        return alertId;
+    }
+
+    private void executeEscalationLevel(String alertId) {
+        Alert alert = activeAlerts.get(alertId);
+        if (alert == null || alert.getStatus() != AlertStatus.FIRING) return;
+
+        EscalationPolicy policy = policies.get(alert.getServiceId());
+        if (policy == null || policy.getLevels().isEmpty()) {
+            System.out.println("ERROR -> No escalation policy registered for service: " + alert.getServiceId());
+            return;
+        }
+
+        int currentLvlIdx = alert.getCurrentLevelIndex();
+        if (currentLvlIdx >= policy.getLevels().size()) {
+            System.out.println("DEAD LETTER QUEUE -> Alert unacknowledged at all tiers: " + alertId);
+            return;
+        }
+
+        EscalationLevel level = policy.getLevels().get(currentLvlIdx);
+        String responder = level.getTargetRoleOrTeam();
+
+        // Resolve schedule if target role matches on-call rotations
+        OnCallSchedule schedule = schedules.get(responder);
+        if (schedule != null) {
+            responder = schedule.resolveOnCall(System.currentTimeMillis());
+        }
+
+        // Notify responder
+        dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.getServiceId() + " - " + alert.getTitle() + " (Tier: " + (currentLvlIdx + 1) + ")");
+
+        // Schedule next tier escalation task if not acknowledged in time
+        ScheduledFuture<?> future = scheduler.schedule(() -> {
+            alert.incrementLevelIndex();
+            executeEscalationLevel(alertId);
+        }, level.getTimeoutSeconds(), TimeUnit.SECONDS);
+
+        pendingTasks.put(alertId, future);
+    }
+
+    public boolean acknowledgeAlert(String alertId, String responder) {
+        Alert alert = activeAlerts.get(alertId);
+        if (alert == null) return false;
+
+        // Atomically transitions status to ACKNOWLEDGED
+        if (alert.compareAndSetStatus(AlertStatus.FIRING, AlertStatus.ACKNOWLEDGED)) {
+            alert.setAcknowledgedBy(responder);
+            alert.setAcknowledgedAt(System.currentTimeMillis());
+
+            // Cancel any pending timed escalation tasks
+            ScheduledFuture<?> future = pendingTasks.remove(alertId);
+            if (future != null) {
+                future.cancel(false);
+            }
+
+            System.out.println("ALERT ACKNOWLEDGED -> ID: " + alertId + " | Confirmed by: " + responder);
+            return true;
+        }
+        return false;
+    }
+
+    public void shutdown() {
+        scheduler.shutdown();
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== JAVA ON-CALL PAGER SIMULATION ===");
+        ConsoleNotificationDispatcher dispatcher = new ConsoleNotificationDispatcher();
+        EscalationManager manager = new EscalationManager(dispatcher);
+
+        List<String> primaryOnCall = Arrays.asList("Alice", "Bob");
+        OnCallSchedule primarySchedule = new OnCallSchedule("sched-1", primaryOnCall, 3600000L, System.currentTimeMillis());
+        manager.addSchedule("PRIMARY_ONCALL", primarySchedule);
+
+        List<EscalationLevel> levels = Arrays.asList(
+            new EscalationLevel(1, "PRIMARY_ONCALL", 2),
+            new EscalationLevel(2, "SRE_LEAD", 5)
+        );
+        EscalationPolicy policy = new EscalationPolicy("policy-1", "service-a", levels);
+        manager.addPolicy(policy);
+
+        System.out.println("Triggering alert...");
+        String alertId = manager.triggerAlert("service-a", "sig-1", "Disk Space Low");
+
+        Thread.sleep(1000);
+        if (alertId != null) {
+            manager.acknowledgeAlert(alertId, "Alice");
+        }
+
+        System.out.println("\\nTriggering second alert (should escalate to Tier 2)...");
+        String secondAlertId = manager.triggerAlert("service-a", "sig-2", "CPU Exhaustion");
+        Thread.sleep(3000);
+
+        if (secondAlertId != null) {
+            manager.acknowledgeAlert(secondAlertId, "Bob");
+        }
+
+        manager.shutdown();
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum AlertStatus {
+  FIRING = "FIRING",
+  ACKNOWLEDGED = "ACKNOWLEDGED",
+  RESOLVED = "RESOLVED"
+}
+
+export interface Alert {
+  alertId: string;
+  serviceId: string;
+  signature: string;
+  title: string;
+  createdAt: number;
+  status: AlertStatus;
+  currentLevelIndex: number;
+  acknowledgedBy?: string;
+  acknowledgedAt?: number;
+}
+
+export interface EscalationLevel {
+  level: number;
+  targetRoleOrTeam: string; // e.g. "PRIMARY_ONCALL", "SRE_TEAM"
+  timeoutSeconds: number;
+}
+
+export interface EscalationPolicy {
+  policyId: string;
+  serviceId: string;
+  levels: EscalationLevel[];
+}
+
+export class OnCallSchedule {
+  constructor(
+    public scheduleId: string,
+    public engineers: string[],
+    public shiftDurationMs: number,
+    public epochStartMs: number
+  ) {}
+
+  public resolveOnCall(timestampMs: number): string {
+    if (this.engineers.length === 0) return "UNASSIGNED";
+    let timeSinceEpoch = timestampMs - this.epochStartMs;
+    if (timeSinceEpoch < 0) timeSinceEpoch = 0;
+    const index = Math.floor(timeSinceEpoch / this.shiftDurationMs) % this.engineers.length;
+    return this.engineers[index];
+  }
+}
+
+export interface NotificationDispatcher {
+  dispatch(engineerName: string, alertId: string, message: string): void;
+}
+
+export class ConsoleNotificationDispatcher implements NotificationDispatcher {
+  public dispatch(engineerName: string, alertId: string, message: string): void {
+    console.log("PAGE SENT -> Engineer: " + engineerName + " | Alert: " + alertId + " | Message: " + message);
+  }
+}
+
+export class EscalationManager {
+  private activeAlerts = new Map<string, Alert>();
+  private policies = new Map<string, EscalationPolicy>();
+  private schedules = new Map<string, OnCallSchedule>();
+  private pendingTasks = new Map<string, any>();
+  private lastAlertTimeMap = new Map<string, number>(); // serviceId:signature -> timestamp
+  private readonly deduplicationWindowMs = 60000;
+
+  constructor(private dispatcher: NotificationDispatcher) {}
+
+  public addPolicy(policy: EscalationPolicy): void {
+    this.policies.set(policy.serviceId, policy);
+  }
+
+  public addSchedule(role: string, schedule: OnCallSchedule): void {
+    this.schedules.set(role, schedule);
+  }
+
+  public triggerAlert(serviceId: string, signature: string, title: string): string | null {
+    const dedupKey = serviceId + ":" + signature;
+    const now = Date.now();
+
+    const lastTriggered = this.lastAlertTimeMap.get(dedupKey);
+    if (lastTriggered && (now - lastTriggered < this.deduplicationWindowMs)) {
+      console.log("DEDUPLICATED -> Suppressed redundant alert for service: " + serviceId + " (" + title + ")");
+      return null;
+    }
+    this.lastAlertTimeMap.set(dedupKey, now);
+
+    const alertId = Math.random().toString(36).substring(2, 9);
+    const alert: Alert = {
+      alertId,
+      serviceId,
+      signature,
+      title,
+      createdAt: now,
+      status: AlertStatus.FIRING,
+      currentLevelIndex: 0
+    };
+
+    this.activeAlerts.set(alertId, alert);
+    console.log("ALERT FIRING -> ID: " + alertId + " | Service: " + serviceId + " | Title: " + title);
+
+    this.executeEscalationLevel(alertId);
+    return alertId;
+  }
+
+  private executeEscalationLevel(alertId: string): void {
+    const alert = this.activeAlerts.get(alertId);
+    if (!alert || alert.status !== AlertStatus.FIRING) return;
+
+    const policy = this.policies.get(alert.serviceId);
+    if (!policy || policy.levels.length === 0) {
+      console.log("ERROR -> No escalation policy registered for service: " + alert.serviceId);
+      return;
+    }
+
+    const currentLvlIdx = alert.currentLevelIndex;
+    if (currentLvlIdx >= policy.levels.length) {
+      console.log("DEAD LETTER QUEUE -> Alert unacknowledged at all tiers: " + alertId);
+      return;
+    }
+
+    const level = policy.levels[currentLvlIdx];
+    let responder = level.targetRoleOrTeam;
+
+    const schedule = this.schedules.get(responder);
+    if (schedule) {
+      responder = schedule.resolveOnCall(Date.now());
+    }
+
+    this.dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.serviceId + " - " + alert.title + " (Tier: " + (currentLvlIdx + 1) + ")");
+
+    const timeoutTaskId = setTimeout(() => {
+      alert.currentLevelIndex++;
+      this.executeEscalationLevel(alertId);
+    }, level.timeoutSeconds * 1000);
+
+    this.pendingTasks.set(alertId, timeoutTaskId);
+  }
+
+  public acknowledgeAlert(alertId: string, responder: string): boolean {
+    const alert = this.activeAlerts.get(alertId);
+    if (!alert) return false;
+
+    if (alert.status === AlertStatus.FIRING) {
+      alert.status = AlertStatus.ACKNOWLEDGED;
+      alert.acknowledgedBy = responder;
+      alert.acknowledgedAt = Date.now();
+
+      const timeoutTaskId = this.pendingTasks.get(alertId);
+      if (timeoutTaskId) {
+        clearTimeout(timeoutTaskId);
+        this.pendingTasks.delete(alertId);
+      }
+
+      console.log("ALERT ACKNOWLEDGED -> ID: " + alertId + " | Confirmed by: " + responder);
+      return true;
+    }
+    return false;
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS ON-CALL PAGER DEMO ===");
+  const dispatcher = new ConsoleNotificationDispatcher();
+  const manager = new EscalationManager(dispatcher);
+
+  const primarySchedule = new OnCallSchedule("sched-1", ["Alice", "Bob"], 3600000, Date.now());
+  manager.addSchedule("PRIMARY_ONCALL", primarySchedule);
+
+  manager.addPolicy({
+    policyId: "policy-1",
+    serviceId: "service-a",
+    levels: [
+      { level: 1, targetRoleOrTeam: "PRIMARY_ONCALL", timeoutSeconds: 2 },
+      { level: 2, targetRoleOrTeam: "SRE_LEAD", timeoutSeconds: 5 }
+    ]
+  });
+
+  console.log("Triggering alert...");
+  const alertId = manager.triggerAlert("service-a", "sig-1", "Disk Space Low");
+
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  if (alertId) {
+    manager.acknowledgeAlert(alertId, "Alice");
+  }
+
+  console.log("\\nTriggering second alert...");
+  const secondAlertId = manager.triggerAlert("service-a", "sig-2", "CPU Exhaustion");
+  await new Promise(resolve => setTimeout(resolve, 3000));
+
+  if (secondAlertId) {
+    manager.acknowledgeAlert(secondAlertId, "Bob");
+  }
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import uuid
+import threading
+from enum import Enum
+from typing import Dict, List, Set, Optional
+
+class AlertStatus(Enum):
+    FIRING = "FIRING"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    RESOLVED = "RESOLVED"
+
+class Alert:
+    def __init__(self, alert_id: str, service_id: str, signature: str, title: str):
+        self.alert_id = alert_id
+        self.service_id = service_id
+        self.signature = signature
+        self.title = title
+        self.created_at = int(time.time() * 1000)
+        self.status = AlertStatus.FIRING
+        self.current_level_index = 0
+        self.acknowledged_by: Optional[str] = None
+        self.acknowledged_at: int = 0
+        self.lock = threading.Lock()
+
+class EscalationLevel:
+    def __init__(self, level: int, target_role_or_team: str, timeout_seconds: int):
+        self.level = level
+        self.target_role_or_team = target_role_or_team
+        self.timeout_seconds = timeout_seconds
+
+class EscalationPolicy:
+    def __init__(self, policy_id: str, service_id: str, levels: List[EscalationLevel]):
+        self.policy_id = policy_id
+        self.service_id = service_id
+        self.levels = levels
+
+class OnCallSchedule:
+    def __init__(self, schedule_id: str, engineers: List[str], shift_duration_ms: int, epoch_start_ms: int):
+        self.schedule_id = schedule_id
+        self.engineers = engineers
+        self.shift_duration_ms = shift_duration_ms
+        self.epoch_start_ms = epoch_start_ms
+
+    def resolve_on_call(self, timestamp_ms: int) -> str:
+        if not self.engineers:
+            return "UNASSIGNED"
+        time_since_epoch = timestamp_ms - self.epoch_start_ms
+        if time_since_epoch < 0:
+            time_since_epoch = 0
+        index = int((time_since_epoch // self.shift_duration_ms) % len(self.engineers))
+        return self.engineers[index]
+
+class NotificationDispatcher:
+    def dispatch(self, engineer_name: str, alert_id: str, message: str) -> None:
+        pass
+
+class ConsoleNotificationDispatcher(NotificationDispatcher):
+    def dispatch(self, engineer_name: str, alert_id: str, message: str) -> None:
+        print("PAGE SENT -> Engineer: " + engineer_name + " | Alert: " + alert_id + " | Message: " + message)
+
+class EscalationManager:
+    def __init__(self, dispatcher: NotificationDispatcher):
+        self.dispatcher = dispatcher
+        self.active_alerts: Dict[str, Alert] = {}
+        self.policies: Dict[str, EscalationPolicy] = {}
+        self.schedules: Dict[str, OnCallSchedule] = {}
+        self.pending_tasks: Dict[str, threading.Timer] = {}
+        self.last_alert_time_map: Dict[str, int] = {}
+        self.deduplication_window_ms = 60000
+        self.lock = threading.Lock()
+
+    def add_policy(self, policy: EscalationPolicy) -> None:
+        with self.lock:
+            self.policies[policy.service_id] = policy
+
+    def add_schedule(self, role: str, schedule: OnCallSchedule) -> None:
+        with self.lock:
+            self.schedules[role] = schedule
+
+    def trigger_alert(self, service_id: str, signature: str, title: str) -> Optional[str]:
+        dedup_key = service_id + ":" + signature
+        now = int(time.time() * 1000)
+
+        with self.lock:
+            last_triggered = self.last_alert_time_map.get(dedup_key)
+            if last_triggered and (now - last_triggered < self.deduplication_window_ms):
+                print("DEDUPLICATED -> Suppressed redundant alert for service: " + service_id + " (" + title + ")")
+                return None
+            self.last_alert_time_map[dedup_key] = now
+
+        alert_id = str(uuid.uuid4())
+        alert = Alert(alert_id, service_id, signature, title)
+        
+        with self.lock:
+            self.active_alerts[alert_id] = alert
+        
+        print("ALERT FIRING -> ID: " + alert_id + " | Service: " + service_id + " | Title: " + title)
+        self.execute_escalation_level(alert_id)
+        return alert_id
+
+    def execute_escalation_level(self, alert_id: str) -> None:
+        with self.lock:
+            alert = self.active_alerts.get(alert_id)
+            if not alert:
+                return
+
+        with alert.lock:
+            if alert.status != AlertStatus.FIRING:
+                return
+
+            policy = self.policies.get(alert.service_id)
+            if not policy or not policy.levels:
+                print("ERROR -> No escalation policy registered for service: " + alert.service_id)
+                return
+
+            current_lvl_idx = alert.current_level_index
+            if current_lvl_idx >= len(policy.levels):
+                print("DEAD LETTER QUEUE -> Alert unacknowledged at all tiers: " + alert_id)
+                return
+
+            level = policy.levels[current_lvl_idx]
+            responder = level.target_role_or_team
+
+            schedule = self.schedules.get(responder)
+            if schedule:
+                responder = schedule.resolve_on_call(int(time.time() * 1000))
+
+            self.dispatcher.dispatch(responder, alert_id, "Failing Service: " + alert.service_id + " - " + alert.title + " (Tier: " + str(current_lvl_idx + 1) + ")")
+
+            # Setup scheduled escalation path timer
+            def advance_escalation():
+                with alert.lock:
+                    alert.current_level_index += 1
+                self.execute_escalation_level(alert_id)
+
+            timer = threading.Timer(level.timeout_seconds, advance_escalation)
+            with self.lock:
+                self.pending_tasks[alert_id] = timer
+            timer.start()
+
+    def acknowledge_alert(self, alert_id: str, responder: str) -> bool:
+        with self.lock:
+            alert = self.active_alerts.get(alert_id)
+            if not alert:
+                return False
+
+        with alert.lock:
+            if alert.status == AlertStatus.FIRING:
+                alert.status = AlertStatus.ACKNOWLEDGED
+                alert.acknowledged_by = responder
+                alert.acknowledged_at = int(time.time() * 1000)
+
+                with self.lock:
+                    timer = self.pending_tasks.pop(alert_id, None)
+                    if timer:
+                        timer.cancel()
+
+                print("ALERT ACKNOWLEDGED -> ID: " + alert_id + " | Confirmed by: " + responder)
+                return True
+        return False
+
+# ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
+if __name__ == '__main__':
+    print("=== PYTHON ON-CALL PAGER DEMO ===")
+    dispatcher = ConsoleNotificationDispatcher()
+    manager = EscalationManager(dispatcher)
+
+    primary_schedule = OnCallSchedule("sched-1", ["Alice", "Bob"], 3600000, int(time.time() * 1000))
+    manager.add_schedule("PRIMARY_ONCALL", primary_schedule)
+
+    manager.add_policy(EscalationPolicy(
+        policy_id="policy-1",
+        service_id="service-a",
+        levels=[
+            EscalationLevel(1, "PRIMARY_ONCALL", 2),
+            EscalationLevel(2, "SRE_LEAD", 5)
+        ]
+    ))
+
+    print("Triggering alert...")
+    alert_id = manager.trigger_alert("service-a", "sig-1", "Disk Space Low")
+
+    time.sleep(1)
+    if alert_id:
+        manager.acknowledge_alert(alert_id, "Alice")
+
+    print("\\nTriggering second alert...")
+    second_alert_id = manager.trigger_alert("service-a", "sig-2", "CPU Exhaustion")
+    time.sleep(3)
+
+    if second_alert_id:
+        manager.acknowledge_alert(second_alert_id, "Bob")
+    print("=== END OF PYTHON DEMO ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "77-oncall-pager",
+  title: "On-Call Pager / Escalation System",
+  order: 77,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic Shift Rotation Calendars</strong>: Resolves exactly which SRE or on-call engineer is active at a specific timestamp based on shift lengths and schedules.</li>
+              <li><strong>Escalation State-Machine Engine</strong>: Steps systematically from Tier 1 up to Tier N based on customizable SLA acknowledgment countdown intervals.</li>
+              <li><strong>Atomic Acknowledgment Pipeline</strong>: Thread-safely records responder status and terminates pending escalation tasks.</li>
+              <li><strong>Intelligent Suppression Deduplicator</strong>: Throttles identical alert signatures generated in rapid succession to prevent page exhaustion.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Voice Call Integrations</strong>: Simulates notification gateways (SMS/Email/Robocalls) using console dispatch abstractions.</li>
+              <li><strong>Complex Holiday Override Sets</strong>: Focuses on clean shift rotation interval mathematics and override logic.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structured alert flow and escalation scheduler chains:</p>
+          <AsciiDiagram diagram=
+            {`Raw Alert Ingestion ──> Deduplicator Check (recent firing index?)
+                                     │
+                             [New Alert Created]
+                                     │
+                            [Escalation Policy] ──> Resolves Escalation Levels
+                                     │
+                             [OnCallSchedule] ──> Resolves Active Engineer
+                                     │
+                             [Dispatcher] ──> Sends Mock Notification Page
+                                     │
+                              [Scheduled Timer] ──> wait N sec ──> Acknowledged?
+                                                                        ├── YES ──> Cancel Timer
+                                                                        └── NO  ──> Trigger Level N+1`}
+          />
+          <ul>
+            <li><strong>Alert</strong>: Preserves lifecycle metadata (firing index, tier tracking, status, and responder logs).</li>
+            <li><strong>EscalationPolicy</strong>: Defines ordered target levels and timeouts per service.</li>
+            <li><strong>OnCallSchedule</strong>: Executes modulus math over epoch time to resolve primary/secondary resources.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern</strong>: Tracks Alert Status through distinct functional states (Firing, Acknowledged, Resolved).</li>
+            <li><strong>Command Pattern (Scheduled SLA Jobs)</strong>: Encapsulates pending escalation steps as executable runnable threads scheduled via cron/timer queues.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly isolates timeline calculation, alert state transitions, routing logic, and notification dispatcher.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Escalation Workflows & Deduplication</h3>
+          <ol>
+            <li><strong>Alert Deduplication</strong>:
+              <ol type="a">
+                <li>Upon ingestion, combine <code>{"serviceId:signature"}</code> to evaluate recent history.</li>
+                <li>If the signature was received within the 1-minute window, discard it. Otherwise, initialize a fresh escalation.</li>
+              </ol>
+            </li>
+            <li><strong>State Escalation Steps</strong>:
+              <ol type="a">
+                <li>Check policy parameters to extract levels and resolve targets.</li>
+                <li>Translate roles to engineers: <code>{"index = floor(timeSinceEpoch / shiftMs) % listLength"}</code>.</li>
+                <li>Dispatch the notification page and schedule the next escalation tier timer.</li>
+              </ol>
+            </li>
+            <li><strong>Active Acknowledgments</strong>:
+              <ol type="a">
+                <li>The engineer submits an acknowledgment request.</li>
+                <li>Atomically switch alert status to <code>ACKNOWLEDGED</code> and clear the scheduled escalation task.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Preventing concurrency issues when an engineer acknowledges an alert right as the escalation timer fires:
+          </p>
+          <ul>
+            <li><strong>Atomic CAS Transitions</strong>: Uses thread-safe comparison techniques (e.g. <code>compareAndSet</code>) to ensure state changes are atomic.</li>
+            <li><strong>Task Cancellation Locks</strong>: Enforces synchronized guards when cancelling scheduled timers, ensuring that either the acknowledgment succeeds or the escalation advances, never both.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

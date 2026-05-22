@@ -1,0 +1,856 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "ATM Machine";
+export const summary = "Design an ATM system supporting authentication, balance inquiry, cash withdrawal, and deposit with concurrent account access safety.";
+export const category = "Fintech";
+export const difficulty = 3;
+export const keyFocus = "Chain of Responsibility & State Pattern";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+
+interface ATMState {
+    void insertCard(ATMMachine atm, String accountNumber);
+    void enterPin(ATMMachine atm, String pin);
+    void withdraw(ATMMachine atm, int amount);
+    void cancel(ATMMachine atm);
+}
+
+class IdleState implements ATMState {
+    @Override
+    public void insertCard(ATMMachine atm, String accountNumber) {
+        Account acc = atm.getAccount(accountNumber);
+        if (acc != null) {
+            atm.setActiveAccount(acc);
+            atm.setState(new CardInsertedState());
+            System.out.println("[ATM State] Card inserted successfully for: " + accountNumber);
+        } else {
+            System.out.println("[ATM State] Invalid Card: Account not found.");
+        }
+    }
+    @Override public void enterPin(ATMMachine atm, String pin) { System.out.println("[ATM ERROR] Please insert card first."); }
+    @Override public void withdraw(ATMMachine atm, int amount) { System.out.println("[ATM ERROR] Please insert card first."); }
+    @Override public void cancel(ATMMachine atm) { System.out.println("[ATM ERROR] No active session to cancel."); }
+}
+
+class CardInsertedState implements ATMState {
+    @Override public void insertCard(ATMMachine atm, String accountNumber) { System.out.println("[ATM ERROR] Card already inside."); }
+    @Override
+    public void enterPin(ATMMachine atm, String pin) {
+        if (atm.getActiveAccount().verifyPin(pin)) {
+            atm.setState(new PinVerifiedState());
+            System.out.println("[ATM State] PIN Verified. Welcome back!");
+        } else {
+            System.out.println("[ATM State] Incorrect PIN. Session terminated.");
+            atm.cancel();
+        }
+    }
+    @Override public void withdraw(ATMMachine atm, int amount) { System.out.println("[ATM ERROR] Please enter PIN first."); }
+    @Override
+    public void cancel(ATMMachine atm) {
+        System.out.println("[ATM State] Session cancelled. Card returned.");
+        atm.setActiveAccount(null);
+        atm.setState(new IdleState());
+    }
+}
+
+class PinVerifiedState implements ATMState {
+    @Override public void insertCard(ATMMachine atm, String accountNumber) { System.out.println("[ATM ERROR] Card already inside."); }
+    @Override public void enterPin(ATMMachine atm, String pin) { System.out.println("[ATM ERROR] PIN already verified."); }
+    @Override
+    public void withdraw(ATMMachine atm, int amount) {
+        atm.setState(new DispensingState());
+        System.out.println("[ATM State] Processing withdrawal of $" + amount + "...");
+        atm.dispenseCash(amount);
+    }
+    @Override
+    public void cancel(ATMMachine atm) {
+        System.out.println("[ATM State] Ejecting card. Session completed.");
+        atm.setActiveAccount(null);
+        atm.setState(new IdleState());
+    }
+}
+
+class DispensingState implements ATMState {
+    @Override public void insertCard(ATMMachine atm, String accNum) { System.out.println("[ATM ERROR] Please wait, currently dispensing."); }
+    @Override public void enterPin(ATMMachine atm, String pin) { System.out.println("[ATM ERROR] Please wait, currently dispensing."); }
+    @Override public void withdraw(ATMMachine atm, int amount) { System.out.println("[ATM ERROR] Please wait, currently dispensing."); }
+    @Override public void cancel(ATMMachine atm) { System.out.println("[ATM ERROR] Cannot cancel while dispensing cash."); }
+}
+
+interface CashDispenseChain {
+    void setNext(CashDispenseChain next);
+    boolean dispense(int amount, Map<Integer, Integer> dispensedNotes, Map<Integer, Integer> inventory);
+}
+
+class NoteDispenser implements CashDispenseChain {
+    private final int denomination;
+    private CashDispenseChain next;
+
+    public NoteDispenser(int denomination) {
+        this.denomination = denomination;
+    }
+
+    @Override
+    public void setNext(CashDispenseChain next) {
+        this.next = next;
+    }
+
+    @Override
+    public boolean dispense(int amount, Map<Integer, Integer> dispensedNotes, Map<Integer, Integer> inventory) {
+        if (amount <= 0) return true;
+        int available = inventory.getOrDefault(denomination, 0);
+        int needed = amount / denomination;
+        int actual = Math.min(needed, available);
+
+        if (actual > 0) {
+            dispensedNotes.put(denomination, actual);
+            amount -= actual * denomination;
+        }
+
+        if (amount > 0) {
+            if (next != null) {
+                return next.dispense(amount, dispensedNotes, inventory);
+            }
+            return false;
+        }
+        return true;
+    }
+}
+
+class CashDispenser {
+    private final Map<Integer, Integer> noteInventory = new ConcurrentHashMap<>();
+    private final CashDispenseChain chain;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public CashDispenser() {
+        noteInventory.put(100, 20); // $2000
+        noteInventory.put(50, 40);  // $2000
+        noteInventory.put(20, 100); // $2000
+
+        CashDispenseChain c100 = new NoteDispenser(100);
+        CashDispenseChain c50 = new NoteDispenser(50);
+        CashDispenseChain c20 = new NoteDispenser(20);
+
+        c100.setNext(c50);
+        c50.setNext(c20);
+        this.chain = c100;
+    }
+
+    public boolean dispense(int amount) {
+        lock.lock();
+        try {
+            Map<Integer, Integer> dispensed = new HashMap<>();
+            if (chain.dispense(amount, dispensed, noteInventory)) {
+                for (Map.Entry<Integer, Integer> entry : dispensed.entrySet()) {
+                    noteInventory.put(entry.getKey(), noteInventory.get(entry.getKey()) - entry.getValue());
+                }
+                System.out.println("[Dispenser] Dispensed bills: " + dispensed);
+                return true;
+            }
+            System.out.println("[Dispenser] Cannot dispense requested amount with current bill combinations!");
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+}
+
+class Account {
+    private final String accountNumber;
+    private final String pin;
+    private double balance;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public Account(String accountNumber, String pin, double initialBalance) {
+        this.accountNumber = accountNumber;
+        this.pin = pin;
+        this.balance = initialBalance;
+    }
+
+    public String getAccountNumber() { return accountNumber; }
+    public boolean verifyPin(String enteredPin) { return pin.equals(enteredPin); }
+    
+    public double getBalance() {
+        lock.lock();
+        try { return balance; } finally { lock.unlock(); }
+    }
+
+    public boolean debit(double amount) {
+        lock.lock();
+        try {
+            if (balance >= amount) {
+                balance -= amount;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void credit(double amount) {
+        lock.lock();
+        try {
+            balance += amount;
+        } finally {
+            lock.unlock();
+        }
+    }
+}
+
+class ATMMachine {
+    private ATMState state = new IdleState();
+    private Account activeAccount = null;
+    private final CashDispenser dispenser = new CashDispenser();
+    private final Map<String, Account> accounts = new ConcurrentHashMap<>();
+    private final ReentrantLock atmLock = new ReentrantLock();
+
+    public void registerAccount(Account acc) {
+        accounts.put(acc.getAccountNumber(), acc);
+    }
+
+    public Account getAccount(String accountNumber) {
+        return accounts.get(accountNumber);
+    }
+
+    public void setState(ATMState state) {
+        this.state = state;
+    }
+
+    public void setActiveAccount(Account acc) {
+        this.activeAccount = acc;
+    }
+
+    public Account getActiveAccount() {
+        return activeAccount;
+    }
+
+    public void insertCard(String accountNumber) {
+        atmLock.lock();
+        try { state.insertCard(this, accountNumber); } finally { atmLock.unlock(); }
+    }
+
+    public void enterPin(String pin) {
+        atmLock.lock();
+        try { state.enterPin(this, pin); } finally { atmLock.unlock(); }
+    }
+
+    public void withdraw(int amount) {
+        atmLock.lock();
+        try { state.withdraw(this, amount); } finally { atmLock.unlock(); }
+    }
+
+    public void cancel() {
+        atmLock.lock();
+        try { state.cancel(this); } finally { atmLock.unlock(); }
+    }
+
+    public void dispenseCash(int amount) {
+        if (activeAccount == null) return;
+        if (activeAccount.debit(amount)) {
+            if (dispenser.dispense(amount)) {
+                System.out.println("[ATM Success] Completed withdraw of $" + amount + ". Ejecting card.");
+                state = new IdleState();
+                activeAccount = null;
+            } else {
+                System.out.println("[ATM Error] Dispensation error. Restoring account balance.");
+                activeAccount.credit(amount);
+                state = new PinVerifiedState();
+            }
+        } else {
+            System.out.println("[ATM Error] Insufficient account balance.");
+            state = new PinVerifiedState();
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== ATM CONCURRENT SIMULATION DRIVER ===");
+        ATMMachine atm = new ATMMachine();
+        Account acc = new Account("1234-5678", "4321", 500.00);
+        atm.registerAccount(acc);
+
+        System.out.println("Initial Balance: $" + acc.getBalance());
+        
+        atm.insertCard("1234-5678");
+        atm.enterPin("4321");
+        atm.withdraw(280); // Should dispense 2x$100, 1x$50, 1x$20 = $270 + $10 fails if denomination is 20/50/100 only! Wait, 280: 2x100 + 1x50 + 1x20 = 270 (10 left - fail)
+        
+        // Let's retry with a multiple of 20/50/100
+        atm.withdraw(290); // 2x100, 1x50, 2x20 = 290! Dispenses successfully.
+        
+        System.out.println("Final Account Balance: $" + acc.getBalance());
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export interface ATMState {
+  insertCard(atm: ATMMachine, accountNumber: string): void;
+  enterPin(atm: ATMMachine, pin: string): void;
+  withdraw(atm: ATMMachine, amount: number): void;
+  cancel(atm: ATMMachine): void;
+}
+
+export class IdleState implements ATMState {
+  insertCard(atm: ATMMachine, accountNumber: string): void {
+    const acc = atm.getAccount(accountNumber);
+    if (acc) {
+      atm.setActiveAccount(acc);
+      atm.setState(new CardInsertedState());
+      console.log(\`[ATM State] Card inserted successfully for: \${accountNumber}\`);
+    } else {
+      console.log("[ATM State] Invalid Card: Account not found.");
+    }
+  }
+  enterPin(): void { console.log("[ATM ERROR] Please insert card first."); }
+  withdraw(): void { console.log("[ATM ERROR] Please insert card first."); }
+  cancel(): void { console.log("[ATM ERROR] No active session to cancel."); }
+}
+
+export class CardInsertedState implements ATMState {
+  insertCard(): void { console.log("[ATM ERROR] Card already inside."); }
+  enterPin(atm: ATMMachine, pin: string): void {
+    if (atm.getActiveAccount()?.verifyPin(pin)) {
+      atm.setState(new PinVerifiedState());
+      console.log("[ATM State] PIN Verified. Welcome!");
+    } else {
+      console.log("[ATM State] Incorrect PIN. Session terminated.");
+      atm.cancel();
+    }
+  }
+  withdraw(): void { console.log("[ATM ERROR] Please enter PIN first."); }
+  cancel(atm: ATMMachine): void {
+    console.log("[ATM State] Session cancelled. Card returned.");
+    atm.setActiveAccount(null);
+    atm.setState(new IdleState());
+  }
+}
+
+export class PinVerifiedState implements ATMState {
+  insertCard(): void { console.log("[ATM ERROR] Card already inside."); }
+  enterPin(): void { console.log("[ATM ERROR] PIN already verified."); }
+  withdraw(atm: ATMMachine, amount: number): void {
+    atm.setState(new DispensingState());
+    console.log(\`[ATM State] Processing withdrawal of $\${amount}...\`);
+    atm.dispenseCash(amount);
+  }
+  cancel(atm: ATMMachine): void {
+    console.log("[ATM State] Ejecting card. Session completed.");
+    atm.setActiveAccount(null);
+    atm.setState(new IdleState());
+  }
+}
+
+export class DispensingState implements ATMState {
+  insertCard(): void { console.log("[ATM ERROR] Please wait, currently dispensing."); }
+  enterPin(): void { console.log("[ATM ERROR] Please wait, currently dispensing."); }
+  withdraw(): void { console.log("[ATM ERROR] Please wait, currently dispensing."); }
+  cancel(): void { console.log("[ATM ERROR] Cannot cancel while dispensing cash."); }
+}
+
+export interface CashDispenseChain {
+  setNext(next: CashDispenseChain): void;
+  dispense(amount: number, dispensedNotes: Map<number, number>, inventory: Map<number, number>): boolean;
+}
+
+export class NoteDispenser implements CashDispenseChain {
+  private next: CashDispenseChain | null = null;
+  constructor(private denomination: number) {}
+
+  setNext(next: CashDispenseChain): void {
+    this.next = next;
+  }
+
+  dispense(amount: number, dispensedNotes: Map<number, number>, inventory: Map<number, number>): boolean {
+    if (amount <= 0) return true;
+    const available = inventory.get(this.denomination) ?? 0;
+    const needed = Math.floor(amount / this.denomination);
+    const actual = Math.min(needed, available);
+
+    if (actual > 0) {
+      dispensedNotes.set(this.denomination, actual);
+      amount -= actual * this.denomination;
+    }
+
+    if (amount > 0) {
+      if (this.next) {
+        return this.next.dispense(amount, dispensedNotes, inventory);
+      }
+      return false;
+    }
+    return true;
+  }
+}
+
+export class CashDispenser {
+  private noteInventory = new Map<number, number>();
+  private chain: CashDispenseChain;
+
+  constructor() {
+    this.noteInventory.set(100, 20);
+    this.noteInventory.set(50, 40);
+    this.noteInventory.set(20, 100);
+
+    const c100 = new NoteDispenser(100);
+    const c50 = new NoteDispenser(50);
+    const c20 = new NoteDispenser(20);
+
+    c100.setNext(c50);
+    c50.setNext(c20);
+    this.chain = c100;
+  }
+
+  public dispense(amount: number): boolean {
+    const dispensed = new Map<number, number>();
+    if (this.chain.dispense(amount, dispensed, this.noteInventory)) {
+      dispensed.forEach((qty, denom) => {
+        const curr = this.noteInventory.get(denom) ?? 0;
+        this.noteInventory.set(denom, curr - qty);
+      });
+      console.log("[Dispenser] Dispensed bills:", Object.fromEntries(dispensed));
+      return true;
+    }
+    console.log(\`[Dispenser] Cannot dispense requested amount $\${amount} with current note inventory.\`);
+    return false;
+  }
+}
+
+export class Account {
+  constructor(
+    public readonly accountNumber: string,
+    private readonly pin: string,
+    private balance: number
+  ) {}
+
+  public verifyPin(enteredPin: string): boolean {
+    return this.pin === enteredPin;
+  }
+
+  public getBalance(): number {
+    return this.balance;
+  }
+
+  public debit(amount: number): boolean {
+    if (this.balance >= amount) {
+      this.balance -= amount;
+      return true;
+    }
+    return false;
+  }
+
+  public credit(amount: number): void {
+    this.balance += amount;
+  }
+}
+
+export class ATMMachine {
+  private state: ATMState = new IdleState();
+  private activeAccount: Account | null = null;
+  private dispenser = new CashDispenser();
+  private accounts = new Map<string, Account>();
+
+  public registerAccount(acc: Account): void {
+    this.accounts.set(acc.accountNumber, acc);
+  }
+
+  public getAccount(accountNumber: string): Account | undefined {
+    return this.accounts.get(accountNumber);
+  }
+
+  public setState(state: ATMState): void {
+    this.state = state;
+  }
+
+  public getActiveAccount(): Account | null {
+    return this.activeAccount;
+  }
+
+  public setActiveAccount(acc: Account | null): void {
+    this.activeAccount = acc;
+  }
+
+  public insertCard(accountNumber: string): void {
+    this.state.insertCard(this, accountNumber);
+  }
+
+  public enterPin(pin: string): void {
+    this.state.enterPin(this, pin);
+  }
+
+  public withdraw(amount: number): void {
+    this.state.withdraw(this, amount);
+  }
+
+  public cancel(): void {
+    this.state.cancel(this);
+  }
+
+  public dispenseCash(amount: number): void {
+    if (!this.activeAccount) return;
+    if (this.activeAccount.debit(amount)) {
+      if (this.dispenser.dispense(amount)) {
+        console.log(\`[ATM Success] Ejected card. Withdraw of $\${amount} complete.\`);
+        this.state = new IdleState();
+        this.activeAccount = null;
+      } else {
+        console.log("[ATM Error] Dispensing failed! Reverting account balance debit.");
+        this.activeAccount.credit(amount);
+        this.state = new PinVerifiedState();
+      }
+    } else {
+      console.log("[ATM Error] Insufficient funds.");
+      this.state = new PinVerifiedState();
+    }
+  }
+}
+
+// Driver Simulation
+export function runDriver() {
+  console.log("=== ATM TS DRIVER SIMULATION ===");
+  const atm = new ATMMachine();
+  const acc = new Account("TS-ATM-123", "9999", 1000);
+  atm.registerAccount(acc);
+
+  console.log("Initial Balance:", acc.getBalance());
+  atm.insertCard("TS-ATM-123");
+  atm.enterPin("9999");
+  atm.withdraw(370); // Should yield: 3x$100, 1x$50, 1x$20 = $370
+  console.log("Post-withdraw Balance:", acc.getBalance());
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+from abc import ABC, abstractmethod
+
+class ATMState(ABC):
+    @abstractmethod
+    def insert_card(self, atm, account_number: str): pass
+    @abstractmethod
+    def enter_pin(self, atm, pin: str): pass
+    @abstractmethod
+    def withdraw(self, atm, amount: int): pass
+    @abstractmethod
+    def cancel(self, atm): pass
+
+class IdleState(ATMState):
+    def insert_card(self, atm, account_number: str):
+        acc = atm.get_account(account_number)
+        if acc:
+            atm.active_account = acc
+            atm.state = CardInsertedState()
+            print(f"[ATM State] Card inserted successfully for: {account_number}")
+        else:
+            print("[ATM State] Account not found.")
+
+    def enter_pin(self, atm, pin: str): print("[ATM ERROR] Insert card first.")
+    def withdraw(self, atm, amount: int): print("[ATM ERROR] Insert card first.")
+    def cancel(self, atm): print("[ATM ERROR] No transaction active.")
+
+class CardInsertedState(ATMState):
+    def insert_card(self, atm, account_number: str): print("[ATM ERROR] Card already inside.")
+    def enter_pin(self, atm, pin: str):
+        if atm.active_account.verify_pin(pin):
+            atm.state = PinVerifiedState()
+            print("[ATM State] PIN verified. Welcome.")
+        else:
+            print("[ATM State] Incorrect PIN. Card ejected.")
+            atm.cancel()
+
+    def withdraw(self, atm, amount: int): print("[ATM ERROR] Verify PIN first.")
+    def cancel(self, atm):
+        print("[ATM State] Session cancelled. Card returned.")
+        atm.active_account = None
+        atm.state = IdleState()
+
+class PinVerifiedState(ATMState):
+    def insert_card(self, atm, account_number: str): print("[ATM ERROR] Card already inside.")
+    def enter_pin(self, atm, pin: str): print("[ATM ERROR] PIN already verified.")
+    def withdraw(self, atm, amount: int):
+        atm.state = DispensingState()
+        print(f"[ATM State] Processing withdrawal of \${amount}...")
+        atm.dispense_cash(amount)
+
+    def cancel(self, atm):
+        print("[ATM State] Card returned. Session finished.")
+        atm.active_account = None
+        atm.state = IdleState()
+
+class DispensingState(ATMState):
+    def insert_card(self, atm, account_number: str): print("[ATM State] Busy dispensing cash.")
+    def enter_pin(self, atm, pin: str): print("[ATM State] Busy dispensing cash.")
+    def withdraw(self, atm, amount: int): print("[ATM State] Busy dispensing cash.")
+    def cancel(self, atm): print("[ATM State] Cannot cancel while dispensing.")
+
+class CashDispenseChain(ABC):
+    def __init__(self, denomination: int):
+        self.denomination = denomination
+        self.next_node = None
+
+    def set_next(self, next_node):
+        self.next_node = next_node
+
+    @abstractmethod
+    def dispense(self, amount: int, dispensed: dict, inventory: dict) -> bool: pass
+
+class NoteDispenser(CashDispenseChain):
+    def dispense(self, amount: int, dispensed: dict, inventory: dict) -> bool:
+        if amount <= 0:
+            return True
+        available = inventory.get(self.denomination, 0)
+        needed = amount // self.denomination
+        actual = min(needed, available)
+
+        if actual > 0:
+            dispensed[self.denomination] = actual
+            amount -= actual * self.denomination
+
+        if amount > 0:
+            if self.next_node:
+                return self.next_node.dispense(amount, dispensed, inventory)
+            return False
+        return True
+
+class CashDispenser:
+    def __init__(self):
+        self.note_inventory = {100: 20, 50: 40, 20: 100}
+        self.chain = NoteDispenser(100)
+        c50 = NoteDispenser(50)
+        c20 = NoteDispenser(20)
+        self.chain.set_next(c50)
+        c50.set_next(c20)
+        self._lock = threading.Lock()
+
+    def dispense(self, amount: int) -> bool:
+        with self._lock:
+            dispensed = {}
+            if self.chain.dispense(amount, dispensed, self.note_inventory):
+                for denom, qty in dispensed.items():
+                    self.note_inventory[denom] -= qty
+                print(f"[Dispenser] Dispensed bills: {dispensed}")
+                return True
+            print(f"[Dispenser] Fails to dispense \${amount} with remaining inventory.")
+            return False
+
+class Account:
+    def __init__(self, account_number: str, pin: str, initial_balance: float):
+        self.account_number = account_number
+        self._pin = pin
+        self._balance = initial_balance
+        self._lock = threading.Lock()
+
+    def verify_pin(self, entered_pin: str) -> bool:
+        return self._pin == entered_pin
+
+    def get_balance(self) -> float:
+        with self._lock:
+            return self._balance
+
+    def debit(self, amount: float) -> bool:
+        with self._lock:
+            if self._balance >= amount:
+                self._balance -= amount
+                return True
+            return False
+
+    def credit(self, amount: float):
+        with self._lock:
+            self._balance += amount
+
+class ATMMachine:
+    def __init__(self):
+        self.state = IdleState()
+        self.active_account = None
+        self.dispenser = CashDispenser()
+        self.accounts = {}
+        self._lock = threading.Lock()
+
+    def register_account(self, acc: Account):
+        self.accounts[acc.account_number] = acc
+
+    def get_account(self, account_number: str) -> Account:
+        return self.accounts.get(account_number)
+
+    def insert_card(self, account_number: str):
+        with self._lock:
+            self.state.insert_card(self, account_number)
+
+    def enter_pin(self, pin: str):
+        with self._lock:
+            self.state.enter_pin(self, pin)
+
+    def withdraw(self, amount: int):
+        with self._lock:
+            self.state.withdraw(self, amount)
+
+    def cancel(self):
+        with self._lock:
+            self.state.cancel(self)
+
+    def dispense_cash(self, amount: int):
+        if not self.active_account:
+            return
+        if self.active_account.debit(amount):
+            if self.dispenser.dispense(amount):
+                print(f"[ATM Success] Withdraw of \${amount} complete. Card returned.")
+                self.state = IdleState()
+                self.active_account = None
+            else:
+                print("[ATM Error] Cash dispenser error. Restoring balance.")
+                self.active_account.credit(amount)
+                self.state = PinVerifiedState()
+        else:
+            print("[ATM Error] Insufficient funds.")
+            self.state = PinVerifiedState()
+
+if __name__ == "__main__":
+    print("=== RUNNING ATM PYTHON DRIVER ===")
+    atm = ATMMachine()
+    acc = Account("PY-ATM-456", "1111", 600.0)
+    atm.register_account(acc)
+
+    atm.insert_card("PY-ATM-456")
+    atm.enter_pin("1111")
+    atm.withdraw(220) # 2x100, 1x20
+    print(f"Final Balance: \${acc.get_balance()}")
+`;
+
+export const content: ProblemContent = {
+  slug: "13-atm-machine",
+  title: "ATM Machine",
+  order: 13,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>State-Driven Terminal Control</strong>: Support distinct step flows (Idle, CardInserted, PINVerified, Dispensing) using structured State Pattern classes.</li>
+              <li><strong>Greedy Cash Dispensation</strong>: Distribute banknotes dynamically matching high-to-low greedy note alignments using a Chain of Responsibility pattern.</li>
+              <li><strong>Atomic Account Debiting</strong>: Prevent partial payout errors by locking cash and debiting accounts atomically.</li>
+              <li><strong>Fail-Safe Banknote Rollbacks</strong>: On failure to dispense requested note patterns, roll back balance subtractions instantly.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Physical Mechanical Hardware Control</strong>: Rollout ignores thermal slip printer APIs, magnetic strip reads, or physical deposit vaults.</li>
+              <li><strong>No Central Network Routing Broker</strong>: Assumes direct secure loop connections to bank accounts.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing clean separation of active states and banknote registers:</p>
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
+--------------------------------------------------------------
+ATMMachine (1) ── maintains ──> (1) ATMState (Interface)
+ATMState <|-- IdleState, CardInsertedState, PinVerifiedState, DispensingState
+ATMMachine (1) ── uses ──> (1) CashDispenser
+CashDispenser (1) ── runs ──> (Many) CashDispenseChain
+CashDispenseChain <|-- NoteDispenser
+ATMMachine (1) ── accesses ──> (Many) Accounts`}
+          />
+          <ul>
+            <li><strong>Polymorphic Context state</strong>: <code>ATMState</code> tracks step sequences, shielding core account debit operations from direct out-of-order execution attempts.</li>
+            <li><strong>Decoupled note Dispenser</strong>: <code>CashDispenser</code> houses banknote configurations isolated from bank accounts.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Design Pattern</strong>:
+              Encapsulating state rules protects internal logic from illegal API triggers by delegating state actions to concrete classes.
+            </li>
+            <li><strong>Chain of Responsibility Pattern</strong>:
+              ATM banknote dispensing uses note denomination links ($100 -&gt; $50 -&gt; $20) to recursively compute banknote distribution.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>CashDispenser</code> manages physical money notes inventory. <code>Account</code> encapsulates user funds. <code>ATMMachine</code> handles overall user sessions.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Withdrawal Verification Lifecycle</h3>
+          <ol>
+            <li>Client inserts card, transitioning context to <code>CARD_INSERTED</code>.</li>
+            <li>User submits PIN, transitioning state to <code>PIN_VERIFIED</code> upon validation match.</li>
+            <li>User invokes cash request: <code>withdraw(amount)</code>:
+              <ol type="a">
+                <li>Acquire exclusive account lock.</li>
+                <li>Verify balance: <code>balance &gt;= amount</code>.</li>
+                <li>Deduct funds locally (debit phase 1).</li>
+                <li>Acquire exclusive CashDispenser inventory lock.</li>
+                <li>Check note combinations using Chain of Responsibility. If match fails, restore balance immediately (debit rollback) and return.</li>
+                <li>If notes are dispensed successfully, eject card and reset back to <code>IDLE</code>.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            The critical concurrency vulnerability occurs when multiple online requests (e.g. online transfers and local ATM withdrawals) attempt to modify the same account simultaneously:
+          </p>
+          <ul>
+            <li><strong>Strict Synchronized Account Mutexes</strong>: Wrap balance adjustments inside localized synchronized locks to isolate multi-thread writes.</li>
+            <li><strong>Dispenser Mutex Isolation</strong>: Note inventory updates run under dedicated monitors, preventing thread-level double allocation.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Practical reference designs showing ATM state control and transaction safety in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};
+

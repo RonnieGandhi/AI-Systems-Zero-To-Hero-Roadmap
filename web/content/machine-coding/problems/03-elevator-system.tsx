@@ -1,0 +1,576 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Elevator System";
+export const summary = "Design an elevator control system for a building with N floors and M elevators, handling concurrent floor requests and minimizing wait time.";
+export const category = "Infrastructure";
+export const difficulty = 3;
+export const keyFocus = "State, Strategy (Dispatching)";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum Direction { UP, DOWN, IDLE }
+
+class Request {
+    private final int targetFloor;
+    private final Direction direction;
+
+    public Request(int targetFloor, Direction direction) {
+        this.targetFloor = targetFloor;
+        this.direction = direction;
+    }
+    public int getTargetFloor() { return targetFloor; }
+    public Direction getDirection() { return direction; }
+}
+
+class Elevator {
+    private final int id;
+    private int currentFloor = 0;
+    private Direction direction = Direction.IDLE;
+    private final TreeSet<Integer> upRequests = new TreeSet<>();
+    private final TreeSet<Integer> downRequests = new TreeSet<>();
+
+    public Elevator(int id) {
+        this.id = id;
+    }
+
+    public int getId() { return id; }
+    public synchronized int getCurrentFloor() { return currentFloor; }
+    public synchronized Direction getDirection() { return direction; }
+
+    public synchronized void addRequest(int floor) {
+        if (floor > currentFloor) {
+            upRequests.add(floor);
+            if (direction == Direction.IDLE) {
+                direction = Direction.UP;
+            }
+        } else if (floor < currentFloor) {
+            downRequests.add(floor);
+            if (direction == Direction.IDLE) {
+                direction = Direction.DOWN;
+            }
+        } else {
+            System.out.printf("[Elevator %d] Already at floor %d. Doors open.\\n", id, floor);
+        }
+    }
+
+    public synchronized void step() {
+        if (direction == Direction.UP) {
+            if (!upRequests.isEmpty()) {
+                currentFloor++;
+                System.out.printf("[Elevator %d] Moving UP: reached floor %d\\n", id, currentFloor);
+                if (upRequests.contains(currentFloor)) {
+                    upRequests.remove(currentFloor);
+                    System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                }
+                if (upRequests.isEmpty()) {
+                    direction = downRequests.isEmpty() ? Direction.IDLE : Direction.DOWN;
+                }
+            } else {
+                direction = downRequests.isEmpty() ? Direction.IDLE : Direction.DOWN;
+            }
+        } else if (direction == Direction.DOWN) {
+            if (!downRequests.isEmpty()) {
+                currentFloor--;
+                System.out.printf("[Elevator %d] Moving DOWN: reached floor %d\\n", id, currentFloor);
+                if (downRequests.contains(currentFloor)) {
+                    downRequests.remove(currentFloor);
+                    System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                }
+                if (downRequests.isEmpty()) {
+                    direction = upRequests.isEmpty() ? Direction.IDLE : Direction.UP;
+                }
+            } else {
+                direction = upRequests.isEmpty() ? Direction.IDLE : Direction.UP;
+            }
+        }
+    }
+
+    public synchronized boolean hasRequests() {
+        return !upRequests.isEmpty() || !downRequests.isEmpty();
+    }
+}
+
+interface DispatchStrategy {
+    Elevator selectElevator(List<Elevator> elevators, Request request);
+}
+
+class OptimalDispatchStrategy implements DispatchStrategy {
+    @Override
+    public Elevator selectElevator(List<Elevator> elevators, Request request) {
+        Elevator best = null;
+        int minCost = Integer.MAX_VALUE;
+
+        for (Elevator e : elevators) {
+            int cost = calculateCost(e, request);
+            if (cost < minCost) {
+                minCost = cost;
+                best = e;
+            }
+        }
+        return best != null ? best : elevators.get(0);
+    }
+
+    private int calculateCost(Elevator e, Request r) {
+        int currentFloor = e.getCurrentFloor();
+        Direction dir = e.getDirection();
+        int target = r.getTargetFloor();
+
+        if (dir == Direction.IDLE) {
+            return Math.abs(currentFloor - target);
+        } else if (dir == Direction.UP && target >= currentFloor && r.getDirection() == Direction.UP) {
+            return target - currentFloor;
+        } else if (dir == Direction.DOWN && target <= currentFloor && r.getDirection() == Direction.DOWN) {
+            return currentFloor - target;
+        } else {
+            return Math.abs(currentFloor - target) + 100;
+        }
+    }
+}
+
+class ElevatorController {
+    private final List<Elevator> elevators;
+    private final DispatchStrategy strategy;
+
+    public ElevatorController(int elevatorCount, DispatchStrategy strategy) {
+        this.elevators = new CopyOnWriteArrayList<>();
+        for (int i = 1; i <= elevatorCount; i++) {
+            elevators.add(new Elevator(i));
+        }
+        this.strategy = strategy;
+    }
+
+    public void requestElevator(int floor, Direction direction) {
+        Request req = new Request(floor, direction);
+        Elevator selected = strategy.selectElevator(elevators, req);
+        System.out.printf("[Controller] Dispatched Elevator %d to floor %d (%s)\\n", selected.getId(), floor, direction);
+        selected.addRequest(floor);
+    }
+
+    public void step() {
+        for (Elevator e : elevators) {
+            e.step();
+        }
+    }
+
+    public boolean hasActiveRequests() {
+        for (Elevator e : elevators) {
+            if (e.hasRequests()) return true;
+        }
+        return false;
+    }
+
+    public List<Elevator> getElevators() { return elevators; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        ElevatorController controller = new ElevatorController(2, new OptimalDispatchStrategy());
+        controller.requestElevator(3, Direction.UP);
+        controller.requestElevator(7, Direction.DOWN);
+
+        int ticks = 0;
+        while (controller.hasActiveRequests() && ticks < 15) {
+            System.out.printf("--- Tick %d ---\\n", ++ticks);
+            controller.step();
+        }
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum Direction { UP = "UP", DOWN = "DOWN", IDLE = "IDLE" }
+
+export class Request {
+  constructor(public readonly targetFloor: number, public readonly direction: Direction) {}
+}
+
+export class Elevator {
+  private readonly upRequests = new Set<number>();
+  private readonly downRequests = new Set<number>();
+
+  constructor(
+    public readonly id: number,
+    public currentFloor: number = 0,
+    public direction: Direction = Direction.IDLE
+  ) {}
+
+  public addRequest(floor: number): void {
+    if (floor > this.currentFloor) {
+      this.upRequests.add(floor);
+      if (this.direction === Direction.IDLE) {
+        this.direction = Direction.UP;
+      }
+    } else if (floor < this.currentFloor) {
+      this.downRequests.add(floor);
+      if (this.direction === Direction.IDLE) {
+        this.direction = Direction.DOWN;
+      }
+    } else {
+      console.log(\`[Elevator \${this.id}] Already at floor \${floor}. Doors open.\`);
+    }
+  }
+
+  public step(): void {
+    if (this.direction === Direction.UP) {
+      if (this.upRequests.size > 0) {
+        this.currentFloor++;
+        console.log(\`[Elevator \${this.id}] Moving UP: reached floor \${this.currentFloor}\`);
+        if (this.upRequests.has(this.currentFloor)) {
+          this.upRequests.delete(this.currentFloor);
+          console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+        }
+        if (this.upRequests.size === 0) {
+          this.direction = this.downRequests.size > 0 ? Direction.DOWN : Direction.IDLE;
+        }
+      } else {
+        this.direction = this.downRequests.size > 0 ? Direction.DOWN : Direction.IDLE;
+      }
+    } else if (this.direction === Direction.DOWN) {
+      if (this.downRequests.size > 0) {
+        this.currentFloor--;
+        console.log(\`[Elevator \${this.id}] Moving DOWN: reached floor \${this.currentFloor}\`);
+        if (this.downRequests.has(this.currentFloor)) {
+          this.downRequests.delete(this.currentFloor);
+          console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+        }
+        if (this.downRequests.size === 0) {
+          this.direction = this.upRequests.size > 0 ? Direction.UP : Direction.IDLE;
+        }
+      } else {
+        this.direction = this.upRequests.size > 0 ? Direction.UP : Direction.IDLE;
+      }
+    }
+  }
+
+  public hasRequests(): boolean {
+    return this.upRequests.size > 0 || this.downRequests.size > 0;
+  }
+}
+
+export interface DispatchStrategy {
+  selectElevator(elevators: Elevator[], request: Request): Elevator;
+}
+
+export class OptimalDispatchStrategy implements DispatchStrategy {
+  selectElevator(elevators: Elevator[], request: Request): Elevator {
+    let best: Elevator | null = null;
+    let minCost = Infinity;
+
+    for (const e of elevators) {
+      const cost = this.calculateCost(e, request);
+      if (cost < minCost) {
+        minCost = cost;
+        best = e;
+      }
+    }
+    return best ?? elevators[0];
+  }
+
+  private calculateCost(e: Elevator, r: Request): number {
+    const dist = Math.abs(e.currentFloor - r.targetFloor);
+    if (e.direction === Direction.IDLE) {
+      return dist;
+    } else if (e.direction === Direction.UP && r.targetFloor >= e.currentFloor && r.direction === Direction.UP) {
+      return dist;
+    } else if (e.direction === Direction.DOWN && r.targetFloor <= e.currentFloor && r.direction === Direction.DOWN) {
+      return dist;
+    } else {
+      return dist + 100;
+    }
+  }
+}
+
+export class ElevatorController {
+  private readonly elevators: Elevator[] = [];
+
+  constructor(elevatorCount: number, private readonly strategy: DispatchStrategy) {
+    for (let i = 1; i <= elevatorCount; i++) {
+      this.elevators.push(new Elevator(i));
+    }
+  }
+
+  public requestElevator(floor: number, direction: Direction): void {
+    const req = new Request(floor, direction);
+    const selected = this.strategy.selectElevator(this.elevators, req);
+    console.log(\`[Controller] Dispatched Elevator \${selected.id} to floor \${floor} (\${direction})\`);
+    selected.addRequest(floor);
+  }
+
+  public stepAll(): void {
+    this.elevators.forEach(e => e.step());
+  }
+
+  public hasActiveRequests(): boolean {
+    return this.elevators.some(e => e.hasRequests());
+  }
+}
+
+function runDriver() {
+  const controller = new ElevatorController(2, new OptimalDispatchStrategy());
+  controller.requestElevator(3, Direction.UP);
+  controller.requestElevator(7, Direction.DOWN);
+
+  let ticks = 0;
+  while (controller.hasActiveRequests() && ticks < 15) {
+    ticks++;
+    console.log(\`--- Tick \${ticks} ---\`);
+    controller.stepAll();
+  }
+}
+runDriver();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+from enum import Enum
+from abc import ABC, abstractmethod
+from threading import Lock
+
+class Direction(Enum):
+    UP = 1
+    DOWN = 2
+    IDLE = 3
+
+class Request:
+    def __init__(self, target_floor: int, direction: Direction):
+        self.target_floor = target_floor
+        self.direction = direction
+
+class Elevator:
+    def __init__(self, elevator_id: int):
+        self.id = elevator_id
+        self.current_floor = 0
+        self.direction = Direction.IDLE
+        self.up_requests = set()
+        self.down_requests = set()
+        self._lock = Lock()
+
+    def add_request(self, floor: int):
+        with self._lock:
+            if floor > self.current_floor:
+                self.up_requests.add(floor)
+                if self.direction == Direction.IDLE:
+                    self.direction = Direction.UP
+            elif floor < self.current_floor:
+                self.down_requests.add(floor)
+                if self.direction == Direction.IDLE:
+                    self.direction = Direction.DOWN
+            else:
+                print(f"[Elevator {self.id}] Already at floor {floor}. Doors open.")
+
+    def step(self):
+        with self._lock:
+            if self.direction == Direction.UP:
+                if self.up_requests:
+                    self.current_floor += 1
+                    print(f"[Elevator {self.id}] Moving UP: reached floor {self.current_floor}")
+                    if self.current_floor in self.up_requests:
+                        self.up_requests.remove(self.current_floor)
+                        print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
+                    if not self.up_requests:
+                        self.direction = Direction.DOWN if self.down_requests else Direction.IDLE
+                else:
+                    self.direction = Direction.DOWN if self.down_requests else Direction.IDLE
+            elif self.direction == Direction.DOWN:
+                if self.down_requests:
+                    self.current_floor -= 1
+                    print(f"[Elevator {self.id}] Moving DOWN: reached floor {self.current_floor}")
+                    if self.current_floor in self.down_requests:
+                        self.down_requests.remove(self.current_floor)
+                        print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
+                    if not self.down_requests:
+                        self.direction = Direction.UP if self.up_requests else Direction.IDLE
+                else:
+                    self.direction = Direction.UP if self.up_requests else Direction.IDLE
+
+    def has_requests(self) -> bool:
+        with self._lock:
+            return bool(self.up_requests or self.down_requests)
+
+class DispatchStrategy(ABC):
+    @abstractmethod
+    def select_elevator(self, elevators: list[Elevator], request: Request) -> Elevator:
+        pass
+
+class OptimalDispatchStrategy(DispatchStrategy):
+    def select_elevator(self, elevators: list[Elevator], request: Request) -> Elevator:
+        best = None
+        min_cost = float('inf')
+        for e in elevators:
+            cost = self._calculate_cost(e, request)
+            if cost < min_cost:
+                min_cost = cost
+                best = e
+        return best if best else elevators[0]
+
+    def _calculate_cost(self, e: Elevator, r: Request) -> int:
+        dist = abs(e.current_floor - r.target_floor)
+        if e.direction == Direction.IDLE:
+            return dist
+        elif e.direction == Direction.UP and r.target_floor >= e.current_floor and r.direction == Direction.UP:
+            return dist
+        elif e.direction == Direction.DOWN and r.target_floor <= e.current_floor and r.direction == Direction.DOWN:
+            return dist
+        else:
+            return dist + 100
+
+class ElevatorController:
+    def __init__(self, elevator_count: int, strategy: DispatchStrategy):
+        self.elevators = [Elevator(i) for i in range(1, elevator_count + 1)]
+        self.strategy = strategy
+
+    def request_elevator(self, floor: int, direction: Direction):
+        req = Request(floor, direction)
+        selected = self.strategy.select_elevator(self.elevators, req)
+        print(f"[Controller] Dispatched Elevator {selected.id} to floor {floor} ({direction.name})")
+        selected.add_request(floor)
+
+    def step_all(self):
+        for e in self.elevators:
+            e.step()
+
+    def has_active_requests(self) -> bool:
+        return any(e.has_requests() for e in self.elevators)
+
+if __name__ == "__main__":
+    controller = ElevatorController(2, OptimalDispatchStrategy())
+    controller.request_elevator(3, Direction.UP)
+    controller.request_elevator(7, Direction.DOWN)
+
+    ticks = 0
+    while controller.has_active_requests() and ticks < 15:
+        ticks += 1
+        print(f"--- Tick {ticks} ---")
+        controller.step_all()
+`;
+
+export const content: ProblemContent = {
+  slug: "03-elevator-system",
+  title: "Elevator System",
+  order: 3,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>N Floors & M Elevators</strong>: Support customizable scale, controlling multiple distinct elevator cabins traversing standard floor heights.</li>
+              <li><strong>Dual-Request Ingestion</strong>: Process external hall calls (floor + direction button pressed outside) and internal cabin calls (target floor button pressed inside).</li>
+              <li><strong>Minimized Wait Times</strong>: Swappable dispatch strategies to minimize elevator distance and passenger wait cycles.</li>
+              <li><strong>Dynamic Stop Sorting (SCAN)</strong>: Cabins should process floors efficiently on their path (e.g. stopping for floor 3 when moving from 0 to 5) before switching direction.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Weight Sensors / Hardware Alarms</strong>: Omit physical cabin components (brakes, cable tension, overload warning lights).</li>
+              <li><strong>No Interactive Floor Displays</strong>: UI feedback is aggregated as status prints in the controller event tick loop.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Model layout showcasing state representation and strategy abstraction:</p>
+          <AsciiDiagram diagram=
+            {`Domain Object Blueprint:
+--------------------------------------------------------------
+ElevatorController (1) ── controls ──> (Many) Elevators
+ElevatorController (1) ── delegates ──> (1) DispatchStrategy
+Elevator (1) ── maintains ──> (Many) CabinRequests
+Request (1) ── represents ──> (1) HallCall / CabinCall`}
+          />
+          <ul>
+            <li><strong>Encapsulated State Machine</strong>: Each <code>Elevator</code> cabin encapsulates its internal state (IDLE, MOVING_UP, MOVING_DOWN) and private request sorting collections.</li>
+            <li><strong>Strategy Separation</strong>: The <code>DispatchStrategy</code> interface is isolated, letting the controller swap dispatch algorithms at runtime.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern (Elevator Operations)</strong>:
+              Instead of scattering fragile nested <code>if/else</code> checks across cabin operations, the active cabin state transitions are isolated to clean enums guarding logical operations (e.g. cannot open doors while moving).
+            </li>
+            <li><strong>Strategy Pattern (Request Dispatching)</strong>:
+              Dispatching algorithms (Nearest-Idle, FCFS, or SCAN-Optimized) implement a single interface, making the allocation logic completely pluggable.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>1. Hall Request Entry Workflow</h3>
+          <ol>
+            <li>Passenger presses UP on Floor 3.</li>
+            <li>An external <code>Request</code> is generated and pushed to <code>ElevatorController</code>.</li>
+            <li>Controller triggers <code>DispatchStrategy.selectElevator()</code> to resolve the optimal cabin.</li>
+            <li>The selected <code>Elevator</code> cabin appends Floor 3 to its internal sorted requests pool.</li>
+            <li>The cabin shifts state from IDLE to MOVING_UP and starts its travel ticks.</li>
+          </ol>
+
+          <h3>2. SCAN Cabin Traversal Tick</h3>
+          <ol>
+            <li>Every tick step, the active cabin moves one floor closer to its current pathway direction.</li>
+            <li>Cabin checks if <code>currentFloor</code> matches the nearest entry in its active destination set.</li>
+            <li>Upon matching, the cabin halts, purges the floor entry from the active queue, and opens doors (logs arrival).</li>
+            <li>When the active direction requests are completely empty, the cabin checks if opposite direction requests exist to pivot, or resets to IDLE.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            In high-rise settings, multiple hall calls are triggered concurrently from different floors, alongside inside cabin selections. Race conditions must be strictly prevented:
+          </p>
+          <ul>
+            <li><strong>Cabin Lock Synchronization</strong>: Mutex locks (e.g. <code>synchronized</code> methods in Java or <code>Lock</code> in Python) protect the cabin's destination sets (<code>upRequests</code>/<code>downRequests</code>) during concurrent insertions.</li>
+            <li><strong>Concurrent Collections</strong>: If the controller aggregates system metrics across cabin statuses, it should query thread-safe collections to avoid runtime exceptions.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs showcasing operational patterns and thread-safety in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

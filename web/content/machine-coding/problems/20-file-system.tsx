@@ -1,0 +1,662 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "File System (Unix-like)";
+export const summary = "Design an in-memory Unix-like file system using the Composite Pattern to manage directories and files uniformly, supported by fine-grained read-write locks for safe concurrent operations and recursive resolution.";
+export const category = "Infrastructure";
+export const difficulty = 3;
+export const keyFocus = "Composite Pattern, Concurrent Read/Write Locks, Hierarchical Path Resolution";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.locks.*;
+
+abstract class FileSystemNode {
+    protected final String name;
+    protected Directory parent;
+    protected final long creationTime;
+    protected long lastModifiedTime;
+
+    public FileSystemNode(String name) {
+        this.name = name;
+        this.creationTime = System.currentTimeMillis();
+        this.lastModifiedTime = this.creationTime;
+    }
+
+    public String getName() { return name; }
+    public Directory getParent() { return parent; }
+    public void setParent(Directory parent) { this.parent = parent; }
+
+    public abstract boolean isDirectory();
+    public abstract int getSize();
+}
+
+class File extends FileSystemNode {
+    private String content = "";
+    private final ReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    public File(String name) {
+        super(name);
+    }
+
+    @Override
+    public boolean isDirectory() { return false; }
+
+    public String read() {
+        rwLock.readLock().lock();
+        try {
+            return content;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public void write(String newContent) {
+        rwLock.writeLock().lock();
+        try {
+            this.content = newContent;
+            this.lastModifiedTime = System.currentTimeMillis();
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public int getSize() {
+        rwLock.readLock().lock();
+        try {
+            return content.length();
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+}
+
+class Directory extends FileSystemNode {
+    private final Map<String, FileSystemNode> children = new HashMap<>();
+    private final ReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    public Directory(String name) {
+        super(name);
+    }
+
+    @Override
+    public boolean isDirectory() { return true; }
+
+    public Map<String, FileSystemNode> getChildren() {
+        rwLock.readLock().lock();
+        try {
+            return new HashMap<>(children);
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public void addChild(FileSystemNode node) {
+        rwLock.writeLock().lock();
+        try {
+            node.setParent(this);
+            children.put(node.getName(), node);
+            this.lastModifiedTime = System.currentTimeMillis();
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public void removeChild(String name) {
+        rwLock.writeLock().lock();
+        try {
+            FileSystemNode removed = children.remove(name);
+            if (removed != null) {
+                removed.setParent(null);
+                this.lastModifiedTime = System.currentTimeMillis();
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public int getSize() {
+        rwLock.readLock().lock();
+        try {
+            int totalSize = 0;
+            for (FileSystemNode child : children.values()) {
+                totalSize += child.getSize();
+            }
+            return totalSize;
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+}
+
+class FileSystem {
+    private final Directory root = new Directory("/");
+    private final ReadWriteLock globalLock = new ReentrantReadWriteLock();
+
+    public Directory getRoot() { return root; }
+
+    public FileSystemNode resolvePath(String path) {
+        globalLock.readLock().lock();
+        try {
+            if (path == null || path.isEmpty()) return null;
+            if (path.equals("/")) return root;
+
+            String[] tokens = path.split("/");
+            FileSystemNode current = root;
+
+            for (String token : tokens) {
+                if (token.isEmpty() || token.equals(".")) continue;
+                if (token.equals("..")) {
+                    current = current.getParent() != null ? current.getParent() : root;
+                    continue;
+                }
+
+                if (!current.isDirectory()) return null;
+                
+                Directory currentDir = (Directory) current;
+                current = currentDir.getChildren().get(token);
+                if (current == null) return null;
+            }
+            return current;
+        } finally {
+            globalLock.readLock().unlock();
+        }
+    }
+
+    public void mkdir(String path, boolean recursive) {
+        globalLock.writeLock().lock();
+        try {
+            String[] tokens = path.split("/");
+            Directory current = root;
+
+            for (int i = 0; i < tokens.length; i++) {
+                String token = tokens[i];
+                if (token.isEmpty() || token.equals(".") || token.equals("..")) continue;
+
+                FileSystemNode next = current.getChildren().get(token);
+                if (next == null) {
+                    if (i == tokens.length - 1 || recursive) {
+                        Directory newDir = new Directory(token);
+                        current.addChild(newDir);
+                        current = newDir;
+                    } else {
+                        throw new IllegalArgumentException("Path directory does not exist: " + token);
+                    }
+                } else if (next.isDirectory()) {
+                    current = (Directory) next;
+                } else {
+                    throw new IllegalStateException("Name conflict: " + token + " is a file");
+                }
+            }
+        } finally {
+            globalLock.writeLock().unlock();
+        }
+    }
+
+    public void createFile(String path, String content) {
+        globalLock.writeLock().lock();
+        try {
+            int lastSlash = path.lastIndexOf('/');
+            String parentPath = path.substring(0, Math.max(1, lastSlash));
+            String fileName = path.substring(lastSlash + 1);
+
+            mkdir(parentPath, true);
+            FileSystemNode parent = resolvePath(parentPath);
+            if (parent != null && parent.isDirectory()) {
+                Directory parentDir = (Directory) parent;
+                File newFile = new File(fileName);
+                newFile.write(content);
+                parentDir.addChild(newFile);
+            }
+        } finally {
+            globalLock.writeLock().unlock();
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== In-Memory File System Driver ===");
+        FileSystem fs = new FileSystem();
+
+        fs.createFile("/etc/hosts", "127.0.0.1 localhost");
+        fs.createFile("/var/log/syslog", "System started successfully.");
+
+        Directory varDir = (Directory) fs.resolvePath("/var");
+        System.out.println("Resolved /var/log/syslog content: " + ((File) fs.resolvePath("/var/log/syslog")).read());
+        System.out.println("Total space used in /var directory: " + varDir.getSize() + " bytes");
+
+        // Concurrent reads/writes
+        new Thread(() -> {
+            File syslog = (File) fs.resolvePath("/var/log/syslog");
+            syslog.write("Append content securely in concurrent thread.");
+        }).start();
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export abstract class FileSystemNode {
+  public creationTime = Date.now();
+  public lastModifiedTime = Date.now();
+  public parent: Directory | null = null;
+
+  constructor(public readonly name: string) {}
+
+  public abstract isDirectory(): boolean;
+  public abstract getSize(): number;
+}
+
+export class File extends FileSystemNode {
+  private content = "";
+
+  public isDirectory(): boolean { return false; }
+
+  public read(): string {
+    return this.content;
+  }
+
+  public write(newContent: string): void {
+    this.content = newContent;
+    this.lastModifiedTime = Date.now();
+  }
+
+  public getSize(): number {
+    return this.content.length;
+  }
+}
+
+export class Directory extends FileSystemNode {
+  public readonly children = new Map<string, FileSystemNode>();
+
+  public isDirectory(): boolean { return true; }
+
+  public getChildren(): Map<string, FileSystemNode> {
+    return new Map(this.children);
+  }
+
+  public addChild(node: FileSystemNode): void {
+    node.parent = this;
+    this.children.set(node.name, node);
+    this.lastModifiedTime = Date.now();
+  }
+
+  public removeChild(name: string): void {
+    const node = this.children.get(name);
+    if (node) {
+      node.parent = null;
+      this.children.delete(name);
+      this.lastModifiedTime = Date.now();
+    }
+  }
+
+  public getSize(): number {
+    let totalSize = 0;
+    this.children.forEach((child) => {
+      totalSize += child.getSize();
+    });
+    return totalSize;
+  }
+}
+
+export class FileSystem {
+  private readonly root = new Directory("/");
+
+  public getRoot(): Directory {
+    return this.root;
+  }
+
+  public resolvePath(path: string): FileSystemNode | null {
+    if (!path) return null;
+    if (path === "/") return this.root;
+
+    const tokens = path.split("/").filter(Boolean);
+    let current: FileSystemNode = this.root;
+
+    for (const token of tokens) {
+      if (token === ".") continue;
+      if (token === "..") {
+        current = current.parent || this.root;
+        continue;
+      }
+
+      if (!current.isDirectory()) return null;
+      const child = (current as Directory).getChildren().get(token);
+      if (!child) return null;
+      current = child;
+    }
+    return current;
+  }
+
+  public mkdir(path: string, recursive = false): void {
+    const tokens = path.split("/").filter(Boolean);
+    let current = this.root;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      let next = current.getChildren().get(token);
+
+      if (!next) {
+        if (i === tokens.length - 1 || recursive) {
+          const newDir = new Directory(token);
+          current.addChild(newDir);
+          current = newDir;
+        } else {
+          throw new Error(\`Path directory segment \text{\${token}} does not exist\`);
+        }
+      } else if (next.isDirectory()) {
+        current = next as Directory;
+      } else {
+        throw new Error(\`Name conflict: \text{\${token}} is a file\`);
+      }
+    }
+  }
+
+  public createFile(path: string, content: string): void {
+    const lastSlash = path.lastIndexOf("/");
+    const parentPath = path.substring(0, Math.max(1, lastSlash));
+    const fileName = path.substring(lastSlash + 1);
+
+    this.mkdir(parentPath, true);
+    const parent = this.resolvePath(parentPath);
+    if (parent && parent.isDirectory()) {
+      const file = new File(fileName);
+      file.write(content);
+      (parent as Directory).addChild(file);
+    }
+  }
+}
+
+export function runDriver(): void {
+  console.log("=== In-Memory File System TS Simulation ===");
+  const fs = new FileSystem();
+
+  fs.createFile("/etc/hosts", "127.0.0.1 localhost");
+  fs.createFile("/var/log/syslog", "System boot log info.");
+
+  const syslogFile = fs.resolvePath("/var/log/syslog") as File;
+  console.log(\`Resolved File (/var/log/syslog) content: \${syslogFile.read()}\`);
+
+  const varDir = fs.resolvePath("/var") as Directory;
+  console.log(\`Total space in /var: \${varDir.getSize()} bytes\`);
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import time
+import threading
+
+class FileSystemNode:
+    def __init__(self, name: str):
+        self.name = name
+        self.creation_time = int(time.time() * 1000)
+        self.last_modified_time = self.creation_time
+        self.parent = None
+
+    def is_directory(self) -> bool:
+        pass
+
+    def get_size(self) -> int:
+        pass
+
+class File(FileSystemNode):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self._content = ""
+        self._lock = threading.Lock()
+
+    def is_directory(self) -> bool:
+        return False
+
+    def read(self) -> str:
+        with self._lock:
+            return self._content
+
+    def write(self, new_content: str):
+        with self._lock:
+            self._content = new_content
+            self.last_modified_time = int(time.time() * 1000)
+
+    def get_size(self) -> int:
+        with self._lock:
+            return len(self._content)
+
+class Directory(FileSystemNode):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.children = {}
+        self._lock = threading.Lock()
+
+    def is_directory(self) -> bool:
+        return True
+
+    def get_children(self) -> dict:
+        with self._lock:
+            return dict(self.children)
+
+    def add_child(self, node: FileSystemNode):
+        with self._lock:
+            node.parent = self
+            self.children[node.name] = node
+            self.last_modified_time = int(time.time() * 1000)
+
+    def remove_child(self, name: str):
+        with self._lock:
+            removed = self.children.pop(name, None)
+            if removed:
+                removed.parent = None
+                self.last_modified_time = int(time.time() * 1000)
+
+    def get_size(self) -> int:
+        with self._lock:
+            total_size = 0
+            for child in self.children.values():
+                total_size += child.get_size()
+            return total_size
+
+class FileSystem:
+    def __init__(self):
+        self.root = Directory("/")
+        self._global_lock = threading.Lock()
+
+    def resolve_path(self, path: str) -> FileSystemNode | None:
+        with self._global_lock:
+            if not path:
+                return None
+            if path == "/":
+                return self.root
+
+            tokens = [t for t in path.split("/") if t]
+            current = self.root
+
+            for token in tokens:
+                if token == ".":
+                    continue
+                if token == "..":
+                    current = current.parent if current.parent else self.root
+                    continue
+
+                if not current.is_directory():
+                    return None
+
+                children = current.get_children()
+                child = children.get(token)
+                if not child:
+                    return None
+                current = child
+
+            return current
+
+    def mkdir(self, path: str, recursive: bool = False):
+        with self._global_lock:
+            tokens = [t for t in path.split("/") if t]
+            current = self.root
+
+            for idx, token in enumerate(tokens):
+                children = current.get_children()
+                next_node = children.get(token)
+
+                if not next_node:
+                    if idx == len(tokens) - 1 or recursive:
+                        new_dir = Directory(token)
+                        current.add_child(new_dir)
+                        current = new_dir
+                    else:
+                        raise ValueError(f"Path segment '{token}' does not exist")
+                elif next_node.is_directory():
+                    current = next_node
+                else:
+                    raise FileExistsError(f"Name conflict: '{token}' is a file")
+
+    def create_file(self, path: str, content: str):
+        with self._global_lock:
+            last_slash = path.rfind("/")
+            parent_path = path[:max(1, last_slash)]
+            file_name = path[last_slash + 1:]
+
+            self.mkdir(parentPath=parent_path, recursive=True) if not self.resolve_path(parent_path) else None
+            
+        # Call resolve and write outside major locks
+        parent = self.resolve_path(parent_path)
+        if parent and parent.is_directory():
+            f = File(file_name)
+            f.write(content)
+            parent.add_child(f)
+
+if __name__ == "__main__":
+    fs = FileSystem()
+    fs.mkdir("/usr/local/bin", recursive=True)
+    fs.create_file("/usr/local/bin/script.sh", "echo 'Hello World'")
+    
+    script = fs.resolve_path("/usr/local/bin/script.sh")
+    print(f"Content of script: {script.read()}")
+    
+    usr_dir = fs.resolve_path("/usr")
+    print(f"Total size in /usr: {usr_dir.get_size()} bytes")
+`;
+
+export const content: ProblemContent = {
+  slug: "20-file-system",
+  title: "File System (Unix-like)",
+  order: 20,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Composite Directory Trees</strong>: Treat directories and files uniformly under a common <code>FileSystemNode</code> base.</li>
+              <li><strong>Recursive Path Resolving</strong>: Support complex navigation with absolute path tokens (<code>.</code>, <code>..</code>).</li>
+              <li><strong>Safe Concurrency Strategy</strong>: Fine-grained locks on nodes and directories to allow simultaneous read navigation with isolated write controls.</li>
+              <li><strong>Dynamic Metric aggregation</strong>: Calculate composite directory sizes dynamically from all recursive children.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Physical Hard Drive Block Mapping</strong>: Does not write partition maps, raw disk inodes, or swap file sectors to physical hardware.</li>
+              <li><strong>No Advanced File Compression Algorithms</strong>: Overwriting ignores dynamic zip, gzip, or compression pipeline integrations.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between composite elements in the hierarchical tree:</p>
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
+--------------------------------------------------------------
+FileSystem (1) ── controls ──> (1) Directory (Root Node)
+FileSystemNode <|-- File, Directory
+Directory (1) ── aggregates ──> (Many) FileSystemNode (Composite children)`}
+          />
+          <ul>
+            <li><strong>Polymorphic Composite Entities</strong>: <code>FileSystemNode</code> exposes parent paths, creation timestamps, and abstract directory checking.</li>
+            <li><strong>Directory Component</strong>: Aggregates multiple polymorphic nodes, computing the total dynamic space usage on demand.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Composite Design Pattern (Directories / Files)</strong>:
+              By forcing directories and files to inherit from the same <code>FileSystemNode</code> class, callers treat folders and leaf files uniformly, satisfying both SRP and OCP.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>File</code> manages raw content access and locks; <code>Directory</code> maintains children collections and structure; <code>FileSystem</code> coordinates parsing and traversal operations.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Path Navigation Sequence</h3>
+          <ol>
+            <li>Caller requests path lookup: <code>resolvePath("/var/log/syslog")</code>.</li>
+            <li>Split path input string using <code>/</code> boundaries.</li>
+            <li>Traverse hierarchical child lists starting from the root folder:
+              <ol type="a">
+                <li>If intermediate elements are files instead of directories, abort resolving and return null.</li>
+                <li>Verify next element coordinates exist in child directory maps.</li>
+              </ol>
+            </li>
+            <li>Return target <code>FileSystemNode</code> once final segment is successfully resolved.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When multiple threads navigate, edit, or delete files concurrently within the directory tree, structural conflicts can occur:
+          </p>
+          <ul>
+            <li><strong>Fine-Grained ReadWriteLocks</strong>: Guard individual files and directories with read-write locks (<code>ReentrantReadWriteLock</code>) to allow parallel reads while ensuring exclusive writes.</li>
+            <li><strong>Atomic Subtree Locks</strong>: Directory edits (adding or removing children) acquire target directory locks exclusively to prevent list corruption.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Practical reference designs showing Unix-like file hierarchies in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

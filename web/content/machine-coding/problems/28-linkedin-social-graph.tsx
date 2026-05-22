@@ -1,0 +1,575 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "LinkedIn (Social Graph)";
+export const summary = "Design a highly optimized professional social graph network featuring Bidirectional BFS pathfinding for connection degrees, Strategy-based member recommendations, and Observer notifications.";
+export const category = "Social";
+export const difficulty = 4;
+export const keyFocus = "Bidirectional BFS, Strategy Pattern, Observer Pattern, Graph Traversals, Concurrent Graph Nodes";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+
+class User {
+    private final String id;
+    private final String name;
+    private final Set<String> connectionIds = ConcurrentHashMap.newKeySet();
+    private final Set<String> skills = ConcurrentHashMap.newKeySet();
+
+    public User(String id, String name) {
+        this.id = id;
+        this.name = name;
+    }
+
+    public String getId() { return id; }
+    public String getName() { return name; }
+    public Set<String> getConnectionIds() { return connectionIds; }
+    public Set<String> getSkills() { return skills; }
+
+    public void addConnection(String userId) { connectionIds.add(userId); }
+    public void addSkill(String skill) { skills.add(skill); }
+}
+
+interface GraphObserver {
+    void onConnectionEstablished(User u1, User u2);
+}
+
+class NetworkNotifier implements GraphObserver {
+    @Override
+    public void onConnectionEstablished(User u1, User u2) {
+        System.out.println(String.format("[Notification] %s and %s are now connected!", u1.getName(), u2.getName()));
+    }
+}
+
+class ConnectionGraph {
+    private final Map<String, User> users = new ConcurrentHashMap<>();
+    private final List<GraphObserver> observers = new CopyOnWriteArrayList<>();
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public void addUser(User u) { users.put(u.getId(), u); }
+    public User getUser(String id) { return users.get(id); }
+    public Collection<User> getAllUsers() { return users.values(); }
+    public void addObserver(GraphObserver obs) { observers.add(obs); }
+
+    public void addUndirectedConnection(String id1, String id2) {
+        lock.lock();
+        try {
+            User u1 = users.get(id1);
+            User u2 = users.get(id2);
+            if (u1 != null && u2 != null) {
+                u1.addConnection(id2);
+                u2.addConnection(id1);
+                for (GraphObserver obs : observers) {
+                    obs.onConnectionEstablished(u1, u2);
+                }
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+}
+
+// ─── STRATEGY PATTERN (PROFILE RECOMMENDATION) ───────────────────────────────
+interface RecommendationStrategy {
+    List<User> recommend(String userId, ConnectionGraph graph);
+}
+
+class MutualConnectionsRecommendationStrategy implements RecommendationStrategy {
+    @Override
+    public List<User> recommend(String userId, ConnectionGraph graph) {
+        User user = graph.getUser(userId);
+        if (user == null) return Collections.emptyList();
+
+        Map<String, Integer> mutualCounts = new HashMap<>();
+        Set<String> directConnections = user.getConnectionIds();
+
+        for (String connId : directConnections) {
+            User friend = graph.getUser(connId);
+            if (friend == null) continue;
+
+            for (String secondDegreeId : friend.getConnectionIds()) {
+                if (secondDegreeId.equals(userId) || directConnections.contains(secondDegreeId)) {
+                    continue; // Skip self and direct connections
+                }
+                mutualCounts.put(secondDegreeId, mutualCounts.getOrDefault(secondDegreeId, 0) + 1);
+            }
+        }
+
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(mutualCounts.entrySet());
+        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+
+        List<User> recommendations = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : sorted) {
+            User recUser = graph.getUser(entry.getKey());
+            if (recUser != null) recommendations.add(recUser);
+        }
+        return recommendations;
+    }
+}
+
+// ─── OPTIMIZED TRAVERSAL (BIDIRECTIONAL BFS) ──────────────────────────────────
+class DegreeOfSeparationService {
+    private final ConnectionGraph graph;
+
+    public DegreeOfSeparationService(ConnectionGraph graph) {
+        this.graph = graph;
+    }
+
+    public int getDegree(String startId, String targetId) {
+        if (startId.equals(targetId)) return 0;
+
+        Map<String, Integer> visitedStart = new HashMap<>();
+        Map<String, Integer> visitedTarget = new HashMap<>();
+        Queue<String> queueStart = new LinkedList<>();
+        Queue<String> queueTarget = new LinkedList<>();
+
+        queueStart.add(startId);
+        visitedStart.put(startId, 0);
+
+        queueTarget.add(targetId);
+        visitedTarget.put(targetId, 0);
+
+        while (!queueStart.isEmpty() && !queueTarget.isEmpty()) {
+            int degree = searchLevel(queueStart, visitedStart, visitedTarget);
+            if (degree != -1) return degree;
+
+            degree = searchLevel(queueTarget, visitedTarget, visitedStart);
+            if (degree != -1) return degree;
+        }
+
+        return -1;
+    }
+
+    private int searchLevel(Queue<String> queue, Map<String, Integer> selfVisited, Map<String, Integer> otherVisited) {
+        int levelSize = queue.size();
+        for (int i = 0; i < levelSize; i++) {
+            String curr = queue.poll();
+            int currDist = selfVisited.get(curr);
+
+            User u = graph.getUser(curr);
+            if (u == null) continue;
+
+            for (String neighbor : u.getConnectionIds()) {
+                if (otherVisited.containsKey(neighbor)) {
+                    return currDist + 1 + otherVisited.get(neighbor);
+                }
+                if (!selfVisited.containsKey(neighbor)) {
+                    selfVisited.put(neighbor, currDist + 1);
+                    queue.add(neighbor);
+                }
+            }
+        }
+        return -1;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== LinkedIn Social Graph ===");
+        ConnectionGraph graph = new ConnectionGraph();
+        graph.addObserver(new NetworkNotifier());
+
+        User u1 = new User("1", "Alice");
+        User u2 = new User("2", "Bob");
+        User u3 = new User("3", "Charlie");
+        User u4 = new User("4", "David");
+
+        graph.addUser(u1);
+        graph.addUser(u2);
+        graph.addUser(u3);
+        graph.addUser(u4);
+
+        // Connections: Alice - Bob - Charlie - David
+        graph.addUndirectedConnection("1", "2");
+        graph.addUndirectedConnection("2", "3");
+        graph.addUndirectedConnection("3", "4");
+
+        // Degree of separation
+        DegreeOfSeparationService degreeService = new DegreeOfSeparationService(graph);
+        int degree = degreeService.getDegree("1", "4"); // Should be 3 (Alice -> Bob -> Charlie -> David)
+        System.out.println("Degree of Separation (Alice to David): " + degree);
+
+        // Mutual Connection Recommendations
+        RecommendationStrategy recStrategy = new MutualConnectionsRecommendationStrategy();
+        List<User> recommendations = recStrategy.recommend("1", graph);
+        System.out.print("Recommendations for Alice: ");
+        for (User u : recommendations) {
+            System.out.print(u.getName() + " ");
+        }
+        System.out.println();
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export class User {
+  public connectionIds = new Set<string>();
+  public skills = new Set<string>();
+
+  constructor(public readonly id: string, public readonly name: string) {}
+
+  public addConnection(id: string): void { this.connectionIds.add(id); }
+}
+
+export interface GraphObserver {
+  onConnectionEstablished(u1: User, u2: User): void;
+}
+
+export class NetworkNotifier implements GraphObserver {
+  public onConnectionEstablished(u1: User, u2: User): void {
+    console.log(\`[Notification] \${u1.name} and \${u2.name} are now connected!\`);
+  }
+}
+
+export class ConnectionGraph {
+  private users = new Map<string, User>();
+  private observers: GraphObserver[] = [];
+
+  public addUser(u: User): void { this.users.set(u.id, u); }
+  public getUser(id: string): User | undefined { return this.users.get(id); }
+  public addObserver(obs: GraphObserver): void { this.observers.push(obs); }
+
+  public addUndirectedConnection(id1: string, id2: string): void {
+    const u1 = this.users.get(id1);
+    const u2 = this.users.get(id2);
+    if (u1 && u2) {
+      u1.addConnection(id2);
+      u2.addConnection(id1);
+      this.observers.forEach((obs) => obs.onConnectionEstablished(u1, u2));
+    }
+  }
+}
+
+export interface RecommendationStrategy {
+  recommend(userId: string, graph: ConnectionGraph): User[];
+}
+
+export class MutualConnectionsRecommendationStrategy implements RecommendationStrategy {
+  public recommend(userId: string, graph: ConnectionGraph): User[] {
+    const user = graph.getUser(userId);
+    if (!user) return [];
+
+    const mutualCounts = new Map<string, number>();
+    const direct = user.connectionIds;
+
+    direct.forEach((connId) => {
+      const friend = graph.getUser(connId);
+      if (friend) {
+        friend.connectionIds.forEach((secDegreeId) => {
+          if (secDegreeId !== userId && !direct.has(secDegreeId)) {
+            mutualCounts.set(secDegreeId, (mutualCounts.get(secDegreeId) || 0) + 1);
+          }
+        });
+      }
+    });
+
+    const sorted = Array.from(mutualCounts.entries()).sort((a, b) => b[1] - a[1]);
+    return sorted.map(([id]) => graph.getUser(id)!).filter(Boolean);
+  }
+}
+
+export class DegreeOfSeparationService {
+  constructor(private graph: ConnectionGraph) {}
+
+  public getDegree(startId: string, targetId: string): number {
+    if (startId === targetId) return 0;
+
+    const visitedStart = new Map<string, number>([[startId, 0]]);
+    const visitedTarget = new Map<string, number>([[targetId, 0]]);
+    const queueStart = [startId];
+    const queueTarget = [targetId];
+
+    while (queueStart.length > 0 && queueTarget.length > 0) {
+      const d1 = this.searchLevel(queueStart, visitedStart, visitedTarget);
+      if (d1 !== -1) return d1;
+
+      const d2 = this.searchLevel(queueTarget, visitedTarget, visitedStart);
+      if (d2 !== -1) return d2;
+    }
+
+    return -1;
+  }
+
+  private searchLevel(queue: string[], selfVisited: Map<string, number>, otherVisited: Map<string, number>): number {
+    const levelSize = queue.length;
+    for (let i = 0; i < levelSize; i++) {
+      const curr = queue.shift()!;
+      const currDist = selfVisited.get(curr)!;
+
+      const u = this.graph.getUser(curr);
+      if (!u) continue;
+
+      for (const neighbor of u.connectionIds) {
+        if (otherVisited.has(neighbor)) {
+          return currDist + 1 + otherVisited.get(neighbor)!;
+        }
+        if (!selfVisited.has(neighbor)) {
+          selfVisited.set(neighbor, currDist + 1);
+          queue.push(neighbor);
+        }
+      }
+    }
+    return -1;
+  }
+}
+
+export function runDriver(): void {
+  const graph = new ConnectionGraph();
+  graph.addObserver(new NetworkNotifier());
+
+  const u1 = new User("U1", "Alice");
+  const u2 = new User("U2", "Bob");
+  const u3 = new User("U3", "Charlie");
+
+  graph.addUser(u1);
+  graph.addUser(u2);
+  graph.addUser(u3);
+
+  graph.addUndirectedConnection("U1", "U2");
+  graph.addUndirectedConnection("U2", "U3");
+
+  const degreeService = new DegreeOfSeparationService(graph);
+  console.log("TS Separations degree (Alice -> Charlie):", degreeService.getDegree("U1", "U3"));
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+from collections import deque
+
+class User:
+    def __init__(self, user_id: str, name: str):
+        self.id = user_id
+        self.name = name
+        self.connection_ids = set()
+        self.skills = set()
+
+    def add_connection(self, user_id: str):
+        self.connection_ids.add(user_id)
+
+class GraphObserver:
+    def on_connection_established(self, u1: User, u2: User): pass
+
+class NetworkNotifier(GraphObserver):
+    def on_connection_established(self, u1: User, u2: User):
+        print(f"[Notification] {u1.name} and {u2.name} are connected now!")
+
+class ConnectionGraph:
+    def __init__(self):
+        self.users = {}
+        self.observers = []
+        self._lock = threading.Lock()
+
+    def add_user(self, u: User):
+        self.users[u.id] = u
+
+    def get_user(self, user_id: str) -> User:
+        return self.users.get(user_id)
+
+    def add_observer(self, obs: GraphObserver):
+        self.observers.append(obs)
+
+    def add_undirected_connection(self, id1: str, id2: str):
+        with self._lock:
+            u1 = self.users.get(id1)
+            u2 = self.users.get(id2)
+            if u1 and u2:
+                u1.add_connection(id2)
+                u2.add_connection(id1)
+                for obs in self.observers:
+                    obs.on_connection_established(u1, u2)
+
+class RecommendationStrategy:
+    def recommend(self, user_id: str, graph: ConnectionGraph) -> list: pass
+
+class MutualConnectionsRecommendationStrategy(RecommendationStrategy):
+    def recommend(self, user_id: str, graph: ConnectionGraph) -> list:
+        user = graph.get_user(user_id)
+        if not user:
+            return []
+        
+        mutual_counts = {}
+        direct = user.connection_ids
+
+        for conn_id in direct:
+            friend = graph.get_user(conn_id)
+            if friend:
+                for sec_degree_id in friend.connection_ids:
+                    if sec_degree_id != user_id and sec_degree_id not in direct:
+                        mutual_counts[sec_degree_id] = mutual_counts.get(sec_degree_id, 0) + 1
+
+        sorted_recs = sorted(mutual_counts.items(), key=lambda x: x[1], reverse=True)
+        return [graph.get_user(uid) for uid, count in sorted_recs if graph.get_user(uid)]
+
+class DegreeOfSeparationService:
+    def __init__(self, graph: ConnectionGraph):
+        self.graph = graph
+
+    def get_degree(self, start_id: str, target_id: str) -> int:
+        if start_id == target_id:
+            return 0
+
+        visited_start = {start_id: 0}
+        visited_target = {target_id: 0}
+        queue_start = deque([start_id])
+        queue_target = deque([target_id])
+
+        while queue_start and queue_target:
+            d1 = self._search_level(queue_start, visited_start, visited_target)
+            if d1 != -1:
+                return d1
+
+            d2 = self._search_level(queue_target, visited_target, visited_start)
+            if d2 != -1:
+                return d2
+        return -1
+
+    def _search_level(self, queue: deque, self_visited: dict, other_visited: dict) -> int:
+        level_size = len(queue)
+        for _ in range(level_size):
+            curr = queue.popleft()
+            curr_dist = self_visited[curr]
+
+            u = self.graph.get_user(curr)
+            if not u:
+                continue
+
+            for neighbor in u.connection_ids:
+                if neighbor in other_visited:
+                    return curr_dist + 1 + other_visited[neighbor]
+                if neighbor not in self_visited:
+                    self_visited[neighbor] = curr_dist + 1
+                    queue.append(neighbor)
+        return -1
+`;
+
+export const content: ProblemContent = {
+  slug: "28-linkedin-social-graph",
+  title: "LinkedIn (Social Graph)",
+  order: 28,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Atomic Connection Establishing</strong>: Lock relationships to connect users bidirectionally.</li>
+              <li><strong>Degrees of Separation (Bidirectional BFS)</strong>: Highly optimized shortest-path traversal mapping 1st, 2nd, and 3rd separation links between profiles.</li>
+              <li><strong>Strategy Member Recommendations</strong>: Recommend secondary accounts sorted by shared mutual friendship counts.</li>
+              <li><strong>Observer Event Notifications</strong>: Trigger real-time notifications to users when professional connections are set up successfully.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Intelligent NLP Job Matching Engines</strong>: Excludes deep parsing resume text blocks matching semantic enterprise requirements.</li>
+              <li><strong>No Direct Real-Time Instant Messenger (Chat) System</strong>: Out-of-scope to manage live chat windows, TCP sockets, or multimedia file attachments.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing social graphs, bidirectional traversals, and dynamic recommendation engines:</p>
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
+--------------------------------------------------------------
+ConnectionGraph (1) ── maps ──> (Many) Users
+ConnectionGraph (1) ── notifies ──> (Many) GraphObservers (Interface)
+DegreeOfSeparationService (1) ── traverses ──> (1) ConnectionGraph
+RecommendationStrategy <|-- MutualConnectionsRecommendationStrategy
+GraphObserver <|-- NetworkNotifier`}
+          />
+          <ul>
+            <li><strong>Optimized Adjacency Sets</strong>: <code>User</code> maintains isolated thread-safe connection ID arrays to query graph links simply.</li>
+            <li><strong>Bi-Directional BFS Resolvers</strong>: <code>DegreeOfSeparationService</code> computes shortest separations between nodes starting concurrently from both boundaries.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Design Pattern (Recommendations)</strong>:
+              Isolating profile recommendations inside strategic filters preserves modular code extension, facilitating future skill-based matching strategies.
+            </li>
+            <li><strong>Observer Design Pattern (Connection Alerts)</strong>:
+              Decouples notification dispatches completely from core connection management logic.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              Graph entities represent topological link matrices while traversal engines hold strict, optimized BFS state trees.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Connection Degrees Resolution Workflow</h3>
+          <ol>
+            <li>Caller requests degrees: <code>getDegree(startId, targetId)</code>.</li>
+            <li>Define double BFS search tracks: <code>queueStart</code> and <code>queueTarget</code>.</li>
+            <li>Advance search step-by-step from both ends:
+              <ol type="a">
+                <li>If active frontier connects with visited items of target frontier, immediately sum depth counts and return total degree of separation.</li>
+                <li>Otherwise, expand neighboring paths onto queues.</li>
+              </ol>
+            </li>
+            <li>If queues empty without intersection, return -1.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When thousands of users add connections, accept invites, and query relationships concurrently:
+          </p>
+          <ul>
+            <li><strong>Thread-Safe Connection Sets</strong>: Use thread-safe sets like <code>ConcurrentHashMap.newKeySet()</code> per user to manage connections without blocking lookups.</li>
+            <li><strong>Atomic Link Actions</strong>: Wrap A-to-B and B-to-A double appends behind synchronized locks to ensure consistency.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java, TS, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

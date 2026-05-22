@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
+import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
-  getMachineCodingProblemMarkdown,
 } from "@/lib/machine-coding-content";
+import { getProblem } from "@/content/machine-coding/problems/registry";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -54,7 +55,8 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
     notFound();
   }
 
-  const markdown = getMachineCodingProblemMarkdown(item);
+  const rawProblem = getProblem(slug);
+  const isTsx = rawProblem && typeof rawProblem.content !== "string";
 
   const allProblems = getAllMachineCodingProblems();
   const currentIndex = allProblems.findIndex((p) => p.slug === slug);
@@ -71,7 +73,11 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
         </div>
 
         <article>
-          <ProblemRenderer markdown={markdown} />
+          {isTsx ? (
+            <TSXProblemContent content={rawProblem.content} />
+          ) : (
+            <ProblemRenderer markdown={rawProblem ? rawProblem.content : ""} />
+          )}
         </article>
 
         <FloatingContentNavigator

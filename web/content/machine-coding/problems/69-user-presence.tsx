@@ -1,0 +1,586 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "User Presence System";
+export const summary = "Design a user presence system tracking online/away/offline status via heartbeats, broadcasting status changes to relevant subscribers, and handling network partitions gracefully.";
+export const category = "Messaging";
+export const difficulty = 3;
+export const keyFocus = "Heartbeat, Map State";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum PresenceStatus {
+    ONLINE, AWAY, OFFLINE
+}
+
+class UserPresence {
+    private final String userId;
+    private volatile PresenceStatus status;
+    private volatile long lastHeartbeatMs;
+    private final Set<String> activeDevices;
+
+    public UserPresence(String userId, PresenceStatus status, long nowMs) {
+        this.userId = userId;
+        this.status = status;
+        this.lastHeartbeatMs = nowMs;
+        this.activeDevices = ConcurrentHashMap.newKeySet();
+    }
+
+    public String getUserId() { return userId; }
+    public PresenceStatus getStatus() { return status; }
+    public void setStatus(PresenceStatus status) { this.status = status; }
+    public long getLastHeartbeatMs() { return lastHeartbeatMs; }
+    public void updateHeartbeat(long nowMs) { this.lastHeartbeatMs = nowMs; }
+    public Set<String> getActiveDevices() { return activeDevices; }
+}
+
+class PresenceSystem {
+    private final ConcurrentHashMap<String, UserPresence> presenceStore = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Set<String>> subscriberMap = new ConcurrentHashMap<>(); // targetUserId -> Set of SubscriberUserIds
+    private final ConcurrentLinkedQueue<String> broadcastLog = new ConcurrentLinkedQueue<>();
+    private final ScheduledExecutorService sweeperExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "PresenceSweeper");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private final long awayThresholdMs = 500;   // 500ms for demo responsiveness
+    private final long offlineThresholdMs = 1500; // 1.5s for demo responsiveness
+
+    public PresenceSystem() {
+        // Start background status sweeper job every 100 milliseconds
+        sweeperExecutor.scheduleAtFixedRate(this::sweepPresenceStates, 100, 100, TimeUnit.MILLISECONDS);
+    }
+
+    // Heartbeat Receiver endpoint
+    public void receiveHeartbeat(String userId, String deviceId) {
+        long now = System.currentTimeMillis();
+        UserPresence presence = presenceStore.computeIfAbsent(userId, id -> new UserPresence(id, PresenceStatus.ONLINE, now));
+        
+        presence.updateHeartbeat(now);
+        presence.getActiveDevices().add(deviceId);
+
+        PresenceStatus oldStatus = presence.getStatus();
+        if (oldStatus != PresenceStatus.ONLINE) {
+            presence.setStatus(PresenceStatus.ONLINE);
+            triggerBroadcast(userId, PresenceStatus.ONLINE);
+        }
+    }
+
+    // Status change subscription manager
+    public void subscribe(String subscriberId, String targetUserId) {
+        subscriberMap.computeIfAbsent(targetUserId, k -> ConcurrentHashMap.newKeySet()).add(subscriberId);
+    }
+
+    public void unsubscribe(String subscriberId, String targetUserId) {
+        Set<String> subs = subscriberMap.get(targetUserId);
+        if (subs != null) {
+            subs.remove(subscriberId);
+        }
+    }
+
+    public UserPresence getPresence(String userId) {
+        return presenceStore.get(userId);
+    }
+
+    public List<String> getRecentBroadcasts() {
+        return new ArrayList<>(broadcastLog);
+    }
+
+    // Background job to infer AWAY/OFFLINE states
+    private void sweepPresenceStates() {
+        long now = System.currentTimeMillis();
+        presenceStore.forEach((userId, presence) -> {
+            long idleTime = now - presence.getLastHeartbeatMs();
+            PresenceStatus oldStatus = presence.getStatus();
+            PresenceStatus newStatus = oldStatus;
+
+            if (idleTime > offlineThresholdMs) {
+                newStatus = PresenceStatus.OFFLINE;
+                presence.getActiveDevices().clear();
+            } else if (idleTime > awayThresholdMs) {
+                newStatus = PresenceStatus.AWAY;
+            }
+
+            if (newStatus != oldStatus) {
+                presence.setStatus(newStatus);
+                triggerBroadcast(userId, newStatus);
+            }
+        });
+    }
+
+    private void triggerBroadcast(String userId, PresenceStatus status) {
+        Set<String> subscribers = subscriberMap.get(userId);
+        if (subscribers == null || subscribers.isEmpty()) return;
+
+        // Async fan-out simulator
+        for (String subId : subscribers) {
+            String logEntry = "BROADCAST [" + subId + "] -> User: " + userId + " changed to: " + status;
+            broadcastLog.offer(logEntry);
+            System.out.println(logEntry);
+        }
+    }
+
+    public void shutdown() {
+        sweeperExecutor.shutdown();
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println("=== JAVA USER PRESENCE SYSTEM DEMO ===");
+        PresenceSystem system = new PresenceSystem();
+
+        // Alice subscribes to Bob's presence
+        system.subscribe("Alice", "Bob");
+        // Charlie subscribes to Bob's presence
+        system.subscribe("Charlie", "Bob");
+
+        // Bob logs in from mobile device
+        System.out.println("Bob sends heartbeat from Mobile...");
+        system.receiveHeartbeat("Bob", "MobileDevice");
+
+        UserPresence bobsPresence = system.getPresence("Bob");
+        System.out.println("Bob current status: " + bobsPresence.getStatus());
+        System.out.println("Bob active devices: " + bobsPresence.getActiveDevices());
+
+        // Wait 800ms without heartbeats to transition Bob to AWAY
+        System.out.println("Waiting 800ms for AWAY transition...");
+        Thread.sleep(800);
+        System.out.println("Bob current status: " + bobsPresence.getStatus());
+
+        // Bob sends a heartbeat from Desktop
+        System.out.println("Bob sends heartbeat from Desktop...");
+        system.receiveHeartbeat("Bob", "DesktopDevice");
+        System.out.println("Bob current status: " + bobsPresence.getStatus() + ", active devices: " + bobsPresence.getActiveDevices());
+
+        // Wait 2000ms to transition Bob to OFFLINE
+        System.out.println("Waiting 2000ms for OFFLINE transition...");
+        Thread.sleep(2000);
+        System.out.println("Bob current status: " + bobsPresence.getStatus() + ", active devices: " + bobsPresence.getActiveDevices());
+
+        system.shutdown();
+        System.out.println("=== END OF JAVA DEMO ===");
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum PresenceStatus {
+  ONLINE = "ONLINE",
+  AWAY = "AWAY",
+  OFFLINE = "OFFLINE"
+}
+
+export class UserPresence {
+  public userId: string;
+  public status: PresenceStatus;
+  public lastHeartbeatMs: number;
+  public activeDevices = new Set<string>();
+
+  constructor(userId: string, status: PresenceStatus, nowMs: number) {
+    this.userId = userId;
+    this.status = status;
+    this.lastHeartbeatMs = nowMs;
+  }
+}
+
+export class PresenceSystem {
+  private presenceStore = new Map<string, UserPresence>();
+  private subscriberMap = new Map<string, Set<string>>(); // targetUserId -> subscribers
+  private broadcastLog: string[] = [];
+  private sweeperInterval: any;
+
+  private readonly awayThresholdMs = 500;   // 500ms for demo
+  private readonly offlineThresholdMs = 1500; // 1.5s for demo
+
+  constructor() {
+    this.sweeperInterval = setInterval(() => this.sweepPresenceStates(), 100);
+  }
+
+  public receiveHeartbeat(userId: string, deviceId: string): void {
+    const now = Date.now();
+    let presence = this.presenceStore.get(userId);
+
+    if (!presence) {
+      presence = new UserPresence(userId, PresenceStatus.ONLINE, now);
+      this.presenceStore.set(userId, presence);
+    }
+
+    presence.lastHeartbeatMs = now;
+    presence.activeDevices.add(deviceId);
+
+    const oldStatus = presence.status;
+    if (oldStatus !== PresenceStatus.ONLINE) {
+      presence.status = PresenceStatus.ONLINE;
+      this.triggerBroadcast(userId, PresenceStatus.ONLINE);
+    }
+  }
+
+  public subscribe(subscriberId: string, targetUserId: string): void {
+    if (!this.subscriberMap.has(targetUserId)) {
+      this.subscriberMap.set(targetUserId, new Set());
+    }
+    this.subscriberMap.get(targetUserId)!.add(subscriberId);
+  }
+
+  public unsubscribe(subscriberId: string, targetUserId: string): void {
+    this.subscriberMap.get(targetUserId)?.delete(subscriberId);
+  }
+
+  public getPresence(userId: string): UserPresence | null {
+    return this.presenceStore.get(userId) || null;
+  }
+
+  public getBroadcasts(): string[] {
+    return [...this.broadcastLog];
+  }
+
+  public sweepPresenceStates(): void {
+    const now = Date.now();
+    for (const [userId, presence] of this.presenceStore.entries()) {
+      const idleTime = now - presence.lastHeartbeatMs;
+      const oldStatus = presence.status;
+      let newStatus = oldStatus;
+
+      if (idleTime > this.offlineThresholdMs) {
+        newStatus = PresenceStatus.OFFLINE;
+        presence.activeDevices.clear();
+      } else if (idleTime > this.awayThresholdMs) {
+        newStatus = PresenceStatus.AWAY;
+      }
+
+      if (newStatus !== oldStatus) {
+        presence.status = newStatus;
+        this.triggerBroadcast(userId, newStatus);
+      }
+    }
+  }
+
+  private triggerBroadcast(userId: string, status: PresenceStatus): void {
+    const subscribers = this.subscriberMap.get(userId);
+    if (!subscribers || subscribers.size === 0) return;
+
+    for (const subId of subscribers) {
+      const log = "BROADCAST [" + subId + "] -> User: " + userId + " changed to: " + status;
+      this.broadcastLog.push(log);
+      console.log(log);
+    }
+  }
+
+  public shutdown(): void {
+    if (this.sweeperInterval) {
+      clearInterval(this.sweeperInterval);
+    }
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS USER PRESENCE SYSTEM DEMO ===");
+  const system = new PresenceSystem();
+
+  system.subscribe("Alice", "Bob");
+  system.subscribe("Charlie", "Bob");
+
+  console.log("Bob sends heartbeat from WebApp...");
+  system.receiveHeartbeat("Bob", "WebApp");
+
+  const bobPresence = system.getPresence("Bob");
+  console.log(\`Bob initial status: \${bobPresence?.status}\`);
+
+  console.log("Waiting 800ms for AWAY transition...");
+  await new Promise(resolve => setTimeout(resolve, 800));
+  console.log(\`Bob status after 800ms: \${bobPresence?.status}\`);
+
+  console.log("Bob sends heartbeat from MobileApp...");
+  system.receiveHeartbeat("Bob", "MobileApp");
+  console.log(\`Bob status: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.activeDevices || [])}\`);
+
+  console.log("Waiting 2000ms for OFFLINE transition...");
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  console.log(\`Bob status after 2s: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.activeDevices || [])}\`);
+
+  system.shutdown();
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import threading
+from enum import Enum
+from typing import Dict, List, Set, Optional
+
+class PresenceStatus(Enum):
+    ONLINE = "ONLINE"
+    AWAY = "AWAY"
+    OFFLINE = "OFFLINE"
+
+class UserPresence:
+    def __init__(self, user_id: str, status: PresenceStatus, now_ms: int):
+        self.user_id = user_id
+        self.status = status
+        self.last_heartbeat_ms = now_ms
+        self.active_devices: Set[str] = set()
+        self.lock = threading.Lock()
+
+class PresenceSystem:
+    def __init__(self):
+        self.presence_store: Dict[str, UserPresence] = {}
+        self.subscriber_map: Dict[str, Set[str]] = {} # target_user_id -> subscribers
+        self.broadcast_log: List[str] = []
+        self.away_threshold_ms = 500    # 500ms
+        self.offline_threshold_ms = 1500 # 1.5s
+        self.is_running = True
+        self.lock = threading.RLock()
+        
+        # Start a sweeper thread
+        self.sweeper_thread = threading.Thread(target=self._sweeper_loop, daemon=True)
+        self.sweeper_thread.start()
+
+    def receive_heartbeat(self, user_id: str, device_id: str) -> None:
+        now = int(time.time() * 1000)
+        with self.lock:
+            presence = self.presence_store.get(user_id)
+            if not presence:
+                presence = UserPresence(user_id, PresenceStatus.ONLINE, now)
+                self.presence_store[user_id] = presence
+
+        with presence.lock:
+            presence.last_heartbeat_ms = now
+            presence.active_devices.add(device_id)
+            old_status = presence.status
+            
+            if old_status != PresenceStatus.ONLINE:
+                presence.status = PresenceStatus.ONLINE
+                self._trigger_broadcast(user_id, PresenceStatus.ONLINE)
+
+    def subscribe(self, subscriber_id: str, target_user_id: str) -> None:
+        with self.lock:
+            if target_user_id not in self.subscriber_map:
+                self.subscriber_map[target_user_id] = set()
+            self.subscriber_map[target_user_id].add(subscriber_id)
+
+    def unsubscribe(self, subscriber_id: str, target_user_id: str) -> None:
+        with self.lock:
+            if target_user_id in self.subscriber_map:
+                self.subscriber_map[target_user_id].discard(subscriber_id)
+
+    def get_presence(self, user_id: str) -> Optional[UserPresence]:
+        with self.lock:
+            return self.presence_store.get(user_id)
+
+    def get_broadcasts(self) -> List[str]:
+        with self.lock:
+            return list(self.broadcast_log)
+
+    def _sweeper_loop(self) -> None:
+        while self.is_running:
+            time.sleep(0.1)
+            self.sweep_presence_states()
+
+    def sweep_presence_states(self) -> None:
+        now = int(time.time() * 1000)
+        with self.lock:
+            items = list(self.presence_store.items())
+            
+        for user_id, presence in items:
+            with presence.lock:
+                idle_time = now - presence.last_heartbeat_ms
+                old_status = presence.status
+                new_status = old_status
+
+                if idle_time > self.offline_threshold_ms:
+                    new_status = PresenceStatus.OFFLINE
+                    presence.active_devices.clear()
+                elif idle_time > self.away_threshold_ms:
+                    new_status = PresenceStatus.AWAY
+
+                if new_status != old_status:
+                    presence.status = new_status
+                    self._trigger_broadcast(user_id, new_status)
+
+    def _trigger_broadcast(self, user_id: str, status: PresenceStatus) -> None:
+        with self.lock:
+            subscribers = self.subscriber_map.get(user_id, set())
+            # For logging safety, copy the subscribers
+            subs_copy = list(subscribers)
+        
+        for sub_id in subs_copy:
+            log_msg = "BROADCAST [" + sub_id + "] -> User: " + user_id + " changed to: " + status.value
+            with self.lock:
+                self.broadcast_log.append(log_msg)
+            print(log_msg)
+
+    def shutdown(self) -> None:
+        self.is_running = False
+
+# ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
+if __name__ == '__main__':
+    print("=== PYTHON USER PRESENCE SYSTEM DEMO ===")
+    system = PresenceSystem()
+
+    system.subscribe("Alice", "Bob")
+    system.subscribe("Charlie", "Bob")
+
+    print("Bob sends heartbeat from WebApp...")
+    system.receive_heartbeat("Bob", "WebApp")
+
+    bob_presence = system.get_presence("Bob")
+    print(f"Bob current status: {bob_presence.status.value}")
+
+    print("Waiting 800ms for AWAY transition...")
+    time.sleep(0.8)
+    print(f"Bob current status after 800ms: {bob_presence.status.value}")
+
+    print("Bob sends heartbeat from MobileApp...")
+    system.receive_heartbeat("Bob", "MobileApp")
+    print(f"Bob current status: {bob_presence.status.value}, devices: {bob_presence.active_devices}")
+
+    print("Waiting 2000ms for OFFLINE transition...")
+    time.sleep(2.0)
+    print(f"Bob current status after 2s: {bob_presence.status.value}, devices: {bob_presence.active_devices}")
+
+    system.shutdown()
+    print("=== END OF PYTHON DEMO ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "69-user-presence",
+  title: "User Presence System",
+  order: 69,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic Heartbeat Reception</strong>: Tracks continuous heartbeat signals per user across multiple device channels.</li>
+              <li><strong>State Sweeping Eviction Engines</strong>: Periodically infers <code>AWAY</code> (500ms idle) and <code>OFFLINE</code> (1.5s idle) states.</li>
+              <li><strong>Stateless Subscription Routing</strong>: Handles pub-sub user registries to dispatch real-time status transitions.</li>
+              <li><strong>State Change Broadcast filtering</strong>: Filters out redundant notifications, ensuring broadcasts only occur on real status changes.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Physical Websocket Layer Buffers</strong>: Mocks socket handshakes, networking frames, and raw TCP load balancers.</li>
+              <li><strong>Geo-distributed Redis Syncing</strong>: Evaluates in-memory data structures rather than implementing dynamic multi-cluster Redis replication.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between the heartbeat listener, subscription maps, and sweep threads:</p>
+          <AsciiDiagram diagram=
+            {`Heartbeat & Presence Topology:
+--------------------------------------------------------------
+[User Device 1] ── heartbeat() ──> [HeartbeatReceiver]
+[User Device 2] ── heartbeat() ──>        │
+                                          v
+[PresenceState Store] <─────────── [PresenceStore]
+                                          │
+                                1. Evaluate State Change
+                                2. Sweep Idle (Sweeper Job)
+                                          │
+                                          v
+[SubscriptionManager] ── notify ──> [PresenceBroadcaster]
+                                          │
+                                          v
+                                   Queue Push to Logs`}
+          />
+          <ul>
+            <li><strong>UserPresence Entity</strong>: Tracks user status, timestamp registers, and active devices.</li>
+            <li><strong>SubscriptionManager Map</strong>: Maps users to active subscriber channels.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Observer Pattern</strong>: Establishes decoupled subject-observer relations between tracked users and active chat subscribers.</li>
+            <li><strong>State Pattern</strong>: Represents user connectivity states using structured ONLINE, AWAY, and OFFLINE transition rules.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples heartbeat receivers, subscription managers, and background sweep loops.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>State Transitions & Fan-out Broadcasting</h3>
+          <ol>
+            <li><strong>Heartbeat Registration & Status Upgrade</strong>:
+              <ol type="a">
+                <li>Receive device heartbeat containing user identifiers.</li>
+                <li>Fetch or create user presence details. Add active device nodes.</li>
+                <li>Record system timestamp. If status was <code>AWAY</code> or <code>OFFLINE</code>, update to <code>ONLINE</code> and trigger broadcasts to subscribers.</li>
+              </ol>
+            </li>
+            <li><strong>Periodic Presence Sweep</strong>:
+              <ol type="a">
+                <li>Run background thread sweeps at regular intervals.</li>
+                <li>For each user, evaluate time elapsed since the last heartbeat.</li>
+                <li>If the idle duration exceeds 500ms, transition status to <code>AWAY</code>. If it exceeds 1.5s, transition to <code>OFFLINE</code>.</li>
+                <li>On status change, clear device lists and broadcast the new status.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Securing presence tables during rapid, concurrent status broadcasts:
+          </p>
+          <ul>
+            <li><strong>Volatile Timeline Tracking</strong>: Heartbeat timestamps use memory barriers to ensure background sweeps see immediate state updates.</li>
+            <li><strong>Thread-Safe Subscriber Registries</strong>: Concurrent mappings prevent subscriber collection corruption during updates.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

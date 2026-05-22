@@ -1,0 +1,1146 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useEffect, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Multi-Currency Wallet";
+export const summary = "Design a multi-currency wallet supporting holdings in multiple currencies, FX conversion at current rates, cross-currency transfers, and precise decimal handling.";
+export const category = "Fintech";
+export const difficulty = 3;
+export const keyFocus = "FX Rate Service, Rounding";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.*;
+import java.util.concurrent.*;
+
+enum CurrencyCode {
+    USD, EUR, GBP, JPY
+}
+
+class CurrencyBalance {
+    private final String walletId;
+    private final Map<CurrencyCode, BigDecimal> balances = new ConcurrentHashMap<>();
+
+    public CurrencyBalance(String walletId) {
+        this.walletId = walletId;
+        for (CurrencyCode code : CurrencyCode.values()) {
+            balances.put(code, BigDecimal.ZERO.setScale(4, RoundingMode.HALF_EVEN));
+        }
+    }
+
+    public String getWalletId() { return walletId; }
+
+    public BigDecimal getBalance(CurrencyCode code) {
+        return balances.getOrDefault(code, BigDecimal.ZERO);
+    }
+
+    public void credit(CurrencyCode code, BigDecimal amount) {
+        balances.merge(code, amount.setScale(4, RoundingMode.HALF_EVEN), BigDecimal::add);
+    }
+
+    public void debit(CurrencyCode code, BigDecimal amount) {
+        BigDecimal current = getBalance(code);
+        if (current.compareTo(amount) < 0) {
+            throw new IllegalArgumentException("Insufficient funds in " + code);
+        }
+        balances.put(code, current.subtract(amount).setScale(4, RoundingMode.HALF_EVEN));
+    }
+
+    public Map<CurrencyCode, BigDecimal> getAllBalances() {
+        return Collections.unmodifiableMap(balances);
+    }
+}
+
+class FXQuote {
+    private final String quoteId;
+    private final CurrencyCode from;
+    private final CurrencyCode to;
+    private final BigDecimal rate;
+    private final BigDecimal fee;
+    private final long expiresAt;
+
+    public FXQuote(CurrencyCode from, CurrencyCode to, BigDecimal rate, BigDecimal fee, long ttlMs) {
+        this.quoteId = UUID.randomUUID().toString();
+        this.from = from;
+        this.to = to;
+        this.rate = rate;
+        this.fee = fee;
+        this.expiresAt = System.currentTimeMillis() + ttlMs;
+    }
+
+    public String getQuoteId() { return quoteId; }
+    public CurrencyCode getFrom() { return from; }
+    public CurrencyCode getTo() { return to; }
+    public BigDecimal getRate() { return rate; }
+    public BigDecimal getFee() { return fee; }
+    public boolean isExpired() { return System.currentTimeMillis() > expiresAt; }
+}
+
+class FXRateService {
+    private final Map<String, BigDecimal> exchangeRates = new ConcurrentHashMap<>();
+    private final double spreadMarkup = 0.015; // 1.5% transaction spread fee
+
+    public FXRateService() {
+        exchangeRates.put("USD_EUR", new BigDecimal("0.9250"));
+        exchangeRates.put("USD_GBP", new BigDecimal("0.7880"));
+        exchangeRates.put("USD_JPY", new BigDecimal("155.60"));
+        
+        exchangeRates.put("EUR_USD", new BigDecimal("1.0810"));
+        exchangeRates.put("GBP_USD", new BigDecimal("1.2690"));
+        exchangeRates.put("JPY_USD", new BigDecimal("0.0064"));
+    }
+
+    public BigDecimal getMidMarketRate(CurrencyCode from, CurrencyCode to) {
+        if (from == to) return BigDecimal.ONE;
+        String pair = from.name() + "_" + to.name();
+        BigDecimal rate = exchangeRates.get(pair);
+        if (rate == null) {
+            BigDecimal fromUSD = exchangeRates.get(from.name() + "_USD");
+            BigDecimal toUSD = exchangeRates.get("USD_" + to.name());
+            if (fromUSD != null && toUSD != null) {
+                return fromUSD.multiply(toUSD).setScale(6, RoundingMode.HALF_EVEN);
+            }
+            throw new IllegalArgumentException("Unsupported currency pair: " + pair);
+        }
+        return rate;
+    }
+
+    public FXQuote generateQuote(CurrencyCode from, CurrencyCode to, long ttlMs) {
+        BigDecimal midRate = getMidMarketRate(from, to);
+        BigDecimal feeRate = new BigDecimal(String.valueOf(spreadMarkup));
+        return new FXQuote(from, to, midRate, feeRate, ttlMs);
+    }
+}
+
+class ConversionService {
+    public BigDecimal convert(BigDecimal sourceAmount, FXQuote quote) {
+        if (quote.isExpired()) {
+            throw new IllegalStateException("FX quote has expired");
+        }
+        
+        BigDecimal grossTarget = sourceAmount.multiply(quote.getRate());
+        BigDecimal feeDeduction = grossTarget.multiply(quote.getFee());
+        BigDecimal netTarget = grossTarget.subtract(feeDeduction);
+
+        return netTarget.setScale(4, RoundingMode.HALF_EVEN);
+    }
+}
+
+class CrossCurrencyTransfer {
+    private final FXRateService fxRateService;
+    private final ConversionService conversionService;
+
+    public CrossCurrencyTransfer(FXRateService fxRateService, ConversionService conversionService) {
+        this.fxRateService = fxRateService;
+        this.conversionService = conversionService;
+    }
+
+    public synchronized boolean executeTransfer(CurrencyBalance sender, CurrencyBalance receiver, 
+                                                 CurrencyCode sendCurrency, CurrencyCode recvCurrency, 
+                                                 BigDecimal sendAmount) {
+        FXQuote quote = fxRateService.generateQuote(sendCurrency, recvCurrency, 10000);
+        BigDecimal recvAmount = conversionService.convert(sendAmount, quote);
+
+        try {
+            sender.debit(sendCurrency, sendAmount);
+            receiver.credit(recvCurrency, recvAmount);
+            
+            logTransfer(sender.getWalletId(), receiver.getWalletId(), sendAmount, sendCurrency, recvAmount, recvCurrency, quote);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void logTransfer(String from, String to, BigDecimal sAmt, CurrencyCode sCur, 
+                             BigDecimal rAmt, CurrencyCode rCur, FXQuote quote) {
+        System.out.printf("FX TRANSFER: Sent %s %s -> Recv %s %s [Rate: %s, Fee spread: %s]%n", 
+                sAmt, sCur, rAmt, rCur, quote.getRate(), quote.getFee());
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== MULTI-CURRENCY WALLET DEMO (JAVA) ===");
+
+        FXRateService fxRateService = new FXRateService();
+        ConversionService conversionService = new ConversionService();
+        CrossCurrencyTransfer transferService = new CrossCurrencyTransfer(fxRateService, conversionService);
+
+        CurrencyBalance alice = new CurrencyBalance("W_ALICE");
+        CurrencyBalance bob = new CurrencyBalance("W_BOB");
+
+        alice.credit(CurrencyCode.USD, new BigDecimal("500.0000"));
+        bob.credit(CurrencyCode.EUR, new BigDecimal("100.0000"));
+
+        System.out.println("Initial Alice USD: $" + alice.getBalance(CurrencyCode.USD));
+        System.out.println("Initial Bob EUR: €" + bob.getBalance(CurrencyCode.EUR));
+
+        System.out.println("\\n--- Performing cross-currency transfer of 100 USD to EUR ---");
+        boolean success = transferService.executeTransfer(alice, bob, CurrencyCode.USD, CurrencyCode.EUR, new BigDecimal("100.0000"));
+        System.out.println("Transfer Success: " + success);
+
+        System.out.println("\\nAlice Balances after transfer:");
+        alice.getAllBalances().forEach((k, v) -> {
+            if (v.compareTo(BigDecimal.ZERO) > 0) {
+                System.out.println(k + ": " + v);
+            }
+        });
+
+        System.out.println("\\nBob Balances after transfer:");
+        bob.getAllBalances().forEach((k, v) -> {
+            if (v.compareTo(BigDecimal.ZERO) > 0) {
+                System.out.println(k + ": " + v);
+            }
+        });
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum CurrencyCode {
+  USD = "USD",
+  EUR = "EUR",
+  GBP = "GBP",
+  JPY = "JPY"
+}
+
+export class CurrencyBalance {
+  private balances = new Map<CurrencyCode, number>();
+
+  constructor(public walletId: string) {
+    Object.values(CurrencyCode).forEach(c => {
+      this.balances.set(c, 0.0);
+    });
+  }
+
+  public getBalance(code: CurrencyCode): number {
+    return this.balances.get(code) ?? 0.0;
+  }
+
+  public credit(code: CurrencyCode, amount: number): void {
+    const rounded = this.bankersRounding(amount, 4);
+    const current = this.getBalance(code);
+    this.balances.set(code, this.bankersRounding(current + rounded, 4));
+  }
+
+  public debit(code: CurrencyCode, amount: number): void {
+    const rounded = this.bankersRounding(amount, 4);
+    const current = this.getBalance(code);
+    if (current < rounded) {
+      throw new Error("Insufficient funds in " + code);
+    }
+    this.balances.set(code, this.bankersRounding(current - rounded, 4));
+  }
+
+  public getAllBalances(): Map<CurrencyCode, number> {
+    return new Map(this.balances);
+  }
+
+  private bankersRounding(num: number, decimals: number): number {
+    const m = Math.pow(10, decimals);
+    const n = +(num * m).toFixed(8);
+    const i = Math.floor(n), f = n - i;
+    const e = 1e-8;
+    const r = (f > 0.5 - e && f < 0.5 + e)
+      ? ((i % 2 === 0) ? i : i + 1)
+      : Math.round(n);
+    return r / m;
+  }
+}
+
+export class FXQuote {
+  public quoteId: string;
+  public expiresAt: number;
+
+  constructor(
+    public from: CurrencyCode,
+    public to: CurrencyCode,
+    public rate: number,
+    public fee: number,
+    ttlMs: number
+  ) {
+    this.quoteId = Math.random().toString(36).substring(2, 9);
+    this.expiresAt = Date.now() + ttlMs;
+  }
+
+  public isExpired(): boolean {
+    return Date.now() > this.expiresAt;
+  }
+}
+
+export class FXRateService {
+  private exchangeRates = new Map<string, number>();
+  private spreadMarkup = 0.015;
+
+  constructor() {
+    this.exchangeRates.set("USD_EUR", 0.9250);
+    this.exchangeRates.set("USD_GBP", 0.7880);
+    this.exchangeRates.set("USD_JPY", 155.60);
+    this.exchangeRates.set("EUR_USD", 1.0810);
+    this.exchangeRates.set("GBP_USD", 1.2690);
+    this.exchangeRates.set("JPY_USD", 0.0064);
+  }
+
+  public getMidMarketRate(from: CurrencyCode, to: CurrencyCode): number {
+    if (from === to) return 1.0;
+    const pair = from + "_" + to;
+    const rate = this.exchangeRates.get(pair);
+    if (rate !== undefined) return rate;
+
+    const fromUSD = this.exchangeRates.get(from + "_USD");
+    const toUSD = this.exchangeRates.get("USD_" + to);
+    if (fromUSD !== undefined && toUSD !== undefined) {
+      return fromUSD * toUSD;
+    }
+    throw new Error("Unsupported currency pair: " + pair);
+  }
+
+  public generateQuote(from: CurrencyCode, to: CurrencyCode, ttlMs: number): FXQuote {
+    const midRate = this.getMidMarketRate(from, to);
+    return new FXQuote(from, to, midRate, this.spreadMarkup, ttlMs);
+  }
+}
+
+export class ConversionService {
+  public convert(sourceAmount: number, quote: FXQuote): number {
+    if (quote.isExpired()) {
+      throw new Error("FX quote has expired");
+    }
+
+    const grossTarget = sourceAmount * quote.rate;
+    const feeDeduction = grossTarget * quote.fee;
+    const netTarget = grossTarget - feeDeduction;
+
+    return this.bankersRounding(netTarget, 4);
+  }
+
+  private bankersRounding(num: number, decimals: number): number {
+    const m = Math.pow(10, decimals);
+    const n = +(num * m).toFixed(8);
+    const i = Math.floor(n), f = n - i;
+    const e = 1e-8;
+    const r = (f > 0.5 - e && f < 0.5 + e)
+      ? ((i % 2 === 0) ? i : i + 1)
+      : Math.round(n);
+    return r / m;
+  }
+}
+
+export class CrossCurrencyTransfer {
+  constructor(
+    private fxRateService: FXRateService,
+    private conversionService: ConversionService
+  ) {}
+
+  public executeTransfer(
+    sender: CurrencyBalance,
+    receiver: CurrencyBalance,
+    sendCurrency: CurrencyCode,
+    recvCurrency: CurrencyCode,
+    sendAmount: number
+  ): boolean {
+    const quote = this.fxRateService.generateQuote(sendCurrency, recvCurrency, 10000);
+    const recvAmount = this.conversionService.convert(sendAmount, quote);
+
+    try {
+      sender.debit(sendCurrency, sendAmount);
+      receiver.credit(recvCurrency, recvAmount);
+
+      console.log("FX TRANSFER: Sent " + sendAmount + " " + sendCurrency + " -> Recv " + recvAmount + " " + recvCurrency);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== MULTI-CURRENCY WALLET DEMO (TS) ===");
+
+  const fxRateService = new FXRateService();
+  const conversionService = new ConversionService();
+  const transferService = new CrossCurrencyTransfer(fxRateService, conversionService);
+
+  const alice = new CurrencyBalance("W_ALICE");
+  const bob = new CurrencyBalance("W_BOB");
+
+  alice.credit(CurrencyCode.USD, 500.0);
+  bob.credit(CurrencyCode.EUR, 100.0);
+
+  console.log("Initial Alice USD: " + alice.getBalance(CurrencyCode.USD));
+  console.log("Initial Bob EUR: " + bob.getBalance(CurrencyCode.EUR));
+
+  console.log("\\nExecuting cross-currency transfer: Alice sends 100 USD to Bob in EUR");
+  const success = transferService.executeTransfer(alice, bob, CurrencyCode.USD, CurrencyCode.EUR, 100.0);
+  console.log("Transfer Success: " + success);
+
+  console.log("Alice USD Balance: " + alice.getBalance(CurrencyCode.USD));
+  console.log("Bob EUR Balance: " + bob.getBalance(CurrencyCode.EUR));
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import uuid
+from decimal import Decimal, ROUND_HALF_EVEN
+from typing import Dict, List
+
+class CurrencyBalance:
+    def __init__(self, wallet_id: str):
+        self.wallet_id = wallet_id
+        self.balances: Dict[str, Decimal] = {
+            "USD": Decimal("0.0000"),
+            "EUR": Decimal("0.0000"),
+            "GBP": Decimal("0.0000"),
+            "JPY": Decimal("0.0000")
+        }
+
+    def get_balance(self, code: str) -> Decimal:
+        return self.balances.get(code, Decimal("0.0000"))
+
+    def credit(self, code: str, amount: Decimal):
+        rounded = amount.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+        self.balances[code] = (self.get_balance(code) + rounded).quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+
+    def debit(self, code: str, amount: Decimal):
+        rounded = amount.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+        current = self.get_balance(code)
+        if current < rounded:
+            raise ValueError("Insufficient funds in " + str(code))
+        self.balances[code] = (current - rounded).quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+
+class FXQuote:
+    def __init__(self, from_cur: str, to_cur: str, rate: Decimal, fee: Decimal, ttl_ms: int):
+        self.quote_id = str(uuid.uuid4())
+        self.from_cur = from_cur
+        self.to_cur = to_cur
+        self.rate = rate
+        self.fee = fee
+        self.expires_at = int(time.time() * 1000) + ttl_ms
+
+    def is_expired(self) -> bool:
+        return int(time.time() * 1000) > self.expires_at
+
+class FXRateService:
+    def __init__(self):
+        self.exchange_rates: Dict[str, Decimal] = {
+            "USD_EUR": Decimal("0.9250"),
+            "USD_GBP": Decimal("0.7880"),
+            "USD_JPY": Decimal("155.60"),
+            "EUR_USD": Decimal("1.0810"),
+            "GBP_USD": Decimal("1.2690"),
+            "JPY_USD": Decimal("0.0064")
+        }
+        self.spread_markup = Decimal("0.015")
+
+    def get_mid_market_rate(self, from_cur: str, to_cur: str) -> Decimal:
+        if from_cur == to_cur:
+            return Decimal("1.0000")
+        pair = from_cur + "_" + to_cur
+        rate = self.exchange_rates.get(pair)
+        if rate is not None:
+            return rate
+
+        from_usd = self.exchange_rates.get(from_cur + "_USD")
+        to_usd = self.exchange_rates.get("USD_" + to_cur)
+        if from_usd is not None and to_usd is not None:
+            return (from_usd * to_usd).quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN)
+
+        raise ValueError("Unsupported currency pair: " + pair)
+
+    def generate_quote(self, from_cur: str, to_cur: str, ttl_ms: int) -> FXQuote:
+        mid_rate = self.get_mid_market_rate(from_cur, to_cur)
+        return FXQuote(from_cur, to_cur, mid_rate, self.spread_markup, ttl_ms)
+
+class ConversionService:
+    def convert(self, source_amount: Decimal, quote: FXQuote) -> Decimal:
+        if quote.is_expired():
+            raise ValueError("FX quote has expired")
+
+        gross_target = source_amount * quote.rate
+        fee_deduction = gross_target * quote.fee
+        net_target = gross_target - fee_deduction
+
+        return net_target.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+
+class CrossCurrencyTransfer:
+    def __init__(self, fx_rate_service: FXRateService, conversion_service: ConversionService):
+        self.fx_rate_service = fx_rate_service
+        self.conversion_service = conversion_service
+
+    def execute_transfer(self, sender: CurrencyBalance, receiver: CurrencyBalance, 
+                         send_currency: str, recv_currency: str, send_amount: Decimal) -> bool:
+        quote = self.fx_rate_service.generate_quote(send_currency, recv_currency, 10000)
+        recv_amount = self.conversion_service.convert(send_amount, quote)
+
+        try:
+            sender.debit(send_currency, send_amount)
+            receiver.credit(recv_currency, recv_amount)
+            print("FX TRANSFER: Sent " + str(send_amount) + " " + str(send_currency) + " -> Recv " + str(recv_amount) + " " + str(recv_currency))
+            return True
+        except Exception:
+            return False
+
+if __name__ == '__main__':
+    print("=== MULTI-CURRENCY WALLET DEMO (PYTHON) ===")
+    
+    fx_service = FXRateService()
+    conversion_service = ConversionService()
+    transfer_service = CrossCurrencyTransfer(fx_service, conversion_service)
+
+    alice = CurrencyBalance("W_ALICE")
+    bob = CurrencyBalance("W_BOB")
+
+    alice.credit("USD", Decimal("500.0000"))
+    bob.credit("EUR", Decimal("100.0000"))
+
+    print("Initial Alice USD: " + str(alice.get_balance("USD")))
+    print("Initial Bob EUR: " + str(bob.get_balance("EUR")))
+
+    print("\\nExecuting cross-currency transfer: Alice sends 100 USD to Bob in EUR")
+    success = transfer_service.execute_transfer(alice, bob, "USD", "EUR", Decimal("100.0000"))
+    print("Transfer Success: " + str(success))
+
+    print("Alice USD Balance: " + str(alice.get_balance("USD")))
+    print("Bob EUR Balance: " + str(bob.get_balance("EUR")))
+`;
+
+export const content: ProblemContent = {
+  slug: "93-multi-currency",
+  title: "Multi-Currency Wallet",
+  order: 93,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Requirements</h3>
+            <ul>
+              <li><strong>Multi-Holding Wallet Balance</strong>: Holds concurrent balance registers for USD, EUR, GBP, and JPY in a single customer entity.</li>
+              <li><strong>Exchange Conversion Quote Locks</strong>: Offers dynamic lock-in pricing quotes with TTL protection bounds before conversion execution.</li>
+              <li><strong>Precision Rounding Safeguards</strong>: Utilizes Banker's Rounding (Round-Half-To-Even) to prevent floating-point calculation drift.</li>
+              <li><strong>Cross-Currency Settlements</strong>: Debits sending wallets in sending assets, calculates conversion rates with fees, and credits targets in foreign denominations atomically.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Fintech FX Architecture",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Relationship blueprint for FX services, locked quotes, and atomic transfers:</p>
+          <AsciiDiagram diagram=
+            {`    [CurrencyBalance] ◄──── holds multiple balance records
+            ▲
+            │ updates balances atomically
+    [CrossCurrencyTransfer] ◄──── coordinates conversion & debit/credit
+            │
+      ┌─────┴───────────────┐
+      ▼                     ▼
+[FXRateService]     [ConversionService]
+├── Spread calculation └── Precise decimal rounding
+└── Quotes with TTLs        (Bankers' half-even)`}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Factory Pattern (FX Quotes)</strong>: Encapsulates currency quote creation with randomized tokens, expiration timestamps, and markup configurations.</li>
+            <li><strong>Value Object Pattern</strong>: Models currency values as immutable BigDecimal-style wrappers to safeguard against representation defects.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Settlement Workflow",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Conversion &amp; Settlement Sequence</h3>
+          <ol>
+            <li><strong>Quote Generation</strong>: Check raw mid-market prices. Apply spread fee (e.g. 1.5% markup) to produce final net rate and seal under 10-second lock.</li>
+            <li><strong>User Validation</strong>: Confirm transfer amount does not exceed available sender balances.</li>
+            <li><strong>Deduction &amp; Calculation</strong>: Deduct source wallet currency balance. Convert target values using the net rate: <code>Target = Source * Rate * (1 - Spread)</code>.</li>
+            <li><strong>Bankers' Rounding</strong>: Apply banker's rounding rules (round half to nearest even digit) to 4 decimal places.</li>
+            <li><strong>Credit Target</strong>: Credit target wallet's secondary holdings register.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating currency holdings maps, Banker's rounding calculations, and cross-currency FX flows:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator
+interface WalletBalances {
+  USD: number;
+  EUR: number;
+  GBP: number;
+  JPY: number;
+}
+
+interface FXRatePair {
+  pair: string;
+  from: keyof WalletBalances;
+  to: keyof WalletBalances;
+  midRate: number;
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+interface LockedQuote {
+  from: keyof WalletBalances;
+  to: keyof WalletBalances;
+  rate: number;
+  feeRate: number;
+  netRate: number;
+  sourceAmount: number;
+  estimatedTarget: number;
+  expires: number;
+}
+
+function Simulator() {
+  const [walletA, setWalletA] = useState<WalletBalances>({
+    USD: 500.0000,
+    EUR: 120.0000,
+    GBP: 0.0000,
+    JPY: 15000.0000
+  });
+
+  const [walletB, setWalletB] = useState<WalletBalances>({
+    USD: 200.0000,
+    EUR: 350.5000,
+    GBP: 80.0000,
+    JPY: 0.0000
+  });
+
+  // Spread markup platform fee: 1.5%
+  const [feeSpread, setFeeSpread] = useState<number>(0.015);
+
+  // Exchange Rates Board
+  const [fxRates, setFxRates] = useState<FXRatePair[]>([
+    { pair: "USD/EUR", from: "USD", to: "EUR", midRate: 0.9250 },
+    { pair: "USD/GBP", from: "USD", to: "GBP", midRate: 0.7880 },
+    { pair: "USD/JPY", from: "USD", to: "JPY", midRate: 155.60 },
+    { pair: "EUR/GBP", from: "EUR", to: "GBP", midRate: 0.8520 },
+    { pair: "GBP/JPY", from: "GBP", to: "JPY", midRate: 197.40 }
+  ]);
+
+  // Quote states
+  const [activeQuote, setActiveQuote] = useState<LockedQuote | null>(null);
+  const [quoteTTL, setQuoteTTL] = useState<number>(0);
+
+  const [convertWallet, setConvertWallet] = useState<"A" | "B">("A");
+  const [convertFrom, setConvertFrom] = useState<keyof WalletBalances>("USD");
+  const [convertTo, setConvertTo] = useState<keyof WalletBalances>("EUR");
+  const [convertAmount, setConvertAmount] = useState<number>(100);
+
+  // Transfer states
+  const [transferFrom, setTransferFrom] = useState<keyof WalletBalances>("USD");
+  const [transferTo, setTransferTo] = useState<keyof WalletBalances>("EUR");
+  const [transferAmount, setTransferAmount] = useState<number>(50);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Precise Bankers' Rounding FX registers initialized.", type: "info" }
+  ]);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  // Banker's Rounding (Round half to even) implementation
+  const roundHalfEven = (num: number, decimals: number = 4): number => {
+    const m = Math.pow(10, decimals);
+    const n = +(num * m).toFixed(8); // fix rounding representation errors
+    const i = Math.floor(n), f = n - i;
+    const e = 1e-8; // precision tolerance
+    const r = (f > 0.5 - e && f < 0.5 + e)
+      ? ((i % 2 === 0) ? i : i + 1)
+      : Math.round(n);
+    return r / m;
+  };
+
+  // Dynamic Rate Board Updates (Fluctuations)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setFxRates(prev =>
+        prev.map(rate => {
+          const delta = (Math.random() - 0.5) * 0.005 * rate.midRate;
+          return { ...rate, midRate: Number((rate.midRate + delta).toFixed(4)) };
+        })
+      );
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Quote Expiration Countdown Timer
+  useEffect(() => {
+    if (activeQuote) {
+      const interval = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((activeQuote.expires - Date.now()) / 1000));
+        setQuoteTTL(remaining);
+        if (remaining === 0) {
+          setActiveQuote(null);
+          addLog("FX Quote lock has expired. Re-generate quote to execute.", "warn");
+        }
+      }, 500);
+      return () => clearInterval(interval);
+    }
+  }, [activeQuote]);
+
+  // Request FX quote lock-in
+  const handleRequestQuote = () => {
+    if (convertFrom === convertTo) {
+      addLog("Source asset and Target asset must be different currencies.", "warn");
+      return;
+    }
+
+    const currentBal = convertWallet === "A" ? walletA[convertFrom] : walletB[convertFrom];
+    if (currentBal < convertAmount) {
+      addLog("Transaction aborted: Insufficient funds for exchange quote.", "warn");
+      return;
+    }
+
+    // derive exchange rates
+    let pairRate = 1.0;
+    const direct = fxRates.find(r => r.from === convertFrom && r.to === convertTo);
+    const inverse = fxRates.find(r => r.from === convertTo && r.to === convertFrom);
+
+    if (direct) {
+      pairRate = direct.midRate;
+    } else if (inverse) {
+      pairRate = 1 / inverse.midRate;
+    } else {
+      // derive via USD cross rate
+      const usdToFrom = fxRates.find(r => r.from === "USD" && r.to === convertFrom)?.midRate ?? 1;
+      const usdToTo = fxRates.find(r => r.from === "USD" && r.to === convertTo)?.midRate ?? 1;
+      pairRate = usdToTo / usdToFrom;
+    }
+
+    const netRate = pairRate * (1 - feeSpread);
+    const estTarget = convertAmount * netRate;
+
+    const quote: LockedQuote = {
+      from: convertFrom,
+      to: convertTo,
+      rate: Number(pairRate.toFixed(6)),
+      feeRate: feeSpread,
+      netRate: Number(netRate.toFixed(6)),
+      sourceAmount: convertAmount,
+      estimatedTarget: roundHalfEven(estTarget, 4),
+      expires: Date.now() + 10000
+    };
+
+    setActiveQuote(quote);
+    setQuoteTTL(10);
+    addLog(`Locked conversion rate quote. Net Exchange Rate: ${quote.netRate.toFixed(6)} (spread fee: ${feeSpread * 100}%)`, "info");
+  };
+
+  // Convert funds on active quote
+  const handleExecuteConvert = () => {
+    if (!activeQuote) return;
+
+    if (activeQuote.expires < Date.now()) {
+      addLog("Quote lock has expired.", "warn");
+      setActiveQuote(null);
+      return;
+    }
+
+    const roundedDebit = roundHalfEven(activeQuote.sourceAmount, 4);
+    const roundedCredit = roundHalfEven(activeQuote.estimatedTarget, 4);
+
+    if (convertWallet === "A") {
+      if (walletA[activeQuote.from] < roundedDebit) {
+        addLog("Conversion failed: Insufficient funds in wallet A.", "warn");
+        return;
+      }
+      setWalletA(prev => ({
+        ...prev,
+        [activeQuote.from]: roundHalfEven(prev[activeQuote.from] - roundedDebit, 4),
+        [activeQuote.to]: roundHalfEven(prev[activeQuote.to] + roundedCredit, 4)
+      }));
+    } else {
+      if (walletB[activeQuote.from] < roundedDebit) {
+        addLog("Conversion failed: Insufficient funds in wallet B.", "warn");
+        return;
+      }
+      setWalletB(prev => ({
+        ...prev,
+        [activeQuote.from]: roundHalfEven(prev[activeQuote.from] - roundedDebit, 4),
+        [activeQuote.to]: roundHalfEven(prev[activeQuote.to] + roundedCredit, 4)
+      }));
+    }
+
+    addLog(`Successfully converted ${roundedDebit.toFixed(4)} ${activeQuote.from} to ${roundedCredit.toFixed(4)} ${activeQuote.to} (Rounded Half-Even)`, "success");
+    setActiveQuote(null);
+  };
+
+  // Cross currency transfer settlement
+  const handleCrossTransfer = () => {
+    if (walletA[transferFrom] < transferAmount) {
+      addLog("Transfer failed: Insufficient USD/EUR balances in Wallet A.", "warn");
+      return;
+    }
+
+    // Resolve rate
+    let pairRate = 1.0;
+    const direct = fxRates.find(r => r.from === transferFrom && r.to === transferTo);
+    const inverse = fxRates.find(r => r.from === transferTo && r.to === transferFrom);
+
+    if (direct) {
+      pairRate = direct.midRate;
+    } else if (inverse) {
+      pairRate = 1 / inverse.midRate;
+    }
+
+    const netRate = pairRate * (1 - feeSpread);
+    const creditAmt = transferAmount * netRate;
+
+    const roundedDebit = roundHalfEven(transferAmount, 4);
+    const roundedCredit = roundHalfEven(creditAmt, 4);
+
+    // Atomic execution
+    setWalletA(prev => ({ ...prev, [transferFrom]: roundHalfEven(prev[transferFrom] - roundedDebit, 4) }));
+    setWalletB(prev => ({ ...prev, [transferTo]: roundHalfEven(prev[transferTo] + roundedCredit, 4) }));
+
+    addLog(`Cross-Transfer Complete: Debited Alice ${roundedDebit.toFixed(4)} ${transferFrom} | Credited Bob ${roundedCredit.toFixed(4)} ${transferTo}.`, "success");
+  };
+
+  const handleReset = () => {
+    setWalletA({ USD: 500.0000, EUR: 120.0000, GBP: 0.0000, JPY: 15000.0000 });
+    setWalletB({ USD: 200.0000, EUR: 350.5000, GBP: 80.0000, JPY: 0.0000 });
+    setActiveQuote(null);
+    setLogs([{ time: "13:50:00", message: "Precise Bankers' Rounding FX registers initialized.", type: "info" }]);
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Top Banner Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#38bdf8" }}>❖</span> Precise Multi-Currency Wallet Visualizer
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Locked-in dynamic quotes, bankers' rounding (round-half-even) decimals, and automated markup fee spread calculators.
+          </p>
+        </div>
+        <button onClick={handleReset} style={{
+          background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+        }}>🔄 Reset Balances</button>
+      </div>
+
+      {/* FX Conversion Rates Board */}
+      <div style={{
+        background: "rgba(255,255,255,0.01)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: 0, fontWeight: 650 }}>📊 Live Exchange Conversion Rates Board</h3>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.75rem", color: "#94a3b8" }}>
+            <span>Adjust Markup spread:</span>
+            <input type="range" min="0.005" max="0.05" step="0.005" value={feeSpread} onChange={(e) => setFeeSpread(parseFloat(e.target.value))} style={{ accentColor: "#38bdf8" }} />
+            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{(feeSpread * 100).toFixed(1)}%</span>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "12px" }}>
+          {fxRates.map(rate => (
+            <div key={rate.pair} style={{
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              padding: "10px",
+              borderRadius: "8px",
+              textAlign: "center"
+            }}>
+              <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: "bold" }}>{rate.pair}</div>
+              <div style={{ fontSize: "1.1rem", fontWeight: "bold", color: "#fff", marginTop: "4px" }}>{rate.midRate.toFixed(4)}</div>
+              <div style={{ fontSize: "0.65rem", color: "#10b981", marginTop: "2px" }}>Net: {(rate.midRate * (1 - feeSpread)).toFixed(4)}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Main Panel Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+
+        {/* Left Side: Wallets Holdings */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Alice's Wallet */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>👤 Alice's Multi-Asset Holdings</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px" }}>
+              {Object.entries(walletA).map(([cur, bal]) => (
+                <div key={cur} style={{
+                  background: "rgba(0,0,0,0.3)",
+                  border: "1px solid rgba(255,255,255,0.06)",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  textAlign: "center"
+                }}>
+                  <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: "bold" }}>{cur}</span>
+                  <div style={{ fontSize: "1rem", fontWeight: "bold", color: "#fff", marginTop: "4px" }}>{bal.toFixed(4)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Bob's Wallet */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>👤 Bob's Multi-Asset Holdings</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px" }}>
+              {Object.entries(walletB).map(([cur, bal]) => (
+                <div key={cur} style={{
+                  background: "rgba(0,0,0,0.3)",
+                  border: "1px solid rgba(255,255,255,0.06)",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  textAlign: "center"
+                }}>
+                  <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: "bold" }}>{cur}</span>
+                  <div style={{ fontSize: "1rem", fontWeight: "bold", color: "#fff", marginTop: "4px" }}>{bal.toFixed(4)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Cross Currency Transfer Widget */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>💸 Execute Cross-Currency Transfer (Alice ──► Bob)</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 120px", gap: "12px", alignItems: "flex-end" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Debit asset:</label>
+                <select value={transferFrom} onChange={(e) => setTransferFrom(e.target.value as keyof WalletBalances)} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }}>
+                  {Object.keys(walletA).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Credit Bob asset:</label>
+                <select value={transferTo} onChange={(e) => setTransferTo(e.target.value as keyof WalletBalances)} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }}>
+                  {Object.keys(walletB).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Amt:</label>
+                <input type="number" value={transferAmount} onChange={(e) => setTransferAmount(Math.max(1, parseInt(e.target.value) || 0))} style={{
+                  width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                }} />
+              </div>
+            </div>
+            <button onClick={handleCrossTransfer} style={{
+              width: "100%", background: "#38bdf8", border: "none", borderRadius: "8px", color: "#0f111a", padding: "10px", fontWeight: "bold", cursor: "pointer", marginTop: "14px"
+            }}>Execute Cross-Currency Settlement</button>
+          </div>
+
+        </div>
+
+        {/* Right Side: Quote Calculator & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* FX Converter Widget */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>💱 Locked quote FX converter</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.85rem" }}>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Wallet Owner:</label>
+                  <select value={convertWallet} onChange={(e) => setConvertWallet(e.target.value as "A" | "B")} style={{
+                    width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                  }}>
+                    <option value="A">Alice</option>
+                    <option value="B">Bob</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Source Currency:</label>
+                  <select value={convertFrom} onChange={(e) => setConvertFrom(e.target.value as keyof WalletBalances)} style={{
+                    width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                  }}>
+                    {Object.keys(walletA).map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div>
+                  <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Target Currency:</label>
+                  <select value={convertTo} onChange={(e) => setConvertTo(e.target.value as keyof WalletBalances)} style={{
+                    width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                  }}>
+                    {Object.keys(walletA).map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Exchange Amt:</label>
+                  <input type="number" value={convertAmount} onChange={(e) => setConvertAmount(Math.max(1, parseInt(e.target.value) || 0))} style={{
+                    width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+                  }} />
+                </div>
+              </div>
+
+              <button onClick={handleRequestQuote} style={{
+                background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "8px", color: "#fff", padding: "10px", cursor: "pointer", fontWeight: "bold"
+              }}>Get Lock-in FX Rate Quote</button>
+
+              {activeQuote && (
+                <div style={{
+                  background: "rgba(16, 185, 129, 0.05)",
+                  border: "1px solid rgba(16, 185, 129, 0.2)",
+                  borderRadius: "8px",
+                  padding: "12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                  marginTop: "8px"
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}>
+                    <span>Conversion quote active:</span>
+                    <span style={{ color: "#10b981" }}>{quoteTTL}s remaining</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span>Gross Rate:</span>
+                    <span>{activeQuote.rate.toFixed(4)}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#ef4444" }}>
+                    <span>Spread Fee ({(activeQuote.feeRate * 100).toFixed(1)}%):</span>
+                    <span>-{(activeQuote.sourceAmount * activeQuote.rate * activeQuote.feeRate).toFixed(4)} {activeQuote.to}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "6px", marginTop: "2px" }}>
+                    <span>Estimated Credit:</span>
+                    <span style={{ color: "#10b981" }}>{activeQuote.estimatedTarget.toFixed(4)} {activeQuote.to}</span>
+                  </div>
+                  <button onClick={handleExecuteConvert} style={{
+                    width: "100%", background: "#10b981", border: "none", borderRadius: "6px", color: "#0f111a", padding: "8px", fontWeight: "bold", cursor: "pointer", marginTop: "8px"
+                  }}>Confirm &amp; Convert Funds</button>
+                </div>
+              )}
+
+            </div>
+          </div>
+
+          {/* Terminal Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "220px",
+            display: "flex",
+            flexDirection: "column"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 FX Platform Daemon Logs</span>
+              <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", fontSize: "0.7rem", cursor: "pointer" }}>Clear</button>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              fontFamily: "monospace",
+              fontSize: "0.75rem"
+            }}>
+              {logs.map((log, idx) => (
+                <div key={idx} style={{
+                  color: log.type === "success" ? "#4ade80" : log.type === "warn" ? "#fbbf24" : "#94a3b8"
+                }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

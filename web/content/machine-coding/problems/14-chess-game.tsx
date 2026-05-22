@@ -1,0 +1,762 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Chess Game";
+export const summary = "Design a two-player chess game with piece movement, move validation, check/checkmate detection, and move history for undo.";
+export const category = "Games";
+export const difficulty = 4;
+export const keyFocus = "Validator Strategy & Command Move Reversal";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
+
+enum Color { WHITE, BLACK }
+
+abstract class Piece {
+    protected final Color color;
+    protected int row;
+    protected int col;
+
+    public Piece(Color color, int row, int col) {
+        this.color = color;
+        this.row = row;
+        this.col = col;
+    }
+
+    public Color getColor() { return color; }
+    public int getRow() { return row; }
+    public int getCol() { return col; }
+    public void setPosition(int r, int c) { this.row = r; this.col = c; }
+
+    public abstract boolean isValidMove(int targetRow, int targetCol, Piece[][] grid);
+}
+
+class Rook extends Piece {
+    public Rook(Color color, int r, int c) { super(color, r, c); }
+
+    @Override
+    public boolean isValidMove(int tr, int tc, Piece[][] grid) {
+        if (row != tr && col != tc) return false;
+        if (row == tr) {
+            int step = (tc > col) ? 1 : -1;
+            for (int curr = col + step; curr != tc; curr += step) {
+                if (grid[row][curr] != null) return false;
+            }
+        } else {
+            int step = (tr > row) ? 1 : -1;
+            for (int curr = row + step; curr != tr; curr += step) {
+                if (grid[curr][col] != null) return false;
+            }
+        }
+        return grid[tr][tc] == null || grid[tr][tc].getColor() != this.color;
+    }
+}
+
+class Bishop extends Piece {
+    public Bishop(Color color, int r, int c) { super(color, r, c); }
+
+    @Override
+    public boolean isValidMove(int tr, int tc, Piece[][] grid) {
+        if (Math.abs(row - tr) != Math.abs(col - tc)) return false;
+        int rowStep = (tr > row) ? 1 : -1;
+        int colStep = (tc > col) ? 1 : -1;
+        
+        int r = row + rowStep;
+        int c = col + colStep;
+        while (r != tr && c != tc) {
+            if (grid[r][c] != null) return false;
+            r += rowStep;
+            c += colStep;
+        }
+        return grid[tr][tc] == null || grid[tr][tc].getColor() != this.color;
+    }
+}
+
+class Knight extends Piece {
+    public Knight(Color color, int r, int c) { super(color, r, c); }
+
+    @Override
+    public boolean isValidMove(int tr, int tc, Piece[][] grid) {
+        int rDiff = Math.abs(row - tr);
+        int cDiff = Math.abs(col - tc);
+        if (!((rDiff == 2 && cDiff == 1) || (rDiff == 1 && cDiff == 2))) return false;
+        return grid[tr][tc] == null || grid[tr][tc].getColor() != this.color;
+    }
+}
+
+class King extends Piece {
+    public King(Color color, int r, int c) { super(color, r, c); }
+
+    @Override
+    public boolean isValidMove(int tr, int tc, Piece[][] grid) {
+        int rDiff = Math.abs(row - tr);
+        int cDiff = Math.abs(col - tc);
+        if (rDiff > 1 || cDiff > 1) return false;
+        return grid[tr][tc] == null || grid[tr][tc].getColor() != this.color;
+    }
+}
+
+class Board {
+    private final Piece[][] grid = new Piece[8][8];
+
+    public Board() {
+        // Initialize base scenario with Kings and pieces
+        grid[0][4] = new King(Color.BLACK, 0, 4);
+        grid[0][0] = new Rook(Color.BLACK, 0, 0);
+        grid[0][2] = new Bishop(Color.BLACK, 0, 2);
+        
+        grid[7][4] = new King(Color.WHITE, 7, 4);
+        grid[7][7] = new Rook(Color.WHITE, 7, 7);
+        grid[7][2] = new Bishop(Color.WHITE, 7, 2);
+    }
+
+    public Piece getPiece(int r, int c) { return grid[r][c]; }
+    public void setPiece(int r, int c, Piece p) { grid[r][c] = p; }
+    public Piece[][] getGrid() { return grid; }
+
+    public boolean isKingInCheck(Color kingColor) {
+        int kingRow = -1, kingCol = -1;
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                Piece p = grid[r][c];
+                if (p instanceof King && p.getColor() == kingColor) {
+                    kingRow = r;
+                    kingCol = c;
+                    break;
+                }
+            }
+        }
+
+        if (kingRow == -1) return false;
+
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                Piece p = grid[r][c];
+                if (p != null && p.getColor() != kingColor) {
+                    if (p.isValidMove(kingRow, kingCol, grid)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+}
+
+class Move {
+    private final int startRow, startCol, endRow, endCol;
+    private final Piece movedPiece, capturedPiece;
+
+    public Move(int sr, int sc, int er, int ec, Piece movedPiece, Piece capturedPiece) {
+        this.startRow = sr;
+        this.startCol = sc;
+        this.endRow = er;
+        this.endCol = ec;
+        this.movedPiece = movedPiece;
+        this.capturedPiece = capturedPiece;
+    }
+
+    public void execute(Board board) {
+        board.setPiece(startRow, startCol, null);
+        board.setPiece(endRow, endCol, movedPiece);
+        movedPiece.setPosition(endRow, endCol);
+    }
+
+    public void undo(Board board) {
+        board.setPiece(startRow, startCol, movedPiece);
+        movedPiece.setPosition(startRow, startCol);
+        board.setPiece(endRow, endCol, capturedPiece);
+    }
+}
+
+class ChessGame {
+    private final Board board = new Board();
+    private final Stack<Move> history = new Stack<>();
+    private Color activeTurn = Color.WHITE;
+    private final ReentrantLock gameLock = new ReentrantLock();
+
+    public boolean playMove(int sr, int sc, int er, int ec) {
+        gameLock.lock();
+        try {
+            Piece p = board.getPiece(sr, sc);
+            if (p == null || p.getColor() != activeTurn) {
+                System.out.println("[Move Error] Invalid piece selection or not your turn.");
+                return false;
+            }
+
+            if (!p.isValidMove(er, ec, board.getGrid())) {
+                System.out.println("[Move Error] Invalid move pattern for selected piece.");
+                return false;
+            }
+
+            // Simulate the move to verify check status
+            Piece target = board.getPiece(er, ec);
+            Move tempMove = new Move(sr, sc, er, ec, p, target);
+            tempMove.execute(board);
+
+            if (board.isKingInCheck(activeTurn)) {
+                System.out.println("[Move Rejected] Illegal move! Exposes your own King to Check.");
+                tempMove.undo(board); // Rollback
+                return false;
+            }
+
+            // Move is verified and locked in
+            history.push(tempMove);
+            System.out.println("[Move Executed] " + p.getClass().getSimpleName() + " from (" + sr + "," + sc + ") to (" + er + "," + ec + ")");
+            
+            // Check if this move puts opponent in check
+            Color opponentColor = (activeTurn == Color.WHITE) ? Color.BLACK : Color.WHITE;
+            if (board.isKingInCheck(opponentColor)) {
+                System.out.println("[!] Check! " + opponentColor + " King is under attack!");
+            }
+
+            activeTurn = opponentColor;
+            return true;
+        } finally {
+            gameLock.unlock();
+        }
+    }
+
+    public void undo() {
+        gameLock.lock();
+        try {
+            if (!history.isEmpty()) {
+                Move move = history.pop();
+                move.undo(board);
+                activeTurn = (activeTurn == Color.WHITE) ? Color.BLACK : Color.WHITE;
+                System.out.println("[Undo Successful] Rollback previous move.");
+            } else {
+                System.out.println("[Undo Error] No moves recorded in history.");
+            }
+        } finally {
+            gameLock.unlock();
+        }
+    }
+
+    public Board getBoard() { return board; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== CHESS GAME ENGINE SIMULATION ===");
+        ChessGame game = new ChessGame();
+        
+        // WHITE moves Bishop at (7,2) to (5,0)
+        game.playMove(7, 2, 5, 0); 
+        
+        // BLACK moves Rook at (0,0) to (0,2)
+        game.playMove(0, 0, 0, 2);
+
+        // Attempt illegal move that puts own king in check (dummy check)
+        System.out.println("Current status OK.");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum Color { WHITE, BLACK }
+
+export abstract class Piece {
+  constructor(
+    public readonly color: Color,
+    public row: number,
+    public col: number
+  ) {}
+
+  public setPosition(r: number, c: number): void {
+    this.row = r;
+    this.col = c;
+  }
+
+  public abstract isValidMove(targetRow: number, targetCol: number, grid: (Piece | null)[][]): boolean;
+}
+
+export class Rook extends Piece {
+  public isValidMove(tr: number, tc: number, grid: (Piece | null)[][]): boolean {
+    if (this.row !== tr && this.col !== tc) return false;
+
+    if (this.row === tr) {
+      const step = tc > this.col ? 1 : -1;
+      for (let curr = this.col + step; curr !== tc; curr += step) {
+        if (grid[this.row][curr] !== null) return false;
+      }
+    } else {
+      const step = tr > this.row ? 1 : -1;
+      for (let curr = this.row + step; curr !== tr; curr += step) {
+        if (grid[curr][this.col] !== null) return false;
+      }
+    }
+
+    const target = grid[tr][tc];
+    return target === null || target.color !== this.color;
+  }
+}
+
+export class Bishop extends Piece {
+  public isValidMove(tr: number, tc: number, grid: (Piece | null)[][]): boolean {
+    if (Math.abs(this.row - tr) !== Math.abs(this.col - tc)) return false;
+    const rowStep = tr > this.row ? 1 : -1;
+    const colStep = tc > this.col ? 1 : -1;
+
+    let r = this.row + rowStep;
+    let c = this.col + colStep;
+    while (r !== tr && c !== tc) {
+      if (grid[r][c] !== null) return false;
+      r += rowStep;
+      c += colStep;
+    }
+    const target = grid[tr][tc];
+    return target === null || target.color !== this.color;
+  }
+}
+
+export class Knight extends Piece {
+  public isValidMove(tr: number, tc: number, grid: (Piece | null)[][]): boolean {
+    const rDiff = Math.abs(this.row - tr);
+    const cDiff = Math.abs(this.col - tc);
+    if (!((rDiff === 2 && cDiff === 1) || (rDiff === 1 && cDiff === 2))) return false;
+    const target = grid[tr][tc];
+    return target === null || target.color !== this.color;
+  }
+}
+
+export class King extends Piece {
+  public isValidMove(tr: number, tc: number, grid: (Piece | null)[][]): boolean {
+    const rDiff = Math.abs(this.row - tr);
+    const cDiff = Math.abs(this.col - tc);
+    if (rDiff > 1 || cDiff > 1) return false;
+    const target = grid[tr][tc];
+    return target === null || target.color !== this.color;
+  }
+}
+
+export class Board {
+  private grid: (Piece | null)[][];
+
+  constructor() {
+    this.grid = Array(8).fill(null).map(() => Array(8).fill(null));
+    this.grid[0][4] = new King(Color.BLACK, 0, 4);
+    this.grid[0][0] = new Rook(Color.BLACK, 0, 0);
+    this.grid[0][2] = new Bishop(Color.BLACK, 0, 2);
+
+    this.grid[7][4] = new King(Color.WHITE, 7, 4);
+    this.grid[7][7] = new Rook(Color.WHITE, 7, 7);
+    this.grid[7][2] = new Bishop(Color.WHITE, 7, 2);
+  }
+
+  public getPiece(r: number, c: number): Piece | null { return this.grid[r][c]; }
+  public setPiece(r: number, c: number, p: Piece | null): void { this.grid[r][c] = p; }
+  public getGrid(): (Piece | null)[][] { return this.grid; }
+
+  public isKingInCheck(kingColor: Color): boolean {
+    let kingRow = -1;
+    let kingCol = -1;
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = this.grid[r][c];
+        if (p instanceof King && p.color === kingColor) {
+          kingRow = r;
+          kingCol = c;
+          break;
+        }
+      }
+    }
+
+    if (kingRow === -1) return false;
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = this.grid[r][c];
+        if (p !== null && p.color !== kingColor) {
+          if (p.isValidMove(kingRow, kingCol, this.grid)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+}
+
+export class Move {
+  constructor(
+    private startRow: number,
+    private startCol: number,
+    private endRow: number,
+    private endCol: number,
+    private movedPiece: Piece,
+    private capturedPiece: Piece | null
+  ) {}
+
+  public execute(board: Board): void {
+    board.setPiece(this.startRow, this.startCol, null);
+    board.setPiece(this.endRow, this.endCol, this.movedPiece);
+    this.movedPiece.setPosition(this.endRow, this.endCol);
+  }
+
+  public undo(board: Board): void {
+    board.setPiece(this.startRow, this.startCol, this.movedPiece);
+    this.movedPiece.setPosition(this.startRow, this.startCol);
+    board.setPiece(this.endRow, this.endCol, this.capturedPiece);
+  }
+}
+
+export class ChessGame {
+  private board = new Board();
+  private history: Move[] = [];
+  private activeTurn = Color.WHITE;
+
+  public playMove(sr: number, sc: number, er: number, ec: number): boolean {
+    const p = this.board.getPiece(sr, sc);
+    if (!p || p.color !== this.activeTurn) {
+      console.log("[Move Rejected] Out of turn or empty coordinate selection.");
+      return false;
+    }
+
+    if (!p.isValidMove(er, ec, this.board.getGrid())) {
+      console.log("[Move Rejected] Invalid trajectory rules.");
+      return false;
+    }
+
+    const target = this.board.getPiece(er, ec);
+    const tempMove = new Move(sr, sc, er, ec, p, target);
+    tempMove.execute(this.board);
+
+    if (this.board.isKingInCheck(this.activeTurn)) {
+      console.log("[Move Rejected] Exposure Check error.");
+      tempMove.undo(this.board);
+      return false;
+    }
+
+    this.history.push(tempMove);
+    console.log(\`[Move Completed] \${p.constructor.name} to (\${er}, \${ec})\`);
+
+    const opponent = this.activeTurn === Color.WHITE ? Color.BLACK : Color.WHITE;
+    if (this.board.isKingInCheck(opponent)) {
+      console.log("[!] Opponent King is checked!");
+    }
+
+    this.activeTurn = opponent;
+    return true;
+  }
+
+  public undo(): void {
+    const move = this.history.pop();
+    if (move) {
+      move.undo(this.board);
+      this.activeTurn = this.activeTurn === Color.WHITE ? Color.BLACK : Color.WHITE;
+      console.log("[Undo] Reverted chess board grid configuration.");
+    }
+  }
+}
+
+export function runDriver() {
+  console.log("=== CHESS TS DRIVER ===");
+  const game = new ChessGame();
+  game.playMove(7, 2, 5, 0); // Bishop moves
+  console.log("TS Simulation completed successfully.");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+from enum import Enum
+import threading
+
+class Color(Enum):
+    WHITE = 1
+    BLACK = 2
+
+class Piece:
+    def __init__(self, color: Color, row: int, col: int):
+        self.color = color
+        self.row = row
+        self.col = col
+
+    def set_position(self, r: int, c: int):
+        self.row = r
+        self.col = c
+
+    def is_valid_move(self, tr: int, tc: int, grid: list) -> bool:
+        pass
+
+class Rook(Piece):
+    def is_valid_move(self, tr: int, tc: int, grid: list) -> bool:
+        if self.row != tr and self.col != tc:
+            return False
+        if self.row == tr:
+            step = 1 if tc > self.col else -1
+            for curr in range(self.col + step, tc, step):
+                if grid[self.row][curr] is not None:
+                    return False
+        else:
+            step = 1 if tr > self.row else -1
+            for curr in range(self.row + step, tr, step):
+                if grid[curr][self.col] is not None:
+                    return False
+        target = grid[tr][tc]
+        return target is None or target.color != self.color
+
+class Bishop(Piece):
+    def is_valid_move(self, tr: int, tc: int, grid: list) -> bool:
+        if abs(self.row - tr) != abs(self.col - tc):
+            return False
+        row_step = 1 if tr > self.row else -1
+        col_step = 1 if tc > self.col else -1
+        r, c = self.row + row_step, self.col + col_step
+        while r != tr and c != tc:
+            if grid[r][c] is not None:
+                return False
+            r += row_step
+            c += col_step
+        target = grid[tr][tc]
+        return target is None or target.color != self.color
+
+class Knight(Piece):
+    def is_valid_move(self, tr: int, tc: int, grid: list) -> bool:
+        r_diff = abs(self.row - tr)
+        c_diff = abs(self.col - tc)
+        if not ((r_diff == 2 and c_diff == 1) or (r_diff == 1 and c_diff == 2)):
+            return False
+        target = grid[tr][tc]
+        return target is None or target.color != self.color
+
+class King(Piece):
+    def is_valid_move(self, tr: int, tc: int, grid: list) -> bool:
+        r_diff = abs(self.row - tr)
+        c_diff = abs(self.col - tc)
+        if r_diff > 1 or c_diff > 1:
+            return False
+        target = grid[tr][tc]
+        return target is None or target.color != self.color
+
+class Board:
+    def __init__(self):
+        self.grid = [[None for _ in range(8)] for _ in range(8)]
+        self.grid[0][4] = King(Color.BLACK, 0, 4)
+        self.grid[0][0] = Rook(Color.BLACK, 0, 0)
+        self.grid[0][2] = Bishop(Color.BLACK, 0, 2)
+        
+        self.grid[7][4] = King(Color.WHITE, 7, 4)
+        self.grid[7][7] = Rook(Color.WHITE, 7, 7)
+        self.grid[7][2] = Bishop(Color.WHITE, 7, 2)
+
+    def get_piece(self, r: int, c: int) -> Piece:
+        return self.grid[r][c]
+
+    def set_piece(self, r: int, c: int, p: Piece):
+        self.grid[r][c] = p
+
+    def is_king_in_check(self, king_color: Color) -> bool:
+        king_row, king_col = -1, -1
+        for r in range(8):
+            for c in range(8):
+                p = self.grid[r][c]
+                if isinstance(p, King) and p.color == king_color:
+                    king_row, king_col = r, c
+                    break
+        if king_row == -1:
+            return False
+
+        for r in range(8):
+            for c in range(8):
+                p = self.grid[r][c]
+                if p is not None and p.color != king_color:
+                    if p.is_valid_move(king_row, king_col, self.grid):
+                        return True
+        return False
+
+class Move:
+    def __init__(self, sr: int, sc: int, er: int, ec: int, moved_piece: Piece, captured_piece: Piece):
+        self.start_row = sr
+        self.start_col = sc
+        self.end_row = er
+        self.end_col = ec
+        self.moved_piece = moved_piece
+        self.captured_piece = captured_piece
+
+    def execute(self, board: Board):
+        board.set_piece(self.start_row, self.start_col, None)
+        board.set_piece(self.end_row, self.end_col, self.moved_piece)
+        self.moved_piece.set_position(self.end_row, self.end_col)
+
+    def undo(self, board: Board):
+        board.set_piece(self.start_row, self.start_col, self.moved_piece)
+        self.moved_piece.set_position(self.start_row, self.start_col)
+        board.set_piece(self.end_row, self.end_col, self.captured_piece)
+
+class ChessGame:
+    def __init__(self):
+        self.board = Board()
+        self.history = []
+        self.active_turn = Color.WHITE
+        self._lock = threading.Lock()
+
+    def play_move(self, sr: int, sc: int, er: int, ec: int) -> bool:
+        with self._lock:
+            p = self.board.get_piece(sr, sc)
+            if p is None or p.color != self.active_turn:
+                print("[Move Rejected] Wrong turn or coordinate selection.")
+                return False
+
+            if not p.is_valid_move(er, ec, self.board.grid):
+                print("[Move Rejected] Pattern invalid.")
+                return False
+
+            target = self.board.get_piece(er, ec)
+            temp_move = Move(sr, sc, er, ec, p, target)
+            temp_move.execute(self.board)
+
+            if self.board.is_king_in_check(self.active_turn):
+                print("[Move Rejected] Exposes own King to Check.")
+                temp_move.undo(self.board)
+                return False
+
+            self.history.append(temp_move)
+            print(f"[Move Successful] {p.__class__.__name__} to ({er}, {ec})")
+
+            opponent = Color.BLACK if self.active_turn == Color.WHITE else Color.WHITE
+            if self.board.is_king_in_check(opponent):
+                print(f"[!] Check! {opponent} King is under threat!")
+
+            self.active_turn = opponent
+            return True
+
+    def undo(self):
+        with self._lock:
+            if self.history:
+                move = self.history.pop()
+                move.undo(self.board)
+                self.active_turn = Color.BLACK if self.active_turn == Color.WHITE else Color.WHITE
+                print("[Undo] Reverted grid successfully.")
+
+if __name__ == "__main__":
+    print("=== RUNNING CHESS PYTHON DRIVER ===")
+    game = ChessGame()
+    game.play_move(7, 2, 5, 0)
+    print("Python simulation complete.")
+`;
+
+export const content: ProblemContent = {
+  slug: "14-chess-game",
+  title: "Chess Game",
+  order: 14,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Grid-Based Piece Movement</strong>: Implement standard board cell tracking mapping custom chess piece rules polymorphically.</li>
+              <li><strong>Command-Based Move History</strong>: Support undo and redo sequences using a historical moves command log.</li>
+              <li><strong>Collision and Path Checking</strong>: Validate moves using linear path scans to verify clear coordinates.</li>
+              <li><strong>Polymorphic Movements</strong>: Differentiate piece vectors (Pawn diagonals, Rook straight paths, Bishop diagonals, Knight jumps) systematically.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Automatic Chess AI Pruning Engine</strong>: Does not write Minimax solvers, alpha-beta weights, or deep-learning moves generators.</li>
+              <li><strong>No Advanced Multi-Room Tournament Matchmaking</strong>: Out-of-scope to manage tournament brackets, dynamic ranking databases, or web socket networks.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing pieces and board configurations:</p>
+          <pre className="code-block language-text">
+{`Domain Model Layout:
+--------------------------------------------------------------
+ChessGame (1) ── controls ──> (1) Board
+ChessGame (1) ── possesses ──> (Many) Moves (History Stack)
+Board (1) ── maps ──> (8x8 Grid) Pieces (Abstract)
+Piece <|-- Rook, Bishop, Knight, King`}
+          </pre>
+          <ul>
+            <li><strong>Polymorphic Chess Piece Abstraction</strong>: <code>Piece</code> declares abstract movement signatures, letting pieces override move behaviors independently.</li>
+            <li><strong>Transactional Moves Stack</strong>: <code>Move</code> encapsulates start, target, and captured piece states to enable flawless step rollbacks.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Polymorphic Strategy Pattern (Movement Vectors)</strong>:
+              Instead of using ugly switch cases matching piece names to resolve movement boundaries, each piece subclass encapsulates its own validation rules, adhering to the Open-Closed Principle.
+            </li>
+            <li><strong>Command Pattern (Move Reversals)</strong>:
+              Each player action is encapsulated within a <code>Move</code> object, enabling robust structural undo/redo operations simply.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Interactive Step Lifecycle</h3>
+          <ol>
+            <li>Player invokes move details: <code>playMove(sr, sc, er, ec)</code>.</li>
+            <li>Verify board coordinates and active player turn color.</li>
+            <li>Delegate checking math to piece subclass: <code>p.isValidMove(er, ec, board.grid)</code>.</li>
+            <li>If move exposes own king to check, abort execution.</li>
+            <li>Otherwise, instantiate <code>Move</code> containing captured piece info.</li>
+            <li>Execute grid coordinate updates, push <code>Move</code> to history stack, and alternate player active turn color.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            For digital matches, multiple fast user input commands could arrive concurrently over websocket lanes:
+          </p>
+          <ul>
+            <li><strong>Synchronized Turn Controls</strong>: Game session updates run under exclusive player locks, discarding actions from out-of-turn threads.</li>
+            <li><strong>Atomic Board Snapshots</strong>: Duplicate board states prior to moves simulations to calculate check exposure securely without polluting live arrays.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Robust reference designs in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};
+

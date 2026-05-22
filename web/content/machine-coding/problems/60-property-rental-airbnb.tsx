@@ -1,0 +1,970 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Property Rental (Airbnb)";
+export const summary = "Design a property rental platform supporting listing management, availability calendar, search by location/dates/guests, booking with payment hold, and host/guest review exchange.";
+export const category = "Marketplace";
+export const difficulty = 3;
+export const keyFocus = "Search, Booking Consistency";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
+
+enum BookingStatus {
+    PENDING_HOLD, CONFIRMED, CANCELLED
+}
+
+class DateRange {
+    private final LocalDate checkIn;
+    private final LocalDate checkOut;
+
+    public DateRange(LocalDate checkIn, LocalDate checkOut) {
+        if (checkIn == null || checkOut == null || !checkIn.isBefore(checkOut)) {
+            throw new IllegalArgumentException("Invalid dates: checkIn must be before checkOut.");
+        }
+        this.checkIn = checkIn;
+        this.checkOut = checkOut;
+    }
+
+    public LocalDate getCheckIn() { return checkIn; }
+    public LocalDate getCheckOut() { return checkOut; }
+
+    public boolean overlaps(DateRange other) {
+        return this.checkIn.isBefore(other.checkOut) && other.checkIn.isBefore(this.checkOut);
+    }
+
+    public long durationDays() {
+        return ChronoUnit.DAYS.between(checkIn, checkOut);
+    }
+}
+
+class Listing {
+    private final String id;
+    private final String hostId;
+    private final String title;
+    private final double latitude;
+    private final double longitude;
+    private final double basePricePerNight;
+    private final int capacity;
+
+    public Listing(String id, String hostId, String title, double latitude, double longitude, double basePricePerNight, int capacity) {
+        this.id = id;
+        this.hostId = hostId;
+        this.title = title;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.basePricePerNight = basePricePerNight;
+        this.capacity = capacity;
+    }
+
+    public String getId() { return id; }
+    public String getHostId() { return hostId; }
+    public String getTitle() { return title; }
+    public double getLatitude() { return latitude; }
+    public double getLongitude() { return longitude; }
+    public double getBasePricePerNight() { return basePricePerNight; }
+    public int getCapacity() { return capacity; }
+}
+
+class Booking {
+    private final String id;
+    private final String listingId;
+    private final String guestId;
+    private final DateRange dateRange;
+    private final double totalAmount;
+    private BookingStatus status;
+    private String paymentHoldId;
+
+    public Booking(String id, String listingId, String guestId, DateRange dateRange, double totalAmount) {
+        this.id = id;
+        this.listingId = listingId;
+        this.guestId = guestId;
+        this.dateRange = dateRange;
+        this.totalAmount = totalAmount;
+        this.status = BookingStatus.PENDING_HOLD;
+    }
+
+    public String getId() { return id; }
+    public String getListingId() { return listingId; }
+    public String getGuestId() { return guestId; }
+    public DateRange getDateRange() { return dateRange; }
+    public double getTotalAmount() { return totalAmount; }
+    public synchronized BookingStatus getStatus() { return status; }
+    public synchronized void setStatus(BookingStatus status) { this.status = status; }
+    public synchronized String getPaymentHoldId() { return paymentHoldId; }
+    public synchronized void setPaymentHoldId(String paymentHoldId) { this.paymentHoldId = paymentHoldId; }
+}
+
+class Review {
+    private final String authorId;
+    private final String targetId;
+    private final int rating;
+    private final String comment;
+
+    public Review(String authorId, String targetId, int rating, String comment) {
+        this.authorId = authorId;
+        this.targetId = targetId;
+        this.rating = rating;
+        this.comment = comment;
+    }
+
+    public String getAuthorId() { return authorId; }
+    public String getTargetId() { return targetId; }
+    public int getRating() { return rating; }
+    public String getComment() { return comment; }
+}
+
+class DynamicPricingEngine {
+    public static double calculatePrice(Listing listing, DateRange range) {
+        double total = 0.0;
+        LocalDate current = range.getCheckIn();
+        while (current.isBefore(range.getCheckOut())) {
+            double price = listing.getBasePricePerNight();
+            // Weekend surcharge (+20% for Friday/Saturday)
+            if (current.getDayOfWeek() == java.time.DayOfWeek.FRIDAY || current.getDayOfWeek() == java.time.DayOfWeek.SATURDAY) {
+                price *= 1.2;
+            }
+            // Seasonal surcharge (+15% during peak months June/December)
+            int month = current.getMonthValue();
+            if (month == 6 || month == 12) {
+                price *= 1.15;
+            }
+            total += price;
+            current = current.plusDays(1);
+        }
+        // Multi-night discount: 7+ nights gets 10% off
+        long nights = range.durationDays();
+        if (nights >= 7) {
+            total *= 0.9;
+        }
+        return Math.round(total * 100.0) / 100.0;
+    }
+}
+
+class PropertyRentalService {
+    private final ConcurrentHashMap<String, Listing> listings = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<Booking>> listingBookings = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReentrantLock> listingLocks = new ConcurrentHashMap<>();
+    
+    // Mutual blind review repository: BookingID -> Map(AuthorID -> Review)
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, Review>> blindReviews = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CopyOnWriteArrayList<Review>> activeReviews = new ConcurrentHashMap<>();
+
+    private ReentrantLock getListingLock(String listingId) {
+        return listingLocks.computeIfAbsent(listingId, k -> new ReentrantLock());
+    }
+
+    public void addListing(Listing listing) {
+        listings.put(listing.getId(), listing);
+    }
+
+    // Atomic date-range reservation utilizing per-listing lock striping
+    public Booking createBookingRequest(String bookingId, String listingId, String guestId, LocalDate checkIn, LocalDate checkOut) {
+        Listing listing = listings.get(listingId);
+        if (listing == null) throw new IllegalArgumentException("Listing not found.");
+
+        DateRange requestedRange = new DateRange(checkIn, checkOut);
+        ReentrantLock lock = getListingLock(listingId);
+        lock.lock();
+        try {
+            List<Booking> bookings = listingBookings.computeIfAbsent(listingId, k -> new ArrayList<>());
+
+            // Check for date range overlap
+            for (Booking existing : bookings) {
+                if (existing.getStatus() != BookingStatus.CANCELLED) {
+                    if (existing.getDateRange().overlaps(requestedRange)) {
+                        throw new IllegalStateException("Requested dates overlap with existing booking.");
+                    }
+                }
+            }
+
+            double totalAmount = DynamicPricingEngine.calculatePrice(listing, requestedRange);
+            Booking newBooking = new Booking(bookingId, listingId, guestId, requestedRange, totalAmount);
+            bookings.add(newBooking);
+            return newBooking;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void confirmBooking(String bookingId, String paymentHoldId) {
+        Booking booking = findBooking(bookingId);
+        if (booking == null) throw new IllegalArgumentException("Booking not found");
+
+        ReentrantLock lock = getListingLock(booking.getListingId());
+        lock.lock();
+        try {
+            if (booking.getStatus() != BookingStatus.PENDING_HOLD) {
+                throw new IllegalStateException("Booking is not in PENDING_HOLD state.");
+            }
+            booking.setPaymentHoldId(paymentHoldId);
+            booking.setStatus(BookingStatus.CONFIRMED);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void cancelBooking(String bookingId) {
+        Booking booking = findBooking(bookingId);
+        if (booking == null) throw new IllegalArgumentException("Booking not found");
+
+        ReentrantLock lock = getListingLock(booking.getListingId());
+        lock.lock();
+        try {
+            booking.setStatus(BookingStatus.CANCELLED);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private Booking findBooking(String bookingId) {
+        for (List<Booking> list : listingBookings.values()) {
+            synchronized (list) {
+                for (Booking b : list) {
+                    if (b.getId().equals(bookingId)) {
+                        return b;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // Double-blind review submission logic
+    public void submitReview(String bookingId, String authorId, String targetId, int rating, String comment) {
+        Review review = new Review(authorId, targetId, rating, comment);
+        
+        ConcurrentHashMap<String, Review> bookingMap = blindReviews.computeIfAbsent(bookingId, k -> new ConcurrentHashMap<>());
+        bookingMap.put(authorId, review);
+
+        // When both guest and host reviews are posted, make both public simultaneously
+        if (bookingMap.size() == 2) {
+            for (Review r : bookingMap.values()) {
+                activeReviews.computeIfAbsent(r.getTargetId(), k -> new CopyOnWriteArrayList<>()).add(r);
+            }
+            blindReviews.remove(bookingId);
+        }
+    }
+
+    public List<Review> getPublicReviews(String targetId) {
+        return activeReviews.getOrDefault(targetId, new CopyOnWriteArrayList<>());
+    }
+
+    public List<Listing> searchProperties(double userLat, double userLon, double maxDistanceKm, LocalDate checkIn, LocalDate checkOut, int guestsCount) {
+        List<Listing> matched = new ArrayList<>();
+        DateRange requestedRange = new DateRange(checkIn, checkOut);
+
+        for (Listing listing : listings.values()) {
+            if (listing.getCapacity() < guestsCount) continue;
+
+            double dist = haversineDistance(userLat, userLon, listing.getLatitude(), listing.getLongitude());
+            if (dist > maxDistanceKm) continue;
+
+            boolean isAvailable = true;
+            ReentrantLock lock = getListingLock(listing.getId());
+            lock.lock();
+            try {
+                List<Booking> bookings = listingBookings.get(listing.getId());
+                if (bookings != null) {
+                    for (Booking b : bookings) {
+                        if (b.getStatus() != BookingStatus.CANCELLED) {
+                            if (b.getDateRange().overlaps(requestedRange)) {
+                                isAvailable = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            } finally {
+                lock.unlock();
+            }
+
+            if (isAvailable) {
+                matched.add(listing);
+            }
+        }
+        return matched;
+    }
+
+    private double haversineDistance(double lat1, double lon1, double lat2, double lon2) {
+        final int R = 6371; // Radius of Earth in km
+        double latDistance = Math.toRadians(lat2 - lat1);
+        double lonDistance = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(latDistance / 2) * Math.sin(latDistance / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(lonDistance / 2) * Math.sin(lonDistance / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== STARTING AIRBNB PROPERTY RENTAL SYSTEM SIMULATION ===");
+        PropertyRentalService service = new PropertyRentalService();
+
+        Listing cozyCabin = new Listing("listing-1", "host-123", "Cozy Lakeside Cabin", 45.4215, -75.6972, 120.00, 4);
+        Listing urbanLoft = new Listing("listing-2", "host-456", "Modern Downtown Loft", 45.4230, -75.6990, 200.00, 2);
+
+        service.addListing(cozyCabin);
+        service.addListing(urbanLoft);
+
+        // 1. Search Properties Test
+        System.out.println("--- Search Properties within 2km of center ---");
+        List<Listing> searchResults = service.searchProperties(
+            45.4210, -75.6960, 2.0, 
+            LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 8), 2
+        );
+        for (Listing l : searchResults) {
+            System.out.println("  Found: " + l.getTitle() + " at Base Price: $" + l.getBasePricePerNight());
+        }
+
+        // 2. Concurrency Booking Race Test (Overlapping dates on same listing)
+        System.out.println("\\n--- Concurrent Booking Race Test ---");
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        CountDownLatch latch = new CountDownLatch(1);
+
+        Runnable guestAttempt1 = () -> {
+            try {
+                latch.await();
+                Booking b = service.createBookingRequest("book-100", "listing-1", "guest-abc",
+                    LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 5));
+                System.out.println("  [SUCCESS] Guest ABC booked: " + b.getId() + " total amount $" + b.getTotalAmount());
+                service.confirmBooking(b.getId(), "hold-token-xyz");
+                System.out.println("  [SUCCESS] Guest ABC payment confirmed.");
+            } catch (Exception e) {
+                System.out.println("  [FAILED] Guest ABC booking failed: " + e.getMessage());
+            }
+        };
+
+        Runnable guestAttempt2 = () -> {
+            try {
+                latch.await();
+                Booking b = service.createBookingRequest("book-101", "listing-1", "guest-def",
+                    LocalDate.of(2026, 6, 3), LocalDate.of(2026, 6, 8)); // Overlapping!
+                System.out.println("  [SUCCESS] Guest DEF booked: " + b.getId());
+            } catch (Exception e) {
+                System.out.println("  [FAILED] Guest DEF booking failed: " + e.getMessage());
+            }
+        };
+
+        executor.submit(guestAttempt1);
+        executor.submit(guestAttempt2);
+
+        latch.countDown();
+        executor.shutdown();
+        executor.awaitTermination(2, TimeUnit.SECONDS);
+
+        // 3. Double-blind review release test
+        System.out.println("\\n--- Double-Blind Review Release Test ---");
+        System.out.println("Submitting Guest Review for stay book-100...");
+        service.submitReview("book-100", "guest-abc", "host-123", 5, "Amazing host and beautiful view!");
+        System.out.println("Checking public reviews for host-123: " + service.getPublicReviews("host-123").size() + " reviews.");
+
+        System.out.println("Submitting Host Review for stay book-100...");
+        service.submitReview("book-100", "host-123", "guest-abc", 5, "Very polite guest, left place clean.");
+        System.out.println("Both submitted! Public reviews for host-123: " + service.getPublicReviews("host-123").size());
+        for (Review r : service.getPublicReviews("host-123")) {
+            System.out.println("  - Review: Rating " + r.getRating() + ", " + r.getComment());
+        }
+
+        System.out.println("=== AIRBNB PROPERTY RENTAL SYSTEM SIMULATION COMPLETE ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+import { runDemoSimulation } from "./60-property-rental-airbnb";
+
+export enum BookingStatus {
+  PENDING_HOLD = "PENDING_HOLD",
+  CONFIRMED = "CONFIRMED",
+  CANCELLED = "CANCELLED"
+}
+
+export class DateRange {
+  constructor(public readonly checkIn: Date, public readonly checkOut: Date) {
+    if (checkIn >= checkOut) {
+      throw new Error("Invalid dates: checkIn must be before checkOut.");
+    }
+  }
+
+  public overlaps(other: DateRange): boolean {
+    return this.checkIn < other.checkOut && other.checkIn < this.checkOut;
+  }
+
+  public durationDays(): number {
+    return Math.ceil((this.checkOut.getTime() - this.checkIn.getTime()) / (1000 * 60 * 60 * 24));
+  }
+}
+
+export interface Listing {
+  id: string;
+  hostId: string;
+  title: string;
+  latitude: number;
+  longitude: number;
+  basePricePerNight: number;
+  capacity: number;
+}
+
+export interface Booking {
+  id: string;
+  listingId: string;
+  guestId: string;
+  dateRange: DateRange;
+  totalAmount: number;
+  status: BookingStatus;
+  paymentHoldId?: string;
+}
+
+export interface Review {
+  authorId: string;
+  targetId: string;
+  rating: number;
+  comment: string;
+}
+
+export class DynamicPricingEngine {
+  public static calculatePrice(listing: Listing, range: DateRange): number {
+    let total = 0;
+    const current = new Date(range.checkIn);
+    
+    while (current < range.checkOut) {
+      let price = listing.basePricePerNight;
+      const day = current.getDay();
+      
+      // Friday & Saturday night surcharge (+20%)
+      if (day === 5 || day === 6) {
+        price *= 1.2;
+      }
+      
+      // June (5) and December (11) peaks (+15%)
+      const month = current.getMonth();
+      if (month === 5 || month === 11) {
+        price *= 1.15;
+      }
+      
+      total += price;
+      current.setDate(current.getDate() + 1);
+    }
+    
+    // Multi-night discount (7+ nights gets 10% off)
+    if (range.durationDays() >= 7) {
+      total *= 0.9;
+    }
+    
+    return Math.round(total * 100) / 100;
+  }
+}
+
+export class PropertyRentalService {
+  private listings = new Map<string, Listing>();
+  private listingBookings = new Map<string, Booking[]>();
+  private blindReviews = new Map<string, Map<string, Review>>();
+  private activeReviews = new Map<string, Review[]>();
+
+  public addListing(listing: Listing): void {
+    this.listings.set(listing.id, listing);
+  }
+
+  public createBookingRequest(
+    bookingId: string,
+    listingId: string,
+    guestId: string,
+    checkInStr: string,
+    checkOutStr: string
+  ): Booking {
+    const listing = this.listings.get(listingId);
+    if (!listing) throw new Error("Listing not found.");
+
+    const requestedRange = new DateRange(new Date(checkInStr), new Date(checkOutStr));
+    const bookings = this.listingBookings.get(listingId) || [];
+
+    // Overlap checks
+    for (const existing of bookings) {
+      if (existing.status !== BookingStatus.CANCELLED) {
+        if (existing.dateRange.overlaps(requestedRange)) {
+          throw new Error("Requested dates overlap with existing booking.");
+        }
+      }
+    }
+
+    const totalAmount = DynamicPricingEngine.calculatePrice(listing, requestedRange);
+    const newBooking: Booking = {
+      id: bookingId,
+      listingId,
+      guestId,
+      dateRange: requestedRange,
+      totalAmount,
+      status: BookingStatus.PENDING_HOLD
+    };
+
+    bookings.push(newBooking);
+    this.listingBookings.set(listingId, bookings);
+    return newBooking;
+  }
+
+  public confirmBooking(bookingId: string, paymentHoldId: string): void {
+    const booking = this.findBooking(bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.status !== BookingStatus.PENDING_HOLD) {
+      throw new Error("Booking is not in PENDING_HOLD state.");
+    }
+    booking.paymentHoldId = paymentHoldId;
+    booking.status = BookingStatus.CONFIRMED;
+  }
+
+  public cancelBooking(bookingId: string): void {
+    const booking = this.findBooking(bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    booking.status = BookingStatus.CANCELLED;
+  }
+
+  private findBooking(bookingId: string): Booking | undefined {
+    for (const list of Array.from(this.listingBookings.values())) {
+      const b = list.find(x => x.id === bookingId);
+      if (b) return b;
+    }
+    return undefined;
+  }
+
+  public submitReview(bookingId: string, authorId: string, targetId: string, rating: number, comment: string): void {
+    const review: Review = { authorId, targetId, rating, comment };
+    
+    if (!this.blindReviews.has(bookingId)) {
+      this.blindReviews.set(bookingId, new Map());
+    }
+    
+    const bookingMap = this.blindReviews.get(bookingId)!;
+    bookingMap.set(authorId, review);
+
+    if (bookingMap.size === 2) {
+      for (const r of Array.from(bookingMap.values())) {
+        const list = this.activeReviews.get(r.targetId) || [];
+        list.push(r);
+        this.activeReviews.set(r.targetId, list);
+      }
+      this.blindReviews.delete(bookingId);
+    }
+  }
+
+  public getPublicReviews(targetId: string): Review[] {
+    return this.activeReviews.get(targetId) || [];
+  }
+
+  public searchProperties(
+    userLat: number,
+    userLon: number,
+    maxDistanceKm: number,
+    checkInStr: string,
+    checkOutStr: string,
+    guestsCount: number
+  ): Listing[] {
+    const matched: Listing[] = [];
+    const requestedRange = new DateRange(new Date(checkInStr), new Date(checkOutStr));
+
+    for (const listing of Array.from(this.listings.values())) {
+      if (listing.capacity < guestsCount) continue;
+
+      const dist = this.haversineDistance(userLat, userLon, listing.latitude, listing.longitude);
+      if (dist > maxDistanceKm) continue;
+
+      let isAvailable = true;
+      const bookings = this.listingBookings.get(listing.id) || [];
+      for (const b of bookings) {
+        if (b.status !== BookingStatus.CANCELLED) {
+          if (b.dateRange.overlaps(requestedRange)) {
+            isAvailable = false;
+            break;
+          }
+        }
+      }
+
+      if (isAvailable) {
+        matched.push(listing);
+      }
+    }
+    return matched;
+  }
+
+  private haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+}
+
+export function runDemoSimulation(): void {
+  console.log("=== RUNNING TS AIRBNB SIMULATION ===");
+  const service = new PropertyRentalService();
+
+  service.addListing({
+    id: "l-1",
+    hostId: "host-1",
+    title: "Eco-Friendly Treehouse",
+    latitude: 34.0522,
+    longitude: -118.2437,
+    basePricePerNight: 150,
+    capacity: 2
+  });
+
+  const b = service.createBookingRequest("b-200", "l-1", "guest-1", "2026-07-10", "2026-07-12");
+  console.log("Created booking " + b.id + " with total: $" + b.totalAmount);
+  service.confirmBooking(b.id, "payment-hold-999");
+  console.log("Booking state is confirmed.");
+
+  try {
+    service.createBookingRequest("b-201", "l-1", "guest-2", "2026-07-11", "2026-07-15");
+  } catch (e: any) {
+    console.log("Collision correctly caught: " + e.message);
+  }
+
+  console.log("=== TS AIRBNB SIMULATION COMPLETE ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import math
+from datetime import datetime, date, timedelta
+from enum import Enum
+from typing import List, Dict, Set, Optional
+import threading
+
+class BookingStatus(Enum):
+    PENDING_HOLD = "PENDING_HOLD"
+    CONFIRMED = "CONFIRMED"
+    CANCELLED = "CANCELLED"
+
+class DateRange:
+    def __init__(self, check_in: date, check_out: date):
+        if check_in >= check_out:
+            raise ValueError("check_in date must be before check_out date.")
+        self.check_in = check_in
+        self.check_out = check_out
+
+    def overlaps(self, other: 'DateRange') -> bool:
+        return self.check_in < other.check_out and other.check_in < self.check_out
+
+    def duration_days(self) -> int:
+        return (self.check_out - self.check_in).days
+
+class Listing:
+    def __init__(self, listing_id: str, host_id: str, title: str, latitude: float, longitude: float, base_price: float, capacity: int):
+        self.id = listing_id
+        self.host_id = host_id
+        self.title = title
+        self.latitude = latitude
+        self.longitude = longitude
+        self.base_price_per_night = base_price
+        self.capacity = capacity
+
+class Booking:
+    def __init__(self, booking_id: str, listing_id: str, guest_id: str, date_range: DateRange, total_amount: float):
+        self.id = booking_id
+        self.listing_id = listing_id
+        self.guest_id = guest_id
+        self.date_range = date_range
+        self.total_amount = total_amount
+        self.status = BookingStatus.PENDING_HOLD
+        self.payment_hold_id: Optional[str] = None
+
+class Review:
+    def __init__(self, author_id: str, target_id: str, rating: int, comment: str):
+        self.author_id = author_id
+        self.target_id = target_id
+        self.rating = rating
+        self.comment = comment
+
+class DynamicPricingEngine:
+    @staticmethod
+    def calculate_price(listing: Listing, date_range: DateRange) -> float:
+        total = 0.0
+        curr = date_range.check_in
+        while curr < date_range.check_out:
+            price = listing.base_price_per_night
+            # Weekend surcharge (+20% for Friday/Saturday)
+            if curr.weekday() in (4, 5):  # 4 is Friday, 5 is Saturday
+                price *= 1.2
+            # Seasonal surcharge (+15% for June and December)
+            if curr.month in (6, 12):
+                price *= 1.15
+            total += price
+            curr += timedelta(days=1)
+        
+        # 7+ nights discount (-10%)
+        if date_range.duration_days() >= 7:
+            total *= 0.9
+        
+        return round(total, 2)
+
+class PropertyRentalService:
+    def __init__(self):
+        self.listings: Dict[str, Listing] = {}
+        self.listing_bookings: Dict[str, List[Booking]] = {}
+        self.listing_locks: Dict[str, threading.Lock] = {}
+        self.blind_reviews: Dict[str, Dict[str, Review]] = {}
+        self.active_reviews: Dict[str, List[Review]] = {}
+        self._global_lock = threading.Lock()
+
+    def _get_listing_lock(self, listing_id: str) -> threading.Lock:
+        with self._global_lock:
+            if listing_id not in self.listing_locks:
+                self.listing_locks[listing_id] = threading.Lock()
+            return self.listing_locks[listing_id]
+
+    def add_listing(self, listing: Listing) -> None:
+        self.listings[listing.id] = listing
+
+    def create_booking_request(self, booking_id: str, listing_id: str, guest_id: str, check_in: date, check_out: date) -> Booking:
+        listing = self.listings.get(listing_id)
+        if not listing:
+            raise ValueError("Listing not found.")
+
+        requested_range = DateRange(check_in, check_out)
+        lock = self._get_listing_lock(listing_id)
+
+        with lock:
+            bookings = self.listing_bookings.setdefault(listing_id, [])
+            for existing in bookings:
+                if existing.status != BookingStatus.CANCELLED:
+                    if existing.date_range.overlaps(requested_range):
+                        raise ValueError("Dates overlap with an existing booking.")
+
+            total_amount = DynamicPricingEngine.calculate_price(listing, requested_range)
+            new_booking = Booking(booking_id, listing_id, guest_id, requested_range, total_amount)
+            bookings.append(new_booking)
+            return new_booking
+
+    def confirm_booking(self, booking_id: str, payment_hold_id: str) -> None:
+        booking = self._find_booking(booking_id)
+        if not booking:
+            raise ValueError("Booking not found.")
+
+        lock = self._get_listing_lock(booking.listing_id)
+        with lock:
+            if booking.status != BookingStatus.PENDING_HOLD:
+                raise ValueError("Booking not in PENDING_HOLD state.")
+            booking.payment_hold_id = payment_hold_id
+            booking.status = BookingStatus.CONFIRMED
+
+    def cancel_booking(self, booking_id: str) -> None:
+        booking = self._find_booking(booking_id)
+        if not booking:
+            raise ValueError("Booking not found.")
+
+        lock = self._get_listing_lock(booking.listing_id)
+        with lock:
+            booking.status = BookingStatus.CANCELLED
+
+    def _find_booking(self, booking_id: str) -> Optional[Booking]:
+        for book_list in self.listing_bookings.values():
+            for b in book_list:
+                if b.id == booking_id:
+                    return b
+        return None
+
+    def submit_review(self, booking_id: str, author_id: str, target_id: str, rating: int, comment: str) -> None:
+        review = Review(author_id, target_id, rating, comment)
+        
+        with self._global_lock:
+            booking_map = self.blind_reviews.setdefault(booking_id, {})
+            booking_map[author_id] = review
+
+            if len(booking_map) == 2:
+                for r in booking_map.values():
+                    self.active_reviews.setdefault(r.target_id, []).append(r)
+                del self.blind_reviews[booking_id]
+
+    def get_public_reviews(self, target_id: str) -> List[Review]:
+        with self._global_lock:
+            return self.active_reviews.get(target_id, [])
+
+    def search_properties(self, user_lat: float, user_lon: float, max_dist_km: float, check_in: date, check_out: date, guests: int) -> List[Listing]:
+        matched: List[Listing] = []
+        requested_range = DateRange(check_in, check_out)
+
+        for listing in self.listings.values():
+            if listing.capacity < guests:
+                continue
+
+            dist = self._haversine_distance(user_lat, user_lon, listing.latitude, listing.longitude)
+            if dist > max_dist_km:
+                continue
+
+            is_available = True
+            lock = self._get_listing_lock(listing.id)
+            with lock:
+                bookings = self.listing_bookings.get(listing.id, [])
+                for b in bookings:
+                    if b.status != BookingStatus.CANCELLED:
+                        if b.date_range.overlaps(requested_range):
+                            is_available = False
+                            break
+
+            if is_available:
+                matched.append(listing)
+
+        return matched
+
+    def _haversine_distance(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        r = 6371
+        d_lat = math.radians(lat2 - lat1)
+        d_lon = math.radians(lon2 - lon1)
+        a = math.sin(d_lat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(d_lon / 2) ** 2
+        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+        return r * c
+
+if __name__ == "__main__":
+    print("=== STARTING PYTHON AIRBNB SIMULATION ===")
+    service = PropertyRentalService()
+
+    cabin = Listing("l-10", "host-9", "Chic Mountain A-Frame", 45.4215, -75.6972, 180.00, 6)
+    service.add_listing(cabin)
+
+    b1 = service.create_booking_request("b-100", "l-10", "guest-7", date(2026, 6, 10), date(2026, 6, 15))
+    print(f"Successfully created reservation {b1.id} for \${b1.total_amount}")
+    
+    try:
+        service.create_booking_request("b-101", "l-10", "guest-8", date(2026, 6, 12), date(2026, 6, 18))
+    except ValueError as e:
+        print(f"Correctly failed collision attempt: {e}")
+
+    print("=== PYTHON AIRBNB SIMULATION COMPLETE ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "60-property-rental-airbnb",
+  title: "Property Rental (Airbnb)",
+  order: 60,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic Calendar & Overlap Logic</strong>: Atomic reservation window check with custom multi-night discounts, weekend pricing spikes, and peak summer/winter holiday additions.</li>
+              <li><strong>Striped Lock Concurrency Isolation</strong>: Locks individual listing schedules to eliminate system-wide bottlenecks and race conditions.</li>
+              <li><strong>Geo-Spatial Radius Haversine Searching</strong>: Fast spherical math filtering to find listings inside maximum kilometer bounds.</li>
+              <li><strong>Double-Blind Review release Strategy</strong>: Blocks guest/host feedback visibility until both are verified or the window closes.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Physical Payment Terminals</strong>: Stubbed with hold token captures without bank routing or merchant reconciliation systems.</li>
+              <li><strong>Active WebSocket Chatting</strong>: skips live typing signals and websocket channel setups between host and guest.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Relationship blueprint linking calendar blocks, geo-searches, and public/private reviews:</p>
+          <pre className="code-block language-text">
+            {`Airbnb Property Service Entity Map:
+--------------------------------------------------------------
+Listing (1) ── maps to ──> (Many) Booking records
+Booking (1) ── controls check-in / check-out ──> Date Range
+PropertyRentalService ── calculates geo distance ──> Listing Geocoords
+PropertyRentalService ── releases ──> Double Blind Reviews`}
+          </pre>
+          <ul>
+            <li><strong>Listing Entity</strong>: Stores basic specs including coordinates, overnight pricing, and head-count capacity limit rules.</li>
+            <li><strong>Booking Node</strong>: Preserves date metrics, current status flags, and payment hold references safely.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern</strong>: Controls transitions inside <code>BookingStatus</code> gracefully.</li>
+            <li><strong>Strategy Pattern</strong>: Encapsulates <code>DynamicPricingEngine</code> price spike behaviors without editing core lists.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples physical range search and Haversine mapping logic from reviews collection.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Booking Lifecycle & Review Release Pipelines</h3>
+          <ol>
+            <li><strong>Two-Phase Booking Protocol</strong>:
+              <ol type="a">
+                <li>Acquire checks on target range constraints and overlaps.</li>
+                <li>Secure date with <code>PENDING_HOLD</code> lock and fetch financial tokens.</li>
+                <li>Process confirming step (switch to <code>CONFIRMED</code>) or execute automatic cancellation releases.</li>
+              </ol>
+            </li>
+            <li><strong>Double-Blind Review Release</strong>:
+              <ol type="a">
+                <li>Register Guest or Host review in the non-public <code>blindReviews</code> dictionary on stay completion.</li>
+                <li>Hold visibility until both parties have submitted.</li>
+                <li>Transfer contents to the public reviews pipeline simultaneously.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Preventing simultaneous double bookings under thundering herd holiday requests:
+          </p>
+          <ul>
+            <li><strong>Synchronized Overlap Scopes</strong>: Lock individual listing calendars using striped locks to prevent conflicting date block writes.</li>
+            <li><strong>Concurrent Repositories</strong>: Implements thread-safe data structures for listing collections to execute non-blocking, fast radius reads.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

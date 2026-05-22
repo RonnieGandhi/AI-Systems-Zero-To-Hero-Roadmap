@@ -1,0 +1,853 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Vending Machine";
+export const summary = "Design a vending machine that accepts coins/notes, dispenses products, handles insufficient funds, gives change, and supports admin restocking.";
+export const category = "Utility";
+export const difficulty = 3;
+export const keyFocus = "State Pattern (Idle/Dispense)";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+
+enum Coin {
+    NICKEL(0.05), DIME(0.10), QUARTER(0.25), DOLLAR(1.00);
+    private final double value;
+    Coin(double value) { this.value = value; }
+    public double getValue() { return value; }
+}
+
+interface State {
+    void insertCoin(Coin coin);
+    void selectProduct(String productCode);
+    void dispense();
+    void cancel();
+}
+
+class Product {
+    private final String code;
+    private final double price;
+    private int quantity;
+
+    public Product(String code, double price, int quantity) {
+        this.code = code;
+        this.price = price;
+        this.quantity = quantity;
+    }
+    public String getCode() { return code; }
+    public double getPrice() { return price; }
+    public synchronized int getQuantity() { return quantity; }
+    public synchronized void decrement() { quantity--; }
+    public synchronized void restock(int qty) { quantity += qty; }
+}
+
+class VendingMachine {
+    private final Map<String, Product> inventory = new ConcurrentHashMap<>();
+    private final Map<Coin, Integer> coinInventory = new ConcurrentHashMap<>();
+    private double currentBalance = 0.0;
+    private State currentState;
+    private String selectedProductCode;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    private final State idleState;
+    private final State hasMoneyState;
+    private final State dispensingState;
+    private final State outOfStockState;
+
+    public VendingMachine() {
+        idleState = new IdleState(this);
+        hasMoneyState = new HasMoneyState(this);
+        dispensingState = new DispensingState(this);
+        outOfStockState = new OutOfStockState(this);
+        currentState = idleState;
+
+        // Populate initial change coins
+        coinInventory.put(Coin.NICKEL, 20);
+        coinInventory.put(Coin.DIME, 10);
+        coinInventory.put(Coin.QUARTER, 10);
+        coinInventory.put(Coin.DOLLAR, 5);
+    }
+
+    public void addProduct(Product p) { inventory.put(p.getCode(), p); }
+    public Product getProduct(String code) { return inventory.get(code); }
+    public Collection<Product> getAllProducts() { return inventory.values(); }
+    
+    public ReentrantLock getLock() { return lock; }
+    public void setState(State state) { this.currentState = state; }
+    public double getBalance() { return currentBalance; }
+    public void addBalance(double amt) { currentBalance = Math.round((currentBalance + amt) * 100.0) / 100.0; }
+    public void clearBalance() { currentBalance = 0.0; }
+
+    public State getIdleState() { return idleState; }
+    public State getHasMoneyState() { return hasMoneyState; }
+    public State getDispensingState() { return dispensingState; }
+    public State getOutOfStockState() { return outOfStockState; }
+
+    public void setSelectedProduct(String code) { this.selectedProductCode = code; }
+    public String getSelectedProduct() { return selectedProductCode; }
+
+    public void insertCoin(Coin coin) {
+        lock.lock();
+        try {
+            currentState.insertCoin(coin);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void selectProduct(String productCode) {
+        lock.lock();
+        try {
+            currentState.selectProduct(productCode);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void dispense() {
+        lock.lock();
+        try {
+            currentState.dispense();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void cancel() {
+        lock.lock();
+        try {
+            currentState.cancel();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void addCoins(Coin coin, int count) {
+        coinInventory.put(coin, coinInventory.getOrDefault(coin, 0) + count);
+    }
+
+    public boolean returnChange(double changeAmount) {
+        double remaining = Math.round(changeAmount * 100.0) / 100.0;
+        if (remaining == 0.0) return true;
+
+        Map<Coin, Integer> dispensed = new HashMap<>();
+        Coin[] denominations = {Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL};
+
+        for (Coin c : denominations) {
+            int needed = (int) (remaining / c.getValue());
+            if (needed > 0) {
+                int available = coinInventory.getOrDefault(c, 0);
+                int take = Math.min(needed, available);
+                if (take > 0) {
+                    dispensed.put(c, take);
+                    remaining = Math.round((remaining - take * c.getValue()) * 100.0) / 100.0;
+                }
+            }
+        }
+
+        if (remaining > 0.0) {
+            System.out.println("System Alert: Insufficient physical coins to return change!");
+            return false;
+        }
+
+        // Deduct from inventory
+        for (Map.Entry<Coin, Integer> entry : dispensed.entrySet()) {
+            coinInventory.put(entry.getKey(), coinInventory.get(entry.getKey()) - entry.getValue());
+            System.out.println("Returned change coin: " + entry.getKey() + " x" + entry.getValue());
+        }
+        return true;
+    }
+}
+
+class IdleState implements State {
+    private final VendingMachine machine;
+    public IdleState(VendingMachine machine) { this.machine = machine; }
+
+    public void insertCoin(Coin coin) {
+        machine.addBalance(coin.getValue());
+        System.out.println("Inserted coin " + coin + ". Balance: $" + machine.getBalance());
+        machine.setState(machine.getHasMoneyState());
+    }
+    public void selectProduct(String code) { System.out.println("Insert coins first before choosing a product."); }
+    public void dispense() { System.out.println("No coins loaded."); }
+    public void cancel() { System.out.println("No transactional balance to cancel."); }
+}
+
+class HasMoneyState implements State {
+    private final VendingMachine machine;
+    public HasMoneyState(VendingMachine machine) { this.machine = machine; }
+
+    public void insertCoin(Coin coin) {
+        machine.addBalance(coin.getValue());
+        System.out.println("Inserted another coin " + coin + ". Balance: $" + machine.getBalance());
+    }
+    public void selectProduct(String code) {
+        Product p = machine.getProduct(code);
+        if (p == null || p.getQuantity() <= 0) {
+            System.out.println("Product " + code + " is out of stock.");
+            return;
+        }
+        if (machine.getBalance() < p.getPrice()) {
+            System.out.println("Insufficient funds! Needs $" + p.getPrice() + ", current: $" + machine.getBalance());
+            return;
+        }
+        machine.setSelectedProduct(code);
+        machine.setState(machine.getDispensingState());
+        System.out.println("Product " + p.getCode() + " selected. Transitioning to dispensing.");
+        machine.dispense(); // Auto-dispense upon valid selection
+    }
+    public void dispense() { System.out.println("Select a product to initiate dispense."); }
+    public void cancel() {
+        double change = machine.getBalance();
+        System.out.println("Transaction cancelled. Returning change: $" + change);
+        machine.returnChange(change);
+        machine.clearBalance();
+        machine.setState(machine.getIdleState());
+    }
+}
+
+class DispensingState implements State {
+    private final VendingMachine machine;
+    public DispensingState(VendingMachine machine) { this.machine = machine; }
+
+    public void insertCoin(Coin coin) { System.out.println("Currently dispensing, please wait."); }
+    public void selectProduct(String code) { System.out.println("Currently dispensing, please wait."); }
+    public void dispense() {
+        Product p = machine.getProduct(machine.getSelectedProduct());
+        p.decrement();
+        double change = Math.round((machine.getBalance() - p.getPrice()) * 100.0) / 100.0;
+        System.out.println("Dispensing product " + p.getCode() + " ($" + p.getPrice() + ")");
+        if (change > 0) {
+            System.out.println("Change due: $" + change);
+            boolean success = machine.returnChange(change);
+            if (!success) {
+                System.out.println("Refunding complete amount...");
+                machine.returnChange(machine.getBalance());
+                p.restock(1); // rollback
+            }
+        }
+        machine.clearBalance();
+        machine.setSelectedProduct(null);
+
+        // Check overall machine stock
+        boolean allOut = true;
+        for (Product prod : machine.getAllProducts()) {
+            if (prod.getQuantity() > 0) {
+                allOut = false;
+                break;
+            }
+        }
+        machine.setState(allOut ? machine.getOutOfStockState() : machine.getIdleState());
+    }
+    public void cancel() { System.out.println("Cannot cancel while dispensing is in progress."); }
+}
+
+class OutOfStockState implements State {
+    private final VendingMachine machine;
+    public OutOfStockState(VendingMachine machine) { this.machine = machine; }
+
+    public void insertCoin(Coin coin) { System.out.println("Machine is completely Out of Stock."); }
+    public void selectProduct(String code) { System.out.println("Machine is completely Out of Stock."); }
+    public void dispense() { System.out.println("Nothing to dispense."); }
+    public void cancel() { System.out.println("Nothing to cancel."); }
+}
+
+// ─── DRIVER CLASS ──────────────────────────────────────────────────────────
+public class VendingMachineDriver {
+    public static void main(String[] args) {
+        System.out.println("=== VENDING MACHINE STATE PATTERN DRIVER ===");
+        VendingMachine machine = new VendingMachine();
+
+        machine.addProduct(new Product("Coke", 1.25, 2));
+        machine.addProduct(new Product("Chips", 0.75, 1));
+
+        // Scenario 1: Standard Purchase Chips
+        System.out.println("\\n--- Scenario 1: Buying Chips ($0.75) ---");
+        machine.insertCoin(Coin.QUARTER);
+        machine.insertCoin(Coin.DOLLAR); // balance = 1.25
+        machine.selectProduct("Chips");
+
+        // Scenario 2: Insufficient funds & Cancel refund
+        System.out.println("\\n--- Scenario 2: Buying Coke ($1.25) with Insufficient Funds, then Cancel ---");
+        machine.insertCoin(Coin.QUARTER);
+        machine.insertCoin(Coin.DIME); // balance = 0.35
+        machine.selectProduct("Coke"); // should reject
+        machine.cancel(); // should return $0.35
+
+        // Scenario 3: Successful Purchase Coke & out of stock transition
+        System.out.println("\\n--- Scenario 3: Successful Coke Purchase & Restock Flow ---");
+        machine.insertCoin(Coin.DOLLAR);
+        machine.insertCoin(Coin.QUARTER); // balance = 1.25
+        machine.selectProduct("Coke");
+
+        System.out.println("\\n--- Restocking admin simulation ---");
+        Product coke = machine.getProduct("Coke");
+        System.out.println("Coke qty: " + coke.getQuantity());
+        coke.restock(5);
+        System.out.println("Coke qty after restock: " + coke.getQuantity());
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum Coin {
+  NICKEL = 0.05,
+  DIME = 0.10,
+  QUARTER = 0.25,
+  DOLLAR = 1.00
+}
+
+export interface State {
+  insertCoin(coin: Coin): void;
+  selectProduct(productCode: string): void;
+  dispense(): void;
+  cancel(): void;
+}
+
+export class Product {
+  constructor(
+    public readonly code: string,
+    public readonly price: number,
+    public quantity: number
+  ) {}
+
+  public decrement(): void { this.quantity--; }
+  public restock(qty: number): void { this.quantity += qty; }
+}
+
+export class VendingMachine {
+  private inventory: Map<string, Product> = new Map();
+  private coinInventory: Map<Coin, number> = new Map();
+  public balance = 0.0;
+  public selectedProductCode: string | null = null;
+
+  public idleState: State;
+  public hasMoneyState: State;
+  public dispensingState: State;
+  public outOfStockState: State;
+  public currentState: State;
+
+  constructor() {
+    this.idleState = new IdleState(this);
+    this.hasMoneyState = new HasMoneyState(this);
+    this.dispensingState = new DispensingState(this);
+    this.outOfStockState = new OutOfStockState(this);
+    this.currentState = this.idleState;
+
+    this.coinInventory.set(Coin.NICKEL, 20);
+    this.coinInventory.set(Coin.DIME, 10);
+    this.coinInventory.set(Coin.QUARTER, 10);
+    this.coinInventory.set(Coin.DOLLAR, 5);
+  }
+
+  public addProduct(p: Product): void { this.inventory.set(p.code, p); }
+  public getProduct(code: string): Product | undefined { return this.inventory.get(code); }
+  public getAllProducts(): Product[] { return Array.from(this.inventory.values()); }
+
+  public setState(state: State): void { this.currentState = state; }
+  
+  public addBalance(amt: number): void {
+    this.balance = Math.round((this.balance + amt) * 100) / 100;
+  }
+  public clearBalance(): void { this.balance = 0.0; }
+
+  public insertCoin(coin: Coin): void { this.currentState.insertCoin(coin); }
+  public selectProduct(productCode: string): void { this.currentState.selectProduct(productCode); }
+  public dispense(): void { this.currentState.dispense(); }
+  public cancel(): void { this.currentState.cancel(); }
+
+  public returnChange(changeAmount: number): boolean {
+    let remaining = Math.round(changeAmount * 100) / 100;
+    if (remaining === 0) return true;
+
+    const dispensed: Map<Coin, number> = new Map();
+    const denominations = [Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL];
+
+    for (const c of denominations) {
+      const needed = Math.floor(remaining / c);
+      if (needed > 0) {
+        const available = this.coinInventory.get(c) || 0;
+        const take = Math.min(needed, available);
+        if (take > 0) {
+          dispensed.set(c, take);
+          remaining = Math.round((remaining - take * c) * 100) / 100;
+        }
+      }
+    }
+
+    if (remaining > 0) {
+      console.log("Alert: Insufficient physical coins in coin inventory!");
+      return false;
+    }
+
+    dispensed.forEach((count, coin) => {
+      this.coinInventory.set(coin, (this.coinInventory.get(coin) || 0) - count);
+      console.log("Returned change coin: " + coin + " x" + count);
+    });
+    return true;
+  }
+}
+
+class IdleState implements State {
+  constructor(private machine: VendingMachine) {}
+
+  insertCoin(coin: Coin): void {
+    this.machine.addBalance(coin);
+    console.log("Inserted coin: " + coin + ". Balance: $" + this.machine.balance);
+    this.machine.setState(this.machine.hasMoneyState);
+  }
+  selectProduct(): void { console.log("Insert coins first before choosing a product."); }
+  dispense(): void { console.log("No coins loaded."); }
+  cancel(): void { console.log("No transactional balance to cancel."); }
+}
+
+class HasMoneyState implements State {
+  constructor(private machine: VendingMachine) {}
+
+  insertCoin(coin: Coin): void {
+    this.machine.addBalance(coin);
+    console.log("Inserted coin: " + coin + ". Balance: $" + this.machine.balance);
+  }
+  selectProduct(code: string): void {
+    const p = this.machine.getProduct(code);
+    if (!p || p.quantity <= 0) {
+      console.log("Product " + code + " is out of stock.");
+      return;
+    }
+    if (this.machine.balance < p.price) {
+      console.log("Insufficient funds! Price: $" + p.price + ", Current: $" + this.machine.balance);
+      return;
+    }
+    this.machine.selectedProductCode = code;
+    this.machine.setState(this.machine.dispensingState);
+    console.log("Product selected: " + p.code + ". Dispensing...");
+    this.machine.dispense();
+  }
+  dispense(): void { console.log("Choose a product first."); }
+  cancel(): void {
+    const change = this.machine.balance;
+    console.log("Transaction cancelled. Refunding balance: $" + change);
+    this.machine.returnChange(change);
+    this.machine.clearBalance();
+    this.machine.setState(this.machine.idleState);
+  }
+}
+
+class DispensingState implements State {
+  constructor(private machine: VendingMachine) {}
+
+  insertCoin(): void { console.log("Currently dispensing, please wait."); }
+  selectProduct(): void { console.log("Currently dispensing, please wait."); }
+  dispense(): void {
+    const p = this.machine.getProduct(this.machine.selectedProductCode!)!;
+    p.decrement();
+    const change = Math.round((this.machine.balance - p.price) * 100) / 100;
+    console.log("Dispensed product: " + p.code + " ($" + p.price + ")");
+    if (change > 0) {
+      console.log("Change due: $" + change);
+      this.machine.returnChange(change);
+    }
+    this.machine.clearBalance();
+    this.machine.selectedProductCode = null;
+
+    const allOut = this.machine.getAllProducts().every((prod) => prod.quantity <= 0);
+    this.machine.setState(allOut ? this.machine.outOfStockState : this.machine.idleState);
+  }
+  cancel(): void { console.log("Cannot cancel while dispensing is in progress."); }
+}
+
+class OutOfStockState implements State {
+  constructor(private machine: VendingMachine) {}
+
+  insertCoin(): void { console.log("Machine is Out of Stock."); }
+  selectProduct(): void { console.log("Machine is Out of Stock."); }
+  dispense(): void { console.log("Nothing to dispense."); }
+  cancel(): void { console.log("Nothing to cancel."); }
+}
+
+// ─── DRIVER EXECUTION ───────────────────────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== VENDING MACHINE DRIVER ===");
+  const machine = new VendingMachine();
+  machine.addProduct(new Product("Coke", 1.25, 2));
+  machine.addProduct(new Product("Chips", 0.75, 1));
+
+  console.log("Scenario 1: Buying Chips ($0.75)");
+  machine.insertCoin(Coin.QUARTER);
+  machine.insertCoin(Coin.DOLLAR);
+  machine.selectProduct("Chips");
+
+  console.log("Scenario 2: Insufficient funds coke check");
+  machine.insertCoin(Coin.QUARTER);
+  machine.selectProduct("Coke");
+  machine.cancel();
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+from abc import ABC, abstractmethod
+from enum import Enum
+
+class Coin(Enum):
+    NICKEL = 0.05
+    DIME = 0.10
+    QUARTER = 0.25
+    DOLLAR = 1.00
+
+class State(ABC):
+    @abstractmethod
+    def insert_coin(self, coin: Coin):
+        pass
+
+    @abstractmethod
+    def select_product(self, product_code: str):
+        pass
+
+    @abstractmethod
+    def dispense(self):
+        pass
+
+    @abstractmethod
+    def cancel(self):
+        pass
+
+class Product:
+    def __init__(self, code: str, price: float, quantity: int):
+        self.code = code
+        self.price = price
+        self.quantity = quantity
+        self.lock = threading.Lock()
+
+    def decrement(self):
+        with self.lock:
+            self.quantity -= 1
+
+    def restock(self, qty: int):
+        with self.lock:
+            self.quantity += qty
+
+class VendingMachine:
+    def __init__(self):
+        self.inventory = {}
+        self.coin_inventory = {
+            Coin.NICKEL: 20,
+            Coin.DIME: 10,
+            Coin.QUARTER: 10,
+            Coin.DOLLAR: 5
+        }
+        self.balance = 0.0
+        self.selected_product_code = None
+        self.lock = threading.Lock()
+
+        self.idle_state = IdleState(self)
+        self.has_money_state = HasMoneyState(self)
+        self.dispensing_state = DispensingState(self)
+        self.out_of_stock_state = OutOfStockState(self)
+        self.current_state = self.idle_state
+
+    def add_product(self, p: Product):
+        self.inventory[p.code] = p
+
+    def get_product(self, code: str) -> Product:
+        return self.inventory.get(code)
+
+    def get_all_products(self) -> list[Product]:
+        return list(self.inventory.values())
+
+    def set_state(self, state: State):
+        self.current_state = state
+
+    def add_balance(self, amt: float):
+        self.balance = round(self.balance + amt, 2)
+
+    def clear_balance(self):
+        self.balance = 0.0
+
+    def insert_coin(self, coin: Coin):
+        with self.lock:
+            self.current_state.insert_coin(coin)
+
+    def select_product(self, product_code: str):
+        with self.lock:
+            self.current_state.select_product(product_code)
+
+    def dispense(self):
+        with self.lock:
+            self.current_state.dispense()
+
+    def cancel(self):
+        with self.lock:
+            self.current_state.cancel()
+
+    def return_change(self, change_amount: float) -> bool:
+        remaining = round(change_amount, 2)
+        if remaining == 0.0:
+            return True
+
+        dispensed = {}
+        denominations = [Coin.DOLLAR, Coin.QUARTER, Coin.DIME, Coin.NICKEL]
+
+        for c in denominations:
+            needed = int(remaining // c.value)
+            if needed > 0:
+                available = self.coin_inventory.get(c, 0)
+                take = min(needed, available)
+                if take > 0:
+                    dispensed[c] = take
+                    remaining = round(remaining - take * c.value, 2)
+
+        if remaining > 0.0:
+            print("System Alert: Insufficient physical coins to return change!")
+            return False
+
+        for coin, count in dispensed.items():
+            self.coin_inventory[coin] -= count
+            print(f"Returned change coin: {coin.name} x{count}")
+        return True
+
+class IdleState(State):
+    def __init__(self, machine: VendingMachine):
+        self.machine = machine
+
+    def insert_coin(self, coin: Coin):
+        self.machine.add_balance(coin.value)
+        print(f"Inserted coin {coin.name}. Balance: \${self.machine.balance}")
+        self.machine.set_state(self.machine.has_money_state)
+
+    def select_product(self, product_code: str):
+        print("Insert coins first before choosing a product.")
+
+    def dispense(self):
+        print("No coins loaded.")
+
+    def cancel(self):
+        print("No transactional balance to cancel.")
+
+class HasMoneyState(State):
+    def __init__(self, machine: VendingMachine):
+        self.machine = machine
+
+    def insert_coin(self, coin: Coin):
+        self.machine.add_balance(coin.value)
+        print(f"Inserted coin {coin.name}. Balance: \${self.machine.balance}")
+
+    def select_product(self, product_code: str):
+        p = self.machine.get_product(product_code)
+        if not p or p.quantity <= 0:
+            print(f"Product {product_code} is out of stock.")
+            return
+        if self.machine.balance < p.price:
+            print(f"Insufficient funds! Needs \${p.price}, current: \${self.machine.balance}")
+            return
+        self.machine.selected_product_code = product_code
+        self.machine.set_state(self.machine.dispensing_state)
+        print(f"Selected product {p.code}. Dispensing...")
+        self.machine.dispense()
+
+    def dispense(self):
+        print("Select a product to initiate dispense.")
+
+    def cancel(self):
+        change = self.machine.balance
+        print(f"Transaction cancelled. Refunding balance: \${change}")
+        self.machine.return_change(change)
+        self.machine.clear_balance()
+        self.machine.set_state(self.machine.idle_state)
+
+class DispensingState(State):
+    def __init__(self, machine: VendingMachine):
+        self.machine = machine
+
+    def insert_coin(self, coin: Coin):
+        print("Currently dispensing, please wait.")
+
+    def select_product(self, product_code: str):
+        print("Currently dispensing, please wait.")
+
+    def dispense(self):
+        p = self.machine.get_product(self.machine.selected_product_code)
+        p.decrement()
+        change = round(self.machine.balance - p.price, 2)
+        print(f"Dispensed product {p.code} (\${p.price})")
+        if change > 0:
+            print(f"Change due: \${change}")
+            self.machine.return_change(change)
+        self.machine.clear_balance()
+        self.machine.selected_product_code = None
+
+        all_out = all(prod.quantity <= 0 for prod in self.machine.get_all_products())
+        self.machine.set_state(self.machine.out_of_stock_state if all_out else self.machine.idle_state)
+
+    def cancel(self):
+        print("Cannot cancel while dispensing is in progress.")
+
+class OutOfStockState(State):
+    def __init__(self, machine: VendingMachine):
+        self.machine = machine
+
+    def insert_coin(self, coin: Coin):
+        print("Machine is Out of Stock.")
+
+    def select_product(self, product_code: str):
+        print("Machine is Out of Stock.")
+
+    def dispense(self):
+        print("Nothing to dispense.")
+
+    def cancel(self):
+        print("Nothing to cancel.")
+
+if __name__ == "__main__":
+    print("=== RUNNING VENDING MACHINE PYTHON DRIVER ===")
+    vm = VendingMachine()
+    vm.add_product(Product("Coke", 1.25, 2))
+    vm.add_product(Product("Chips", 0.75, 1))
+
+    print("\\n--- Buying Chips ---")
+    vm.insert_coin(Coin.QUARTER)
+    vm.insert_coin(Coin.DOLLAR)
+    vm.select_product("Chips")
+
+    print("\\n--- Refunding check ---")
+    vm.insert_coin(Coin.QUARTER)
+    vm.cancel()
+`;
+
+export const content: ProblemContent = {
+  slug: "07-vending-machine",
+  title: "Vending Machine",
+  order: 7,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Denomination Ingestion</strong>: Accept dynamic values (Nickel, Dime, Quarter, Dollar) and accumulate balance safely.</li>
+              <li><strong>Dynamic Product Dispense</strong>: Manage stocks, dispense items, and update physical amounts on successful purchases.</li>
+              <li><strong>Greedy Change Dispensation</strong>: Provide change return capabilities checking physical cash enums availability.</li>
+              <li><strong>Restocking Administration</strong>: Support administrative reloading routines that allow thread-safe item restocks.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Hardware / Physical Sensor Interfacing</strong>: Modeled purely using robust software classes.</li>
+              <li><strong>No Long-term Credit Ledger</strong>: Session based transactions only, clearing balance once items are released.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing clean separation of state entities and context classes:</p>
+          <pre className="code-block language-text">
+            {`Domain Model Layout:
+--------------------------------------------------------------
+VendingMachine (1) ── possesses ──> (1) State [IdleState, HasMoneyState, DispensingState]
+VendingMachine (1) ── tracks ──> Map<String, Product>, Map<Coin, Integer> [Cash Box]
+State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
+          </pre>
+          <ul>
+            <li><strong>State Context Pattern</strong>: <code>VendingMachine</code> holds the active State reference, delegating all operations to polymorphic state methods.</li>
+            <li><strong>Decoupled Product Management</strong>: <code>Product</code> handles thread-safe quantites internally without leaking inventory state.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern (Vending Cycle)</strong>:
+              Polymorphic states represent different machine lifecycles, separating code blocks and eliminating nested conditional checks.
+            </li>
+            <li><strong>Greedy Strategy Pattern (Change Return)</strong>:
+              Iteratively calculates exact change based on available cash box counts, returning optimal coin distributions.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              Each state class is strictly responsible for handling its single lifecycle state boundaries, making adding states (e.g. maintenance) simple.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Vending State Traversal</h3>
+          <ol>
+            <li>Machine initializes in <code>IdleState</code>.</li>
+            <li>User inserts coins:
+              <ol type="a">
+                <li><code>IdleState</code> adds coin amounts, transitioning to <code>HasMoneyState</code>.</li>
+              </ol>
+            </li>
+            <li>User selects item:
+              <ol type="a">
+                <li>If stock is valid and balance is sufficient, transition to <code>DispensingState</code>.</li>
+              </ol>
+            </li>
+            <li>Item Dispense Tick:
+              <ol type="a">
+                <li>Decrement product inventory.</li>
+                <li>Calculate optimal change and execute the coin box dispensation strategy.</li>
+                <li>Clear active session balances, resetting back to <code>IdleState</code> (or <code>OutOfStockState</code> if completely out).</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Vending machines must act as single-user entry terminals. Concurrent coin insertion and product selection from parallel threads can corrupt states:
+          </p>
+          <ul>
+            <li><strong>Reentrant Lock Synchronization</strong>: Wrap all entry methods (insert coin, select product, cancel) inside exclusive reentrant lock blocks, guaranteeing consistent transactions.</li>
+            <li><strong>Atomic Stock Modification</strong>: Thread-safe inventory collections and localized locking on product entries protect against double-allocation on empty slots.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs showing transactional state transitions and inventory updates in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};
+

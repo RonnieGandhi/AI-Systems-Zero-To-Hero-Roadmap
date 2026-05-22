@@ -1,0 +1,861 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+
+export const title = "Feature Store (ML)";
+export const summary = "Design an ML feature store supporting online (low-latency) and offline (bulk) feature serving, point-in-time correct historical feature retrieval, and feature pipeline registration.";
+export const category = "ML";
+export const difficulty = 4;
+export const keyFocus = "Point-in-time Correctness";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+class FeatureDefinition {
+    private final String name;
+    private final String entityType;
+    private final String description;
+
+    public FeatureDefinition(String name, String entityType, String description) {
+        this.name = name;
+        this.entityType = entityType;
+        this.description = description;
+    }
+
+    public String getName() { return name; }
+    public String getEntityType() { return entityType; }
+    public String getDescription() { return description; }
+}
+
+class FeatureValue {
+    private final Object value;
+    private final long timestamp;
+
+    public FeatureValue(Object value, long timestamp) {
+        this.value = value;
+        this.timestamp = timestamp;
+    }
+
+    public Object getValue() { return value; }
+    public long getTimestamp() { return timestamp; }
+}
+
+class FeatureStore {
+    private final ConcurrentHashMap<String, FeatureDefinition> registry = new ConcurrentHashMap<>();
+    
+    // Online Store: entityId -> (featureName -> FeatureValue)
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, FeatureValue>> onlineStore = new ConcurrentHashMap<>();
+
+    // Offline Store: entityId -> (featureName -> TreeMap<Long, Object>) (Timestamps sorted naturally)
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, TreeMap<Long, Object>>> offlineStore = new ConcurrentHashMap<>();
+
+    public void registerFeature(FeatureDefinition definition) {
+        registry.put(definition.getName(), definition);
+    }
+
+    public void ingestFeature(String entityId, String featureName, Object value, long timestamp) {
+        if (!registry.containsKey(featureName)) {
+            throw new IllegalArgumentException("Feature not registered: " + featureName);
+        }
+
+        // 1. Ingest to Online Store (Always keep the latest timestamp)
+        onlineStore.computeIfAbsent(entityId, k -> new ConcurrentHashMap<>())
+                   .compute(featureName, (k, existing) -> {
+                       if (existing == null || timestamp >= existing.getTimestamp()) {
+                           return new FeatureValue(value, timestamp);
+                       }
+                       return existing;
+                   });
+
+        // 2. Ingest to Offline Store (Append to timeseries for bulk analysis & training joins)
+        offlineStore.computeIfAbsent(entityId, k -> new ConcurrentHashMap<>())
+                    .computeIfAbsent(featureName, k -> new TreeMap<>())
+                    .put(timestamp, value);
+    }
+
+    public Map<String, Object> getOnlineFeatures(String entityId, List<String> featureNames) {
+        Map<String, Object> result = new HashMap<>();
+        Map<String, FeatureValue> entityFeatures = onlineStore.get(entityId);
+        if (entityFeatures == null) return result;
+
+        for (String name : featureNames) {
+            FeatureValue val = entityFeatures.get(name);
+            if (val != null) {
+                result.put(name, val.getValue());
+            }
+        }
+        return result;
+    }
+
+    public Map<String, Object> getHistoricalFeatures(String entityId, List<String> featureNames, long asOfTimestamp) {
+        Map<String, Object> result = new HashMap<>();
+        ConcurrentHashMap<String, TreeMap<Long, Object>> entityFeatures = offlineStore.get(entityId);
+        if (entityFeatures == null) return result;
+
+        for (String name : featureNames) {
+            TreeMap<Long, Object> history = entityFeatures.get(name);
+            if (history != null) {
+                // floorEntry returns the greatest timestamp <= asOfTimestamp (Point-in-time Correct)
+                Map.Entry<Long, Object> entry = history.floorEntry(asOfTimestamp);
+                if (entry != null) {
+                    result.put(name, entry.getValue());
+                }
+            }
+        }
+        return result;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== ML FEATURE STORE SIMULATION RUNNER ===");
+        FeatureStore store = new FeatureStore();
+
+        // Register features
+        store.registerFeature(new FeatureDefinition("session_count", "user", "Total sessions of the user"));
+        store.registerFeature(new FeatureDefinition("fraud_risk", "user", "ML model calculated fraud probability"));
+        System.out.println("Registered features: session_count, fraud_risk");
+
+        // Ingest features over time
+        System.out.println("\\nIngesting historical feature data...");
+        // User 1 updates
+        store.ingestFeature("user_123", "session_count", 5, 1000L);
+        store.ingestFeature("user_123", "fraud_risk", 0.02, 1000L);
+
+        store.ingestFeature("user_123", "session_count", 6, 2000L);
+        store.ingestFeature("user_123", "fraud_risk", 0.15, 2000L);
+
+        store.ingestFeature("user_123", "session_count", 8, 3000L);
+        store.ingestFeature("user_123", "fraud_risk", 0.82, 3000L);
+
+        System.out.println("Ingestion complete.");
+
+        // Query Online Features (should be latest values)
+        System.out.println("\\n--- ONLINE FEATURE SERVING (Low latency) ---");
+        List<String> queryFeatures = Arrays.asList("session_count", "fraud_risk");
+        Map<String, Object> onlineVals = store.getOnlineFeatures("user_123", queryFeatures);
+        System.out.println("Online Features for user_123: " + onlineVals);
+
+        // Query Historical Features (Point-in-Time Correctness / AS-OF Joins)
+        System.out.println("\\n--- HISTORICAL POINT-IN-TIME RETRIEVAL (AS-OF JOINS) ---");
+        
+        long[] asOfTimes = { 500L, 1000L, 1500L, 2000L, 2500L, 3500L };
+        for (long time : asOfTimes) {
+            Map<String, Object> histVals = store.getHistoricalFeatures("user_123", queryFeatures, time);
+            System.out.println("AS-OF Timestamp " + time + " -> " + histVals);
+        }
+        
+        System.out.println("\\nSimulation completed successfully.");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export interface FeatureValue {
+  value: any;
+  timestamp: number;
+}
+
+export class FeatureDefinition {
+  constructor(
+    public name: string,
+    public entityType: string,
+    public description: string
+  ) {}
+}
+
+export class FeatureStoreService {
+  private registry = new Map<string, FeatureDefinition>();
+  private onlineStore = new Map<string, Map<string, FeatureValue>>();
+  private offlineStore = new Map<string, Map<string, { timestamp: number; value: any }[]>>();
+
+  public registerFeature(definition: FeatureDefinition): void {
+    this.registry.set(definition.name, definition);
+  }
+
+  public ingestFeature(entityId: string, featureName: string, value: any, timestamp: number): void {
+    if (!this.registry.has(featureName)) {
+      throw new Error("Feature " + featureName + " not registered.");
+    }
+
+    // 1. Write to Online Cache (keeps latest value)
+    if (!this.onlineStore.has(entityId)) {
+      this.onlineStore.set(entityId, new Map());
+    }
+    const onlineMap = this.onlineStore.get(entityId)!;
+    const existing = onlineMap.get(featureName);
+    if (!existing || timestamp >= existing.timestamp) {
+      onlineMap.set(featureName, { value, timestamp });
+    }
+
+    // 2. Write to Offline Ledger (historical tracking)
+    if (!this.offlineStore.has(entityId)) {
+      this.offlineStore.set(entityId, new Map());
+    }
+    const offlineMap = this.offlineStore.get(entityId)!;
+    if (!offlineMap.has(featureName)) {
+      offlineMap.set(featureName, []);
+    }
+    const history = offlineMap.get(featureName)!;
+    history.push({ timestamp, value });
+    history.sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  public getOnlineFeatures(entityId: string, featureNames: string[]): Map<string, any> {
+    const result = new Map<string, any>();
+    const onlineMap = this.onlineStore.get(entityId);
+    if (!onlineMap) return result;
+
+    for (const name of featureNames) {
+      const val = onlineMap.get(name);
+      if (val !== undefined) {
+        result.set(name, val.value);
+      }
+    }
+    return result;
+  }
+
+  public getHistoricalFeatures(entityId: string, featureNames: string[], asOfTimestamp: number): Map<string, any> {
+    const result = new Map<string, any>();
+    const offlineMap = this.offlineStore.get(entityId);
+    if (!offlineMap) return result;
+
+    for (const name of featureNames) {
+      const history = offlineMap.get(name);
+      if (history && history.length > 0) {
+        // Binary search for greatest timestamp <= asOfTimestamp
+        let low = 0;
+        let high = history.length - 1;
+        let index = -1;
+
+        while (low <= high) {
+          const mid = (low + high) >> 1;
+          if (history[mid].timestamp <= asOfTimestamp) {
+            index = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+
+        if (index !== -1) {
+          result.set(name, history[index].value);
+        }
+      }
+    }
+    return result;
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== ML FEATURE STORE SIMULATION RUNNER (TS) ===");
+  const store = new FeatureStoreService();
+
+  store.registerFeature(new FeatureDefinition("session_count", "user", "Total sessions"));
+  store.registerFeature(new FeatureDefinition("fraud_risk", "user", "Fraud probability"));
+
+  console.log("Ingesting timeline updates...");
+  store.ingestFeature("user_123", "session_count", 5, 1000);
+  store.ingestFeature("user_123", "fraud_risk", 0.02, 1000);
+  store.ingestFeature("user_123", "session_count", 6, 2000);
+  store.ingestFeature("user_123", "fraud_risk", 0.15, 2000);
+  store.ingestFeature("user_123", "session_count", 8, 3000);
+  store.ingestFeature("user_123", "fraud_risk", 0.82, 3000);
+
+  console.log("Ingestion finished.");
+
+  // Serve online features
+  const queryList = ["session_count", "fraud_risk"];
+  const onlineFeatures = store.getOnlineFeatures("user_123", queryList);
+  console.log("Online Features (latest):", Object.fromEntries(onlineFeatures));
+
+  // AS-OF Joins
+  console.log("Executing Point-in-Time joins at multiple ticks:");
+  const asOfTimes = [500, 1000, 1500, 2000, 2500, 3500];
+  asOfTimes.forEach(time => {
+    const historicalFeatures = store.getHistoricalFeatures("user_123", queryList, time);
+    console.log("AS-OF " + time + " ->", Object.fromEntries(historicalFeatures));
+  });
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import bisect
+from typing import Any, Dict, List, Optional
+
+class FeatureDefinition:
+    def __init__(self, name: str, entity_type: str, description: str):
+        self.name = name
+        self.entity_type = entity_type
+        self.description = description
+
+class FeatureValue:
+    def __init__(self, value: Any, timestamp: int):
+        self.value = value
+        self.timestamp = timestamp
+
+class FeatureStore:
+    def __init__(self):
+        self.registry: Dict[str, FeatureDefinition] = {}
+        self.online_store: Dict[str, Dict[str, FeatureValue]] = {}
+        self.offline_store: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+
+    def register_feature(self, definition: FeatureDefinition):
+        self.registry[definition.name] = definition
+
+    def ingest_feature(self, entity_id: str, feature_name: str, value: Any, timestamp: int):
+        if feature_name not in self.registry:
+            raise ValueError("Feature " + feature_name + " not registered.")
+
+        # 1. Online Ingest (Preserve latest)
+        if entity_id not in self.online_store:
+            self.online_store[entity_id] = {}
+        online_map = self.online_store[entity_id]
+        if feature_name not in online_map or timestamp >= online_map[feature_name].timestamp:
+            online_map[feature_name] = FeatureValue(value, timestamp)
+
+        # 2. Offline Ingest
+        if entity_id not in self.offline_store:
+            self.offline_store[entity_id] = {}
+        offline_map = self.offline_store[entity_id]
+        if feature_name not in offline_map:
+            offline_map[feature_name] = []
+        
+        history = offline_map[feature_name]
+        history.append({"timestamp": timestamp, "value": value})
+        history.sort(key=lambda x: x["timestamp"])
+
+    def get_online_features(self, entity_id: str, feature_names: List[str]) -> Dict[str, Any]:
+        result = {}
+        entity_map = self.online_store.get(entity_id, {})
+        for name in feature_names:
+            if name in entity_map:
+                result[name] = entity_map[name].value
+        return result
+
+    def get_historical_features(self, entity_id: str, feature_names: List[str], as_of_timestamp: int) -> Dict[str, Any]:
+        result = {}
+        entity_map = self.offline_store.get(entity_id, {})
+        for name in feature_names:
+            history = entity_map.get(name, [])
+            if history:
+                # Binary search for greatest timestamp <= as_of_timestamp
+                timestamps = [item["timestamp"] for item in history]
+                idx = bisect.bisect_right(timestamps, as_of_timestamp) - 1
+                if idx >= 0:
+                    result[name] = history[idx]["value"]
+        return result
+
+if __name__ == '__main__':
+    print("=== ML FEATURE STORE SIMULATION RUNNER (PYTHON) ===")
+    store = FeatureStore()
+    
+    store.register_feature(FeatureDefinition("session_count", "user", "Total sessions"))
+    store.register_feature(FeatureDefinition("fraud_risk", "user", "Fraud probability"))
+    
+    print("Ingesting events...")
+    store.ingest_feature("user_123", "session_count", 5, 1000)
+    store.ingest_feature("user_123", "fraud_risk", 0.02, 1000)
+    store.ingest_feature("user_123", "session_count", 6, 2000)
+    store.ingest_feature("user_123", "fraud_risk", 0.15, 2000)
+    store.ingest_feature("user_123", "session_count", 8, 3000)
+    store.ingest_feature("user_123", "fraud_risk", 0.82, 3000)
+    print("Ingestion completed.")
+    
+    query_feats = ["session_count", "fraud_risk"]
+    online = store.get_online_features("user_123", query_feats)
+    print("Online Features (latest):", online)
+    
+    print("Executing historical AS-OF joins at multiple timestamps:")
+    for t in [500, 1000, 1500, 2000, 2500, 3500]:
+        hist = store.get_historical_features("user_123", query_feats, t)
+        print("AS-OF timestamp {}: {}".format(t, hist))
+`;
+
+export const content: ProblemContent = {
+  slug: "99-feature-store",
+  title: "Feature Store (ML)",
+  order: 99,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Low-Latency Online serving</strong>: Quick features query interface backed by in-memory stores with under 10ms serving limits.</li>
+              <li><strong>Point-in-Time Correctness (AS-OF Joins)</strong>: Assemble historical training arrays matched exactly at specific timestamps. Eliminates data leakage traps.</li>
+              <li><strong>Offline Ledger Storage</strong>: Maintain deep columnar logs tracking all feature adjustments sequentially.</li>
+              <li><strong>Dynamic Pipeline Registration</strong>: Connect processing algorithms with schemas, intervals, and fresh SLA configurations.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Feature Store Schema Layout",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural blueprint showcasing online serving caches, offline columnar registries, and pipelines:</p>
+          <pre className="code-block language-text">
+            {`                      ┌────────────────────────┐
+                      │      FeatureStore      │
+                      └───────────┬────────────┘
+                                  │
+            ┌─────────────────────┴─────────────────────┐
+            ▼                                           ▼
+   [OnlineStore (Redis)]                      [OfflineStore (Parquet)]
+   ├── Map<Entity, Map<Name, Value>>          ├── Map<Entity, Map<Name, TreeMap>>
+   └── O(1) < 10ms quick serving              └── Time-series records for joins
+            │                                           │
+            └───────────────┬───────────────────────────┘
+                            ▼
+                  [PointInTimeJoiner]
+                  └── floorEntry(asOfTimestamp)`}
+          </pre>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Command Query Separation (CQRS)</strong>: Separates online read stores optimized for low-latency from offline histories optimized for bulk analytics.</li>
+            <li><strong>Strategy Pattern (Backfills)</strong>: Supports different historical ingestion pipelines (batch vs stream offsets) under unified ingestion channels.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Point-in-Time Correct historical retrieval</h3>
+          <ol>
+            <li><strong>Capture Query Parameters</strong>: Receive targeted entity identifiers, feature list arrays, and the as-of training timestamp.</li>
+            <li><strong>Offline Query Scan</strong>: Query timeseries histories for target features.</li>
+            <li><strong>As-Of floor filtering</strong>: Locate the nearest entry with a timestamp equal to or prior to the training timestamp.</li>
+            <li><strong>Block Leakage</strong>: Safely discard feature records modified after the target timestamp. Prevents future data leaking into past ML models.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating online caches, offline time-series records, binary floor searches, and training join checks:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator Types
+interface SimFeatureRow {
+  entityId: string;
+  name: string;
+  value: number;
+  timestampUtc: string; // ISO string
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  const [offlineLedger, setOfflineLedger] = useState<SimFeatureRow[]>([
+    { entityId: "User_9021", name: "fraud_score", value: 0.12, timestampUtc: "2026-05-20T10:00:00.000Z" },
+    { entityId: "User_9021", name: "fraud_score", value: 0.45, timestampUtc: "2026-05-20T12:00:00.000Z" },
+    { entityId: "User_9021", name: "fraud_score", value: 0.89, timestampUtc: "2026-05-20T14:00:00.000Z" },
+    { entityId: "User_9021", name: "avg_transaction_val", value: 45.50, timestampUtc: "2026-05-20T09:00:00.000Z" },
+    { entityId: "User_9021", name: "avg_transaction_val", value: 120.00, timestampUtc: "2026-05-20T11:00:00.000Z" }
+  ]);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "CQRS ML Feature Store registry initialized.", type: "info" },
+    { time: "13:50:02", message: "Point-in-time Joiner daemon running.", type: "info" }
+  ]);
+
+  // Online Store calculated from offline ledger (keeps newest timestamp)
+  const onlineStore = useMemo(() => {
+    const store: Record<string, Record<string, { value: number; timestamp: string }>> = {};
+    offlineLedger.forEach(row => {
+      if (!store[row.entityId]) {
+        store[row.entityId] = {};
+      }
+      const existing = store[row.entityId][row.name];
+      if (!existing || new Date(row.timestampUtc) >= new Date(existing.timestamp)) {
+        store[row.entityId][row.name] = { value: row.value, timestamp: row.timestampUtc };
+      }
+    });
+    return store;
+  }, [offlineLedger]);
+
+  // Form states
+  const [inputEntity, setInputEntity] = useState("User_9021");
+  const [inputName, setInputName] = useState("fraud_score");
+  const [inputValue, setInputValue] = useState<number>(0.99);
+  const [inputTimeStr, setInputTimeStr] = useState("13:00"); // HH:MM on 2026-05-20
+
+  // Point-in-time Query parameters
+  const [asOfTimeStr, setAsOfTimeStr] = useState("13:30"); // HH:MM on 2026-05-20
+  const [searchedEntityId, setSearchedEntityId] = useState("User_9021");
+  const [searchedAsOfResult, setSearchedAsOfResult] = useState<Record<string, { val: number; leaked: boolean; matchedTime: string } | null> | null>(null);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  const handleIngest = () => {
+    const isoStr = `2026-05-20T${inputTimeStr}:00.000Z`;
+    const newRow: SimFeatureRow = {
+      entityId: inputEntity.trim(),
+      name: inputName,
+      value: inputValue,
+      timestampUtc: isoStr
+    };
+
+    setOfflineLedger(prev => [...prev, newRow]);
+    addLog(`Ingested feature: ${inputName}=${inputValue} for ${inputEntity} at ${inputTimeStr} UTC.`, "success");
+  };
+
+  const handleBackfill = () => {
+    const batch: SimFeatureRow[] = [
+      { entityId: "User_9021", name: "active_logins", value: 1, timestampUtc: "2026-05-20T08:00:00.000Z" },
+      { entityId: "User_9021", name: "active_logins", value: 3, timestampUtc: "2026-05-20T10:30:00.000Z" },
+      { entityId: "User_9021", name: "active_logins", value: 2, timestampUtc: "2026-05-20T13:15:00.000Z" }
+    ];
+    setOfflineLedger(prev => [...prev, ...batch]);
+    addLog("✓ Historical Backfill Pipeline executed: populated 3 backfill records.", "success");
+  };
+
+  const handlePointInTimeJoin = () => {
+    const asOfIsoStr = `2026-05-20T${asOfTimeStr}:00.000Z`;
+    const asOfTime = new Date(asOfIsoStr).getTime();
+
+    addLog(`Initiating Point-in-Time Join. Target: ${searchedEntityId} AS-OF ${asOfTimeStr} UTC.`, "info");
+
+    const result: Record<string, { val: number; leaked: boolean; matchedTime: string } | null> = {};
+    const features = ["fraud_score", "avg_transaction_val", "active_logins"];
+
+    features.forEach(featName => {
+      // Find history for this feature & entity
+      const history = offlineLedger
+        .filter(r => r.entityId === searchedEntityId && r.name === featName)
+        .sort((a, b) => new Date(a.timestampUtc).getTime() - new Date(b.timestampUtc).getTime());
+
+      // floor value check
+      let matchedRow: SimFeatureRow | null = null;
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (new Date(history[i].timestampUtc).getTime() <= asOfTime) {
+          matchedRow = history[i];
+          break;
+        }
+      }
+
+      if (matchedRow) {
+        // Also check if latest offline value is after this asOfTime (indicates potential leakage avoided)
+        const latestRow = history[history.length - 1];
+        const isLeakedPrevented = new Date(latestRow.timestampUtc).getTime() > asOfTime;
+
+        result[featName] = {
+          val: matchedRow.value,
+          leaked: isLeakedPrevented,
+          matchedTime: matchedRow.timestampUtc.substring(11, 16)
+        };
+      } else {
+        result[featName] = null;
+      }
+    });
+
+    setSearchedAsOfResult(result);
+    addLog(`✓ Historical AS-OF Join completed. Anti-leakage checks executed successfully.`, "success");
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+      
+      {/* Top Banner Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#a5b4fc" }}>❖</span> Point-in-Time Correct ML Feature Store
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            CQRS store splitting: ultra low-latency online servings &amp; point-in-time training feature joins.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleBackfill} style={{
+            background: "linear-gradient(135deg, #6366f1, #4f46e5)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>⚙️ Run Pipeline Backfill</button>
+        </div>
+      </div>
+
+      {/* Online low-latency serving cache grid */}
+      <div style={{
+        background: "rgba(16, 185, 129, 0.02)",
+        border: "1px solid rgba(16, 185, 129, 0.15)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <h3 style={{ fontSize: "0.95rem", color: "#34d399", margin: 0, fontWeight: 650 }}>⚡ Online serving Store Cache (Redis serving: &lt;3ms latency)</h3>
+          <span style={{ fontSize: "0.7rem", color: "#64748b" }}>Target Entity: User_9021</span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px" }}>
+          {["fraud_score", "avg_transaction_val", "active_logins"].map(feat => {
+            const cached = onlineStore["User_9021"]?.[feat];
+            return (
+              <div key={feat} style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.04)", borderRadius: "8px", padding: "10px" }}>
+                <div style={{ fontSize: "0.7rem", color: "#64748b", textTransform: "uppercase" }}>{feat}</div>
+                <div style={{ fontSize: "1.2rem", fontWeight: "bold", color: "#fff", marginTop: "4px" }}>
+                  {cached ? cached.value : "N/A"}
+                </div>
+                <div style={{ fontSize: "0.65rem", color: "#64748b", marginTop: "2px" }}>
+                  Last updated: {cached ? cached.timestamp.substring(11, 16) : "Never"} UTC
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main interaction grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+        
+        {/* Left Side: Offline Ledger Timeline & Ingestion */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Feature event ingestion */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#10b981", margin: "0 0 12px 0", fontWeight: 650 }}>📥 Ingest Dynamic Feature Update</h3>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px", minWidth: "100px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Entity:</span>
+                <input type="text" value={inputEntity} onChange={(e) => setInputEntity(e.target.value)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }} />
+              </div>
+              <div style={{ flex: 1.2, display: "flex", flexDirection: "column", gap: "4px", minWidth: "120px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Feature:</span>
+                <select value={inputName} onChange={(e) => setInputName(e.target.value)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }}>
+                  <option value="fraud_score">fraud_score</option>
+                  <option value="avg_transaction_val">avg_transaction_val</option>
+                  <option value="active_logins">active_logins</option>
+                </select>
+              </div>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px", minWidth: "80px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Value:</span>
+                <input type="number" step="0.01" value={inputValue} onChange={(e) => setInputValue(parseFloat(e.target.value) || 0)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }} />
+              </div>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px", minWidth: "80px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Time (HH:MM):</span>
+                <input type="text" value={inputTimeStr} onChange={(e) => setInputTimeStr(e.target.value)} style={{
+                  background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                }} />
+              </div>
+              <div style={{ display: "flex", alignItems: "flex-end" }}>
+                <button onClick={handleIngest} style={{
+                  background: "#10b981", border: "none", color: "#000", padding: "7px 14px", borderRadius: "6px", fontWeight: "bold", fontSize: "0.75rem", cursor: "pointer"
+                }}>Commit Update</button>
+              </div>
+            </div>
+          </div>
+
+          {/* Offline columnar timeline */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>📋 Offline Storage Ledger (Historical time-series Parquet registry)</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "250px", overflowY: "auto" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.5fr 1fr 1fr", paddingBottom: "4px", borderBottom: "1px solid rgba(255,255,255,0.08)", fontSize: "0.7rem", color: "#64748b" }}>
+                <span>Entity ID</span>
+                <span>Feature Key</span>
+                <span>Value</span>
+                <span>Timestamp</span>
+              </div>
+              {offlineLedger.sort((a,b) => a.timestampUtc.localeCompare(b.timestampUtc)).map((row, idx) => (
+                <div key={idx} style={{
+                  display: "grid",
+                  gridTemplateColumns: "1.2fr 1.5fr 1fr 1fr",
+                  background: "rgba(0,0,0,0.15)",
+                  border: "1px solid rgba(255,255,255,0.02)",
+                  padding: "6px 8px",
+                  borderRadius: "6px",
+                  fontSize: "0.75rem",
+                  alignItems: "center"
+                }}>
+                  <span>{row.entityId}</span>
+                  <span style={{ fontWeight: 600, color: "#a5b4fc" }}>{row.name}</span>
+                  <span style={{ fontWeight: "bold" }}>{row.value}</span>
+                  <span style={{ fontSize: "0.7rem", color: "#64748b" }}>{row.timestampUtc.substring(11, 16)} UTC</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Point-in-Time Joiner & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Historical Join tool */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 12px 0", fontWeight: 650 }}>🎯 Point-in-Time Historical Joiner</h3>
+            
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <div style={{ flex: 1.2, display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Target Entity:</span>
+                  <input type="text" value={searchedEntityId} onChange={(e) => setSearchedEntityId(e.target.value)} style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                  }} />
+                </div>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px" }}>
+                  <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>AS-OF Time (HH:MM):</span>
+                  <input type="text" value={asOfTimeStr} onChange={(e) => setAsOfTimeStr(e.target.value)} style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px", borderRadius: "6px", fontSize: "0.75rem"
+                  }} />
+                </div>
+              </div>
+
+              <button onClick={handlePointInTimeJoin} style={{
+                background: "#6366f1", border: "none", color: "#fff", padding: "8px", borderRadius: "6px", fontWeight: "bold", fontSize: "0.75rem", cursor: "pointer"
+              }}>Execute Point-in-Time Join</button>
+
+              {/* Resolved Join Array Output */}
+              {searchedAsOfResult && (
+                <div style={{
+                  background: "rgba(99,102,241,0.04)",
+                  border: "1px solid rgba(99,102,241,0.2)",
+                  borderRadius: "8px",
+                  padding: "10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px"
+                }}>
+                  <div style={{ fontSize: "0.7rem", color: "#a5b4fc", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
+                    Joined Training Features Array (As Of {asOfTimeStr} UTC):
+                  </div>
+                  {Object.entries(searchedAsOfResult).map(([featName, data]) => (
+                    <div key={featName} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.75rem" }}>
+                      <span style={{ fontWeight: 600 }}>{featName}</span>
+                      {data ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span style={{ fontWeight: "bold", color: "#fff" }}>{data.val}</span>
+                          <span style={{ fontSize: "0.65rem", color: "#64748b" }}>({data.matchedTime} UTC)</span>
+                          {data.leaked && (
+                            <span style={{
+                              background: "rgba(16, 185, 129, 0.15)", color: "#34d399", fontSize: "0.6rem", padding: "1px 4px", borderRadius: "3px"
+                            }}>
+                              Anti-Leakage Checked
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span style={{ color: "#64748b" }}>Null</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Terminal Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "12px",
+            height: "140px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
+              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>Feature Store Join Audits</span>
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#6366f1" }}></span>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              fontFamily: "monospace",
+              fontSize: "0.7rem"
+            }}>
+              {logs.map((log, i) => (
+                <div key={i} style={{ color: log.type === "success" ? "#34d399" : log.type === "warn" ? "#f87171" : "#94a3b8" }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

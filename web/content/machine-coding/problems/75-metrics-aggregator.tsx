@@ -1,0 +1,830 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Metrics Aggregator";
+export const summary = "Design a metrics aggregation system collecting raw metric samples, computing rollups at multiple resolutions (1m/5m/1h), and serving percentile queries (p50/p95/p99).";
+export const category = "DevOps";
+export const difficulty = 3;
+export const keyFocus = "Rollup Logic, Percentiles";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+class MetricSample {
+    private final String metricName;
+    private final double value;
+    private final long timestampMs;
+    private final Map<String, String> tags;
+
+    public MetricSample(String metricName, double value, long timestampMs, Map<String, String> tags) {
+        this.metricName = metricName;
+        this.value = value;
+        this.timestampMs = timestampMs;
+        this.tags = new HashMap<>(tags);
+    }
+
+    public String getMetricName() { return metricName; }
+    public double getValue() { return value; }
+    public long getTimestampMs() { return timestampMs; }
+    public Map<String, String> getTags() { return tags; }
+}
+
+class RollupBucket {
+    private final long startTimeMs;
+    private final long endTimeMs;
+    private double min;
+    private double max;
+    private double sum;
+    private long count;
+    private final double[] bucketBoundaries;
+    private final long[] histogramCounts;
+
+    public RollupBucket(long startTimeMs, long endTimeMs, double[] bucketBoundaries) {
+        this.startTimeMs = startTimeMs;
+        this.endTimeMs = endTimeMs;
+        this.min = Double.MAX_VALUE;
+        this.max = Double.MIN_VALUE;
+        this.sum = 0.0;
+        this.count = 0;
+        this.bucketBoundaries = bucketBoundaries.clone();
+        this.histogramCounts = new long[bucketBoundaries.length + 1];
+    }
+
+    public synchronized void recordValue(double val) {
+        this.count++;
+        this.sum += val;
+        if (val < this.min) this.min = val;
+        if (val > this.max) this.max = val;
+
+        int bucketIndex = bucketBoundaries.length;
+        for (int i = 0; i < bucketBoundaries.length; i++) {
+            if (val <= bucketBoundaries[i]) {
+                bucketIndex = i;
+                break;
+            }
+        }
+        this.histogramCounts[bucketIndex]++;
+    }
+
+    public synchronized void merge(RollupBucket other) {
+        if (other == null || other.count == 0) return;
+        this.count += other.count;
+        this.sum += other.sum;
+        this.min = Math.min(this.min, other.min);
+        this.max = Math.max(this.max, other.max);
+        for (int i = 0; i < this.histogramCounts.length; i++) {
+            this.histogramCounts[i] += other.histogramCounts[i];
+        }
+    }
+
+    public long getStartTimeMs() { return startTimeMs; }
+    public long getEndTimeMs() { return endTimeMs; }
+    public synchronized double getMin() { return count == 0 ? 0.0 : min; }
+    public synchronized double getMax() { return count == 0 ? 0.0 : max; }
+    public synchronized double getSum() { return sum; }
+    public synchronized long getCount() { return count; }
+    public double[] getBucketBoundaries() { return bucketBoundaries; }
+    public synchronized long[] getHistogramCounts() { return histogramCounts.clone(); }
+}
+
+class PercentileCalculator {
+    public static double computePercentile(RollupBucket bucket, double percentile) {
+        if (bucket == null || bucket.getCount() == 0) {
+            return 0.0;
+        }
+        if (percentile < 0.0 || percentile > 100.0) {
+            throw new IllegalArgumentException("Percentile must be between 0 and 100");
+        }
+
+        double target = bucket.getCount() * (percentile / 100.0);
+        double[] boundaries = bucket.getBucketBoundaries();
+        long[] counts = bucket.getHistogramCounts();
+
+        double cumulativeCount = 0.0;
+        double prevBoundary = 0.0;
+
+        for (int i = 0; i < counts.length; i++) {
+            double currentBoundary;
+            if (i < boundaries.length) {
+                currentBoundary = boundaries[i];
+            } else {
+                currentBoundary = bucket.getMax() * 1.5;
+                if (currentBoundary <= prevBoundary) {
+                    currentBoundary = prevBoundary + 100.0;
+                }
+            }
+
+            long bucketCount = counts[i];
+            if (cumulativeCount + bucketCount >= target) {
+                if (bucketCount == 0) {
+                    return prevBoundary;
+                }
+                double needed = target - cumulativeCount;
+                double ratio = needed / bucketCount;
+                return prevBoundary + (currentBoundary - prevBoundary) * ratio;
+            }
+
+            cumulativeCount += bucketCount;
+            prevBoundary = currentBoundary;
+        }
+
+        return bucket.getMax();
+    }
+}
+
+class MetricsAggregator {
+    private final ConcurrentHashMap<String, Queue<MetricSample>> rawStores = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<RollupBucket>> rollups1m = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<RollupBucket>> rollups5m = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<RollupBucket>> rollups1h = new ConcurrentHashMap<>();
+    private final double[] bucketBoundaries = {10.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0};
+
+    public void recordSample(String metricName, double value, Map<String, String> tags) {
+        rawStores.computeIfAbsent(metricName, k -> new ConcurrentLinkedQueue<>())
+                 .offer(new MetricSample(metricName, value, System.currentTimeMillis(), tags));
+    }
+
+    public void runRollup1m(String metricName, long windowStartMs) {
+        long windowEndMs = windowStartMs + 60000;
+        Queue<MetricSample> queue = rawStores.get(metricName);
+        if (queue == null) return;
+
+        RollupBucket bucket = new RollupBucket(windowStartMs, windowEndMs, bucketBoundaries);
+
+        while (true) {
+            MetricSample sample = queue.peek();
+            if (sample == null) break;
+            if (sample.getTimestampMs() >= windowEndMs) {
+                break; // belongs to a future window
+            }
+            queue.poll();
+            if (sample.getTimestampMs() >= windowStartMs) {
+                bucket.recordValue(sample.getValue());
+            }
+        }
+
+        rollups1m.computeIfAbsent(metricName, k -> new CopyOnWriteArrayList<>()).add(bucket);
+    }
+
+    public void runRollup5m(String metricName, long windowStartMs) {
+        long windowEndMs = windowStartMs + 300000;
+        List<RollupBucket> buckets1m = rollups1m.get(metricName);
+        if (buckets1m == null) return;
+
+        RollupBucket bucket5m = new RollupBucket(windowStartMs, windowEndMs, bucketBoundaries);
+        for (RollupBucket b1m : buckets1m) {
+            if (b1m.getStartTimeMs() >= windowStartMs && b1m.getEndTimeMs() <= windowEndMs) {
+                bucket5m.merge(b1m);
+            }
+        }
+        rollups5m.computeIfAbsent(metricName, k -> new CopyOnWriteArrayList<>()).add(bucket5m);
+    }
+
+    public void runRollup1h(String metricName, long windowStartMs) {
+        long windowEndMs = windowStartMs + 3600000;
+        List<RollupBucket> buckets5m = rollups5m.get(metricName);
+        if (buckets5m == null) return;
+
+        RollupBucket bucket1h = new RollupBucket(windowStartMs, windowEndMs, bucketBoundaries);
+        for (RollupBucket b5m : buckets5m) {
+            if (b5m.getStartTimeMs() >= windowStartMs && b5m.getEndTimeMs() <= windowEndMs) {
+                bucket1h.merge(b5m);
+            }
+        }
+        rollups1h.computeIfAbsent(metricName, k -> new CopyOnWriteArrayList<>()).add(bucket1h);
+    }
+
+    public List<RollupBucket> query(String metricName, long startTimeMs, long endTimeMs, String resolution) {
+        List<RollupBucket> source;
+        if ("1m".equals(resolution)) {
+            source = rollups1m.get(metricName);
+        } else if ("5m".equals(resolution)) {
+            source = rollups5m.get(metricName);
+        } else {
+            source = rollups1h.get(metricName);
+        }
+
+        if (source == null) return Collections.emptyList();
+
+        List<RollupBucket> result = new ArrayList<>();
+        for (RollupBucket b : source) {
+            if (b.getStartTimeMs() >= startTimeMs && b.getEndTimeMs() <= endTimeMs) {
+                result.add(b);
+            }
+        }
+        return result;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== JAVA METRICS AGGREGATOR SIMULATION ===");
+        MetricsAggregator aggregator = new MetricsAggregator();
+        Map<String, String> tags = Map.of("env", "prod");
+
+        long startTime = System.currentTimeMillis();
+
+        aggregator.recordSample("api.latency", 120.5, tags);
+        aggregator.recordSample("api.latency", 85.0, tags);
+        aggregator.recordSample("api.latency", 450.0, tags);
+        aggregator.recordSample("api.latency", 12.0, tags);
+
+        aggregator.runRollup1m("api.latency", startTime - 10000);
+
+        List<RollupBucket> buckets = aggregator.query("api.latency", startTime - 20000, startTime + 100000, "1m");
+        System.out.println("Query returned buckets: " + buckets.size());
+        if (!buckets.isEmpty()) {
+            RollupBucket b = buckets.get(0);
+            System.out.println("Min: " + b.getMin());
+            System.out.println("Max: " + b.getMax());
+            System.out.println("Count: " + b.getCount());
+            System.out.println("p50: " + PercentileCalculator.computePercentile(b, 50.0));
+            System.out.println("p95: " + PercentileCalculator.computePercentile(b, 95.0));
+            System.out.println("p99: " + PercentileCalculator.computePercentile(b, 99.0));
+        }
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export interface MetricSample {
+  metricName: string;
+  value: number;
+  timestampMs: number;
+  tags: Record<string, string>;
+}
+
+export class RollupBucket {
+  public startTimeMs: number;
+  public endTimeMs: number;
+  public min: number;
+  public max: number;
+  public sum: number;
+  public count: number;
+  public bucketBoundaries: number[];
+  public histogramCounts: number[];
+
+  constructor(startTimeMs: number, endTimeMs: number, bucketBoundaries: number[]) {
+    this.startTimeMs = startTimeMs;
+    this.endTimeMs = endTimeMs;
+    this.min = Infinity;
+    this.max = -Infinity;
+    this.sum = 0;
+    this.count = 0;
+    this.bucketBoundaries = [...bucketBoundaries];
+    this.histogramCounts = Array.from({ length: bucketBoundaries.length + 1 }, () => 0);
+  }
+
+  public recordValue(val: number): void {
+    this.count++;
+    this.sum += val;
+    if (val < this.min) this.min = val;
+    if (val > this.max) this.max = val;
+
+    let bucketIndex = this.bucketBoundaries.length;
+    for (let i = 0; i < this.bucketBoundaries.length; i++) {
+      if (val <= this.bucketBoundaries[i]) {
+        bucketIndex = i;
+        break;
+      }
+    }
+    this.histogramCounts[bucketIndex]++;
+  }
+
+  public merge(other: RollupBucket): void {
+    if (!other || other.count === 0) return;
+    this.count += other.count;
+    this.sum += other.sum;
+    this.min = Math.min(this.min, other.min);
+    this.max = Math.max(this.max, other.max);
+    for (let i = 0; i < this.histogramCounts.length; i++) {
+      this.histogramCounts[i] += other.histogramCounts[i];
+    }
+  }
+
+  public getMin(): number {
+    return this.count === 0 ? 0 : this.min;
+  }
+
+  public getMax(): number {
+    return this.count === 0 ? 0 : this.max;
+  }
+}
+
+export class PercentileCalculator {
+  public static computePercentile(bucket: RollupBucket, percentile: number): number {
+    if (!bucket || bucket.count === 0) {
+      return 0;
+    }
+    if (percentile < 0 || percentile > 100) {
+      throw new Error("Percentile must be between 0 and 100");
+    }
+
+    const target = bucket.count * (percentile / 100);
+    const boundaries = bucket.bucketBoundaries;
+    const counts = bucket.histogramCounts;
+
+    let cumulativeCount = 0;
+    let prevBoundary = 0;
+
+    for (let i = 0; i < counts.length; i++) {
+      let currentBoundary: number;
+      if (i < boundaries.length) {
+        currentBoundary = boundaries[i];
+      } else {
+        currentBoundary = bucket.getMax() * 1.5;
+        if (currentBoundary <= prevBoundary) {
+          currentBoundary = prevBoundary + 100;
+        }
+      }
+
+      const bucketCount = counts[i];
+      if (cumulativeCount + bucketCount >= target) {
+        if (bucketCount === 0) {
+          return prevBoundary;
+        }
+        const needed = target - cumulativeCount;
+        const ratio = needed / bucketCount;
+        return prevBoundary + (currentBoundary - prevBoundary) * ratio;
+      }
+
+      cumulativeCount += bucketCount;
+      prevBoundary = currentBoundary;
+    }
+
+    return bucket.getMax();
+  }
+}
+
+export class MetricsAggregatorService {
+  private rawStores = new Map<string, MetricSample[]>();
+  private rollups1m = new Map<string, RollupBucket[]>();
+  private rollups5m = new Map<string, RollupBucket[]>();
+  private rollups1h = new Map<string, RollupBucket[]>();
+  private readonly bucketBoundaries = [10, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+
+  public recordMetric(metricName: string, value: number, tags: Record<string, string> = {}): void {
+    if (!this.rawStores.has(metricName)) {
+      this.rawStores.set(metricName, []);
+    }
+    this.rawStores.get(metricName)!.push({
+      metricName,
+      value,
+      timestampMs: Date.now(),
+      tags
+    });
+  }
+
+  public rollup1m(metricName: string, windowStartMs: number): void {
+    const rawSamples = this.rawStores.get(metricName) || [];
+    const windowEndMs = windowStartMs + 60000;
+    
+    const windowSamples = rawSamples.filter(
+      s => s.timestampMs >= windowStartMs && s.timestampMs < windowEndMs
+    );
+
+    const bucket = new RollupBucket(windowStartMs, windowEndMs, this.bucketBoundaries);
+    for (const sample of windowSamples) {
+      bucket.recordValue(sample.value);
+    }
+
+    if (!this.rollups1m.has(metricName)) {
+      this.rollups1m.set(metricName, []);
+    }
+    this.rollups1m.get(metricName)!.push(bucket);
+
+    // Bounded evictions
+    this.rawStores.set(
+      metricName,
+      rawSamples.filter(s => s.timestampMs >= windowEndMs)
+    );
+  }
+
+  public rollup5m(metricName: string, windowStartMs: number): void {
+    const windowEndMs = windowStartMs + 300000;
+    const buckets1m = this.rollups1m.get(metricName) || [];
+
+    const target1mBuckets = buckets1m.filter(
+      b => b.startTimeMs >= windowStartMs && b.endTimeMs <= windowEndMs
+    );
+
+    const bucket5m = new RollupBucket(windowStartMs, windowEndMs, this.bucketBoundaries);
+    for (const b1m of target1mBuckets) {
+      bucket5m.merge(b1m);
+    }
+
+    if (!this.rollups5m.has(metricName)) {
+      this.rollups5m.set(metricName, []);
+    }
+    this.rollups5m.get(metricName)!.push(bucket5m);
+  }
+
+  public rollup1h(metricName: string, windowStartMs: number): void {
+    const windowEndMs = windowStartMs + 3600000;
+    const buckets5m = this.rollups5m.get(metricName) || [];
+
+    const target5mBuckets = buckets5m.filter(
+      b => b.startTimeMs >= windowStartMs && b.endTimeMs <= windowEndMs
+    );
+
+    const bucket1h = new RollupBucket(windowStartMs, windowEndMs, this.bucketBoundaries);
+    for (const b5m of target5mBuckets) {
+      bucket1h.merge(b5m);
+    }
+
+    if (!this.rollups1h.has(metricName)) {
+      this.rollups1h.set(metricName, []);
+    }
+    this.rollups1h.get(metricName)!.push(bucket1h);
+  }
+
+  public query(metricName: string, startTimeMs: number, endTimeMs: number, resolution: "1m" | "5m" | "1h"): RollupBucket[] {
+    let sourceBuckets: RollupBucket[] = [];
+    if (resolution === "1m") {
+      sourceBuckets = this.rollups1m.get(metricName) || [];
+    } else if (resolution === "5m") {
+      sourceBuckets = this.rollups5m.get(metricName) || [];
+    } else {
+      sourceBuckets = this.rollups1h.get(metricName) || [];
+    }
+
+    return sourceBuckets.filter(
+      b => b.startTimeMs >= startTimeMs && b.endTimeMs <= endTimeMs
+    );
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS METRICS AGGREGATOR DEMO ===");
+  const service = new MetricsAggregatorService();
+  const startTime = Date.now();
+
+  service.recordMetric("api.latency", 120.5, { env: "prod" });
+  service.recordMetric("api.latency", 85, { env: "prod" });
+  service.recordMetric("api.latency", 450, { env: "prod" });
+  service.recordMetric("api.latency", 12, { env: "prod" });
+
+  service.rollup1m("api.latency", startTime - 10000);
+
+  const buckets = service.query("api.latency", startTime - 20000, startTime + 100000, "1m");
+  console.log(\`Query returned buckets: \${buckets.length}\`);
+  if (buckets.length > 0) {
+    const b = buckets[0];
+    console.log(\`Min: \${b.getMin()}\`);
+    console.log(\`Max: \${b.getMax()}\`);
+    console.log(\`Count: \${b.count}\`);
+    console.log(\`p50: \${PercentileCalculator.computePercentile(b, 50)}\`);
+    console.log(\`p95: \${PercentileCalculator.computePercentile(b, 95)}\`);
+    console.log(\`p99: \${PercentileCalculator.computePercentile(b, 99)}\`);
+  }
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import math
+import threading
+from typing import Dict, List
+
+class MetricSample:
+    def __init__(self, metric_name: str, value: float, timestamp_ms: int, tags: dict):
+        self.metric_name = metric_name
+        self.value = value
+        self.timestamp_ms = timestamp_ms
+        self.tags = tags
+
+class RollupBucket:
+    def __init__(self, start_time_ms: int, end_time_ms: int, bucket_boundaries: List[float]):
+        self.start_time_ms = start_time_ms
+        self.end_time_ms = end_time_ms
+        self.min = float("inf")
+        self.max = float("-inf")
+        self.sum = 0.0
+        self.count = 0
+        self.bucket_boundaries = list(bucket_boundaries)
+        self.histogram_counts = [0] * (len(bucket_boundaries) + 1)
+        self.lock = threading.Lock()
+
+    def record_value(self, val: float) -> None:
+        with self.lock:
+            self.count += 1
+            self.sum += val
+            if val < self.min:
+                self.min = val
+            if val > self.max:
+                self.max = val
+
+            bucket_index = len(self.bucket_boundaries)
+            for i, boundary in enumerate(self.bucket_boundaries):
+                if val <= boundary:
+                    bucket_index = i
+                    break
+            self.histogram_counts[bucket_index] += 1
+
+    def merge(self, other: "RollupBucket") -> None:
+        if not other:
+            return
+        with self.lock:
+            with other.lock:
+                if other.count == 0:
+                    return
+                self.count += other.count
+                self.sum += other.sum
+                self.min = min(self.min, other.min)
+                self.max = max(self.max, other.max)
+                for i in range(len(self.histogram_counts)):
+                    self.histogram_counts[i] += other.histogram_counts[i]
+
+    def get_min(self) -> float:
+        with self.lock:
+            return 0.0 if self.count == 0 else self.min
+
+    def get_max(self) -> float:
+        with self.lock:
+            return 0.0 if self.count == 0 else self.max
+
+    def get_count(self) -> int:
+        with self.lock:
+            return self.count
+
+    def get_histogram_counts(self) -> List[int]:
+        with self.lock:
+            return list(self.histogram_counts)
+
+class PercentileCalculator:
+    @staticmethod
+    def compute_percentile(bucket: RollupBucket, percentile: float) -> float:
+        if not bucket or bucket.get_count() == 0:
+            return 0.0
+        if not (0.0 <= percentile <= 100.0):
+            raise ValueError("Percentile must be between 0 and 100")
+
+        target = bucket.get_count() * (percentile / 100.0)
+        boundaries = bucket.bucket_boundaries
+        counts = bucket.get_histogram_counts()
+
+        cumulative_count = 0.0
+        prev_boundary = 0.0
+
+        for i, bucket_count in enumerate(counts):
+            if i < len(boundaries):
+                current_boundary = boundaries[i]
+            else:
+                current_boundary = bucket.get_max() * 1.5
+                if current_boundary <= prev_boundary:
+                    current_boundary = prev_boundary + 100.0
+
+            if cumulative_count + bucket_count >= target:
+                if bucket_count == 0:
+                    return prev_boundary
+                needed = target - cumulative_count
+                ratio = needed / bucket_count
+                return prev_boundary + (current_boundary - prev_boundary) * ratio
+
+            cumulative_count += bucket_count
+            prev_boundary = current_boundary
+
+        return bucket.get_max()
+
+class MetricsAggregator:
+    def __init__(self):
+        self.raw_stores: Dict[str, List[MetricSample]] = {}
+        self.rollups_1m: Dict[str, List[RollupBucket]] = {}
+        self.rollups_5m: Dict[str, List[RollupBucket]] = {}
+        self.rollups_1h: Dict[str, List[RollupBucket]] = {}
+        self.bucket_boundaries = [10.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0]
+        self.lock = threading.Lock()
+
+    def record_sample(self, metric_name: str, value: float, tags: dict = None) -> None:
+        with self.lock:
+            if metric_name not in self.raw_stores:
+                self.raw_stores[metric_name] = []
+            self.raw_stores[metric_name].append(
+                MetricSample(metric_name, value, int(time.time() * 1000), tags or {})
+            )
+
+    def run_rollup_1m(self, metric_name: str, window_start_ms: int) -> None:
+        window_end_ms = window_start_ms + 60000
+        with self.lock:
+            raw_samples = self.raw_stores.get(metric_name, [])
+            window_samples = [s for s in raw_samples if window_start_ms <= s.timestamp_ms < window_end_ms]
+            bucket = RollupBucket(window_start_ms, window_end_ms, self.bucket_boundaries)
+            for sample in window_samples:
+                bucket.record_value(sample.value)
+
+            if metric_name not in self.rollups_1m:
+                self.rollups_1m[metric_name] = []
+            self.rollups_1m[metric_name].append(bucket)
+
+            # Evict processed
+            self.raw_stores[metric_name] = [s for s in raw_samples if s.timestamp_ms >= window_end_ms]
+
+    def run_rollup_5m(self, metric_name: str, window_start_ms: int) -> None:
+        window_end_ms = window_start_ms + 300000
+        with self.lock:
+            buckets_1m = self.rollups_1m.get(metric_name, [])
+            target_1m = [b for b in buckets_1m if window_start_ms <= b.start_time_ms and b.end_time_ms <= window_end_ms]
+            bucket_5m = RollupBucket(window_start_ms, window_end_ms, self.bucket_boundaries)
+            for b1m in target_1m:
+                bucket_5m.merge(b1m)
+
+            if metric_name not in self.rollups_5m:
+                self.rollups_5m[metric_name] = []
+            self.rollups_5m[metric_name].append(bucket_5m)
+
+    def run_rollup_1h(self, metric_name: str, window_start_ms: int) -> None:
+        window_end_ms = window_start_ms + 3600000
+        with self.lock:
+            buckets_5m = self.rollups_5m.get(metric_name, [])
+            target_5m = [b for b in buckets_5m if window_start_ms <= b.start_time_ms and b.end_time_ms <= window_end_ms]
+            bucket_1h = RollupBucket(window_start_ms, window_end_ms, self.bucket_boundaries)
+            for b5m in target_5m:
+                bucket_1h.merge(b5m)
+
+            if metric_name not in self.rollups_1h:
+                self.rollups_1h[metric_name] = []
+            self.rollups_1h[metric_name].append(bucket_1h)
+
+    def query(self, metric_name: str, start_time_ms: int, end_time_ms: int, resolution: str) -> List[RollupBucket]:
+        with self.lock:
+            if resolution == "1m":
+                source = self.rollups_1m.get(metric_name, [])
+            elif resolution == "5m":
+                source = self.rollups_5m.get(metric_name, [])
+            else:
+                source = self.rollups_1h.get(metric_name, [])
+
+            return [b for b in source if start_time_ms <= b.start_time_ms and b.end_time_ms <= end_time_ms]
+
+# ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
+if __name__ == '__main__':
+    print("=== PYTHON METRICS AGGREGATOR DEMO ===")
+    aggregator = MetricsAggregator()
+    start_time = int(time.time() * 1000)
+
+    aggregator.record_sample("api.latency", 120.5, {"env": "prod"})
+    aggregator.record_sample("api.latency", 85.0, {"env": "prod"})
+    aggregator.record_sample("api.latency", 450.0, {"env": "prod"})
+    aggregator.record_sample("api.latency", 12.0, {"env": "prod"})
+
+    aggregator.run_rollup_1m("api.latency", start_time - 10000)
+
+    buckets = aggregator.query("api.latency", start_time - 20000, start_time + 100000, "1m")
+    print(f"Query returned buckets: {len(buckets)}")
+    if buckets:
+        b = buckets[0]
+        print(f"Min: {b.get_min()}")
+        print(f"Max: {b.get_max()}")
+        print(f"Count: {b.get_count()}")
+        print(f"p50: {PercentileCalculator.compute_percentile(b, 50.0)}")
+        print(f"p95: {PercentileCalculator.compute_percentile(b, 95.0)}")
+        print(f"p99: {PercentileCalculator.compute_percentile(b, 99.0)}")
+    print("=== END OF PYTHON DEMO ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "75-metrics-aggregator",
+  title: "Metrics Aggregator",
+  order: 75,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Time-Series Sample Ingestion</strong>: Captures high-frequency raw float samples decorated with metadata labels.</li>
+              <li><strong>Tiered Multi-Resolution Aggregators</strong>: Computes tiered windowed summaries (1-minute, 5-minute, and 1-hour rolls) using pyramidal consolidation.</li>
+              <li><strong>Approximate Percentiles (Histogram Buckets)</strong>: Employs boundary arrays and linear interpolation algorithms to resolve p50, p95, and p99 metrics under low memory overhead.</li>
+              <li><strong>Range Query API</strong>: Filters, maps, and returns consolidated stats across custom intervals and resolution levels.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Full Alerting Engine</strong>: Excludes threshold evaluation loops and integration webhooks.</li>
+              <li><strong>Cold Data Compression</strong>: Skips filesystem serialization and Gorillas/Chimp XOR float delta-compression techniques to prioritize memory structure and interpolation mechanics.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Pyramidal aggregation tree showing raw sample routing to bucket buckets:</p>
+          <pre className="code-block language-text">
+            {`Raw Metrics Stream -> MetricSample (value, timestamp, tags)
+                              │
+                    [Raw In-Memory Stores]
+                              │ (1-minute window rollup)
+                              ▼
+                       RollupBucket (1m) -> min/max/sum/count + Histogram
+                              │
+                    [Pyramidal Consolidation]
+                              ├── Merges 5x 1m Buckets ──> RollupBucket (5m)
+                              └── Merges 12x 5m Buckets ──> RollupBucket (1h)
+                              │
+                    [Percentile Calculator]
+                              └── Linear Interpolation -> p50, p95, p99`}
+          </pre>
+          <ul>
+            <li><strong>MetricSample</strong>: Encapsulates value, time, and tag metadata.</li>
+            <li><strong>RollupBucket</strong>: Maintains basic aggregations (min, max, sum, count) and histogram bucket distributions.</li>
+            <li><strong>PercentileCalculator</strong>: Estimates arbitrary percentile values from histogram buckets.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Pyramidal Tiered Aggregation Pattern</strong>: Reuses lower-tier aggregated buckets to compute higher-tier summaries, minimizing duplicate iterations over raw data.</li>
+            <li><strong>Strategy Pattern</strong>: Encapsulates percentile estimation within a dedicated calculator class, enabling easy swapping of linear interpolation with other approaches (e.g. DDSketch, t-digest).</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly segregates metric collection, rollup processing, interpolation arithmetic, and range querying.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Pyramidal Consolidation & Percentile Interpolation</h3>
+          <ol>
+            <li><strong>Raw Ingestion & Eviction</strong>:
+              <ol type="a">
+                <li>Accept raw metric samples and buffer them in memory.</li>
+                <li>At 1-minute intervals, collect all samples in the window, generate the 1-minute rollup bucket, and evict the aggregated raw samples.</li>
+              </ol>
+            </li>
+            <li><strong>Pyramidal Tier Rollup</strong>:
+              <ol type="a">
+                <li>Every 5 minutes, query the 1-minute buckets in the target window.</li>
+                <li>Merge them into a single 5-minute bucket by aggregating min, max, sum, count, and adding up matching histogram bins.</li>
+                <li>Every 1 hour, repeat this process to combine twelve 5-minute buckets into a single 1-hour rollup bucket.</li>
+              </ol>
+            </li>
+            <li><strong>Percentile Calculation via Histogram Interpolation</strong>:
+              <ol type="a">
+                <li>Determine the target sample rank: <code>{"target = count * percentile / 100"}</code>.</li>
+                <li>Scan the histogram bins to locate the boundary where the cumulative count crosses the target.</li>
+                <li>Apply linear interpolation inside that bin range: <code>{"value = lower_boundary + bin_width * (needed / bin_count)"}</code>.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Ensuring high-frequency ingestion does not block rollup scheduler calculations:
+          </p>
+          <ul>
+            <li><strong>Thread-Safe Stores</strong>: Uses concurrent list structures and thread-safe read/write locking to isolate ingestion from aggregation sweeps.</li>
+            <li><strong>Atomic Swapping/Eviction</strong>: During rollup iterations, the aggregated slice of raw samples is sliced out using write locks, ensuring fresh incoming updates are never lost.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

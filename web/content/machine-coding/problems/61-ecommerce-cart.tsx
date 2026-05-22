@@ -1,0 +1,895 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "E-commerce Cart & Checkout";
+export const summary = "Design a shopping cart and checkout system supporting item management, promo code application, tax calculation by jurisdiction, shipping cost estimation, and order placement.";
+export const category = "Commerce";
+export const difficulty = 3;
+export const keyFocus = "Promotion Engine, Tax Logic";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
+
+enum TaxCategory {
+    PHYSICAL_GOODS, DIGITAL_GOODS, FOOD, MEDICINE
+}
+
+class Product {
+    private final String productId;
+    private final String name;
+    private final double weightKg;
+    private final double basePrice;
+    private volatile double livePrice;
+    private final TaxCategory taxCategory;
+
+    public Product(String productId, String name, double weightKg, double basePrice, TaxCategory taxCategory) {
+        this.productId = productId;
+        this.name = name;
+        this.weightKg = weightKg;
+        this.basePrice = basePrice;
+        this.livePrice = basePrice;
+        this.taxCategory = taxCategory;
+    }
+
+    public String getProductId() { return productId; }
+    public String getName() { return name; }
+    public double getWeightKg() { return weightKg; }
+    public double getBasePrice() { return basePrice; }
+    public double getLivePrice() { return livePrice; }
+    public void setLivePrice(double livePrice) { this.livePrice = livePrice; }
+    public TaxCategory getTaxCategory() { return taxCategory; }
+}
+
+class CartItem {
+    private final String productId;
+    private int quantity;
+    private final double snapshotPrice; // Snapshot pricing pattern
+
+    public CartItem(String productId, int quantity, double snapshotPrice) {
+        this.productId = productId;
+        this.quantity = quantity;
+        this.snapshotPrice = snapshotPrice;
+    }
+
+    public String getProductId() { return productId; }
+    public int getQuantity() { return quantity; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
+    public double getSnapshotPrice() { return snapshotPrice; }
+}
+
+class Cart {
+    private final String cartId;
+    private final String userId; // Null if guest/anonymous
+    private final Map<String, CartItem> items = new ConcurrentHashMap<>();
+
+    public Cart(String cartId, String userId) {
+        this.cartId = cartId;
+        this.userId = userId;
+    }
+
+    public String getCartId() { return cartId; }
+    public String getUserId() { return userId; }
+    public Collection<CartItem> getItems() { return items.values(); }
+
+    public void addItem(Product product, int quantity) {
+        items.compute(product.getProductId(), (id, currentItem) -> {
+            if (currentItem == null) {
+                return new CartItem(id, quantity, product.getLivePrice());
+            } else {
+                currentItem.setQuantity(currentItem.getQuantity() + quantity);
+                return currentItem;
+            }
+        });
+    }
+
+    public void removeItem(String productId) {
+        items.remove(productId);
+    }
+}
+
+interface Promotion {
+    String getCode();
+    int getPriority(); // Prioritized application order
+    double apply(double currentSubtotal, Collection<CartItem> items);
+}
+
+class PercentagePromo implements Promotion {
+    private final String code;
+    private final double discountPercentage;
+    private final int priority;
+
+    public PercentagePromo(String code, double discountPercentage, int priority) {
+        this.code = code;
+        this.discountPercentage = discountPercentage;
+        this.priority = priority;
+    }
+
+    @Override
+    public String getCode() { return code; }
+    @Override
+    public int getPriority() { return priority; }
+    @Override
+    public double apply(double currentSubtotal, Collection<CartItem> items) {
+        return currentSubtotal * (1.0 - (discountPercentage / 100.0));
+    }
+}
+
+class BulkDiscountPromo implements Promotion {
+    private final String code;
+    private final String targetProductId;
+    private final int minQty;
+    private final double discountPerItem;
+    private final int priority;
+
+    public BulkDiscountPromo(String code, String targetProductId, int minQty, double discountPerItem, int priority) {
+        this.code = code;
+        this.targetProductId = targetProductId;
+        this.minQty = minQty;
+        this.discountPerItem = discountPerItem;
+        this.priority = priority;
+    }
+
+    @Override
+    public String getCode() { return code; }
+    @Override
+    public int getPriority() { return priority; }
+    @Override
+    public double apply(double currentSubtotal, Collection<CartItem> items) {
+        double totalDiscount = 0.0;
+        for (CartItem item : items) {
+            if (item.getProductId().equals(targetProductId) && item.getQuantity() >= minQty) {
+                totalDiscount += item.getQuantity() * discountPerItem;
+            }
+        }
+        return Math.max(0.0, currentSubtotal - totalDiscount);
+    }
+}
+
+class TaxCalculator {
+    private final Map<String, Map<TaxCategory, Double>> taxRules = new ConcurrentHashMap<>();
+
+    public void addRule(String jurisdiction, TaxCategory category, double rate) {
+        taxRules.computeIfAbsent(jurisdiction, k -> new ConcurrentHashMap<>()).put(category, rate);
+    }
+
+    public double calculateTax(String jurisdiction, TaxCategory category, double amount) {
+        Map<TaxCategory, Double> rules = taxRules.get(jurisdiction);
+        if (rules == null) return 0.0;
+        double rate = rules.getOrDefault(category, 0.0);
+        return amount * rate;
+    }
+}
+
+class ShippingEstimator {
+    public double estimateShipping(String destinationZip, double totalWeightKg) {
+        double baseRate = 5.00;
+        double weightSurcharge = totalWeightKg * 1.50;
+        // Surcharge based on zip length
+        double zipFactor = destinationZip.length() * 0.50;
+        return baseRate + weightSurcharge + zipFactor;
+    }
+}
+
+class OrderService {
+    private final ConcurrentHashMap<String, AtomicInteger> inventory = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReentrantLock> productLocks = new ConcurrentHashMap<>();
+
+    public void addInventory(String productId, int qty) {
+        inventory.put(productId, new AtomicInteger(qty));
+    }
+
+    // High performance fine-grained locking with deadlock prevention
+    public String placeOrder(Cart cart, String jurisdiction, String promoCode, Map<String, Product> productCatalog, TaxCalculator taxCalculator, ShippingEstimator shippingEstimator, List<Promotion> activePromos) {
+        if (cart.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Cart is empty.");
+        }
+
+        // Sort items by Product ID to guarantee a global lock acquisition order (prevents deadlocks)
+        List<CartItem> sortedItems = cart.getItems().stream()
+            .sorted(Comparator.comparing(CartItem::getProductId))
+            .collect(Collectors.toList());
+
+        List<ReentrantLock> locksToAcquire = new ArrayList<>();
+        for (CartItem item : sortedItems) {
+            locksToAcquire.add(productLocks.computeIfAbsent(item.getProductId(), k -> new ReentrantLock()));
+        }
+
+        // Acquire locks in sorted sequence
+        for (ReentrantLock lock : locksToAcquire) {
+            lock.lock();
+        }
+
+        try {
+            // 1. Double-check stock under lock
+            for (CartItem item : sortedItems) {
+                AtomicInteger stock = inventory.get(item.getProductId());
+                if (stock == null || stock.get() < item.getQuantity()) {
+                    throw new IllegalStateException("Insufficient inventory for product: " + item.getProductId());
+                }
+            }
+
+            // 2. Deduct inventory atomically
+            for (CartItem item : sortedItems) {
+                inventory.get(item.getProductId()).addAndGet(-item.getQuantity());
+            }
+
+            // 3. Compute Subtotal based on Snapshot prices
+            double subtotal = 0.0;
+            double totalWeight = 0.0;
+            for (CartItem item : sortedItems) {
+                subtotal += item.getSnapshotPrice() * item.getQuantity();
+                Product p = productCatalog.get(item.getProductId());
+                if (p != null) {
+                    totalWeight += p.getWeightKg() * item.getQuantity();
+                }
+            }
+
+            // 4. Apply promo
+            double discountedSubtotal = subtotal;
+            if (promoCode != null) {
+                Optional<Promotion> promoOpt = activePromos.stream()
+                    .filter(p -> p.getCode().equalsIgnoreCase(promoCode))
+                    .findFirst();
+                if (promoOpt.isPresent()) {
+                    discountedSubtotal = promoOpt.get().apply(subtotal, cart.getItems());
+                }
+            }
+
+            // 5. Compute Tax proportionally split across items
+            double tax = 0.0;
+            for (CartItem item : sortedItems) {
+                Product p = productCatalog.get(item.getProductId());
+                if (p != null) {
+                    double itemShare = (item.getSnapshotPrice() * item.getQuantity()) / subtotal;
+                    double itemDiscountedPrice = discountedSubtotal * itemShare;
+                    tax += taxCalculator.calculateTax(jurisdiction, p.getTaxCategory(), itemDiscountedPrice);
+                }
+            }
+
+            // 6. Estimating shipping
+            double shipping = shippingEstimator.estimateShipping(jurisdiction, totalWeight);
+            double grandTotal = discountedSubtotal + tax + shipping;
+
+            return "ORDER-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase() + " | Paid: $" + Math.round(grandTotal * 100.0) / 100.0;
+        } finally {
+            // Release locks in reverse order
+            for (int i = locksToAcquire.size() - 1; i >= 0; i--) {
+                locksToAcquire.get(i).unlock();
+            }
+        }
+    }
+
+    // Merge Guest Cart into User's Auth Cart
+    public void mergeCarts(Cart guestCart, Cart userCart) {
+        for (CartItem item : guestCart.getItems()) {
+            userCart.getItems().stream()
+                .filter(x -> x.getProductId().equals(item.getProductId()))
+                .findFirst()
+                .ifPresentOrElse(
+                    existing -> existing.setQuantity(existing.getQuantity() + item.getQuantity()),
+                    () -> userCart.addItem(new Product(item.getProductId(), "Product", 0, item.getSnapshotPrice(), TaxCategory.PHYSICAL_GOODS), item.getQuantity())
+                );
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== STARTING E-COMMERCE CART & CHECKOUT SIMULATION ===");
+        OrderService orderService = new OrderService();
+        TaxCalculator taxCalculator = new TaxCalculator();
+        ShippingEstimator shippingEstimator = new ShippingEstimator();
+
+        // 1. Setup tax rates
+        taxCalculator.addRule("NY-10001", TaxCategory.PHYSICAL_GOODS, 0.08); // 8%
+        taxCalculator.addRule("NY-10001", TaxCategory.DIGITAL_GOODS, 0.04);  // 4%
+        taxCalculator.addRule("NY-10001", TaxCategory.FOOD, 0.00);           // Tax free food
+
+        // 2. Catalog & Inventory Setup
+        Map<String, Product> catalog = new ConcurrentHashMap<>();
+        Product ps5 = new Product("prod-ps5", "PlayStation 5", 4.5, 499.99, TaxCategory.PHYSICAL_GOODS);
+        Product milk = new Product("prod-milk", "Organic Milk", 1.0, 3.49, TaxCategory.FOOD);
+        
+        catalog.put(ps5.getProductId(), ps5);
+        catalog.put(milk.getProductId(), milk);
+
+        orderService.addInventory("prod-ps5", 2); // Extremely hot item: Only 2 units!
+        orderService.addInventory("prod-milk", 100);
+
+        List<Promotion> promotions = List.of(
+            new PercentagePromo("SAVE10", 10.0, 1),
+            new BulkDiscountPromo("MILKLOVE", "prod-milk", 3, 0.50, 2)
+        );
+
+        // 3. Guest cart merge test
+        System.out.println("--- Testing Anonymous Cart Merging ---");
+        Cart guestCart = new Cart("cart-guest", null);
+        guestCart.addItem(milk, 2);
+
+        Cart userCart = new Cart("cart-user", "user-789");
+        userCart.addItem(milk, 1);
+
+        orderService.mergeCarts(guestCart, userCart);
+        System.out.println("  User cart items after merging guest cart:");
+        for (CartItem ci : userCart.getItems()) {
+            System.out.println("    Product: " + ci.getProductId() + ", Qty: " + ci.getQuantity() + ", Snapshot Price: $" + ci.getSnapshotPrice());
+        }
+
+        // 4. Concurrency Checkout Test (High contention on limited stock)
+        System.out.println("\\n--- Concurrent Checkout Race ---");
+        ExecutorService executor = Executors.newFixedThreadPool(5);
+        CountDownLatch latch = new CountDownLatch(1);
+
+        Runnable checkoutUserA = () -> {
+            try {
+                latch.await();
+                Cart cartA = new Cart("cart-A", "user-A");
+                cartA.addItem(ps5, 2); // Wants all remaining stock!
+                String receipt = orderService.placeOrder(cartA, "NY-10001", "SAVE10", catalog, taxCalculator, shippingEstimator, promotions);
+                System.out.println("  [SUCCESS] User A checkout succeeded: " + receipt);
+            } catch (Exception e) {
+                System.out.println("  [FAILED] User A checkout failed: " + e.getMessage());
+            }
+        };
+
+        Runnable checkoutUserB = () -> {
+            try {
+                latch.await();
+                Cart cartB = new Cart("cart-B", "user-B");
+                cartB.addItem(ps5, 1); // Wants 1 unit
+                String receipt = orderService.placeOrder(cartB, "NY-10001", "SAVE10", catalog, taxCalculator, shippingEstimator, promotions);
+                System.out.println("  [SUCCESS] User B checkout succeeded: " + receipt);
+            } catch (Exception e) {
+                System.out.println("  [FAILED] User B checkout failed: " + e.getMessage());
+            }
+        };
+
+        executor.submit(checkoutUserA);
+        executor.submit(checkoutUserB);
+
+        latch.countDown();
+        executor.shutdown();
+        executor.awaitTermination(2, TimeUnit.SECONDS);
+
+        System.out.println("=== E-COMMERCE CART & CHECKOUT SIMULATION COMPLETE ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum TaxCategory {
+  PHYSICAL_GOODS = "PHYSICAL_GOODS",
+  DIGITAL_GOODS = "DIGITAL_GOODS",
+  FOOD = "FOOD",
+  MEDICINE = "MEDICINE"
+}
+
+export interface Product {
+  productId: string;
+  name: string;
+  weightKg: number;
+  basePrice: number;
+  livePrice: number;
+  taxCategory: TaxCategory;
+}
+
+export interface CartItem {
+  productId: string;
+  quantity: number;
+  snapshotPrice: number; // Snapshot pricing pattern
+}
+
+export class Cart {
+  public cartId: string;
+  public userId?: string;
+  public items: Map<string, CartItem> = new Map();
+
+  constructor(cartId: string, userId?: string) {
+    this.cartId = cartId;
+    this.userId = userId;
+  }
+
+  public addItem(product: Product, quantity: number): void {
+    if (this.items.has(product.productId)) {
+      const existing = this.items.get(product.productId)!;
+      existing.quantity += quantity;
+    } else {
+      this.items.set(product.productId, {
+        productId: product.productId,
+        quantity,
+        snapshotPrice: product.livePrice
+      });
+    }
+  }
+
+  public removeItem(productId: string): void {
+    this.items.delete(productId);
+  }
+}
+
+export interface Promotion {
+  code: string;
+  priority: number;
+  apply(currentSubtotal: number, items: CartItem[]): number;
+}
+
+export class PercentagePromo implements Promotion {
+  constructor(public code: string, public discountPercentage: number, public priority: number) {}
+
+  public apply(currentSubtotal: number): number {
+    return currentSubtotal * (1 - this.discountPercentage / 100);
+  }
+}
+
+export class BulkDiscountPromo implements Promotion {
+  constructor(
+    public code: string,
+    public targetProductId: string,
+    public minQty: number,
+    public discountPerItem: number,
+    public priority: number
+  ) {}
+
+  public apply(currentSubtotal: number, items: CartItem[]): number {
+    const targetItem = items.find(i => i.productId === this.targetProductId);
+    if (targetItem && targetItem.quantity >= this.minQty) {
+      return Math.max(0, currentSubtotal - targetItem.quantity * this.discountPerItem);
+    }
+    return currentSubtotal;
+  }
+}
+
+export class TaxCalculator {
+  private taxRules = new Map<string, Map<TaxCategory, number>>();
+
+  public addRule(jurisdiction: string, category: TaxCategory, rate: number): void {
+    if (!this.taxRules.has(jurisdiction)) {
+      this.taxRules.set(jurisdiction, new Map());
+    }
+    this.taxRules.get(jurisdiction)!.set(category, rate);
+  }
+
+  public calculateTax(jurisdiction: string, category: TaxCategory, amount: number): number {
+    const rules = this.taxRules.get(jurisdiction);
+    if (!rules) return 0;
+    const rate = rules.get(category) || 0;
+    return amount * rate;
+  }
+}
+
+export class ShippingEstimator {
+  public estimateShipping(destinationZip: string, totalWeightKg: number): number {
+    const baseRate = 5.0;
+    const weightSurcharge = totalWeightKg * 1.5;
+    return baseRate + weightSurcharge;
+  }
+}
+
+export class OrderService {
+  private inventory = new Map<string, number>();
+
+  public addInventory(productId: string, qty: number): void {
+    this.inventory.set(productId, qty);
+  }
+
+  public placeOrder(
+    cart: Cart,
+    jurisdiction: string,
+    promoCode: string | null,
+    productCatalog: Map<string, Product>,
+    taxCalculator: TaxCalculator,
+    shippingEstimator: ShippingEstimator,
+    activePromos: Promotion[]
+  ): string {
+    const cartItems = Array.from(cart.items.values());
+
+    // 1. Stock checks
+    for (const item of cartItems) {
+      const stock = this.inventory.get(item.productId) || 0;
+      if (stock < item.quantity) {
+        throw new Error("Insufficient stock for: " + item.productId);
+      }
+    }
+
+    // 2. Stock deductions
+    for (const item of cartItems) {
+      const stock = this.inventory.get(item.productId) || 0;
+      this.inventory.set(item.productId, stock - item.quantity);
+    }
+
+    // 3. Subtotal
+    let subtotal = 0;
+    let totalWeight = 0;
+    for (const item of cartItems) {
+      subtotal += item.snapshotPrice * item.quantity;
+      const p = productCatalog.get(item.productId);
+      if (p) {
+        totalWeight += p.weightKg * item.quantity;
+      }
+    }
+
+    // 4. Promo
+    let discountedSubtotal = subtotal;
+    if (promoCode) {
+      const promo = activePromos.find(p => p.code.toLowerCase() === promoCode.toLowerCase());
+      if (promo) {
+        discountedSubtotal = promo.apply(subtotal, cartItems);
+      }
+    }
+
+    // 5. Tax
+    let tax = 0;
+    for (const item of cartItems) {
+      const p = productCatalog.get(item.productId);
+      if (p) {
+        const itemShare = (item.snapshotPrice * item.quantity) / subtotal;
+        const itemDiscountedPrice = discountedSubtotal * itemShare;
+        tax += taxCalculator.calculateTax(jurisdiction, p.taxCategory, itemDiscountedPrice);
+      }
+    }
+
+    // 6. Shipping
+    const shipping = shippingEstimator.estimateShipping(jurisdiction, totalWeight);
+    const grandTotal = discountedSubtotal + tax + shipping;
+
+    return "ORDER-" + Math.random().toString(36).substr(2, 9).toUpperCase() + " | Paid: $" + grandTotal.toFixed(2);
+  }
+
+  public mergeCarts(guestCart: Cart, userCart: Cart): void {
+    for (const [id, item] of Array.from(guestCart.items.entries())) {
+      if (userCart.items.has(id)) {
+        userCart.items.get(id)!.quantity += item.quantity;
+      } else {
+        userCart.items.set(id, { ...item });
+      }
+    }
+  }
+}
+
+export function runDemoSimulation(): void {
+  console.log("=== RUNNING TS CART checkout SIMULATION ===");
+  const service = new OrderService();
+  const tax = new TaxCalculator();
+  const shipping = new ShippingEstimator();
+
+  tax.addRule("90210", TaxCategory.PHYSICAL_GOODS, 0.08);
+
+  const ps5: Product = {
+    productId: "p-ps5",
+    name: "PS5",
+    weightKg: 5,
+    basePrice: 500,
+    livePrice: 500,
+    taxCategory: TaxCategory.PHYSICAL_GOODS
+  };
+
+  const catalog = new Map<string, Product>([["p-ps5", ps5]]);
+  service.addInventory("p-ps5", 5);
+
+  const myCart = new Cart("cart-1");
+  myCart.addItem(ps5, 2);
+
+  const receipt = service.placeOrder(myCart, "90210", null, catalog, tax, shipping, []);
+  console.log("Placed Order! Details: " + receipt);
+  console.log("=== TS CART SIMULATION COMPLETE ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import uuid
+import threading
+from enum import Enum
+from typing import List, Dict, Optional, Collection
+
+class TaxCategory(Enum):
+    PHYSICAL_GOODS = "PHYSICAL_GOODS"
+    DIGITAL_GOODS = "DIGITAL_GOODS"
+    FOOD = "FOOD"
+    MEDICINE = "MEDICINE"
+
+class Product:
+    def __init__(self, product_id: str, name: str, weight_kg: float, base_price: float, tax_category: TaxCategory):
+        self.product_id = product_id
+        self.name = name
+        self.weight_kg = weight_kg
+        self.base_price = base_price
+        self.live_price = base_price
+        self.tax_category = tax_category
+
+class CartItem:
+    def __init__(self, product_id: str, quantity: int, snapshot_price: float):
+        self.product_id = product_id
+        self.quantity = quantity
+        self.snapshot_price = snapshot_price
+
+class Cart:
+    def __init__(self, cart_id: str, user_id: Optional[str] = None):
+        self.cart_id = cart_id
+        self.user_id = user_id
+        self.items: Dict[str, CartItem] = {}
+
+    def add_item(self, product: Product, quantity: int) -> None:
+        if product.product_id in self.items:
+            self.items[product.product_id].quantity += quantity
+        else:
+            self.items[product.product_id] = CartItem(
+                product.product_id, quantity, product.live_price
+            )
+
+    def remove_item(self, product_id: str) -> None:
+        if product_id in self.items:
+            del self.items[product_id]
+
+class Promotion:
+    def __init__(self, code: str, discount_pct: float, priority: int):
+        self.code = code
+        self.discount_pct = discount_pct
+        self.priority = priority
+
+    def apply(self, current_subtotal: float, items: Collection[CartItem]) -> float:
+        return current_subtotal * (1.0 - (self.discount_pct / 100.0))
+
+class BulkDiscountPromo(Promotion):
+    def __init__(self, code: str, target_product_id: str, min_qty: int, discount_per_item: float, priority: int):
+        super().__init__(code, 0.0, priority)
+        self.target_product_id = target_product_id
+        self.min_qty = min_qty
+        self.discount_per_item = discount_per_item
+
+    def apply(self, current_subtotal: float, items: Collection[CartItem]) -> float:
+        discount = 0.0
+        for item in items:
+            if item.product_id == self.target_product_id and item.quantity >= self.min_qty:
+                discount += item.quantity * self.discount_per_item
+        return max(0.0, current_subtotal - discount)
+
+class TaxCalculator:
+    def __init__(self):
+        self.tax_rules: Dict[str, Dict[TaxCategory, float]] = {}
+
+    def add_rule(self, jurisdiction: str, category: TaxCategory, rate: float) -> None:
+        self.tax_rules.setdefault(jurisdiction, {})[category] = rate
+
+    def calculate_tax(self, jurisdiction: str, category: TaxCategory, amount: float) -> float:
+        rules = self.tax_rules.get(jurisdiction)
+        if not rules:
+            return 0.0
+        rate = rules.get(category, 0.0)
+        return amount * rate
+
+class ShippingEstimator:
+    def estimate_shipping(self, destination_zip: str, total_weight_kg: float) -> float:
+        base_rate = 5.0
+        weight_surcharge = total_weight_kg * 1.5
+        return base_rate + weight_surcharge
+
+class OrderService:
+    def __init__(self):
+        self.inventory: Dict[str, int] = {}
+        self.product_locks: Dict[str, threading.Lock] = {}
+        self._global_lock = threading.Lock()
+
+    def _get_product_lock(self, product_id: str) -> threading.Lock:
+        with self._global_lock:
+            if product_id not in self.product_locks:
+                self.product_locks[product_id] = threading.Lock()
+            return self.product_locks[product_id]
+
+    def add_inventory(self, product_id: str, qty: int) -> None:
+        self.inventory[product_id] = qty
+
+    def place_order(self, cart: Cart, jurisdiction: str, promo_code: Optional[str], product_catalog: Dict[str, Product], tax_calculator: TaxCalculator, shipping_estimator: ShippingEstimator, active_promos: List[Promotion]) -> str:
+        # Sort keys to prevent deadlocks
+        sorted_ids = sorted(cart.items.keys())
+        locks = [self._get_product_lock(pid) for pid in sorted_ids]
+
+        # Acquire all locks in order
+        for lock in locks:
+            lock.acquire()
+
+        try:
+            # 1. Check inventory
+            for item in cart.items.values():
+                stock = self.inventory.get(item.product_id, 0)
+                if stock < item.quantity:
+                    raise ValueError(f"Insufficient stock for product {item.product_id}")
+
+            # 2. Deduct inventory
+            for item in cart.items.values():
+                self.inventory[item.product_id] -= item.quantity
+
+            # 3. Subtotal
+            subtotal = 0.0
+            total_weight = 0.0
+            for item in cart.items.values():
+                subtotal += item.snapshot_price * item.quantity
+                p = product_catalog.get(item.product_id)
+                if p:
+                    total_weight += p.weight_kg * item.quantity
+
+            # 4. Promo code
+            discounted_subtotal = subtotal
+            if promo_code:
+                promo = next((p for p in active_promos if p.code.lower() == promo_code.lower()), None)
+                if promo:
+                    discounted_subtotal = promo.apply(subtotal, cart.items.values())
+
+            # 5. Tax
+            tax = 0.0
+            for item in cart.items.values():
+                p = product_catalog.get(item.product_id)
+                if p:
+                    item_share = (item.snapshot_price * item.quantity) / subtotal
+                    item_discounted_price = discounted_subtotal * item_share
+                    tax += tax_calculator.calculate_tax(jurisdiction, p.tax_category, item_discounted_price)
+
+            # 6. Shipping
+            shipping = shipping_estimator.estimate_shipping(jurisdiction, total_weight)
+            grand_total = discounted_subtotal + tax + shipping
+
+            return f"ORDER-{uuid.uuid4().hex[:8].upper()} | Paid: \\\${grand_total:.2f}"
+        finally:
+            # Release all locks in reverse order
+            for lock in reversed(locks):
+                lock.release()
+
+    def merge_carts(self, guest_cart: Cart, user_cart: Cart) -> None:
+        for item in guest_cart.items.values():
+            if item.product_id in user_cart.items:
+                user_cart.items[item.product_id].quantity += item.quantity
+            else:
+                user_cart.items[item.product_id] = CartItem(
+                    item.product_id, item.quantity, item.snapshot_price
+                )
+
+if __name__ == "__main__":
+    print("=== STARTING PYTHON CHECKOUT SIMULATION ===")
+    service = OrderService()
+    tax = TaxCalculator()
+    shipping = ShippingEstimator()
+
+    tax.add_rule("90210", TaxCategory.PHYSICAL_GOODS, 0.08)
+
+    ps5 = Product("p-ps5", "PS5", 5.0, 500.0, TaxCategory.PHYSICAL_GOODS)
+    catalog = {"p-ps5": ps5}
+    service.add_inventory("p-ps5", 10)
+
+    cart = Cart("c-1")
+    cart.add_item(ps5, 2)
+
+    receipt = service.place_order(cart, "90210", None, catalog, tax, shipping, [])
+    print(f"Receipt: {receipt}")
+    print("=== PYTHON CHECKOUT SIMULATION COMPLETE ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "61-ecommerce-cart",
+  title: "E-commerce Cart & Checkout",
+  order: 61,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Snapshot Pricing Protection</strong>: Freezes the unit cost at the precise millisecond of cart insertion, mitigating mid-checkout pricing shifts.</li>
+              <li><strong>Tiered Promotion Application</strong>: Supports standard percentage discounts and item-specific bulk triggers with custom priority weights.</li>
+              <li><strong>Modular Tax & Shipping Estimators</strong>: Calculates location-based jurisdictional taxes and volumetric freight surcharges dynamically.</li>
+              <li><strong>Session Cart Merge Pipelines</strong>: Safely reconciles anonymous guest cart items into authenticated user balances on login.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Direct ACH/Credit Payment Routing</strong>: Payments are captured via simulated gateway tokens without card validations or bank routing handshakes.</li>
+              <li><strong>Physical Warehouse Fulfillment</strong>: Excludes packing logistics, barcode labels creation, and delivery vehicle dispatching.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural blueprint tracking carts, orders, taxes, and promotional workflows:</p>
+          <pre className="code-block language-text">
+            {`Cart & Checkout System Map:
+--------------------------------------------------------------
+Cart (1) ── contains ──> (Many) CartItems
+CartItem (1) ── locks in price ──> Snapshot Price
+OrderService ── queries ──> TaxCalculator & ShippingEstimator
+OrderService ── applies ──> Promotion Engine rules`}
+          </pre>
+          <ul>
+            <li><strong>CartItem Instance</strong>: Stores immutable price snapshots explicitly, avoiding reliance on catalog queries during payment.</li>
+            <li><strong>TaxCalculator Module</strong>: Maintains tax code structures and applies appropriate percentage factors dynamically.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern</strong>: Structures swappable tax models (e.g., standard flat VAT, state-by-state origin taxes, destination zip rules).</li>
+            <li><strong>Command Pattern</strong>: Treats cart updates and coupons addition as discrete operations to facilitate rolling back checkout pipelines.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples shipping weight estimation from tax rules.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Checkout Pipeline & Cart Merging</h3>
+          <ol>
+            <li><strong>Two-Phase Checkout Stock Verification</strong>:
+              <ol type="a">
+                <li>Execute hard check comparing required line-item quantities with physical stock databases under thread safety.</li>
+                <li>Deduct inventory numbers immediately upon positive match.</li>
+                <li>Proceed with calculation steps: compute coupon percentage drops, calculate taxes, estimate shipping.</li>
+                <li>If payment failures pop up, rollback deductions immediately.</li>
+              </ol>
+            </li>
+            <li><strong>Anonymous Cart Merge</strong>:
+              <ol type="a">
+                <li>Extract cookie identifiers containing guest selection tables.</li>
+                <li>Lookup registered user account profiles.</li>
+                <li>Scan for product ID duplicates, aggregate quantities, and save back to user database.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Enforcing atomic consistency under concurrent multi-user inventory checks:
+          </p>
+          <ul>
+            <li><strong>Deadlock Prevention via Sorted Acquisition</strong>: Products are sorted by ID globally before grabbing individual reentrant locks, completely preventing circular lock waiting.</li>
+            <li><strong>Atomic Counter Operations</strong>: Safely manages multi-core inventory deductions without thundering herd lock conflicts.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

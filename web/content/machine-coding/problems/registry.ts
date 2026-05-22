@@ -102,7 +102,7 @@ import * as problem_97_shared_calendar from "./97-shared-calendar";
 import * as problem_98_backup_manager from "./98-backup-manager";
 import * as problem_99_feature_store from "./99-feature-store";
 
-const registry = new Map<string, { title: string, summary: string, category: string, difficulty: number, keyFocus: string, content: string }>();
+const registry = new Map<string, { title: string, summary: string, category: string, difficulty: number, keyFocus: string, content: any }>();
 
 registry.set("01-parking-lot", problem_01_parking_lot);
 registry.set("02-snake-and-ladder", problem_02_snake_and_ladder);

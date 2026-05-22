@@ -1,0 +1,724 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Survey Monkey (Survey System)";
+export const summary = "Design a survey platform supporting dynamic form creation with diverse question types, conditional logic (skip-logic), response collection, and result aggregation.";
+export const category = "Productivity";
+export const difficulty = 3;
+export const keyFocus = "Dynamic Form Modeling";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum QuestionType { CHOICE, SCALE, TEXT }
+
+// Visitor Pattern for dynamic analytics aggregation
+interface QuestionVisitor {
+    void visit(ChoiceQuestion q);
+    void visit(ScaleQuestion q);
+    void visit(TextQuestion q);
+}
+
+abstract class Question {
+    private final String id;
+    private final String text;
+    private final QuestionType type;
+
+    public Question(String id, String text, QuestionType type) {
+        this.id = id;
+        this.text = text;
+        this.type = type;
+    }
+
+    public String getId() { return id; }
+    public String getText() { return text; }
+    public QuestionType getType() { return type; }
+
+    public abstract boolean validateResponse(Object answer);
+    public abstract void accept(QuestionVisitor visitor);
+}
+
+class ChoiceQuestion extends Question {
+    private final List<String> options;
+
+    public ChoiceQuestion(String id, String text, List<String> options) {
+        super(id, text, QuestionType.CHOICE);
+        this.options = new ArrayList<>(options);
+    }
+
+    public List<String> getOptions() { return options; }
+
+    @Override
+    public boolean validateResponse(Object answer) {
+        if (!(answer instanceof String)) return false;
+        return options.contains(answer);
+    }
+
+    @Override
+    public void accept(QuestionVisitor visitor) {
+        visitor.visit(this);
+    }
+}
+
+class ScaleQuestion extends Question {
+    private final int minVal;
+    private final int maxVal;
+
+    public ScaleQuestion(String id, String text, int minVal, int maxVal) {
+        super(id, text, QuestionType.SCALE);
+        this.minVal = minVal;
+        this.maxVal = maxVal;
+    }
+
+    public int getMinVal() { return minVal; }
+    public int getMaxVal() { return maxVal; }
+
+    @Override
+    public boolean validateResponse(Object answer) {
+        if (!(answer instanceof Integer)) return false;
+        int val = (Integer) answer;
+        return val >= minVal && val <= maxVal;
+    }
+
+    @Override
+    public void accept(QuestionVisitor visitor) {
+        visitor.visit(this);
+    }
+}
+
+class TextQuestion extends Question {
+    public TextQuestion(String id, String text) {
+        super(id, text, QuestionType.TEXT);
+    }
+
+    @Override
+    public boolean validateResponse(Object answer) {
+        if (!(answer instanceof String)) return false;
+        return !((String) answer).trim().isEmpty();
+    }
+
+    @Override
+    public void accept(QuestionVisitor visitor) {
+        visitor.visit(this);
+    }
+}
+
+class SkipRule {
+    private final String expectedAnswer;
+    private final String jumpToQuestionId;
+
+    public SkipRule(String expectedAnswer, String jumpToQuestionId) {
+        this.expectedAnswer = expectedAnswer;
+        this.jumpToQuestionId = jumpToQuestionId;
+    }
+
+    public String getExpectedAnswer() { return expectedAnswer; }
+    public String getJumpToQuestionId() { return jumpToQuestionId; }
+}
+
+class SurveyResponse {
+    private final String responseId;
+    private final String surveyId;
+    private final Map<String, Object> answers = new ConcurrentHashMap<>();
+
+    public SurveyResponse(String responseId, String surveyId) {
+        this.responseId = responseId;
+        this.surveyId = surveyId;
+    }
+
+    public String getResponseId() { return responseId; }
+    public String getSurveyId() { return surveyId; }
+    public void putAnswer(String qId, Object answer) { answers.put(qId, answer); }
+    public Object getAnswer(String qId) { return answers.get(qId); }
+    public Map<String, Object> getAnswers() { return answers; }
+}
+
+class Survey {
+    private final String id;
+    private final List<Question> questions = new CopyOnWriteArrayList<>();
+    private final Map<String, List<SkipRule>> skipRules = new ConcurrentHashMap<>();
+
+    public Survey(String id) {
+        this.id = id;
+    }
+
+    public String getId() { return id; }
+
+    public void addQuestion(Question q) {
+        questions.add(q);
+    }
+
+    public void addSkipRule(String questionId, String answer, String jumpToId) {
+        skipRules.computeIfAbsent(questionId, k -> new CopyOnWriteArrayList<>())
+                 .add(new SkipRule(answer, jumpToId));
+    }
+
+    public Question getQuestion(String qId) {
+        for (Question q : questions) {
+            if (q.getId().equals(qId)) return q;
+        }
+        return null;
+    }
+
+    public String getNextQuestionId(String currentId, Object answer) {
+        // Evaluate skip-rules
+        List<SkipRule> rules = skipRules.get(currentId);
+        if (rules != null && answer != null) {
+            for (SkipRule r : rules) {
+                if (r.getExpectedAnswer().equalsIgnoreCase(answer.toString())) {
+                    return r.getJumpToQuestionId();
+                }
+            }
+        }
+
+        // Sequential fallback
+        for (int i = 0; i < questions.size() - 1; i++) {
+            if (questions.get(i).getId().equals(currentId)) {
+                return questions.get(i + 1).getId();
+            }
+        }
+        return null; // Terminate survey
+    }
+
+    public List<Question> getQuestions() { return questions; }
+}
+
+class SurveyResponseValidator {
+    public boolean validate(Survey survey, SurveyResponse response) {
+        if (survey.getQuestions().isEmpty()) return true;
+
+        String currentId = survey.getQuestions().get(0).getId();
+        Set<String> expectedPath = new HashSet<>();
+
+        while (currentId != null) {
+            expectedPath.add(currentId);
+            Question q = survey.getQuestion(currentId);
+            Object ans = response.getAnswer(currentId);
+
+            if (ans == null) {
+                System.out.println("Validation fail: Missing answer on active logical path for question " + currentId);
+                return false;
+            }
+
+            if (!q.validateResponse(ans)) {
+                System.out.println("Validation fail: Invalid format value for question " + currentId + ": " + ans);
+                return false;
+            }
+
+            currentId = survey.getNextQuestionId(currentId, ans);
+        }
+
+        // Check if any extra answers exist that were supposed to be skipped
+        for (String qId : response.getAnswers().keySet()) {
+            if (!expectedPath.contains(qId)) {
+                System.out.println("Validation warning: Extra answer registered for skipped question " + qId);
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+// Analytical Visitor implementation
+class AnalyticsAggregator implements QuestionVisitor {
+    private final List<SurveyResponse> responses;
+    
+    public AnalyticsAggregator(List<SurveyResponse> responses) {
+        this.responses = responses;
+    }
+
+    @Override
+    public void visit(ChoiceQuestion q) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (SurveyResponse res : responses) {
+            Object ans = res.getAnswer(q.getId());
+            if (ans != null) {
+                counts.put(ans.toString(), counts.getOrDefault(ans.toString(), 0) + 1);
+            }
+        }
+        System.out.println("Choice Question [" + q.getText() + "] Results: " + counts);
+    }
+
+    @Override
+    public void visit(ScaleQuestion q) {
+        double total = 0.0;
+        int count = 0;
+        for (SurveyResponse res : responses) {
+            Object ans = res.getAnswer(q.getId());
+            if (ans instanceof Integer) {
+                total += (Integer) ans;
+                count++;
+            }
+        }
+        double avg = count == 0 ? 0.0 : total / count;
+        System.out.println("Scale Question [" + q.getText() + "] Average Score: " + String.format("%.2f", avg));
+    }
+
+    @Override
+    public void visit(TextQuestion q) {
+        List<String> entries = new ArrayList<>();
+        for (SurveyResponse res : responses) {
+            Object ans = res.getAnswer(q.getId());
+            if (ans != null) {
+                entries.add(ans.toString());
+            }
+        }
+        System.out.println("Text Question [" + q.getText() + "] Responses: " + entries);
+    }
+}
+
+// Complete Simulation
+public class Main {
+    public static void main(String[] args) {
+        Survey survey = new Survey("S-101");
+
+        // Add Questions
+        survey.addQuestion(new ChoiceQuestion("Q-1", "Do you own a car?", Arrays.asList("Yes", "No")));
+        survey.addQuestion(new TextQuestion("Q-2", "What brand of car is it?"));
+        survey.addQuestion(new ScaleQuestion("Q-3", "Rate your car satisfaction", 1, 5));
+
+        // Skip logic: If Q-1 answer is "No", jump straight to Q-3 (skip Q-2)
+        survey.addSkipRule("Q-1", "No", "Q-3");
+
+        // 1. Create a valid "Yes" path response
+        SurveyResponse res1 = new SurveyResponse("R-1", "S-101");
+        res1.putAnswer("Q-1", "Yes");
+        res1.putAnswer("Q-2", "Tesla Model 3");
+        res1.putAnswer("Q-3", 5);
+
+        // 2. Create a valid "No" path response (skipped Q-2)
+        SurveyResponse res2 = new SurveyResponse("R-2", "S-101");
+        res2.putAnswer("Q-1", "No");
+        res2.putAnswer("Q-3", 4);
+
+        // 3. Create an invalid response (submitted Q-2 answer but chose "No")
+        SurveyResponse res3 = new SurveyResponse("R-3", "S-101");
+        res3.putAnswer("Q-1", "No");
+        res3.putAnswer("Q-2", "Toyota");
+        res3.putAnswer("Q-3", 3);
+
+        SurveyResponseValidator validator = new SurveyResponseValidator();
+        System.out.println("Is response 1 valid? " + validator.validate(survey, res1));
+        System.out.println("Is response 2 valid? " + validator.validate(survey, res2));
+        System.out.println("Is response 3 valid? " + validator.validate(survey, res3));
+
+        // 4. Run visitor analytics
+        System.out.println("\\n--- Aggregating Analytics ---");
+        List<SurveyResponse> allResponses = Arrays.asList(res1, res2);
+        AnalyticsAggregator aggregator = new AnalyticsAggregator(allResponses);
+        
+        for (Question q : survey.getQuestions()) {
+            q.accept(aggregator);
+        }
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum QuestionType {
+  CHOICE = "CHOICE",
+  SCALE = "SCALE",
+  TEXT = "TEXT"
+}
+
+export interface QuestionVisitor {
+  visitChoice(q: ChoiceQuestion): void;
+  visitScale(q: ScaleQuestion): void;
+  visitText(q: TextQuestion): void;
+}
+
+export abstract class Question {
+  constructor(
+    public readonly id: string,
+    public readonly text: string,
+    public readonly type: QuestionType
+  ) {}
+
+  public abstract validateResponse(answer: any): boolean;
+  public abstract accept(visitor: QuestionVisitor): void;
+}
+
+export class ChoiceQuestion extends Question {
+  constructor(
+    id: string,
+    text: string,
+    public readonly options: string[]
+  ) {
+    super(id, text, QuestionType.CHOICE);
+  }
+
+  public validateResponse(answer: any): boolean {
+    return typeof answer === "string" && this.options.includes(answer);
+  }
+
+  public accept(visitor: QuestionVisitor): void {
+    visitor.visitChoice(this);
+  }
+}
+
+export class ScaleQuestion extends Question {
+  constructor(
+    id: string,
+    text: string,
+    public readonly minVal: number,
+    public readonly maxVal: number
+  ) {
+    super(id, text, QuestionType.SCALE);
+  }
+
+  public validateResponse(answer: any): boolean {
+    return typeof answer === "number" && answer >= this.minVal && answer <= this.maxVal;
+  }
+
+  public accept(visitor: QuestionVisitor): void {
+    visitor.visitScale(this);
+  }
+}
+
+export class TextQuestion extends Question {
+  constructor(id: string, text: string) {
+    super(id, text, QuestionType.TEXT);
+  }
+
+  public validateResponse(answer: any): boolean {
+    return typeof answer === "string" && answer.trim().length > 0;
+  }
+
+  public accept(visitor: QuestionVisitor): void {
+    visitor.visitText(this);
+  }
+}
+
+export class SkipRule {
+  constructor(
+    public readonly expectedAnswer: string,
+    public readonly jumpToQuestionId: string
+  ) {}
+}
+
+export class SurveyResponse {
+  public readonly answers = new Map<string, any>();
+  constructor(
+    public readonly responseId: string,
+    public readonly surveyId: string
+  ) {}
+
+  public putAnswer(qId: string, answer: any): void {
+    this.answers.set(qId, answer);
+  }
+
+  public getAnswer(qId: string): any {
+    return this.answers.get(qId);
+  }
+}
+
+export class Survey {
+  private readonly questions: Question[] = [];
+  private readonly skipRules = new Map<string, SkipRule[]>();
+
+  constructor(public readonly id: string) {}
+
+  public addQuestion(q: Question): void {
+    this.questions.push(q);
+  }
+
+  public addSkipRule(questionId: string, answer: string, jumpToId: string): void {
+    if (!this.skipRules.has(questionId)) {
+      this.skipRules.set(questionId, []);
+    }
+    this.skipRules.get(questionId)!.push(new SkipRule(answer, jumpToId));
+  }
+
+  public getQuestion(qId: string): Question | undefined {
+    return this.questions.find(q => q.id === qId);
+  }
+
+  public getNextQuestionId(currentId: string, answer: any): string | null {
+    const rules = this.skipRules.get(currentId);
+    if (rules && answer !== undefined && answer !== null) {
+      const match = rules.find(r => r.expectedAnswer.toLowerCase() === String(answer).toLowerCase());
+      if (match) return match.jumpToQuestionId;
+    }
+
+    const idx = this.questions.findIndex(q => q.id === currentId);
+    if (idx !== -1 && idx < this.questions.length - 1) {
+      return this.questions[idx + 1].id;
+    }
+    return null;
+  }
+
+  public getQuestions(): Question[] {
+    return [...this.questions];
+  }
+}
+
+export class SurveyResponseValidator {
+  public validate(survey: Survey, response: SurveyResponse): boolean {
+    const questions = survey.getQuestions();
+    if (questions.length === 0) return true;
+
+    let currentId: string | null = questions[0].id;
+    const expectedPath = new Set<string>();
+
+    while (currentId !== null) {
+      expectedPath.add(currentId);
+      const q = survey.getQuestion(currentId);
+      if (!q) return false;
+
+      const ans = response.getAnswer(currentId);
+      if (ans === undefined || ans === null) return false;
+      if (!q.validateResponse(ans)) return false;
+
+      currentId = survey.getNextQuestionId(currentId, ans);
+    }
+
+    let extraKeyFlag = false;
+    response.answers.forEach((_, key) => {
+      if (!expectedPath.has(key)) {
+        extraKeyFlag = true;
+      }
+    });
+
+    return !extraKeyFlag;
+  }
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+from enum import Enum
+from typing import List, Dict, Set, Any, Optional
+
+class QuestionType(Enum):
+    CHOICE = 1
+    SCALE = 2
+    TEXT = 3
+
+class QuestionVisitor:
+    def visit_choice(self, q: 'ChoiceQuestion'):
+        pass
+    def visit_scale(self, q: 'ScaleQuestion'):
+        pass
+    def visit_text(self, q: 'TextQuestion'):
+        pass
+
+class Question:
+    def __init__(self, q_id: str, text: str, q_type: QuestionType):
+        self.id = q_id
+        self.text = text
+        self.type = q_type
+
+    def validate_response(self, answer: Any) -> bool:
+        pass
+
+    def accept(self, visitor: QuestionVisitor):
+        pass
+
+class ChoiceQuestion(Question):
+    def __init__(self, q_id: str, text: str, options: List[str]):
+        super().__init__(q_id, text, QuestionType.CHOICE)
+        self.options = options
+
+    def validate_response(self, answer: Any) -> bool:
+        return isinstance(answer, str) and answer in self.options
+
+    def accept(self, visitor: QuestionVisitor):
+        visitor.visit_choice(self)
+
+class ScaleQuestion(Question):
+    def __init__(self, q_id: str, text: str, min_val: int, max_val: int):
+        super().__init__(q_id, text, QuestionType.SCALE)
+        self.min_val = min_val
+        self.max_val = max_val
+
+    def validate_response(self, answer: Any) -> bool:
+        return isinstance(answer, int) and self.min_val <= answer <= self.max_val
+
+    def accept(self, visitor: QuestionVisitor):
+        visitor.visit_scale(self)
+
+class TextQuestion(Question):
+    def __init__(self, q_id: str, text: str):
+        super().__init__(q_id, text, QuestionType.TEXT)
+
+    def validate_response(self, answer: Any) -> bool:
+        return isinstance(answer, str) and len(answer.strip()) > 0
+
+    def accept(self, visitor: QuestionVisitor):
+        visitor.visit_text(self)
+
+class SkipRule:
+    def __init__(self, expected_answer: str, jump_to_question_id: str):
+        self.expected_answer = expected_answer
+        self.jump_to_question_id = jump_to_question_id
+
+class SurveyResponse:
+    def __init__(self, response_id: str, survey_id: str):
+        self.response_id = response_id
+        self.survey_id = survey_id
+        self.answers: Dict[str, Any] = {}
+
+    def put_answer(self, q_id: str, answer: Any):
+        self.answers[q_id] = answer
+
+    def get_answer(self, q_id: str) -> Any:
+        return self.answers.get(q_id)
+
+class Survey:
+    def __init__(self, survey_id: str):
+        self.id = survey_id
+        self.questions: List[Question] = []
+        self.skip_rules: Dict[str, List[SkipRule]] = {}
+
+    def add_question(self, q: Question):
+        self.questions.append(q)
+
+    def add_skip_rule(self, question_id: str, answer: str, jump_to_id: str):
+        if question_id not in self.skip_rules:
+            self.skip_rules[question_id] = []
+        self.skip_rules[question_id].append(SkipRule(answer, jumpToQuestionId=jump_to_id))
+
+    def get_question(self, q_id: str) -> Optional[Question]:
+        for q in self.questions:
+            if q.id == q_id:
+                return q
+        return None
+
+    def get_next_question_id(self, current_id: str, answer: Any) -> Optional[str]:
+        rules = self.skip_rules.get(current_id, [])
+        if rules and answer is not None:
+            for r in rules:
+                if r.expected_answer.lower() == str(answer).lower():
+                    return r.jump_to_question_id
+
+        for i in range(len(self.questions) - 1):
+            if self.questions[i].id == current_id:
+                return self.questions[i + 1].id
+        return None
+`;
+
+export const content: ProblemContent = {
+  slug: "43-survey-monkey",
+  title: "Survey Monkey (Survey System)",
+  order: 43,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic Form Schemas</strong>: Create surveys composed of diverse question types (Choice, Text, Scale).</li>
+              <li><strong>Skip-Logic Rule Routing</strong>: Define skip rules (e.g., if Q1 is 'No', skip to Q5) to navigate forms dynamically.</li>
+              <li><strong>Strict Path Validation</strong>: Verify that submitted survey responses follow a valid logical path on form completion.</li>
+              <li><strong>Analytics Aggregation</strong>: Aggregate answers by question type (choice percentages, mean rating scores) using the <em>Visitor Design Pattern</em>.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Third-Party Email Dispatchers</strong>: Excludes direct integration with Mailchimp or transactional SMTP client configurations.</li>
+              <li><strong>No Machine Learning Sentiment Extractors</strong>: Bypasses automatic NLP sentiment analysis for text-based answers.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between surveys, polymorphic question types, and skip rules:</p>
+          <pre className="code-block language-text">
+{`Domain Model Layout:
+--------------------------------------------------------------
+Survey (1) ── owns ──> (Many) Question (Abstract)
+Survey (1) ── maps ──> (Many) SkipRule
+QuestionVisitor ── visits ──> ChoiceQuestion, ScaleQuestion, TextQuestion
+SurveyResponseValidator ── verifies ──> SurveyResponse`}
+          </pre>
+          <ul>
+            <li><strong>Polymorphic Question Node</strong>: <code>Question</code> abstracts dynamic layouts and validates answers according to schema parameters.</li>
+            <li><strong>Conditional Rules</strong>: <code>SkipRule</code> stores condition checks and target question jumps.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Visitor Pattern (Result Aggregators)</strong>:
+              Using visitors to aggregate results avoids adding analytics code to <code>Question</code> classes, satisfying the Open-Closed Principle.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>Question</code> manages dynamic layouts; <code>SkipRule</code> handles logical routing; <code>ResultAggregator</code> calculates analytics.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Interactive Skip Logic Routing</h3>
+          <ol>
+            <li>Renter answers current question: <code>submitAnswer(surveyId, responseId, currentQuestionId, val)</code>.</li>
+            <li>Query active skip rules for the current question:
+              <ol type="a">
+                <li>If a matching skip condition is met, return the target question ID.</li>
+                <li>If no skip rule matches, return the next sequential question ID in the survey.</li>
+              </ol>
+            </li>
+            <li>Update client-side navigation paths.</li>
+            <li>Upon final submission, cross-reference the path of completed answers against skip-logic rules to ensure integrity.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When thousands of users submit survey responses in parallel:
+          </p>
+          <ul>
+            <li><strong>Stateless Routing Checkers</strong>: Keep routing calculations completely stateless to allow safe parallel validation.</li>
+            <li><strong>Thread-Safe Operations</strong>: Use concurrency lists (`CopyOnWriteArrayList` and `ConcurrentHashMap`) inside surveys to avoid errors when dynamic surveys are modified during active sessions.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating dynamic skip logic in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

@@ -80,7 +80,7 @@ public class Main {
         System.out.println("--- Price Update: AAPL ---");
         market.setPrice("AAPL", 150.0);
 
-        System.out.println("\n--- Price Update: TSLA ---");
+        System.out.println("\\n--- Price Update: TSLA ---");
         market.setPrice("TSLA", 520.0);
     }
 }
@@ -128,7 +128,7 @@ if __name__ == "__main__":
 
     print("--- AAPL Update ---")
     market.set_price("AAPL", 150.0)
-    print("\n--- TSLA Update ---")
+    print("\\n--- TSLA Update ---")
     market.set_price("TSLA", 520.0)
 // @c++
 #include <iostream>

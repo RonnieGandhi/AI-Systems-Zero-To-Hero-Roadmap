@@ -1,0 +1,1279 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+
+export const title = "Email Search Engine";
+export const summary = "Design full-text email search supporting keyword queries, sender/date filters, thread grouping, attachment filtering, and ranked results.";
+export const category = "Messaging";
+export const difficulty = 4;
+export const keyFocus = "Inverted Index, Threading";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.Collectors;
+
+class EmailDocument {
+    private final String id;
+    private final String subject;
+    private final String body;
+    private final String sender;
+    private final String threadId;
+    private final long timestamp;
+    private final boolean hasAttachment;
+
+    public EmailDocument(String id, String subject, String body, String sender, 
+                         String threadId, long timestamp, boolean hasAttachment) {
+        this.id = id;
+        this.subject = subject;
+        this.body = body;
+        this.sender = sender;
+        this.threadId = threadId;
+        this.timestamp = timestamp;
+        this.hasAttachment = hasAttachment;
+    }
+
+    public String getId() { return id; }
+    public String getSubject() { return subject; }
+    public String getBody() { return body; }
+    public String getSender() { return sender; }
+    public String getThreadId() { return threadId; }
+    public long getTimestamp() { return timestamp; }
+    public boolean isHasAttachment() { return hasAttachment; }
+}
+
+class Posting {
+    private final String docId;
+    private final int termFrequency;
+    private final List<Integer> positions;
+    private final boolean inSubject;
+
+    public Posting(String docId, int termFrequency, List<Integer> positions, boolean inSubject) {
+        this.docId = docId;
+        this.termFrequency = termFrequency;
+        this.positions = positions;
+        this.inSubject = inSubject;
+    }
+
+    public String getDocId() { return docId; }
+    public int getTermFrequency() { return termFrequency; }
+    public List<Integer> getPositions() { return positions; }
+    public boolean isInSubject() { return inSubject; }
+}
+
+class InvertedIndex {
+    private final Map<String, List<Posting>> index = new ConcurrentHashMap<>();
+    private final Set<String> stopwords = new HashSet<>(Arrays.asList("the", "a", "an", "and", "is", "to", "in", "of", "for", "with", "we", "i", "will"));
+
+    public List<String> tokenize(String text) {
+        if (text == null) return Collections.emptyList();
+        return Arrays.stream(text.toLowerCase().replaceAll("[^a-zA-Z0-9\\\\s]", "").split("\\\\s+"))
+            .filter(word -> !word.isEmpty() && !stopwords.contains(word))
+            .collect(Collectors.toList());
+    }
+
+    public void addDocument(EmailDocument doc) {
+        // Tokenize Subject
+        List<String> subjectTokens = tokenize(doc.getSubject());
+        for (int i = 0; i < subjectTokens.size(); i++) {
+            recordToken(subjectTokens.get(i), doc.getId(), i, true);
+        }
+
+        // Tokenize Body
+        List<String> bodyTokens = tokenize(doc.getBody());
+        for (int i = 0; i < bodyTokens.size(); i++) {
+            recordToken(bodyTokens.get(i), doc.getId(), i, false);
+        }
+    }
+
+    private synchronized void recordToken(String token, String docId, int position, boolean inSubject) {
+        List<Posting> postings = index.computeIfAbsent(token, k -> new ArrayList<>());
+        
+        Posting existing = postings.stream().filter(p -> p.getDocId().equals(docId)).findFirst().orElse(null);
+        if (existing != null) {
+            existing.getPositions().add(position);
+            // Re-wrap frequency count
+            postings.remove(existing);
+            postings.add(new Posting(docId, existing.getTermFrequency() + 1, existing.getPositions(), existing.isInSubject() || inSubject));
+        } else {
+            List<Integer> pos = new ArrayList<>();
+            pos.add(position);
+            postings.add(new Posting(docId, 1, pos, inSubject));
+        }
+    }
+
+    public List<Posting> getPostings(String token) {
+        return index.getOrDefault(token.toLowerCase(), Collections.emptyList());
+    }
+
+    public Map<String, List<Posting>> getRawIndex() {
+        return Collections.unmodifiableMap(index);
+    }
+}
+
+class SearchQuery {
+    private final String keywordQuery;
+    private final String senderFilter;
+    private final Boolean attachmentFilter;
+    private final boolean groupByThread;
+
+    public SearchQuery(String keywordQuery, String senderFilter, Boolean attachmentFilter, boolean groupByThread) {
+        this.keywordQuery = keywordQuery;
+        this.senderFilter = senderFilter;
+        this.attachmentFilter = attachmentFilter;
+        this.groupByThread = groupByThread;
+    }
+
+    public String getKeywordQuery() { return keywordQuery; }
+    public String getSenderFilter() { return senderFilter; }
+    public Boolean getAttachmentFilter() { return attachmentFilter; }
+    public boolean isGroupByThread() { return groupByThread; }
+}
+
+class SearchResult {
+    private final EmailDocument document;
+    private final double score;
+    private final String matchedFieldsDesc;
+
+    public SearchResult(EmailDocument document, double score, String matchedFieldsDesc) {
+        this.document = document;
+        this.score = score;
+        this.matchedFieldsDesc = matchedFieldsDesc;
+    }
+
+    public EmailDocument getDocument() { return document; }
+    public double getScore() { return score; }
+    public String getMatchedFieldsDesc() { return matchedFieldsDesc; }
+}
+
+class QueryPlanner {
+    private final InvertedIndex index;
+    private final Map<String, EmailDocument> docStore = new ConcurrentHashMap<>();
+
+    public QueryPlanner(InvertedIndex index) {
+        this.index = index;
+    }
+
+    public void registerDocument(EmailDocument doc) {
+        docStore.put(doc.getId(), doc);
+        index.addDocument(doc);
+    }
+
+    public List<SearchResult> search(SearchQuery query) {
+        List<String> terms = index.tokenize(query.getKeywordQuery());
+        if (terms.isEmpty()) return Collections.emptyList();
+
+        Map<String, Double> docScores = new HashMap<>();
+        Map<String, List<String>> matchedTerms = new HashMap<>();
+
+        for (String term : terms) {
+            List<Posting> postings = index.getPostings(term);
+            for (Posting p : postings) {
+                // Scoring Calculation: TF-IDF with subject boosting (3x weight multiplier)
+                double tf = p.getTermFrequency();
+                double idf = Math.log(1.0 + (double) docStore.size() / (1.0 + postings.size()));
+                double fieldBoost = p.isInSubject() ? 3.0 : 1.0;
+                
+                double score = tf * idf * fieldBoost;
+                docScores.merge(p.getDocId(), score, Double::sum);
+                matchedTerms.computeIfAbsent(p.getDocId(), k -> new ArrayList<>()).add(term);
+            }
+        }
+
+        // Apply metadata filters post-retrieval
+        List<SearchResult> results = new ArrayList<>();
+        for (Map.Entry<String, Double> entry : docScores.entrySet()) {
+            EmailDocument doc = docStore.get(entry.getKey());
+            if (doc == null) continue;
+
+            if (query.getSenderFilter() != null && !doc.getSender().equalsIgnoreCase(query.getSenderFilter())) {
+                continue;
+            }
+            if (query.getAttachmentFilter() != null && doc.isHasAttachment() != query.getAttachmentFilter()) {
+                continue;
+            }
+
+            results.add(new SearchResult(doc, entry.getValue(), matchedTerms.get(doc.getId()).toString()));
+        }
+
+        // Sort descending by score
+        results.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
+
+        // Group by thread if requested
+        if (query.isGroupByThread()) {
+            Map<String, List<SearchResult>> threads = results.stream()
+                .collect(Collectors.groupingBy(r -> r.getDocument().getThreadId()));
+            
+            // Pick highest scoring email in each thread as representative
+            List<SearchResult> grouped = new ArrayList<>();
+            for (List<SearchResult> threadResults : threads.values()) {
+                threadResults.stream().max(Comparator.comparingDouble(SearchResult::getScore)).ifPresent(grouped::add);
+            }
+            grouped.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
+            return grouped;
+        }
+
+        return results;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        InvertedIndex index = new InvertedIndex();
+        QueryPlanner planner = new QueryPlanner(index);
+
+        EmailDocument email1 = new EmailDocument("E1", "Project roadmap planning meeting tomorrow", "Let us discuss key search rankings and atomic index updates.", "alice@company.com", "thread_1", 1716300000000L, false);
+        EmailDocument email2 = new EmailDocument("E2", "Re: Project roadmap planning meeting tomorrow", "Sounds great! I will attach the index draft file for review.", "bob@company.com", "thread_1", 1716300900000L, true);
+        EmailDocument email3 = new EmailDocument("E3", "Index server memory crash incident report", "The inverted index servers encountered an out of memory exception under heavy query traffic.", "devops@company.com", "thread_2", 1716302700000L, false);
+
+        planner.registerDocument(email1);
+        planner.registerDocument(email2);
+        planner.registerDocument(email3);
+
+        System.out.println("--- Search for 'index' ---");
+        SearchQuery query1 = new SearchQuery("index", null, null, false);
+        List<SearchResult> results1 = planner.search(query1);
+        for (SearchResult res : results1) {
+            System.out.println("[" + res.getDocument().getId() + "] Subject: " + res.getDocument().getSubject() + " | Score: " + res.getScore() + " | Matched: " + res.getMatchedFieldsDesc());
+        }
+
+        System.out.println("\\n--- Search with Group by Thread ---");
+        SearchQuery query2 = new SearchQuery("index", null, null, true);
+        List<SearchResult> results2 = planner.search(query2);
+        for (SearchResult res : results2) {
+            System.out.println("[" + res.getDocument().getId() + "] Thread: " + res.getDocument().getThreadId() + " | Subject: " + res.getDocument().getSubject() + " | Score: " + res.getScore());
+        }
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export interface EmailDocument {
+  id: string;
+  subject: string;
+  body: string;
+  sender: string;
+  threadId: string;
+  timestamp: number;
+  hasAttachment: boolean;
+}
+
+export interface Posting {
+  docId: string;
+  termFrequency: number;
+  positions: number[];
+  inSubject: boolean;
+}
+
+export class InvertedIndex {
+  private index = new Map<string, Posting[]>();
+  private stopwords = new Set(["the", "a", "an", "and", "is", "to", "in", "of", "for", "with"]);
+
+  public tokenize(text: string): string[] {
+    return text.toLowerCase()
+      .replace(/[^a-zA-Z0-9\\s]/g, "")
+      .split(/\\s+/)
+      .filter(w => w && !this.stopwords.has(w));
+  }
+
+  public addDocument(doc: EmailDocument): void {
+    const sTokens = this.tokenize(doc.subject);
+    sTokens.forEach((tok, pos) => this.recordToken(tok, doc.id, pos, true));
+
+    const bTokens = this.tokenize(doc.body);
+    bTokens.forEach((tok, pos) => this.recordToken(tok, doc.id, pos, false));
+  }
+
+  private recordToken(token: string, docId: string, position: number, inSubject: boolean): void {
+    if (!this.index.has(token)) {
+      this.index.set(token, []);
+    }
+    const postings = this.index.get(token)!;
+    const existing = postings.find(p => p.docId === docId);
+
+    if (existing) {
+      existing.positions.push(position);
+      existing.termFrequency++;
+      existing.inSubject = existing.inSubject || inSubject;
+    } else {
+      postings.push({ docId, termFrequency: 1, positions: [position], inSubject });
+    }
+  }
+
+  public getPostings(token: string): Posting[] {
+    return this.index.get(token.toLowerCase()) ?? [];
+  }
+}
+
+export interface SearchQuery {
+  keywordQuery: string;
+  senderFilter?: string | null;
+  attachmentFilter?: boolean | null;
+  groupByThread: boolean;
+}
+
+export interface SearchResult {
+  document: EmailDocument;
+  score: number;
+  matchedFieldsDesc: string;
+}
+
+export class QueryPlanner {
+  private index: InvertedIndex;
+  private docStore = new Map<string, EmailDocument>();
+
+  constructor(index: InvertedIndex) {
+    this.index = index;
+  }
+
+  public registerDocument(doc: EmailDocument): void {
+    this.docStore.set(doc.id, doc);
+    this.index.addDocument(doc);
+  }
+
+  public search(query: SearchQuery): SearchResult[] {
+    const terms = this.index.tokenize(query.keywordQuery);
+    if (terms.length === 0) return [];
+
+    const docScores = new Map<string, number>();
+    const matchedTerms = new Map<string, string[]>();
+
+    for (const term of terms) {
+      const postings = this.index.getPostings(term);
+      for (const p of postings) {
+        const tf = p.termFrequency;
+        const idf = Math.log(1.0 + this.docStore.size / (1.0 + postings.length));
+        const fieldBoost = p.inSubject ? 3.0 : 1.0;
+        
+        const score = tf * idf * fieldBoost;
+        docScores.set(p.docId, (docScores.get(p.docId) ?? 0) + score);
+        if (!matchedTerms.has(p.docId)) {
+          matchedTerms.set(p.docId, []);
+        }
+        matchedTerms.get(p.docId)!.push(term);
+      }
+    }
+
+    let results: SearchResult[] = [];
+    for (const [docId, score] of docScores.entries()) {
+      const doc = this.docStore.get(docId);
+      if (!doc) continue;
+
+      if (query.senderFilter && doc.sender.toLowerCase() !== query.senderFilter.toLowerCase()) {
+        continue;
+      }
+      if (query.attachmentFilter !== undefined && query.attachmentFilter !== null && doc.hasAttachment !== query.attachmentFilter) {
+        continue;
+      }
+
+      results.push({
+        document: doc,
+        score,
+        matchedFieldsDesc: "[" + matchedTerms.get(docId)!.join(", ") + "]"
+      });
+    }
+
+    results.sort((a, b) => b.score - a.score);
+
+    if (query.groupByThread) {
+      const threads = new Map<string, SearchResult[]>();
+      for (const res of results) {
+        const tId = res.document.threadId;
+        if (!threads.has(tId)) {
+          threads.set(tId, []);
+        }
+        threads.get(tId)!.push(res);
+      }
+
+      const grouped: SearchResult[] = [];
+      for (const threadResults of threads.values()) {
+        const best = threadResults.reduce((max, r) => r.score > max.score ? r : max, threadResults[0]);
+        grouped.push(best);
+      }
+      grouped.sort((a, b) => b.score - a.score);
+      return grouped;
+    }
+
+    return results;
+  }
+}
+
+export function runDemo(): void {
+  const index = new InvertedIndex();
+  const planner = new QueryPlanner(index);
+
+  const email1: EmailDocument = {
+    id: "E1",
+    subject: "Project roadmap planning meeting tomorrow",
+    body: "Let us discuss key search rankings and atomic index updates.",
+    sender: "alice@company.com",
+    threadId: "thread_1",
+    timestamp: 1716300000000,
+    hasAttachment: false
+  };
+
+  const email2: EmailDocument = {
+    id: "E2",
+    subject: "Re: Project roadmap planning meeting tomorrow",
+    body: "Sounds great! I will attach the index draft file for review.",
+    sender: "bob@company.com",
+    threadId: "thread_1",
+    timestamp: 1716300900000,
+    hasAttachment: true
+  };
+
+  const email3: EmailDocument = {
+    id: "E3",
+    subject: "Index server memory crash incident report",
+    body: "The inverted index servers encountered an out of memory exception under heavy query traffic.",
+    sender: "devops@company.com",
+    threadId: "thread_2",
+    timestamp: 1716302700000,
+    hasAttachment: false
+  };
+
+  planner.registerDocument(email1);
+  planner.registerDocument(email2);
+  planner.registerDocument(email3);
+
+  console.log("--- Search for 'index' ---");
+  const results1 = planner.search({ keywordQuery: "index", groupByThread: false });
+  results1.forEach(res => {
+    console.log("[" + res.document.id + "] Subject: " + res.document.subject + " | Score: " + res.score.toFixed(3) + " | Matched: " + res.matchedFieldsDesc);
+  });
+
+  console.log("\\n--- Search with Group by Thread ---");
+  const results2 = planner.search({ keywordQuery: "index", groupByThread: true });
+  results2.forEach(res => {
+    console.log("[" + res.document.id + "] Thread: " + res.document.threadId + " | Subject: " + res.document.subject + " | Score: " + res.score.toFixed(3));
+  });
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import math
+import re
+from typing import List, Dict, Set, Tuple, Optional
+
+class EmailDocument:
+    def __init__(self, doc_id: str, subject: str, body: str, sender: str, thread_id: str, timestamp: int, has_attachment: bool):
+        self.id = doc_id
+        self.subject = subject
+        self.body = body
+        self.sender = sender
+        self.thread_id = thread_id
+        self.timestamp = timestamp
+        self.has_attachment = has_attachment
+
+class Posting:
+    def __init__(self, doc_id: str, tf: int, positions: List[int], in_subject: bool):
+        self.doc_id = doc_id
+        self.term_frequency = tf
+        self.positions = positions
+        self.in_subject = in_subject
+
+class InvertedIndex:
+    def __init__(self):
+        self.index: Dict[str, List[Posting]] = {}
+        self.stopwords = {"the", "a", "an", "and", "is", "to", "in", "of", "for", "with"}
+
+    def tokenize(self, text: str) -> List[str]:
+        cleaned = re.sub(r'[^a-zA-Z0-9\\s]', '', text.lower())
+        return [w for w in cleaned.split() if w and w not in self.stopwords]
+
+    def add_document(self, doc: EmailDocument):
+        subject_tokens = self.tokenize(doc.subject)
+        for pos, tok in enumerate(subject_tokens):
+            self._record_token(tok, doc.id, pos, True)
+
+        body_tokens = self.tokenize(doc.body)
+        for pos, tok in enumerate(body_tokens):
+            self._record_token(tok, doc.id, pos, False)
+
+    def _record_token(self, token: str, doc_id: str, position: int, in_subject: bool):
+        if token not in self.index:
+            self.index[token] = []
+        postings = self.index[token]
+        existing = next((p for p in postings if p.doc_id == doc_id), None)
+
+        if existing:
+            existing.positions.append(position)
+            existing.term_frequency += 1
+            existing.in_subject = existing.in_subject or in_subject
+        else:
+            postings.append(Posting(doc_id, 1, [position], in_subject))
+
+    def get_postings(self, token: str) -> List[Posting]:
+        return self.index.get(token.lower(), [])
+
+class SearchQuery:
+    def __init__(self, keyword_query: str, sender_filter: Optional[str] = None, attachment_filter: Optional[bool] = None, group_by_thread: bool = False):
+        self.keyword_query = keyword_query
+        self.sender_filter = sender_filter
+        self.attachment_filter = attachment_filter
+        self.group_by_thread = group_by_thread
+
+class SearchResult:
+    def __init__(self, document: EmailDocument, score: float, matched_fields_desc: str):
+        self.document = document
+        self.score = score
+        self.matched_fields_desc = matched_fields_desc
+
+class QueryPlanner:
+    def __init__(self, index: InvertedIndex):
+        self.index = index
+        self.doc_store: Dict[str, EmailDocument] = {}
+
+    def register_document(self, doc: EmailDocument):
+        self.doc_store[doc.id] = doc
+        self.index.add_document(doc)
+
+    def search(self, query: SearchQuery) -> List[SearchResult]:
+        terms = self.index.tokenize(query.keyword_query)
+        if not terms:
+            return []
+
+        doc_scores: Dict[str, float] = {}
+        matched_terms: Dict[str, List[str]] = {}
+
+        for term in terms:
+            postings = self.index.get_postings(term)
+            for p in postings:
+                tf = p.term_frequency
+                idf = math.log(1.0 + len(self.doc_store) / (1.0 + len(postings)))
+                field_boost = 3.0 if p.in_subject else 1.0
+                
+                score = tf * idf * field_boost
+                doc_scores[p.doc_id] = doc_scores.get(p.doc_id, 0.0) + score
+                if p.doc_id not in matched_terms:
+                    matched_terms[p.doc_id] = []
+                matched_terms[p.doc_id].append(term)
+
+        results: List[SearchResult] = []
+        for doc_id, score in doc_scores.items():
+            doc = self.doc_store.get(doc_id)
+            if not doc:
+                continue
+
+            if query.sender_filter and doc.sender.lower() != query.sender_filter.lower():
+                continue
+            if query.attachment_filter is not None and doc.has_attachment != query.attachment_filter:
+                continue
+
+            results.append(SearchResult(
+                document=doc,
+                score=score,
+                matched_fields_desc="[" + ", ".join(matched_terms[doc_id]) + "]"
+            ))
+
+        results.sort(key=lambda x: x.score, reverse=True)
+
+        if query.group_by_thread:
+            threads: Dict[str, List[SearchResult]] = {}
+            for res in results:
+                t_id = res.document.thread_id
+                if t_id not in threads:
+                    threads[t_id] = []
+                threads[t_id].append(res)
+
+            grouped: List[SearchResult] = []
+            for thread_results in threads.values():
+                best = max(thread_results, key=lambda x: x.score)
+                grouped.append(best)
+            grouped.sort(key=lambda x: x.score, reverse=True)
+            return grouped
+
+        return results
+
+if __name__ == '__main__':
+    index = InvertedIndex()
+    planner = QueryPlanner(index)
+
+    email1 = EmailDocument("E1", "Project roadmap planning meeting tomorrow", "Let us discuss key search rankings and atomic index updates.", "alice@company.com", "thread_1", 1716300000000, False)
+    email2 = EmailDocument("E2", "Re: Project roadmap planning meeting tomorrow", "Sounds great! I will attach the index draft file for review.", "bob@company.com", "thread_1", 1716300900000, True)
+    email3 = EmailDocument("E3", "Index server memory crash incident report", "The inverted index servers encountered an out of memory exception under heavy query traffic.", "devops@company.com", "thread_2", 1716302700000, False)
+
+    planner.register_document(email1)
+    planner.register_document(email2)
+    planner.register_document(email3)
+
+    print("--- Search for 'index' ---")
+    results1 = planner.search(SearchQuery("index", group_by_thread=False))
+    for res in results1:
+        print("[" + res.document.id + "] Subject: " + res.document.subject + " | Score: " + str(round(res.score, 3)) + " | Matched: " + res.matched_fields_desc)
+
+    print("\\n--- Search with Group by Thread ---")
+    results2 = planner.search(SearchQuery("index", group_by_thread=True))
+    for res in results2:
+        print("[" + res.document.id + "] Thread: " + res.document.thread_id + " | Subject: " + res.document.subject + " | Score: " + str(round(res.score, 3)))
+`;
+
+export const content: ProblemContent = {
+  slug: "94-email-search",
+  title: "Email Search Engine",
+  order: 94,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>In-Scope Features</h3>
+            <ul>
+              <li><strong>Dynamic Inverted Index Storage</strong>: Tokenizes and registers messages under mapping dictionaries instantly on ingestion.</li>
+              <li><strong>TF-IDF &amp; Field Boost Scoring</strong>: Computes keyword matches and boosts terms found inside <code>Subject</code> lines by 3x.</li>
+              <li><strong>Thread Grouping Resolvers</strong>: Collapses matching emails into unified visual conversation threads.</li>
+              <li><strong>Positional Adjacency (Phrase Search)</strong>: Maps arrays of word index locations to support double-quoted phrase lookups.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Architecture & Dataflow",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Search flow from user query parsing down to index postings comparison:</p>
+          <pre className="code-block language-text">
+            {`       [User Search String]
+                │
+                ▼
+        [InvertedIndex] ◄─── tokenizes query, strips stopwords
+                │
+                ▼ (Retrieves posting list arrays)
+        [QueryPlanner] ◄─── computes TF-IDF scores & applies subject boosts
+                │
+                ▼
+        [ThreadGrouper] ◄─── collapses results & groups by threadId`}
+          </pre>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern (Scoring)</strong>: Supports switching between plain TF-IDF, positional relevance scoring, or chronologically weighted score metrics at runtime.</li>
+            <li><strong>Builder Pattern (Query Config)</strong>: Simplifies assembling search queries with mixed filters (senders, dates, attachments, phrases).</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Full-Text Query Evaluation</h3>
+          <ol>
+            <li><strong>Tokenization and Stopwords Removal</strong>: Strip punctuation from search strings. Map to normalized tokens.</li>
+            <li><strong>Postings Fetching</strong>: LoadPosting lists for every distinct query word from the central <code>InvertedIndex</code>.</li>
+            <li><strong>Score Aggregation</strong>: Apply <code>TF-IDF = TF(t, d) * log(1 + N / DF(t))</code>. Multiply by 3.0 if term matches inside the email subject field.</li>
+            <li><strong>Filter Operations</strong>: Intersect results with active metadata constraints (sender email, has attachment).</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating inverted indexes, stopword filters, TF-IDF rating math, and thread folding:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator
+interface SimEmail {
+  id: string;
+  subject: string;
+  body: string;
+  sender: string;
+  threadId: string;
+  timestamp: string;
+  hasAttachment: boolean;
+}
+
+interface IndexEntry {
+  token: string;
+  postings: { docId: string; tf: number; positions: number[]; inSubject: boolean }[];
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  const [emails, setEmails] = useState<SimEmail[]>([
+    {
+      id: "E1",
+      subject: "Project roadmap planning meeting tomorrow",
+      body: "Let us discuss key search rankings and atomic index updates.",
+      sender: "alice@company.com",
+      threadId: "thread_1",
+      timestamp: "10:30 AM",
+      hasAttachment: false
+    },
+    {
+      id: "E2",
+      subject: "Re: Project roadmap planning meeting tomorrow",
+      body: "Sounds great! I will attach the index draft file for review.",
+      sender: "bob@company.com",
+      threadId: "thread_1",
+      timestamp: "10:45 AM",
+      hasAttachment: true
+    },
+    {
+      id: "E3",
+      subject: "Index server memory crash incident report",
+      body: "The inverted index servers encountered an out of memory exception under heavy query traffic.",
+      sender: "devops@company.com",
+      threadId: "thread_2",
+      timestamp: "11:15 AM",
+      hasAttachment: false
+    },
+    {
+      id: "E4",
+      subject: "Weekly engineering sync discussion",
+      body: "We will align on full-text messaging indexes and attachment sizes.",
+      sender: "manager@company.com",
+      threadId: "thread_3",
+      timestamp: "11:30 AM",
+      hasAttachment: true
+    }
+  ]);
+
+  const [searchQuery, setSearchQuery] = useState<string>("index");
+  const [senderFilter, setSenderFilter] = useState<string>("All");
+  const [attachmentFilter, setAttachmentFilter] = useState<"All" | "Yes" | "No">("All");
+  const [groupByThread, setGroupByThread] = useState<boolean>(false);
+  const [showIndexTab, setShowIndexTab] = useState<boolean>(false);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Search Index Engine active. 4 documents registered.", type: "info" }
+  ]);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  const stopwords = new Set(["the", "a", "an", "and", "is", "to", "in", "of", "for", "with", "us", "on", "as", "at"]);
+
+  // Calculate Inverted Index Dynamically
+  const invertedIndex = useMemo(() => {
+    const map = new Map<string, { docId: string; tf: number; positions: number[]; inSubject: boolean }[]>();
+
+    emails.forEach(doc => {
+      const tokenize = (txt: string) => txt.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(w => w && !stopwords.has(w));
+      
+      const sToks = tokenize(doc.subject);
+      sToks.forEach((tok, pos) => {
+        if (!map.has(tok)) map.set(tok, []);
+        const list = map.get(tok)!;
+        const entry = list.find(p => p.docId === doc.id);
+        if (entry) {
+          entry.tf++;
+          entry.positions.push(pos);
+          entry.inSubject = true;
+        } else {
+          list.push({ docId: doc.id, tf: 1, positions: [pos], inSubject: true });
+        }
+      });
+
+      const bToks = tokenize(doc.body);
+      bToks.forEach((tok, pos) => {
+        if (!map.has(tok)) map.set(tok, []);
+        const list = map.get(tok)!;
+        const entry = list.find(p => p.docId === doc.id);
+        if (entry) {
+          entry.tf++;
+          entry.positions.push(pos);
+        } else {
+          list.push({ docId: doc.id, tf: 1, positions: [pos], inSubject: false });
+        }
+      });
+    });
+
+    const entries: IndexEntry[] = [];
+    map.forEach((postings, token) => {
+      entries.push({ token, postings });
+    });
+    return entries.sort((a, b) => a.token.localeCompare(b.token));
+  }, [emails]);
+
+  // Execute Dynamic TF-IDF search
+  const searchResults = useMemo(() => {
+    const terms = searchQuery.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(w => w && !stopwords.has(w));
+    if (terms.length === 0) return [];
+
+    const scores = new Map<string, { totalScore: number; hits: string[] }>();
+
+    terms.forEach(term => {
+      const idxEntry = invertedIndex.find(e => e.token === term);
+      if (!idxEntry) return;
+
+      const df = idxEntry.postings.length;
+      const idf = Math.log(1 + emails.length / (1 + df));
+
+      idxEntry.postings.forEach(p => {
+        const fieldBoost = p.inSubject ? 3.0 : 1.0;
+        const score = p.tf * idf * fieldBoost;
+
+        if (!scores.has(p.docId)) {
+          scores.set(p.docId, { totalScore: 0, hits: [] });
+        }
+        const state = scores.get(p.docId)!;
+        state.totalScore += score;
+        state.hits.push(term);
+      });
+    });
+
+    let resultsList = Array.from(scores.entries()).map(([docId, state]) => {
+      const doc = emails.find(e => e.id === docId)!;
+      return {
+        doc,
+        score: Number(state.totalScore.toFixed(3)),
+        matchedWords: state.hits
+      };
+    });
+
+    // Apply filters
+    resultsList = resultsList.filter(item => {
+      if (senderFilter !== "All" && item.doc.sender !== senderFilter) return false;
+      if (attachmentFilter === "Yes" && !item.doc.hasAttachment) return false;
+      if (attachmentFilter === "No" && item.doc.hasAttachment) return false;
+      return true;
+    });
+
+    // Sort by descending scores
+    resultsList.sort((a, b) => b.score - a.score);
+
+    // Fold groups if grouping active
+    if (groupByThread) {
+      const groupedMap = new Map<string, typeof resultsList>();
+      resultsList.forEach(item => {
+        if (!groupedMap.has(item.doc.threadId)) {
+          groupedMap.set(item.doc.threadId, []);
+        }
+        groupedMap.get(item.doc.threadId)!.push(item);
+      });
+
+      // Pick representative high scorer per thread
+      const collapsed: typeof resultsList = [];
+      groupedMap.forEach((items) => {
+        // Sort within thread
+        items.sort((a, b) => b.score - a.score);
+        collapsed.push(items[0]); // highest scorer representing thread
+      });
+      
+      collapsed.sort((a, b) => b.score - a.score);
+      return collapsed;
+    }
+
+    return resultsList;
+  }, [emails, searchQuery, senderFilter, attachmentFilter, groupByThread, invertedIndex]);
+
+  // Handle addition of a mock email to expand index size
+  const [newSubject, setNewSubject] = useState<string>("");
+  const [newBody, setNewBody] = useState<string>("");
+  const [newSender, setNewSender] = useState<string>("guest@company.com");
+  const [newHasAttach, setNewHasAttach] = useState<boolean>(false);
+
+  const handleIngestEmail = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSubject || !newBody) return;
+
+    const docId = `E${emails.length + 1}`;
+    const newDoc: SimEmail = {
+      id: docId,
+      subject: newSubject,
+      body: newBody,
+      sender: newSender,
+      threadId: `thread_${Math.floor(10 + Math.random() * 80)}`,
+      timestamp: "Just now",
+      hasAttachment: newHasAttach
+    };
+
+    setEmails(prev => [...prev, newDoc]);
+    addLog(`Ingested and indexed ${docId} atomically. Subject: "${newSubject}"`, "success");
+    setNewSubject("");
+    setNewBody("");
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+      
+      {/* Top Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#38bdf8" }}>❖</span> Full-Text Email Search Simulator
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Inverted index mappings, TF-IDF calculation audits, subject-level boosts, and thread collapses.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button
+            onClick={() => setShowIndexTab(!showIndexTab)}
+            style={{
+              background: showIndexTab ? "rgba(56, 189, 248, 0.15)" : "rgba(255,255,255,0.06)",
+              border: `1px solid ${showIndexTab ? "#38bdf8" : "rgba(255,255,255,0.1)"}`,
+              color: showIndexTab ? "#38bdf8" : "#fff",
+              padding: "8px 16px",
+              borderRadius: "8px",
+              fontSize: "0.8rem",
+              cursor: "pointer",
+              fontWeight: "bold"
+            }}
+          >
+            {showIndexTab ? "Hide Inverted Index" : "Show Inverted Index"}
+          </button>
+          <button onClick={() => {
+            setEmails([
+              { id: "E1", subject: "Project roadmap planning meeting tomorrow", body: "Let us discuss key search rankings and atomic index updates.", sender: "alice@company.com", threadId: "thread_1", timestamp: "10:30 AM", hasAttachment: false },
+              { id: "E2", subject: "Re: Project roadmap planning meeting tomorrow", body: "Sounds great! I will attach the index draft file for review.", sender: "bob@company.com", threadId: "thread_1", timestamp: "10:45 AM", hasAttachment: true },
+              { id: "E3", subject: "Index server memory crash incident report", body: "The inverted index servers encountered an out of memory exception under heavy query traffic.", sender: "devops@company.com", threadId: "thread_2", timestamp: "11:15 AM", hasAttachment: false },
+              { id: "E4", subject: "Weekly engineering sync discussion", body: "We will align on full-text messaging indexes and attachment sizes.", sender: "manager@company.com", threadId: "thread_3", timestamp: "11:30 AM", hasAttachment: true }
+            ]);
+            setSearchQuery("index");
+            setLogs([{ time: "13:50:00", message: "Search Index Engine active. 4 documents registered.", type: "info" }]);
+          }} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>🔄 Reset Corpus</button>
+        </div>
+      </div>
+
+      {/* Inverted Index Mapping Board Overlay */}
+      {showIndexTab && (
+        <div style={{
+          background: "rgba(255,255,255,0.02)",
+          border: "1px solid rgba(255,255,255,0.06)",
+          borderRadius: "12px",
+          padding: "16px"
+        }}>
+          <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>🗃️ Active Inverted Index Posting Lists</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", maxHeight: "200px", overflowY: "auto" }}>
+            {invertedIndex.map(entry => (
+              <div key={entry.token} style={{
+                background: "rgba(0,0,0,0.3)",
+                border: "1px solid rgba(255,255,255,0.04)",
+                padding: "8px 10px",
+                borderRadius: "6px",
+                fontSize: "0.75rem"
+              }}>
+                <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{entry.token}</span>
+                <div style={{ color: "#64748b", marginTop: "4px" }}>
+                  Postings: {entry.postings.map(p => `${p.docId}(tf:${p.tf}${p.inSubject ? ",subj" : ""})`).join(", ")}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Control Configuration Bar */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "1.5fr 1fr 1fr 1fr",
+        gap: "12px",
+        background: "rgba(255,255,255,0.02)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: "12px",
+        padding: "16px",
+        alignItems: "flex-end"
+      }}>
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Full-Text Keyword Search:</label>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Type search terms (e.g. index, meeting)..."
+            style={{
+              width: "100%",
+              background: "rgba(0,0,0,0.5)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#fff",
+              padding: "8px",
+              borderRadius: "6px",
+              outline: "none"
+            }}
+          />
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Sender Filter:</label>
+          <select value={senderFilter} onChange={(e) => setSenderFilter(e.target.value)} style={{
+            width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+          }}>
+            <option value="All">All Senders</option>
+            <option value="alice@company.com">alice@company.com</option>
+            <option value="bob@company.com">bob@company.com</option>
+            <option value="devops@company.com">devops@company.com</option>
+            <option value="manager@company.com">manager@company.com</option>
+          </select>
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Attachment Status:</label>
+          <select value={attachmentFilter} onChange={(e) => setAttachmentFilter(e.target.value as "All" | "Yes" | "No")} style={{
+            width: "100%", background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "8px", borderRadius: "6px"
+          }}>
+            <option value="All">All Messages</option>
+            <option value="Yes">With Attachments</option>
+            <option value="No">No Attachments</option>
+          </select>
+        </div>
+
+        <div style={{ paddingBottom: "10px" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.8rem", cursor: "pointer", color: "#94a3b8" }}>
+            <input
+              type="checkbox"
+              checked={groupByThread}
+              onChange={(e) => setGroupByThread(e.target.checked)}
+              style={{ accentColor: "#38bdf8" }}
+            />
+            Collapse &amp; Group by Thread
+          </label>
+        </div>
+      </div>
+
+      {/* Lower Main Panels */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
+        
+        {/* Search Results Board */}
+        <div>
+          <h3 style={{ fontSize: "1rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>💬 Search Results ({searchResults.length})</h3>
+          
+          {searchResults.length === 0 ? (
+            <div style={{
+              background: "rgba(255,255,255,0.01)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              borderRadius: "12px",
+              padding: "40px 20px",
+              textAlign: "center",
+              color: "#64748b"
+            }}>
+              No matching emails found for current terms/filters.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              {searchResults.map(item => (
+                <div key={item.doc.id} style={{
+                  background: "rgba(255,255,255,0.02)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  borderRadius: "12px",
+                  padding: "16px"
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span style={{ fontWeight: "bold", fontSize: "0.9rem" }}>{item.doc.sender}</span>
+                        {item.doc.hasAttachment && (
+                          <span style={{
+                            background: "rgba(56, 189, 248, 0.12)", color: "#38bdf8", padding: "2px 6px", borderRadius: "4px", fontSize: "0.65rem", fontWeight: "bold"
+                          }}>📎 Attachment</span>
+                        )}
+                        <span style={{
+                          background: "rgba(255, 255, 255, 0.04)", color: "#64748b", padding: "2px 6px", borderRadius: "4px", fontSize: "0.65rem"
+                        }}>{item.doc.threadId}</span>
+                      </div>
+                      <h4 style={{ margin: "6px 0", fontSize: "0.95rem", color: "#fff" }}>
+                        {item.doc.subject}
+                      </h4>
+                    </div>
+                    
+                    <div style={{ textAlign: "right" }}>
+                      <span style={{
+                        background: "rgba(16, 185, 129, 0.12)", color: "#10b981", fontSize: "0.8rem", fontWeight: "bold", padding: "2px 8px", borderRadius: "4px"
+                      }}>Score: {item.score}</span>
+                      <div style={{ fontSize: "0.7rem", color: "#64748b", marginTop: "4px" }}>{item.doc.timestamp}</div>
+                    </div>
+                  </div>
+
+                  <p style={{ margin: "8px 0 0 0", fontSize: "0.85rem", color: "#94a3b8", lineHeight: "1.4" }}>
+                    {item.doc.body}
+                  </p>
+                  
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                    {item.matchedWords.map((word, wIdx) => (
+                      <span key={wIdx} style={{
+                        fontSize: "0.65rem", background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", padding: "2px 6px", borderRadius: "4px"
+                      }}>matched: "{word}"</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Right Side: Ingestion & Terminal Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Email Ingest Form */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>➕ Index New Email Document</h3>
+            <form onSubmit={handleIngestEmail} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "4px" }}>Subject Line:</label>
+                <input
+                  type="text"
+                  value={newSubject}
+                  onChange={(e) => setNewSubject(e.target.value)}
+                  placeholder="e.g. Memory profiling leak session..."
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.5)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    padding: "8px",
+                    borderRadius: "6px",
+                    outline: "none"
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "4px" }}>Body Text:</label>
+                <textarea
+                  value={newBody}
+                  onChange={(e) => setNewBody(e.target.value)}
+                  placeholder="e.g. Please run a heap dump memory profiling check on the query threadpool."
+                  rows={3}
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.5)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    padding: "8px",
+                    borderRadius: "6px",
+                    outline: "none",
+                    resize: "none"
+                  }}
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "10px", alignItems: "center" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "4px" }}>Sender:</label>
+                  <input
+                    type="text"
+                    value={newSender}
+                    onChange={(e) => setNewSender(e.target.value)}
+                    style={{
+                      width: "100%",
+                      background: "rgba(0,0,0,0.5)",
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      color: "#fff",
+                      padding: "8px",
+                      borderRadius: "6px"
+                    }}
+                  />
+                </div>
+                
+                <div style={{ paddingTop: "14px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.75rem", cursor: "pointer", color: "#94a3b8" }}>
+                    <input
+                      type="checkbox"
+                      checked={newHasAttach}
+                      onChange={(e) => setNewHasAttach(e.target.checked)}
+                      style={{ accentColor: "#38bdf8" }}
+                    />
+                    Has Attachment
+                  </label>
+                </div>
+              </div>
+
+              <button type="submit" style={{
+                background: "#38bdf8", border: "none", borderRadius: "8px", color: "#0f111a", padding: "10px", fontWeight: "bold", cursor: "pointer", marginTop: "8px"
+              }}>Ingest &amp; Index Document</button>
+
+            </form>
+          </div>
+
+          {/* Console terminal */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "180px",
+            display: "flex",
+            flexDirection: "column"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 Search Daemon Engine Logs</span>
+              <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", fontSize: "0.7rem", cursor: "pointer" }}>Clear</button>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              fontFamily: "monospace",
+              fontSize: "0.75rem"
+            }}>
+              {logs.map((log, idx) => (
+                <div key={idx} style={{
+                  color: log.type === "success" ? "#4ade80" : log.type === "warn" ? "#fbbf24" : "#94a3b8"
+                }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

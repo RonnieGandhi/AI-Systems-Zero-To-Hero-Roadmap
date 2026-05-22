@@ -1,0 +1,1102 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useMemo } from "react";
+
+export const title = "Backup Manager";
+export const summary = "Design a backup management system supporting full and incremental backups, configurable retention policies, restore operations, and RPO/RTO tracking.";
+export const category = "Infrastructure";
+export const difficulty = 2;
+export const keyFocus = "Incrementals, RPO/RTO Logic";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum BackupType { FULL, INCREMENTAL }
+
+class BackupManager {
+    private final Map<String, BackupManifest> backupRegistry = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<BackupManifest> backupHistory = new ConcurrentLinkedQueue<>();
+    private final long rpoThresholdMs;
+
+    public BackupManager(long rpoThresholdMs) {
+        this.rpoThresholdMs = rpoThresholdMs;
+    }
+
+    public synchronized BackupManifest performBackup(String sourceId, BackupType type, Map<String, FileMetadata> activeFiles) {
+        String lastBackupId = getLatestBackupId(sourceId);
+        BackupManifest manifest;
+
+        if (type == BackupType.FULL) {
+            manifest = new BackupManifest(UUID.randomUUID().toString(), sourceId, BackupType.FULL, System.currentTimeMillis(), null);
+            for (FileMetadata file : activeFiles.values()) {
+                manifest.addFile(file);
+            }
+        } else {
+            // INCREMENTAL: Find changes since last backup
+            if (lastBackupId == null) {
+                throw new IllegalStateException("Cannot run INCREMENTAL backup without a prior FULL backup.");
+            }
+            manifest = new BackupManifest(UUID.randomUUID().toString(), sourceId, BackupType.INCREMENTAL, System.currentTimeMillis(), lastBackupId);
+            
+            BackupManifest lastManifest = backupRegistry.get(lastBackupId);
+            Map<String, String> lastState = resolveState(lastBackupId);
+
+            for (FileMetadata file : activeFiles.values()) {
+                String lastHash = lastState.get(file.getPath());
+                if (lastHash == null || !lastHash.equals(file.getChecksum())) {
+                    // File is new or changed
+                    manifest.addFile(file);
+                }
+            }
+        }
+
+        backupRegistry.put(manifest.getId(), manifest);
+        backupHistory.add(manifest);
+        return manifest;
+    }
+
+    public Map<String, String> resolveState(String backupId) {
+        BackupManifest target = backupRegistry.get(backupId);
+        if (target == null) throw new IllegalArgumentException("Backup not found.");
+
+        List<BackupManifest> chain = new ArrayList<>();
+        BackupManifest current = target;
+        while (current != null) {
+            chain.add(0, current);
+            if (current.getType() == BackupType.FULL) {
+                break;
+            }
+            if (current.getParentBackupId() == null) {
+                throw new IllegalStateException("Broken backup chain.");
+            }
+            current = backupRegistry.get(current.getParentBackupId());
+        }
+
+        Map<String, String> restored = new HashMap<>();
+        for (BackupManifest manifest : chain) {
+            if (manifest.getType() == BackupType.FULL) {
+                restored.clear();
+            }
+            for (FileMetadata file : manifest.getFiles().values()) {
+                restored.put(file.getPath(), file.getChecksum());
+            }
+        }
+        return restored;
+    }
+
+    public void applyRetention(int keepCount) {
+        // Simple retention keeping last N backups, protecting intermediate incremental dependencies
+        if (backupHistory.size() <= keepCount) return;
+
+        Set<String> activeIds = new HashSet<>();
+        List<BackupManifest> history = new ArrayList<>(backupHistory);
+        
+        // Keep the latest N backups and trace all dependencies they rely on
+        int start = history.size() - keepCount;
+        for (int i = start; i < history.size(); i++) {
+            BackupManifest m = history.get(i);
+            activeIds.add(m.getId());
+            
+            // Trace parent dependencies back to FULL
+            String parentId = m.getParentBackupId();
+            while (parentId != null) {
+                activeIds.add(parentId);
+                BackupManifest parent = backupRegistry.get(parentId);
+                parentId = (parent != null) ? parent.getParentBackupId() : null;
+            }
+        }
+
+        // Delete manifests not in dependency set
+        for (BackupManifest m : history) {
+            if (!activeIds.contains(m.getId())) {
+                backupRegistry.remove(m.getId());
+                backupHistory.remove(m);
+                System.out.printf("Retention pruned unneeded backup: %s%n", m.getId());
+            }
+        }
+    }
+
+    public long getRpoStatusMs(String sourceId) {
+        String latestId = getLatestBackupId(sourceId);
+        if (latestId == null) return Long.MAX_VALUE;
+        return System.currentTimeMillis() - backupRegistry.get(latestId).getTimestamp();
+    }
+
+    private String getLatestBackupId(String sourceId) {
+        BackupManifest latest = null;
+        for (BackupManifest m : backupHistory) {
+            if (m.getSourceId().equals(sourceId)) {
+                latest = m;
+            }
+        }
+        return (latest != null) ? latest.getId() : null;
+    }
+
+    public static class FileMetadata {
+        private final String path;
+        private final String checksum;
+        private final long lastModified;
+
+        public FileMetadata(String path, String checksum, long lastModified) {
+            this.path = path;
+            this.checksum = checksum;
+            this.lastModified = lastModified;
+        }
+
+        public String getPath() { return path; }
+        public String getChecksum() { return checksum; }
+        public long getLastModified() { return lastModified; }
+    }
+
+    public static class BackupManifest {
+        private final String id;
+        private final String sourceId;
+        private final BackupType type;
+        private final long timestamp;
+        private final String parentBackupId;
+        private final Map<String, FileMetadata> files = new HashMap<>();
+
+        public BackupManifest(String id, String sourceId, BackupType type, long timestamp, String parentBackupId) {
+            this.id = id;
+            this.sourceId = sourceId;
+            this.type = type;
+            this.timestamp = timestamp;
+            this.parentBackupId = parentBackupId;
+        }
+
+        public void addFile(FileMetadata file) { files.put(file.getPath(), file); }
+        public String getId() { return id; }
+        public String getSourceId() { return sourceId; }
+        public BackupType getType() { return type; }
+        public long getTimestamp() { return timestamp; }
+        public String getParentBackupId() { return parentBackupId; }
+        public Map<String, FileMetadata> getFiles() { return files; }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== BACKUP MANAGER DEMO (JAVA) ===");
+        BackupManager manager = new BackupManager(300000); // 5 min RPO limit
+
+        Map<String, BackupManager.FileMetadata> filesState1 = new HashMap<>();
+        filesState1.put("index.html", new BackupManager.FileMetadata("index.html", "hash-index-1", System.currentTimeMillis()));
+        filesState1.put("style.css", new BackupManager.FileMetadata("style.css", "hash-style-1", System.currentTimeMillis()));
+
+        // Perform first FULL backup
+        BackupManager.BackupManifest fullBackup = manager.performBackup("source-1", BackupType.FULL, filesState1);
+        System.out.println("FULL Backup created with ID: " + fullBackup.getId() + " containing " + fullBackup.getFiles().size() + " files.");
+
+        // Modify a file and create a new file
+        Map<String, BackupManager.FileMetadata> filesState2 = new HashMap<>(filesState1);
+        filesState2.put("index.html", new BackupManager.FileMetadata("index.html", "hash-index-2", System.currentTimeMillis())); // Modified
+        filesState2.put("app.js", new BackupManager.FileMetadata("app.js", "hash-app-1", System.currentTimeMillis())); // Added new
+
+        // Perform first INCREMENTAL backup
+        BackupManager.BackupManifest incBackup = manager.performBackup("source-1", BackupType.INCREMENTAL, filesState2);
+        System.out.println("INCREMENTAL Backup created with ID: " + incBackup.getId() + " containing " + incBackup.getFiles().size() + " changed/new files.");
+
+        // Resolve state of the incremental backup
+        System.out.println("\\nResolving restored state for " + incBackup.getId() + ":");
+        Map<String, String> restored = manager.resolveState(incBackup.getId());
+        for (Map.Entry<String, String> entry : restored.entrySet()) {
+            System.out.println("File: " + entry.getKey() + " -> Hash: " + entry.getValue());
+        }
+
+        // Check RPO Status
+        System.out.println("\\nRPO Status (ms since last backup): " + manager.getRpoStatusMs("source-1"));
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum BackupType {
+  FULL = "FULL",
+  INCREMENTAL = "INCREMENTAL",
+}
+
+export interface FileMetadata {
+  path: string;
+  checksum: string;
+  lastModified: number;
+}
+
+export class BackupManifest {
+  public id: string;
+  public files = new Map<string, FileMetadata>();
+
+  constructor(
+    public sourceId: string,
+    public type: BackupType,
+    public timestamp: number,
+    public parentBackupId?: string
+  ) {
+    this.id = Math.random().toString(36).substring(2, 9);
+  }
+
+  public addFile(file: FileMetadata): void {
+    this.files.set(file.path, file);
+  }
+}
+
+export class BackupManagerService {
+  private backupRegistry = new Map<string, BackupManifest>();
+  private backupHistory: BackupManifest[] = [];
+
+  constructor(private rpoLimitMs: number) {}
+
+  public performBackup(sourceId: string, type: BackupType, activeFiles: Map<string, FileMetadata>): BackupManifest {
+    const latestId = this.getLatestBackupId(sourceId);
+    let manifest: BackupManifest;
+
+    if (type === BackupType.FULL) {
+      manifest = new BackupManifest(sourceId, BackupType.FULL, Date.now());
+      for (const file of activeFiles.values()) {
+        manifest.addFile(file);
+      }
+    } else {
+      if (!latestId) {
+        throw new Error("Cannot run INCREMENTAL backup without a prior FULL backup.");
+      }
+      manifest = new BackupManifest(sourceId, BackupType.INCREMENTAL, Date.now(), latestId);
+      const lastState = this.resolveState(latestId);
+
+      for (const file of activeFiles.values()) {
+        const lastHash = lastState.get(file.path);
+        if (!lastHash || lastHash !== file.checksum) {
+          manifest.addFile(file);
+        }
+      }
+    }
+
+    this.backupRegistry.set(manifest.id, manifest);
+    this.backupHistory.push(manifest);
+    return manifest;
+  }
+
+  public resolveState(backupId: string): Map<string, string> {
+    const target = this.backupRegistry.get(backupId);
+    if (!target) throw new Error("Backup not found.");
+
+    const chain: BackupManifest[] = [];
+    let current: BackupManifest | undefined = target;
+
+    while (current) {
+      chain.unshift(current);
+      if (current.type === BackupType.FULL) {
+        break;
+      }
+      if (!current.parentBackupId) {
+        throw new Error("Broken backup chain.");
+      }
+      current = this.backupRegistry.get(current.parentBackupId);
+    }
+
+    const restored = new Map<string, string>();
+    for (const m of chain) {
+      if (m.type === BackupType.FULL) {
+        restored.clear();
+      }
+      for (const file of m.files.values()) {
+        restored.set(file.path, file.checksum);
+      }
+    }
+    return restored;
+  }
+
+  public getLatestBackupId(sourceId: string): string | undefined {
+    const filtered = this.backupHistory.filter(m => m.sourceId === sourceId);
+    return filtered[filtered.length - 1]?.id;
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== BACKUP MANAGER DEMO (TYPESCRIPT) ===");
+  const manager = new BackupManagerService(300000); // 5 min RPO limit
+
+  const filesState1 = new Map<string, FileMetadata>();
+  filesState1.set("index.html", { path: "index.html", checksum: "hash-index-1", lastModified: Date.now() });
+  filesState1.set("style.css", { path: "style.css", checksum: "hash-style-1", lastModified: Date.now() });
+
+  // Perform FULL backup
+  const fullBackup = manager.performBackup("source-1", BackupType.FULL, filesState1);
+  console.log("FULL Backup created with ID: " + fullBackup.id + " containing " + fullBackup.files.size + " files.");
+
+  // Modify filesState
+  const filesState2 = new Map<string, FileMetadata>(filesState1);
+  filesState2.set("index.html", { path: "index.html", checksum: "hash-index-2", lastModified: Date.now() }); // Modified
+  filesState2.set("app.js", { path: "app.js", checksum: "hash-app-1", lastModified: Date.now() }); // New
+
+  // Perform INCREMENTAL backup
+  const incBackup = manager.performBackup("source-1", BackupType.INCREMENTAL, filesState2);
+  console.log("INCREMENTAL Backup created with ID: " + incBackup.id + " containing " + incBackup.files.size + " changed/new files.");
+
+  // Resolve state of the incremental backup
+  console.log("\\nResolving restored state for " + incBackup.id + ":");
+  const restored = manager.resolveState(incBackup.id);
+  restored.forEach((hash, path) => {
+    console.log("File: " + path + " -> Hash: " + hash);
+  });
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import uuid
+import time
+from enum import Enum
+from typing import Dict, List, Optional, Set
+
+class BackupType(Enum):
+    FULL = "FULL"
+    INCREMENTAL = "INCREMENTAL"
+
+class FileMetadata:
+    def __init__(self, path: str, checksum: str, last_modified: int):
+        self.path = path
+        self.checksum = checksum
+        self.last_modified = last_modified
+
+class BackupManifest:
+    def __init__(self, source_id: str, backup_type: BackupType, parent_id: Optional[str] = None):
+        self.id = str(uuid.uuid4())
+        self.source_id = source_id
+        self.type = backup_type
+        self.timestamp = int(time.time() * 1000)
+        self.parent_backup_id = parent_id
+        self.files: Dict[str, FileMetadata] = {}
+
+    def add_file(self, file: FileMetadata):
+        self.files[file.path] = file
+
+class BackupManager:
+    def __init__(self, rpo_limit_seconds: int):
+        self.backup_registry: Dict[str, BackupManifest] = {}
+        self.backup_history: List[BackupManifest] = []
+        self.rpo_limit_seconds = rpo_limit_seconds
+
+    def perform_backup(self, source_id: str, backup_type: BackupType, active_files: Dict[str, FileMetadata]) -> BackupManifest:
+        latest_id = self._get_latest_id(source_id)
+
+        if backup_type == BackupType.FULL:
+            manifest = BackupManifest(source_id, BackupType.FULL)
+            for file in active_files.values():
+                manifest.add_file(file)
+        else:
+            if not latest_id:
+                raise ValueError("Incremental backup requires preceding FULL backup.")
+            manifest = BackupManifest(source_id, BackupType.INCREMENTAL, latest_id)
+            last_state = self.resolve_state(latest_id)
+
+            for file in active_files.values():
+                if file.path not in last_state or last_state[file.path] != file.checksum:
+                    manifest.add_file(file)
+
+        self.backup_registry[manifest.id] = manifest
+        self.backup_history.append(manifest)
+        return manifest
+
+    def resolve_state(self, backup_id: str) -> Dict[str, str]:
+        target = self.backup_registry.get(backup_id)
+        if not target:
+            raise ValueError("Backup not found.")
+
+        chain = []
+        current = target
+        while current:
+            chain.insert(0, current)
+            if current.type == BackupType.FULL:
+                break
+            if not current.parent_backup_id:
+                raise ValueError("Broken incremental chain link.")
+            current = self.backup_registry.get(current.parent_backup_id)
+
+        restored = {}
+        for m in chain:
+            if m.type == BackupType.FULL:
+                restored.clear()
+            for path, file in m.files.items():
+                restored[path] = file.checksum
+        return restored
+
+    def _get_latest_id(self, source_id: str) -> Optional[str]:
+        filtered = [m for m in self.backup_history if m.source_id == source_id]
+        return filtered[-1].id if filtered else None
+
+if __name__ == '__main__':
+    print("=== BACKUP MANAGER DEMO (PYTHON) ===")
+    manager = BackupManager(300)
+
+    files_state_1 = {
+        "index.html": FileMetadata("index.html", "hash-index-1", int(time.time() * 1000)),
+        "style.css": FileMetadata("style.css", "hash-style-1", int(time.time() * 1000))
+    }
+
+    # Perform FULL backup
+    full_backup = manager.perform_backup("source-1", BackupType.FULL, files_state_1)
+    print("FULL Backup created with ID: " + full_backup.id + " containing " + str(len(full_backup.files)) + " files.")
+
+    # Modify file state
+    files_state_2 = dict(files_state_1)
+    files_state_2["index.html"] = FileMetadata("index.html", "hash-index-2", int(time.time() * 1000))
+    files_state_2["app.js"] = FileMetadata("app.js", "hash-app-1", int(time.time() * 1000))
+
+    # Perform INCREMENTAL backup
+    inc_backup = manager.perform_backup("source-1", BackupType.INCREMENTAL, files_state_2)
+    print("INCREMENTAL Backup created with ID: " + inc_backup.id + " containing " + str(len(inc_backup.files)) + " changed/new files.")
+
+    # Resolve state
+    print("\\nResolving restored state for " + inc_backup.id + ":")
+    restored = manager.resolve_state(inc_backup.id)
+    for path, checksum in restored.items():
+        print("File: " + path + " -> Hash: " + checksum)
+`;
+
+export const content: ProblemContent = {
+  slug: "98-backup-manager",
+  title: "Backup Manager",
+  order: 98,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Full and Incremental Backups</strong>: Full backups capture total file states; incremental backups only capture changes/checksum drifts since the last backup.</li>
+              <li><strong>Reconstruct state (Restore)</strong>: Reconstruct file system directories at specific backup states by rolling up the FULL backup and subsequent incremental blocks in order.</li>
+              <li><strong>Dependency Protection (Retention Policy)</strong>: Safely purge aged backups without breaking intermediate chain links required by active incremental sets.</li>
+              <li><strong>Recovery Point Objective (RPO) monitoring</strong>: Continuously track time drift since the last backup and flag alarms when data loss limits are exceeded.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Backup Manager Class Architecture",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout of manifests, file metadata tracking, and restore handlers:</p>
+          <pre className="code-block language-text">
+            {`                      ┌────────────────────────┐
+                      │      BackupManager     │
+                      └───────────┬────────────┘
+                                  │
+            ┌─────────────────────┴─────────────────────┐
+            ▼                                           ▼
+   [BackupManifest]                             [RestoreService]
+   ├── id: String                               ├── resolveState(id)
+   ├── type: FULL | INCREMENTAL                 └── Assemble FULL + Chain
+   ├── parentBackupId: String (Nullable)
+   └── files: Map<String, FileMetadata>
+            │
+            ▼
+   [FileMetadata]
+   ├── path: String
+   ├── checksum: String
+   └── lastModified: Long`}
+          </pre>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Memento Pattern (Backup Manifests)</strong>: Saves file snapshots at key timestamps so users can roll back states without saving entire directory sets in redundant spaces.</li>
+            <li><strong>Chain of Responsibility (Reconstruction Rollups)</strong>: Links incremental units sequentially, resolving dependencies by rolling down parent references in order.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Incremental Backup Validation Workflow</h3>
+          <ol>
+            <li><strong>Trigger Check</strong>: Query the backup registry to locate the latest successful backup ID.</li>
+            <li><strong>Checksum Check</strong>: Run comparisons against each file's size and contents.</li>
+            <li><strong>Isolate Delta</strong>: Collect files with mismatching checksums or files missing in the previous backup's snapshot.</li>
+            <li><strong>Link Parent</strong>: Generate an incremental block and link it to the preceding backup ID.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating incremental comparisons, backup registries, chain recoveries, and dependency retention guards:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator Types
+interface SimFile {
+  path: string;
+  content: string;
+  checksum: string;
+  lastModified: number;
+}
+
+interface SimBackup {
+  id: string;
+  type: "FULL" | "INCREMENTAL";
+  timestamp: number;
+  parentBackupId?: string;
+  filesCopied: { path: string; checksum: string }[];
+  snapshotState: Record<string, string>; // resolved map path -> checksum
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  const [activeFiles, setActiveFiles] = useState<SimFile[]>([
+    { path: "index.html", content: "<html><body>Hello</body></html>", checksum: "hash-index-1", lastModified: Date.now() - 300000 },
+    { path: "style.css", content: "body { background: #000; }", checksum: "hash-style-1", lastModified: Date.now() - 200000 },
+    { path: "app.js", content: "console.log('init');", checksum: "hash-app-1", lastModified: Date.now() - 100000 }
+  ]);
+
+  const [backups, setBackups] = useState<SimBackup[]>([]);
+  const [selectedBackupId, setSelectedBackupId] = useState<string>("");
+  const [restoredState, setRestoredState] = useState<Record<string, string> | null>(null);
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "In-memory incremental backup agent started.", type: "info" },
+    { time: "13:50:02", message: "RPO monitor online. Safe data window set to 5 minutes.", type: "info" }
+  ]);
+
+  // RPO Threshold Tracker (e.g. 5 minutes = 300,000 ms)
+  const rpoLimitMs = 300000;
+  const [lastBackupTime, setLastBackupTime] = useState<number>(Date.now() - 400000); // 400s ago (trigger RPO warning at start)
+
+  // Form states
+  const [newFilePath, setNewFilePath] = useState("");
+  const [newFileContent, setNewFileContent] = useState("");
+  const [editingPath, setEditingPath] = useState<string>("index.html");
+  const [editingContent, setEditingContent] = useState<string>("");
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const time = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time, message, type }, ...prev]);
+  };
+
+  const getLatestBackup = () => {
+    if (backups.length === 0) return null;
+    return backups[backups.length - 1];
+  };
+
+  const handleCreateFile = () => {
+    if (!newFilePath.trim() || !newFileContent.trim()) {
+      addLog("File path and content cannot be empty.", "warn");
+      return;
+    }
+
+    const path = newFilePath.trim();
+    if (activeFiles.some(f => f.path === path)) {
+      addLog(`File '${path}' already exists. Use edit form to modify.`, "warn");
+      return;
+    }
+
+    const checksum = "hash-" + Math.random().toString(36).substring(2, 7);
+    const newFile: SimFile = {
+      path,
+      content: newFileContent,
+      checksum,
+      lastModified: Date.now()
+    };
+
+    setActiveFiles(prev => [...prev, newFile]);
+    addLog(`Created file '${path}' with checksum: ${checksum}`, "info");
+    setNewFilePath("");
+    setNewFileContent("");
+  };
+
+  const handleEditFile = () => {
+    const checksum = "hash-" + Math.random().toString(36).substring(2, 7);
+    setActiveFiles(prev => prev.map(f => {
+      if (f.path === editingPath) {
+        addLog(`Modified file '${f.path}'. Checksum updated to: ${checksum}`, "info");
+        return { ...f, content: editingContent, checksum, lastModified: Date.now() };
+      }
+      return f;
+    }));
+  };
+
+  const handleBackupFull = () => {
+    const backupId = "full-" + Math.random().toString(36).substring(2, 6);
+    const snapshotState: Record<string, string> = {};
+    const filesCopied: { path: string; checksum: string }[] = [];
+
+    activeFiles.forEach(f => {
+      snapshotState[f.path] = f.checksum;
+      filesCopied.push({ path: f.path, checksum: f.checksum });
+    });
+
+    const newBackup: SimBackup = {
+      id: backupId,
+      type: "FULL",
+      timestamp: Date.now(),
+      filesCopied,
+      snapshotState
+    };
+
+    setBackups(prev => [...prev, newBackup]);
+    setLastBackupTime(Date.now());
+    addLog(`✓ Created FULL Backup [${backupId}]. Backed up ${filesCopied.length} files.`, "success");
+  };
+
+  const handleBackupIncremental = () => {
+    const latest = getLatestBackup();
+    if (!latest) {
+      addLog("Cannot run INCREMENTAL backup: a prior FULL backup is required.", "warn");
+      return;
+    }
+
+    const backupId = "inc-" + Math.random().toString(36).substring(2, 6);
+    const filesCopied: { path: string; checksum: string }[] = [];
+    const snapshotState: Record<string, string> = { ...latest.snapshotState };
+
+    activeFiles.forEach(f => {
+      const prevHash = latest.snapshotState[f.path];
+      if (!prevHash || prevHash !== f.checksum) {
+        // file changed or is new
+        filesCopied.push({ path: f.path, checksum: f.checksum });
+        snapshotState[f.path] = f.checksum;
+      }
+    });
+
+    if (filesCopied.length === 0) {
+      addLog("No files have changed since the last backup. Backup skipped.", "warn");
+      return;
+    }
+
+    const newBackup: SimBackup = {
+      id: backupId,
+      type: "INCREMENTAL",
+      timestamp: Date.now(),
+      parentBackupId: latest.id,
+      filesCopied,
+      snapshotState
+    };
+
+    setBackups(prev => [...prev, newBackup]);
+    setLastBackupTime(Date.now());
+    addLog(`✓ Created INCREMENTAL Backup [${backupId}]. Saved delta of ${filesCopied.length} changed files.`, "success");
+  };
+
+  const handleRestore = () => {
+    if (!selectedBackupId) {
+      addLog("No backup point selected for restore.", "warn");
+      return;
+    }
+
+    const target = backups.find(b => b.id === selectedBackupId);
+    if (!target) return;
+
+    addLog(`Initiating restore operation for target backup [${target.id}]...`, "info");
+    
+    // Trace and log restore chain
+    const chain: SimBackup[] = [];
+    let current: SimBackup | undefined = target;
+    while (current) {
+      chain.unshift(current);
+      if (current.type === "FULL") break;
+      current = backups.find(b => b.id === current?.parentBackupId);
+    }
+
+    addLog(`Found restore chain: ${chain.map(b => b.id).join(" ──► ")}`, "info");
+    
+    // Resolve final state
+    const restored: Record<string, string> = {};
+    chain.forEach(b => {
+      if (b.type === "FULL") {
+        Object.keys(restored).forEach(k => delete restored[k]);
+      }
+      b.filesCopied.forEach(f => {
+        restored[f.path] = f.checksum;
+      });
+    });
+
+    setRestoredState(restored);
+    addLog(`✓ Restore completed. Reconstructed ${Object.keys(restored).length} file entities.`, "success");
+  };
+
+  const handleApplyRetention = () => {
+    // Retention rules: keep the latest 2 backups, pruning older but guarding dependencies
+    if (backups.length <= 2) {
+      addLog("Retention check: backups within limits. No cleanups required.", "info");
+      return;
+    }
+
+    const activeDependencyIds = new Set<string>();
+    const keepBackups = backups.slice(-2); // keep latest 2
+
+    keepBackups.forEach(m => {
+      activeDependencyIds.add(m.id);
+      let parentId = m.parentBackupId;
+      while (parentId) {
+        activeDependencyIds.add(parentId);
+        const parent = backups.find(b => b.id === parentId);
+        parentId = parent?.parentBackupId;
+      }
+    });
+
+    const prunedCount = backups.length - activeDependencyIds.size;
+    setBackups(prev => prev.filter(b => activeDependencyIds.has(b.id)));
+    
+    addLog(`🔒 Retention audit ran: pruned ${prunedCount} old backups. Chain integrity verified.`, "success");
+  };
+
+  const timeSinceLastBackup = Math.max(0, Date.now() - lastBackupTime);
+  const isRpoExceeded = timeSinceLastBackup > rpoLimitMs;
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+      
+      {/* Top Banner Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#f59e0b" }}>❖</span> Recovery-Point-Aware Backup Manager
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Full &amp; incremental backup sets, restoration dependency chains, and automated RPO monitors.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button onClick={handleBackupFull} style={{
+            background: "linear-gradient(135deg, #10b981, #059669)", border: "none", color: "#000", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>📦 Full Backup</button>
+          <button onClick={handleBackupIncremental} style={{
+            background: "linear-gradient(135deg, #f59e0b, #d97706)", border: "none", color: "#000", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+          }}>➕ Incremental</button>
+          <button onClick={handleApplyRetention} style={{
+            background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer"
+          }}>🧹 Purge Aged</button>
+        </div>
+      </div>
+
+      {/* RPO Gauge panel */}
+      <div style={{
+        background: isRpoExceeded ? "rgba(239, 68, 68, 0.05)" : "rgba(16, 185, 129, 0.03)",
+        border: isRpoExceeded ? "1px solid rgba(239, 68, 68, 0.25)" : "1px solid rgba(16, 185, 129, 0.15)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <h3 style={{ fontSize: "0.95rem", color: isRpoExceeded ? "#f87171" : "#34d399", margin: "0 0 4px 0", fontWeight: 650 }}>
+              ⏱ RPO Status: {isRpoExceeded ? "⚠️ DATA LOSS DANGER: LIMIT EXCEEDED" : "✓ Within Safe Recovery Window"}
+            </h3>
+            <p style={{ color: "#94a3b8", fontSize: "0.8rem", margin: 0 }}>
+              Safe backup interval limit: {(rpoLimitMs / 60000).toFixed(0)} min. Time elapsed since last backup: {(timeSinceLastBackup / 60000).toFixed(1)} min.
+            </p>
+          </div>
+          <span style={{
+            background: isRpoExceeded ? "rgba(239,68,68,0.2)" : "rgba(16,185,129,0.2)",
+            color: isRpoExceeded ? "#ef4444" : "#10b981",
+            padding: "6px 12px",
+            borderRadius: "6px",
+            fontSize: "0.8rem",
+            fontWeight: "bold"
+          }}>
+            {isRpoExceeded ? "RPO ALERT" : "OK"}
+          </span>
+        </div>
+      </div>
+
+      {/* Main Grid: Files & Backup Chain Timeline */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+        
+        {/* Left column: Files & Modification controls */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Active File list */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>📂 Active Local Directory State</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1.5fr", fontSize: "0.75rem", color: "#64748b", borderBottom: "1px solid rgba(255,255,255,0.08)", paddingBottom: "4px" }}>
+                <span>File Path</span>
+                <span>Active Hash</span>
+                <span>Last Modified</span>
+              </div>
+              {activeFiles.map(file => (
+                <div
+                  key={file.path}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1.5fr 1fr 1.5fr",
+                    background: "rgba(0,0,0,0.15)",
+                    border: "1px solid rgba(255,255,255,0.02)",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    fontSize: "0.8rem",
+                    alignItems: "center"
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>{file.path}</span>
+                  <span style={{ color: "#a5b4fc", fontFamily: "monospace" }}>{file.checksum}</span>
+                  <span style={{ fontSize: "0.7rem", color: "#64748b" }}>{new Date(file.lastModified).toLocaleTimeString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Form panel to create / edit files */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+            
+            {/* Create File box */}
+            <div style={{
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              borderRadius: "12px",
+              padding: "16px"
+            }}>
+              <h3 style={{ fontSize: "0.85rem", color: "#10b981", margin: "0 0 10px 0", fontWeight: 650 }}>📥 Create New File</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <input
+                  type="text"
+                  placeholder="e.g. script.js"
+                  value={newFilePath}
+                  onChange={(e) => setNewFilePath(e.target.value)}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px 10px", borderRadius: "6px", fontSize: "0.75rem"
+                  }}
+                />
+                <textarea
+                  placeholder="Content details..."
+                  rows={2}
+                  value={newFileContent}
+                  onChange={(e) => setNewFileContent(e.target.value)}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px 10px", borderRadius: "6px", fontSize: "0.75rem", resize: "none"
+                  }}
+                />
+                <button
+                  onClick={handleCreateFile}
+                  style={{
+                    background: "#10b981", border: "none", color: "#000", padding: "8px", borderRadius: "6px", fontWeight: "bold", fontSize: "0.75rem", cursor: "pointer"
+                  }}
+                >
+                  Save File
+                </button>
+              </div>
+            </div>
+
+            {/* Edit file box */}
+            <div style={{
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.06)",
+              borderRadius: "12px",
+              padding: "16px"
+            }}>
+              <h3 style={{ fontSize: "0.85rem", color: "#f59e0b", margin: "0 0 10px 0", fontWeight: 650 }}>✏️ Modify File State</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <select
+                  value={editingPath}
+                  onChange={(e) => {
+                    setEditingPath(e.target.value);
+                    const match = activeFiles.find(f => f.path === e.target.value);
+                    setEditingContent(match ? match.content : "");
+                  }}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px 8px", borderRadius: "6px", fontSize: "0.75rem"
+                  }}
+                >
+                  {activeFiles.map(f => (
+                    <option key={f.path} value={f.path}>{f.path}</option>
+                  ))}
+                </select>
+                <textarea
+                  rows={2}
+                  value={editingContent}
+                  onChange={(e) => setEditingContent(e.target.value)}
+                  style={{
+                    background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.12)", color: "#fff", padding: "6px 10px", borderRadius: "6px", fontSize: "0.75rem", resize: "none"
+                  }}
+                />
+                <button
+                  onClick={handleEditFile}
+                  style={{
+                    background: "#f59e0b", border: "none", color: "#000", padding: "8px", borderRadius: "6px", fontWeight: "bold", fontSize: "0.75rem", cursor: "pointer"
+                  }}
+                >
+                  Commit Changes
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+
+        {/* Right column: Backups list, Restore actions & Logs */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+          
+          {/* Backup History registry list */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: "12px",
+            padding: "16px"
+          }}>
+            <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>📋 Backups Registry (Dependency chain)</h3>
+            
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "180px", overflowY: "auto" }}>
+              {backups.length === 0 ? (
+                <div style={{ color: "#64748b", fontSize: "0.75rem", textAlign: "center", padding: "10px" }}>No backups created yet.</div>
+              ) : (
+                backups.map(b => (
+                  <div
+                    key={b.id}
+                    onClick={() => setSelectedBackupId(b.id)}
+                    style={{
+                      background: selectedBackupId === b.id ? "rgba(245, 158, 11, 0.08)" : "rgba(0,0,0,0.2)",
+                      border: selectedBackupId === b.id ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid rgba(255,255,255,0.04)",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      fontSize: "0.75rem",
+                      cursor: "pointer",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center"
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontWeight: "bold", color: b.type === "FULL" ? "#10b981" : "#f59e0b" }}>
+                        [{b.type}] {b.id}
+                      </span>
+                      {b.parentBackupId && (
+                        <div style={{ color: "#64748b", fontSize: "0.65rem", marginTop: "2px" }}>
+                          🔗 Parent: {b.parentBackupId}
+                        </div>
+                      )}
+                    </div>
+                    <span style={{ color: "#94a3b8", fontSize: "0.7rem" }}>
+                      {b.filesCopied.length} files saved
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {selectedBackupId && (
+              <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  onClick={handleRestore}
+                  style={{
+                    background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)", color: "#a5b4fc", padding: "6px 12px", borderRadius: "6px", fontSize: "0.75rem", cursor: "pointer", fontWeight: "bold"
+                  }}
+                >
+                  ⚡ Restore Selected Snapshot
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Restored State Output Display */}
+          {restoredState && (
+            <div style={{
+              background: "rgba(16, 185, 129, 0.04)",
+              border: "1px solid rgba(16, 185, 129, 0.2)",
+              borderRadius: "12px",
+              padding: "12px"
+            }}>
+              <h4 style={{ margin: "0 0 8px 0", fontSize: "0.8rem", color: "#34d399" }}>📂 Resolved State Reconstruction State</h4>
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                {Object.entries(restoredState).map(([path, hash]) => (
+                  <div key={path} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem" }}>
+                    <span style={{ fontFamily: "monospace" }}>{path}</span>
+                    <span style={{ color: "#94a3b8", fontSize: "0.7rem" }}>{hash}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Terminal Console Logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "12px",
+            height: "120px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.06)", paddingBottom: "4px" }}>
+              <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>Backup System Auditing Logs</span>
+              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#f59e0b" }}></span>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              fontFamily: "monospace",
+              fontSize: "0.7rem"
+            }}>
+              {logs.map((log, i) => (
+                <div key={i} style={{ color: log.type === "success" ? "#34d399" : log.type === "warn" ? "#f87171" : "#94a3b8" }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

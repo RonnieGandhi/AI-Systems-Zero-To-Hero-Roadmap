@@ -78,7 +78,7 @@ public class Main {
         chatRoom.addUser(bob);
         chatRoom.addUser(charlie);
 
-        System.out.println("\n--- Alice sends a message ---");
+        System.out.println("\\n--- Alice sends a message ---");
         alice.send("Hello everyone!");
     }
 }

@@ -1,0 +1,742 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Email Client";
+export const summary = "Design an email client supporting send/receive, folder hierarchy, full-text search, threading, and filter rules for automated sorting.";
+export const category = "Messaging";
+export const difficulty = 3;
+export const keyFocus = "Search, Folder Hierarchy";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+class Email {
+    private final String id;
+    private final String sender;
+    private final List<String> recipients;
+    private final String subject;
+    private final String body;
+    private final List<String> attachments;
+    private volatile boolean read;
+    private final String messageId;
+    private final String inReplyTo; // Parent message ID
+    private volatile String threadId;
+
+    public Email(String id, String sender, List<String> recipients, String subject, String body, List<String> attachments, String messageId, String inReplyTo) {
+        this.id = id;
+        this.sender = sender;
+        this.recipients = recipients;
+        this.subject = subject;
+        this.body = body;
+        this.attachments = attachments;
+        this.read = false;
+        this.messageId = messageId;
+        this.inReplyTo = inReplyTo;
+    }
+
+    public String getId() { return id; }
+    public String getSender() { return sender; }
+    public List<String> getRecipients() { return recipients; }
+    public String getSubject() { return subject; }
+    public String getBody() { return body; }
+    public List<String> getAttachments() { return attachments; }
+    public boolean isRead() { return read; }
+    public void setRead(boolean read) { this.read = read; }
+    public String getMessageId() { return messageId; }
+    public String getInReplyTo() { return inReplyTo; }
+    public String getThreadId() { return threadId; }
+    public void setThreadId(String threadId) { this.threadId = threadId; }
+
+    @Override
+    public String toString() {
+        return "Email{id='" + id + "', sender='" + sender + "', subject='" + subject + "', threadId='" + threadId + "'}";
+    }
+}
+
+class Folder {
+    private final String id;
+    private final String name;
+    private final String parentId;
+    private final Set<String> emailIds = ConcurrentHashMap.newKeySet();
+
+    public Folder(String id, String name, String parentId) {
+        this.id = id;
+        this.name = name;
+        this.parentId = parentId;
+    }
+
+    public String getId() { return id; }
+    public String getName() { return name; }
+    public String getParentId() { return parentId; }
+    public Set<String> getEmailIds() { return emailIds; }
+}
+
+class FilterRule {
+    private final String senderPattern;
+    private final String subjectKeyword;
+    private final String targetFolderId;
+
+    public FilterRule(String senderPattern, String subjectKeyword, String targetFolderId) {
+        this.senderPattern = senderPattern;
+        this.subjectKeyword = subjectKeyword;
+        this.targetFolderId = targetFolderId;
+    }
+
+    public boolean matches(Email email) {
+        if (senderPattern != null && !email.getSender().contains(senderPattern)) return false;
+        if (subjectKeyword != null && !email.getSubject().toLowerCase().contains(subjectKeyword.toLowerCase())) return false;
+        return true;
+    }
+
+    public String getTargetFolderId() { return targetFolderId; }
+}
+
+class SearchIndex {
+    private final Map<String, Map<String, Integer>> subjectIndex = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Integer>> bodyIndex = new ConcurrentHashMap<>();
+
+    public void index(Email email) {
+        indexText(email.getId(), email.getSubject(), subjectIndex);
+        indexText(email.getId(), email.getBody(), bodyIndex);
+    }
+
+    private void indexText(String emailId, String text, Map<String, Map<String, Integer>> index) {
+        if (text == null) return;
+        // Using bracket-range split to prevent backslash escapes issue under Next.js Turbopack
+        String[] tokens = text.toLowerCase().split("[^a-zA-Z0-9]+");
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
+            index.computeIfAbsent(token, k -> new ConcurrentHashMap<>())
+                 .merge(emailId, 1, Integer::sum);
+        }
+    }
+
+    public List<String> search(String query) {
+        if (query == null || query.trim().isEmpty()) return Collections.emptyList();
+        String[] tokens = query.toLowerCase().split("[^a-zA-Z0-9]+");
+        Map<String, Double> scores = new HashMap<>();
+
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
+            
+            Map<String, Integer> subMatches = subjectIndex.get(token);
+            if (subMatches != null) {
+                for (Map.Entry<String, Integer> entry : subMatches.entrySet()) {
+                    scores.merge(entry.getKey(), entry.getValue() * 3.0, Double::sum);
+                }
+            }
+
+            Map<String, Integer> bodyMatches = bodyIndex.get(token);
+            if (bodyMatches != null) {
+                for (Map.Entry<String, Integer> entry : bodyMatches.entrySet()) {
+                    scores.merge(entry.getKey(), entry.getValue() * 1.0, Double::sum);
+                }
+            }
+        }
+
+        List<Map.Entry<String, Double>> sorted = new ArrayList<>(scores.entrySet());
+        sorted.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+
+        List<String> results = new ArrayList<>();
+        for (Map.Entry<String, Double> entry : sorted) {
+            results.add(entry.getKey());
+        }
+        return results;
+    }
+}
+
+class EmailClient {
+    private final Map<String, Email> emails = new ConcurrentHashMap<>();
+    private final Map<String, Folder> folders = new ConcurrentHashMap<>();
+    private final SearchIndex searchIndex = new SearchIndex();
+    private final List<FilterRule> filterRules = new CopyOnWriteArrayList<>();
+
+    public EmailClient() {
+        createFolder("INBOX", "Inbox", null);
+    }
+
+    public void createFolder(String id, String name, String parentId) {
+        folders.put(id, new Folder(id, name, parentId));
+    }
+
+    public void addFilterRule(FilterRule rule) {
+        filterRules.add(rule);
+    }
+
+    public void receiveEmail(Email email) {
+        emails.put(email.getId(), email);
+        searchIndex.index(email);
+        
+        resolveThreading(email);
+
+        String targetFolderId = "INBOX";
+        for (FilterRule rule : filterRules) {
+            if (rule.matches(email)) {
+                targetFolderId = rule.getTargetFolderId();
+                break;
+            }
+        }
+
+        moveEmail(email.getId(), targetFolderId);
+    }
+
+    private void resolveThreading(Email email) {
+        if (email.getInReplyTo() != null && emails.containsKey(email.getInReplyTo())) {
+            Email parent = emails.get(email.getInReplyTo());
+            email.setThreadId(parent.getThreadId());
+        } else {
+            email.setThreadId(email.getId());
+        }
+    }
+
+    public void moveEmail(String emailId, String targetFolderId) {
+        Email email = emails.get(emailId);
+        if (email == null) return;
+
+        // Remove from any folder it's currently inside
+        for (Folder folder : folders.values()) {
+            folder.getEmailIds().remove(emailId);
+        }
+
+        Folder target = folders.computeIfAbsent(targetFolderId, k -> new Folder(k, k, null));
+        target.getEmailIds().add(emailId);
+    }
+
+    public List<Email> getFolderEmailsPaginated(String folderId, int page, int pageSize) {
+        Folder folder = folders.get(folderId);
+        if (folder == null) return Collections.emptyList();
+
+        List<String> ids = new ArrayList<>(folder.getEmailIds());
+        int start = Math.min(page * pageSize, ids.size());
+        int end = Math.min(start + pageSize, ids.size());
+
+        List<Email> paged = new ArrayList<>();
+        for (int i = start; i < end; i++) {
+            paged.add(emails.get(ids.get(i)));
+        }
+        return paged;
+    }
+
+    public List<Email> search(String query) {
+        List<String> matchedIds = searchIndex.search(query);
+        List<Email> list = new ArrayList<>();
+        for (String id : matchedIds) {
+            list.add(emails.get(id));
+        }
+        return list;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== STARTING EMAIL CLIENT SIMULATION ===");
+        EmailClient client = new EmailClient();
+
+        // 1. Setup Folder Structure and Filtering Rules
+        client.createFolder("WORK", "Work-related", null);
+        client.createFolder("PROMOTION", "Marketing Deals", null);
+
+        // Filter: Sender contains "boss" -> WORK folder
+        client.addFilterRule(new FilterRule("boss", null, "WORK"));
+        // Filter: Subject contains "discount" -> PROMOTION folder
+        client.addFilterRule(new FilterRule(null, "discount", "PROMOTION"));
+
+        // 2. Receive diverse emails
+        System.out.println("Receiving incoming emails...");
+        Email normal = new Email("m1", "friend@gmail.com", List.of("user@me.com"), "Weekend plans", "Hi, are we meeting up?", null, "msg-001", null);
+        Email work = new Email("m2", "boss@company.com", List.of("user@me.com"), "Urgent Project", "Please review the security audit sheets immediately.", null, "msg-002", null);
+        Email promo = new Email("m3", "deals@store.com", List.of("user@me.com"), "Big discount inside!", "Get 50% off storewide today only.", null, "msg-003", null);
+        Email threadReply = new Email("m4", "boss@company.com", List.of("user@me.com"), "Re: Urgent Project", "Thanks for the feedback.", null, "msg-004", "m2");
+
+        client.receiveEmail(normal);
+        client.receiveEmail(work);
+        client.receiveEmail(promo);
+        client.receiveEmail(threadReply);
+
+        // 3. Verify folders
+        System.out.println("\\n--- Folder Auditing ---");
+        System.out.println("INBOX Emails: " + client.getFolderEmailsPaginated("INBOX", 0, 10));
+        System.out.println("WORK Emails: " + client.getFolderEmailsPaginated("WORK", 0, 10));
+        System.out.println("PROMOTION Emails: " + client.getFolderEmailsPaginated("PROMOTION", 0, 10));
+
+        // 4. Verify threading links
+        System.out.println("\\n--- Thread Identification ---");
+        System.out.println("Parent email (m2) threadId: " + work.getThreadId());
+        System.out.println("Reply email (m4) threadId (should match parent): " + threadReply.getThreadId());
+
+        // 5. Query full text index
+        System.out.println("\\n--- Full Text Search Queries ---");
+        System.out.println("Search 'security audit' (work matched):");
+        for (Email e : client.search("security audit")) {
+            System.out.println("  Matched: " + e);
+        }
+
+        System.out.println("Search 'discount' (promo matched):");
+        for (Email e : client.search("discount")) {
+            System.out.println("  Matched: " + e);
+        }
+        System.out.println("=== EMAIL CLIENT SIMULATION COMPLETE ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export class Email {
+  public threadId?: string;
+  public read = false;
+
+  constructor(
+    public readonly id: string,
+    public readonly sender: string,
+    public readonly recipients: string[],
+    public readonly subject: string,
+    public readonly body: string,
+    public readonly attachments: string[],
+    public readonly messageId: string,
+    public readonly inReplyTo?: string
+  ) {}
+
+  public toString(): string {
+    return "Email{id='" + this.id + "', sender='" + this.sender + "', subject='" + this.subject + "'}";
+  }
+}
+
+export class Folder {
+  public readonly emailIds = new Set<string>();
+
+  constructor(
+    public readonly id: string,
+    public readonly name: string,
+    public readonly parentId?: string
+  ) {}
+}
+
+export class FilterRule {
+  constructor(
+    public readonly senderPattern?: string,
+    public readonly subjectKeyword?: string,
+    public readonly targetFolderId: string
+  ) {}
+
+  public matches(email: Email): boolean {
+    if (this.senderPattern && email.sender.indexOf(this.senderPattern) === -1) return false;
+    if (this.subjectKeyword && email.subject.toLowerCase().indexOf(this.subjectKeyword.toLowerCase()) === -1) return false;
+    return true;
+  }
+}
+
+export class SearchIndex {
+  private subjectIndex = new Map<string, Map<string, number>>();
+  private bodyIndex = new Map<string, Map<string, number>>();
+
+  public index(email: Email): void {
+    this.indexText(email.id, email.subject, this.subjectIndex);
+    this.indexText(email.id, email.body, this.bodyIndex);
+  }
+
+  private indexText(emailId: string, text: string, index: Map<string, Map<string, number>>): void {
+    if (!text) return;
+    const tokens = text.toLowerCase().split(/[^a-zA-Z0-9]+/);
+    for (const token of tokens) {
+      if (!token) continue;
+      let matches = index.get(token);
+      if (!matches) {
+        matches = new Map<string, number>();
+        index.set(token, matches);
+      }
+      matches.set(emailId, (matches.get(emailId) || 0) + 1);
+    }
+  }
+
+  public search(query: string): string[] {
+    if (!query) return [];
+    const tokens = query.toLowerCase().split(/[^a-zA-Z0-9]+/);
+    const scores = new Map<string, number>();
+
+    for (const token of tokens) {
+      if (!token) continue;
+
+      const subMatches = this.subjectIndex.get(token);
+      if (subMatches) {
+        for (const [emailId, count] of subMatches.entries()) {
+          scores.set(emailId, (scores.get(emailId) || 0) + count * 3.0);
+        }
+      }
+
+      const bodyMatches = this.bodyIndex.get(token);
+      if (bodyMatches) {
+        for (const [emailId, count] of bodyMatches.entries()) {
+          scores.set(emailId, (scores.get(emailId) || 0) + count * 1.0);
+        }
+      }
+    }
+
+    return Array.from(scores.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(entry => entry[0]);
+  }
+}
+
+export class EmailClient {
+  private emails = new Map<string, Email>();
+  private folders = new Map<string, Folder>();
+  private searchIndex = new SearchIndex();
+  private filterRules: FilterRule[] = [];
+
+  constructor() {
+    this.createFolder("INBOX", "Inbox");
+  }
+
+  public createFolder(id: string, name: string, parentId?: string): void {
+    this.folders.set(id, new Folder(id, name, parentId));
+  }
+
+  public addFilterRule(rule: FilterRule): void {
+    this.filterRules.push(rule);
+  }
+
+  public receiveEmail(email: Email): void {
+    this.emails.set(email.id, email);
+    this.searchIndex.index(email);
+
+    this.resolveThreading(email);
+
+    let targetFolderId = "INBOX";
+    for (const rule of this.filterRules) {
+      if (rule.matches(email)) {
+        targetFolderId = rule.targetFolderId;
+        break;
+      }
+    }
+
+    this.moveEmail(email.id, targetFolderId);
+  }
+
+  private resolveThreading(email: Email): void {
+    if (email.inReplyTo && this.emails.has(email.inReplyTo)) {
+      const parent = this.emails.get(email.inReplyTo)!;
+      email.threadId = parent.threadId;
+    } else {
+      email.threadId = email.id;
+    }
+  }
+
+  public moveEmail(emailId: string, targetFolderId: string): void {
+    const email = this.emails.get(emailId);
+    if (!email) return;
+
+    for (const folder of this.folders.values()) {
+      folder.emailIds.delete(emailId);
+    }
+
+    let target = this.folders.get(targetFolderId);
+    if (!target) {
+      target = new Folder(targetFolderId, targetFolderId);
+      this.folders.set(targetFolderId, target);
+    }
+    target.emailIds.add(emailId);
+  }
+
+  public getFolderEmailsPaginated(folderId: string, page: number, pageSize: number): Email[] {
+    const folder = this.folders.get(folderId);
+    if (!folder) return [];
+
+    const ids = Array.from(folder.emailIds);
+    const start = Math.min(page * pageSize, ids.length);
+    const end = Math.min(start + pageSize, ids.length);
+
+    const paged: Email[] = [];
+    for (let i = start; i < end; i++) {
+      paged.push(this.emails.get(ids[i])!);
+    }
+    return paged;
+  }
+
+  public search(query: string): Email[] {
+    const matchedIds = this.searchIndex.search(query);
+    return matchedIds.map(id => this.emails.get(id)!);
+  }
+}
+
+export function runDemoSimulation() {
+  console.log("=== TS EMAIL CLIENT SIMULATION ===");
+  const client = new EmailClient();
+  client.addFilterRule(new FilterRule("boss", undefined, "WORK"));
+
+  const workEmail = new Email("work-1", "boss@corp.com", ["me@me.com"], "Review code", "Please verify client updates", "mId-101");
+  client.receiveEmail(workEmail);
+
+  const matched = client.getFolderEmailsPaginated("WORK", 0, 10);
+  console.log("WORK folder emails length: " + matched.length + ", first subject: " + (matched[0] ? matched[0].subject : "none"));
+  console.log("=== TS SIMULATION COMPLETE ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import re
+
+class Email:
+    def __init__(self, email_id: str, sender: str, recipients: list, subject: str, body: str, attachments: list, message_id: str, in_reply_to: str = None):
+        self.id = email_id
+        self.sender = sender
+        self.recipients = recipients
+        self.subject = subject
+        self.body = body
+        self.attachments = attachments
+        self.read = False
+        self.message_id = message_id
+        self.in_reply_to = in_reply_to
+        self.thread_id = None
+
+    def __str__(self):
+        return f"Email(id='{self.id}', sender='{self.sender}', subject='{self.subject}')"
+
+class Folder:
+    def __init__(self, folder_id: str, name: str, parent_id: str = None):
+        self.id = folder_id
+        self.name = name
+        self.parent_id = parent_id
+        self.email_ids = set()
+
+class FilterRule:
+    def __init__(self, sender_pattern: str = None, subject_keyword: str = None, target_folder_id: str = None):
+        self.sender_pattern = sender_pattern
+        self.subject_keyword = subject_keyword
+        self.target_folder_id = target_folder_id
+
+    def matches(self, email: Email) -> bool:
+        if self.sender_pattern and self.sender_pattern not in email.sender:
+            return False
+        if self.subject_keyword and self.subject_keyword.lower() not in email.subject.lower():
+            return False
+        return True
+
+class SearchIndex:
+    def __init__(self):
+        self.subject_index = {}
+        self.body_index = {}
+
+    def index(self, email: Email):
+        self._index_text(email.id, email.subject, self.subject_index)
+        self._index_text(email.id, email.body, self.body_index)
+
+    def _index_text(self, email_id: str, text: str, index: dict):
+        if not text:
+            return
+        tokens = re.findall(r"[a-zA-Z0-9]+", text.lower())
+        for token in tokens:
+            if token not in index:
+                index[token] = {}
+            index[token][email_id] = index[token].get(email_id, 0) + 1
+
+    def search(self, query: str) -> list:
+        if not query:
+            return []
+        tokens = re.findall(r"[a-zA-Z0-9]+", query.lower())
+        scores = {}
+
+        for token in tokens:
+            if token in self.subject_index:
+                for email_id, count in self.subject_index[token].items():
+                    scores[email_id] = scores.get(email_id, 0.0) + count * 3.0
+            if token in self.body_index:
+                for email_id, count in self.body_index[token].items():
+                    scores[email_id] = scores.get(email_id, 0.0) + count * 1.0
+
+        sorted_results = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        return [email_id for email_id, score in sorted_results]
+
+class EmailClient:
+    def __init__(self):
+        self.emails = {}
+        self.folders = {}
+        self.search_index = SearchIndex()
+        self.filter_rules = []
+        self.create_folder("INBOX", "Inbox")
+
+    def create_folder(self, folder_id: str, name: str, parent_id: str = None):
+        self.folders[folder_id] = Folder(folder_id, name, parent_id)
+
+    def add_filter_rule(self, rule: FilterRule):
+        self.filter_rules.append(rule)
+
+    def receive_email(self, email: Email):
+        self.emails[email.id] = email
+        self.search_index.index(email)
+        self._resolve_threading(email)
+
+        target_folder = "INBOX"
+        for rule in self.filter_rules:
+            if rule.matches(email):
+                target_folder = rule.target_folder_id
+                break
+
+        self.move_email(email.id, target_folder)
+
+    def _resolve_threading(self, email: Email):
+        if email.in_reply_to and email.in_reply_to in self.emails:
+            parent = self.emails[email.in_reply_to]
+            email.thread_id = parent.thread_id
+        else:
+            email.thread_id = email.id
+
+    def move_email(self, email_id: str, target_folder_id: str):
+        email = self.emails.get(email_id)
+        if not email:
+            return
+
+        for folder in self.folders.values():
+            folder.email_ids.discard(email_id)
+
+        if target_folder_id not in self.folders:
+            self.create_folder(target_folder_id, target_folder_id)
+        
+        self.folders[target_folder_id].email_ids.add(email_id)
+
+    def get_folder_emails_paginated(self, folder_id: str, page: int, page_size: int) -> list:
+        folder = self.folders.get(folder_id)
+        if not folder:
+            return []
+
+        ids = list(folder.email_ids)
+        start = min(page * page_size, len(ids))
+        end = min(start + page_size, len(ids))
+
+        return [self.emails[email_id] for email_id in ids[start:end]]
+
+    def search(self, query: str) -> list:
+        matched_ids = self.search_index.search(query)
+        return [self.emails[email_id] for email_id in matched_ids]
+
+if __name__ == "__main__":
+    print("=== STARTING PYTHON EMAIL SIMULATION ===")
+    client = EmailClient()
+    client.add_filter_rule(FilterRule(sender_pattern="security", target_folder_id="ALERTS"))
+
+    alert_mail = Email("m-100", "security-alert@service.com", ["me@me.com"], "Intrusion detected", "Critical system alert occurred.", [], "msgId-100")
+    client.receive_email(alert_mail)
+
+    emails_in_alerts = client.get_folder_emails_paginated("ALERTS", 0, 5)
+    print(f"ALERTS Folder contents: {[str(x) for x in emails_in_alerts]}")
+    print("=== SIMULATION COMPLETED ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "57-email-client",
+  title: "Email Client",
+  order: 57,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Nested Folder Tree</strong>: A recursive folder hierarchy enabling explicit, exclusive email moves and placement tree navigation.</li>
+              <li><strong>Thread Grouping Chains</strong>: Reconstructing interactive conversations by grouping emails matching mutual parent/references headers.</li>
+              <li><strong>Weighted Inverted Search Index</strong>: Scoring query matches over subject (3x weight) and body tokens (1x weight) to return ranked email lists.</li>
+              <li><strong>Inbound Filtering Router</strong>: Automating folder assignment triggers based on sender addresses or text keyword checks.</li>
+              <li><strong>Folder Pagination</strong>: Maintaining performant scrolling and bounded payload memory by pulling emails inside structured indices.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Low-Level Protocol Transport</strong>: Writing socket parsers for actual SMTP, IMAP, or POP3 packet handlers.</li>
+              <li><strong>Rich-Text / HTML Parser</strong>: Rendering complex layouts, inline styling, CSS formatting, or sanitizing malicious scripting inside sandboxes.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Email client and data catalog hierarchy models:</p>
+          <pre className="code-block language-text">
+{`Domain Entities Diagram:
+--------------------------------------------------------------
+Folder (1) ── contains ──> (Many) Email IDs
+EmailClient ── manages ──> (Many) Folders
+EmailClient ── holds ──> (Many) Emails
+SearchIndex ── indexes ──> (Many) Emails`}
+          </pre>
+          <ul>
+            <li><strong>Email</strong>: Immutable record indicating message identities, threading reference headers, bodies, read states, and labels.</li>
+            <li><strong>FilterRule</strong>: Configuration parameters indicating match regex patterns and exclusive destination folder IDs.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Composite Pattern</strong>: Models nested folder directory trees uniformly where folders can recursive-link nested subfolders.</li>
+            <li><strong>Strategy Pattern</strong>: Enables swappable mail-routing rules and custom search-ranking metrics without editing client structures.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Search index indexing and query ranking logic are kept entirely decoupled from mail receipt systems.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Inbound Mail Receipt and Search Flow</h3>
+          <ol>
+            <li>An inbound email is received by the <code>EmailClient</code>.</li>
+            <li>The message references/replies header chain is parsed to attach or instantiate a matching <code>threadId</code>.</li>
+            <li>The body and subject are parsed into token indices inside the weighted <code>SearchIndex</code>.</li>
+            <li>Registered filters analyze sender and subject strings to identify folder routing destinations.</li>
+            <li>The email id is appended exclusively into the computed target folder lists.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Operating safely under concurrent read/write and indexing actions:
+          </p>
+          <ul>
+            <li><strong>Concurrent Collections</strong>: Using concurrent maps for indexes and mailbox entities to ensure parallel readers do not experience split-reads during background updates.</li>
+            <li><strong>Search Query Isolation</strong>: Building search results compiles dynamic arrays, meaning query operations remain side-effect free and thread-safe.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating search token index and routing rules in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

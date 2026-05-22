@@ -13,7 +13,15 @@ export type SectionType =
   | "data-model"
   | "trade-offs"
   | "fault-tolerance"
-  | "additional-considerations";
+  | "additional-considerations"
+  // LLD / Machine Coding sections
+  | "requirements-scope"
+  | "class-diagram"
+  | "design-patterns"
+  | "execution-workflows"
+  | "concurrency-strategy"
+  | "code-blueprint"
+  | "interactive-simulator";
 
 export interface Section {
   type: SectionType;

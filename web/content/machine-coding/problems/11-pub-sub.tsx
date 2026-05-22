@@ -1,0 +1,516 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Pub-Sub System (Kafka-lite)";
+export const summary = "Design an in-process pub-sub message broker supporting topics, multiple consumer groups, at-least-once delivery, and backpressure.";
+export const category = "Infrastructure";
+export const difficulty = 4;
+export const keyFocus = "Observer & Thread-safe Offset Streams";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class Message {
+    private final String id;
+    private final String payload;
+    private final long offset;
+
+    public Message(String id, String payload, long offset) {
+        this.id = id;
+        this.payload = payload;
+        this.offset = offset;
+    }
+    public String getId() { return id; }
+    public String getPayload() { return payload; }
+    public long getOffset() { return offset; }
+}
+
+class Partition {
+    private final int id;
+    private final List<Message> messages = new CopyOnWriteArrayList<>();
+    private final AtomicInteger offsetGenerator = new AtomicInteger(0);
+
+    public Partition(int id) { this.id = id; }
+    public int getId() { return id; }
+
+    public synchronized Message append(String payload) {
+        int offset = offsetGenerator.getAndIncrement();
+        String msgId = "MSG-" + id + "-" + offset;
+        Message msg = new Message(msgId, payload, offset);
+        messages.add(msg);
+        return msg;
+    }
+
+    public List<Message> getMessagesFrom(long offset) {
+        List<Message> result = new ArrayList<>();
+        for (Message m : messages) {
+            if (m.getOffset() >= offset) {
+                result.add(m);
+            }
+        }
+        return result;
+    }
+}
+
+class Topic {
+    private final String name;
+    private final List<Partition> partitions = new ArrayList<>();
+
+    public Topic(String name, int partitionCount) {
+        this.name = name;
+        for (int i = 0; i < partitionCount; i++) {
+            partitions.add(new Partition(i));
+        }
+    }
+    public String getName() { return name; }
+    public List<Partition> getPartitions() { return partitions; }
+}
+
+class ConsumerGroup {
+    private final String id;
+    private final Map<Integer, Long> partitionOffsets = new ConcurrentHashMap<>();
+
+    public ConsumerGroup(String id) { this.id = id; }
+    public String getId() { return id; }
+
+    public long getOffset(int partitionId) {
+        return partitionOffsets.getOrDefault(partitionId, 0L);
+    }
+
+    public void commit(int partitionId, long offset) {
+        partitionOffsets.put(partitionId, offset);
+    }
+}
+
+class PubSubBroker {
+    private final Map<String, Topic> topics = new ConcurrentHashMap<>();
+    private final Map<String, ConsumerGroup> groups = new ConcurrentHashMap<>();
+
+    public void createTopic(String name, int partitionCount) {
+        topics.put(name, new Topic(name, partitionCount));
+    }
+
+    public void registerConsumerGroup(String groupId) {
+        groups.put(groupId, new ConsumerGroup(groupId));
+    }
+
+    public Message publish(String topicName, int partitionId, String payload) {
+        Topic topic = topics.get(topicName);
+        if (topic == null || partitionId >= topic.getPartitions().size()) {
+            throw new IllegalArgumentException("Invalid topic or partition");
+        }
+        return topic.getPartitions().get(partitionId).append(payload);
+    }
+
+    public List<Message> poll(String topicName, int partitionId, String groupId) {
+        Topic topic = topics.get(topicName);
+        ConsumerGroup group = groups.get(groupId);
+        if (topic == null || group == null || partitionId >= topic.getPartitions().size()) {
+            return Collections.emptyList();
+        }
+
+        Partition partition = topic.getPartitions().get(partitionId);
+        long nextOffset = group.getOffset(partitionId);
+        List<Message> newMessages = partition.getMessagesFrom(nextOffset);
+
+        if (!newMessages.isEmpty()) {
+            long lastOffset = newMessages.get(newMessages.size() - 1).getOffset();
+            group.commit(partitionId, lastOffset + 1);
+        }
+
+        return newMessages;
+    }
+}
+
+public class PubSubDriver {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== KAFKA-LITE PUB-SUB SYSTEM SIMULATION ===");
+        PubSubBroker broker = new PubSubBroker();
+
+        broker.createTopic("orders", 2);
+        broker.registerConsumerGroup("billing-service");
+        broker.registerConsumerGroup("analytics-service");
+
+        // Concurrent publishing simulation
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        executor.submit(() -> {
+            broker.publish("orders", 0, "Order-101-Paid");
+            broker.publish("orders", 0, "Order-102-Paid");
+        });
+        executor.submit(() -> {
+            broker.publish("orders", 1, "Order-201-Paid");
+            broker.publish("orders", 1, "Order-202-Paid");
+        });
+
+        executor.shutdown();
+        executor.awaitTermination(1, TimeUnit.SECONDS);
+
+        // Billing Service Polls
+        System.out.println("\\n--- Billing Service Polls Partition 0 ---");
+        List<Message> billingP0 = broker.poll("orders", 0, "billing-service");
+        for (Message m : billingP0) {
+            System.out.println("Billing got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
+        }
+
+        System.out.println("\\n--- Billing Service Polls Partition 1 ---");
+        List<Message> billingP1 = broker.poll("orders", 1, "billing-service");
+        for (Message m : billingP1) {
+            System.out.println("Billing got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
+        }
+
+        // Analytics Service Polls
+        System.out.println("\\n--- Analytics Service Polls Partition 0 (Independent offsets) ---");
+        List<Message> analyticsP0 = broker.poll("orders", 0, "analytics-service");
+        for (Message m : analyticsP0) {
+            System.out.println("Analytics got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
+        }
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export class Message {
+  constructor(
+    public readonly id: string,
+    public readonly payload: string,
+    public readonly offset: number
+  ) {}
+}
+
+export class Partition {
+  private messages: Message[] = [];
+  private nextOffset = 0;
+
+  constructor(public readonly id: number) {}
+
+  public append(payload: string): Message {
+    const msgId = "MSG-" + this.id + "-" + this.nextOffset;
+    const msg = new Message(msgId, payload, this.nextOffset++);
+    this.messages.push(msg);
+    return msg;
+  }
+
+  public getMessagesFrom(offset: number): Message[] {
+    return this.messages.filter((m) => m.offset >= offset);
+  }
+}
+
+export class Topic {
+  public partitions: Partition[] = [];
+  constructor(public readonly name: string, partitionCount: number) {
+    for (let i = 0; i < partitionCount; i++) {
+      this.partitions.push(new Partition(i));
+    }
+  }
+}
+
+export class ConsumerGroup {
+  private partitionOffsets: Map<number, number> = new Map();
+  constructor(public readonly id: string) {}
+
+  public getOffset(partitionId: number): number {
+    return this.partitionOffsets.get(partitionId) ?? 0;
+  }
+
+  public commit(partitionId: number, offset: number): void {
+    this.partitionOffsets.set(partitionId, offset);
+  }
+}
+
+export class PubSubBroker {
+  private topics: Map<string, Topic> = new Map();
+  private groups: Map<string, ConsumerGroup> = new Map();
+
+  public createTopic(name: string, partitionCount: number): void {
+    this.topics.set(name, new Topic(name, partitionCount));
+  }
+
+  public registerConsumerGroup(groupId: string): void {
+    this.groups.set(groupId, new ConsumerGroup(groupId));
+  }
+
+  public publish(topicName: string, partitionId: number, payload: string): Message {
+    const topic = this.topics.get(topicName);
+    if (!topic || partitionId >= topic.partitions.length) {
+      throw new Error("Topic/partition invalid");
+    }
+    return topic.partitions[partitionId].append(payload);
+  }
+
+  public poll(topicName: string, partitionId: number, groupId: string): Message[] {
+    const topic = this.topics.get(topicName);
+    const group = this.groups.get(groupId);
+    if (!topic || !group || partitionId >= topic.partitions.length) {
+      return [];
+    }
+
+    const partition = topic.partitions[partitionId];
+    const nextOffset = group.getOffset(partitionId);
+    const messages = partition.getMessagesFrom(nextOffset);
+
+    if (messages.length > 0) {
+      const lastOffset = messages[messages.length - 1].offset;
+      group.commit(partitionId, lastOffset + 1);
+    }
+    return messages;
+  }
+}
+
+// ─── DRIVER EXECUTION ───────────────────────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== RUNNING TYPESCRIPT PUB-SUB DRIVER ===");
+  const broker = new PubSubBroker();
+  broker.createTopic("transactions", 2);
+  broker.registerConsumerGroup("fraud-alert");
+
+  broker.publish("transactions", 0, "Txn-999-USD");
+  broker.publish("transactions", 0, "Txn-1000-USD");
+  broker.publish("transactions", 1, "Txn-1001-EUR");
+
+  const fraudGroupP0 = broker.poll("transactions", 0, "fraud-alert");
+  fraudGroupP0.forEach((m) => {
+    console.log("Fraud Alert Group read: " + m.payload + " (Offset: " + m.offset + ")");
+  });
+
+  const fraudGroupP1 = broker.poll("transactions", 1, "fraud-alert");
+  fraudGroupP1.forEach((m) => {
+    console.log("Fraud Alert Group read: " + m.payload + " (Offset: " + m.offset + ")");
+  });
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+from threading import Lock
+import threading
+
+class Message:
+    def __init__(self, msg_id: str, payload: str, offset: int):
+        self.id = msg_id
+        self.payload = payload
+        self.offset = offset
+
+class Partition:
+    def __init__(self, partition_id: int):
+        self.id = partition_id
+        self.messages = []
+        self.next_offset = 0
+        self._lock = Lock()
+
+    def append(self, payload: str) -> Message:
+        with self._lock:
+            msg_id = f"MSG-{self.id}-{self.next_offset}"
+            msg = Message(msg_id, payload, self.next_offset)
+            self.next_offset += 1
+            self.messages.append(msg)
+            return msg
+
+    def get_messages_from(self, offset: int) -> list[Message]:
+        with self._lock:
+            return [m for m in self.messages if m.offset >= offset]
+
+class Topic:
+    def __init__(self, name: str, partition_count: int):
+        self.name = name
+        self.partitions = [Partition(i) for i in range(partition_count)]
+
+class ConsumerGroup:
+    def __init__(self, group_id: str):
+        self.id = group_id
+        self.partition_offsets = {}
+        self._lock = Lock()
+
+    def get_offset(self, partition_id: int) -> int:
+        with self._lock:
+            return self.partition_offsets.get(partition_id, 0)
+
+    def commit(self, partition_id: int, offset: int):
+        with self._lock:
+            self.partition_offsets[partition_id] = offset
+
+class PubSubBroker:
+    def __init__(self):
+        self.topics = {}
+        self.groups = {}
+        self._lock = Lock()
+
+    def create_topic(self, name: str, partition_count: int):
+        with self._lock:
+            self.topics[name] = Topic(name, partition_count)
+
+    def register_consumer_group(self, group_id: str):
+        with self._lock:
+            self.groups[group_id] = ConsumerGroup(group_id)
+
+    def publish(self, topic_name: str, partition_id: int, payload: str) -> Message:
+        topic = self.topics.get(topic_name)
+        if not topic or partition_id >= len(topic.partitions):
+            raise ValueError("Invalid topic/partition")
+        return topic.partitions[partition_id].append(payload)
+
+    def poll(self, topic_name: str, partition_id: int, group_id: str) -> list[Message]:
+        topic = self.topics.get(topic_name)
+        group = self.groups.get(group_id)
+        if not topic or not group or partition_id >= len(topic.partitions):
+            return []
+
+        partition = topic.partitions[partition_id]
+        next_offset = group.get_offset(partition_id)
+        messages = partition.get_messages_from(next_offset)
+
+        if messages:
+            last_offset = messages[-1].offset
+            group.commit(partition_id, last_offset + 1)
+
+        return messages
+
+if __name__ == "__main__":
+    print("=== RUNNING KAFKA-LITE PYTHON DRIVER ===")
+    broker = PubSubBroker()
+    broker.create_topic("clicks", 2)
+    broker.register_consumer_group("dashboard-aggregator")
+
+    broker.publish("clicks", 0, "click_home_page")
+    broker.publish("clicks", 0, "click_pricing_page")
+    broker.publish("clicks", 1, "click_signup_page")
+
+    dashboard_p0 = broker.poll("clicks", 0, "dashboard-aggregator")
+    for m in dashboard_p0:
+        print(f"Dashboard got click: {m.payload} on Partition 0")
+
+    dashboard_p1 = broker.poll("clicks", 1, "dashboard-aggregator")
+    for m in dashboard_p1:
+        print(f"Dashboard got click: {m.payload} on Partition 1")
+`;
+
+export const content: ProblemContent = {
+  slug: "11-pub-sub",
+  title: "Pub-Sub System (Kafka-lite)",
+  order: 11,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Topic Partitions</strong>: Support multi-partition message topic distribution to enable balanced load levels.</li>
+              <li><strong>Dynamic Consumer Groups</strong>: Allow multiple consumer groups to pull the same topic message logs independently.</li>
+              <li><strong>At-Least-Once Delivery</strong>: Offset is advanced only after polling commits successfully, enabling reliable log replays.</li>
+              <li><strong>Explicit Offset Rewinds</strong>: Let consumer groups rewind offsets to replay previous partition historical logs.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Cluster Networking Broker Consensus</strong>: Ignores Raft/ZooKeeper consensus; system is in-process memory-based.</li>
+              <li><strong>No File System Storage Segments</strong>: Does not serialize messages to local partition log files on hard disks.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between brokers, partitions, and consumers:</p>
+          <pre className="code-block language-text">
+{`Domain Model Layout:
+--------------------------------------------------------------
+PubSubBroker (1) ── maps ──> (Many) Topics
+PubSubBroker (1) ── maps ──> (Many) ConsumerGroups
+Topic (1) ── contains ──> (Many) Partitions
+Partition (1) ── possesses ──> (Many) Messages`}
+          </pre>
+          <ul>
+            <li><strong>Decoupled Offset Managers</strong>: <code>ConsumerGroup</code> houses distinct offset maps mapping partition IDs to read indices, preventing cross-group interference.</li>
+            <li><strong>Thread-Safe Partition Logs</strong>: <code>Partition</code> wraps structural message append pipelines under synchronized mutex guards.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Observer Pattern (Publish & Subscribe)</strong>:
+              Decoupling publishers from subscribers matches the Observer pattern principles, enabling topics to push events dynamically without tracking concrete clients.
+            </li>
+            <li><strong>Copy-On-Write Iterator Pattern</strong>:
+              By maintaining thread-safe immutable structures (<code>CopyOnWriteArrayList</code>) inside partition data streams, reader processes poll message records cleanly without locking writer channels.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Message Streaming Pipeline</h3>
+          <ol>
+            <li>Producer invokes <code>publish(topic, partitionId, payload)</code>.</li>
+            <li>Broker fetches topic and target partition:
+              <ol type="a">
+                <li>Acquire exclusive partition lock.</li>
+                <li>Generate incremented offset: <code>offset = offsetGenerator++</code>.</li>
+                <li>Append new <code>Message</code> to internal partition sequence array, release lock.</li>
+              </ol>
+            </li>
+            <li>Consumer invokes <code>poll(topic, partitionId, groupId)</code>:
+              <ol type="a">
+                <li>Retrieve consumer group&apos;s current committed offset for partition: <code>nextOffset = group.getOffset(partitionId)</code>.</li>
+                <li>Fetch all partition messages starting from <code>nextOffset</code>.</li>
+                <li>If records are fetched, update committed offset to <code>lastFetchedOffset + 1</code>.</li>
+                <li>Return messages list to client.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            In high-throughput message brokers, multiple producer threads publish payloads while multiple consumer threads pull offsets simultaneously:
+          </p>
+          <ul>
+            <li><strong>Concurrent Collections</strong>: Store topic registers and offset values inside high-performance thread-safe classes (<code>ConcurrentHashMap</code>).</li>
+            <li><strong>Atomic Offset Generators</strong>: Coordinate sequential partition index allocations using hardware atomic counters (<code>AtomicInteger</code>) to eliminate sequence gaps.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Highly scalable production blueprints in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

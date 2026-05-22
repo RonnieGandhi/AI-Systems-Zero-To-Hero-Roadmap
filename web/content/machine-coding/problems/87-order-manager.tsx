@@ -1,0 +1,1220 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useEffect } from "react";
+
+export const title = "Order Manager";
+export const summary = "Design an order management system tracking orders through their lifecycle with state transitions, compensation on failure, and event emission for downstream services.";
+export const category = "Commerce";
+export const difficulty = 2;
+export const keyFocus = "State Machine, Event-driven";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+
+enum OrderStatus {
+    PLACED,
+    CONFIRMED,
+    PACKED,
+    SHIPPED,
+    DELIVERED,
+    CANCELLED,
+    REFUNDED
+}
+
+class OrderItem {
+    private final String productId;
+    private final int quantity;
+    private final double unitPrice;
+
+    public OrderItem(String productId, int quantity, double unitPrice) {
+        this.productId = productId;
+        this.quantity = quantity;
+        this.unitPrice = unitPrice;
+    }
+
+    public String getProductId() { return productId; }
+    public int getQuantity() { return quantity; }
+    public double getUnitPrice() { return unitPrice; }
+}
+
+class Order {
+    private final String orderId;
+    private final List<OrderItem> items;
+    private OrderStatus status;
+    private final double totalAmount;
+
+    public Order(String orderId, List<OrderItem> items) {
+        this.orderId = orderId;
+        this.items = items;
+        this.status = OrderStatus.PLACED;
+        this.totalAmount = items.stream().mapToDouble(i -> i.getQuantity() * i.getUnitPrice()).sum();
+    }
+
+    public String getOrderId() { return orderId; }
+    public List<OrderItem> getItems() { return items; }
+    public OrderStatus getStatus() { return status; }
+    public double getTotalAmount() { return totalAmount; }
+
+    public void setStatus(OrderStatus status) {
+        this.status = status;
+    }
+}
+
+class InvalidTransitionException extends RuntimeException {
+    public InvalidTransitionException(String message) {
+        super(message);
+    }
+}
+
+class OrderEvent {
+    private final String eventId;
+    private final String orderId;
+    private final OrderStatus fromStatus;
+    private final OrderStatus toStatus;
+    private final long timestamp;
+
+    public OrderEvent(String orderId, OrderStatus fromStatus, OrderStatus toStatus) {
+        this.eventId = UUID.randomUUID().toString();
+        this.orderId = orderId;
+        this.fromStatus = fromStatus;
+        this.toStatus = toStatus;
+        this.timestamp = System.currentTimeMillis();
+    }
+
+    public String getEventId() { return eventId; }
+    public String getOrderId() { return orderId; }
+    public OrderStatus getFromStatus() { return fromStatus; }
+    public OrderStatus getToStatus() { return toStatus; }
+    public long getTimestamp() { return timestamp; }
+}
+
+interface OrderEventPublisher {
+    void publish(OrderEvent event);
+}
+
+class AuditLogEntry {
+    private final String orderId;
+    private final OrderStatus fromStatus;
+    private final OrderStatus toStatus;
+    private final String actor;
+    private final long timestamp;
+
+    public AuditLogEntry(String orderId, OrderStatus fromStatus, OrderStatus toStatus, String actor) {
+        this.orderId = orderId;
+        this.fromStatus = fromStatus;
+        this.toStatus = toStatus;
+        this.actor = actor;
+        this.timestamp = System.currentTimeMillis();
+    }
+
+    public String getOrderId() { return orderId; }
+    public OrderStatus getFromStatus() { return fromStatus; }
+    public OrderStatus getToStatus() { return toStatus; }
+    public String getActor() { return actor; }
+    public long getTimestamp() { return timestamp; }
+}
+
+class AuditService {
+    private final List<AuditLogEntry> logs = new CopyOnWriteArrayList<>();
+
+    public void logTransition(String orderId, OrderStatus from, OrderStatus to, String actor) {
+        logs.add(new AuditLogEntry(orderId, from, to, actor));
+    }
+
+    public List<AuditLogEntry> getLogsForOrder(String orderId) {
+        List<AuditLogEntry> result = new ArrayList<>();
+        for (AuditLogEntry entry : logs) {
+            if (entry.getOrderId().equals(orderId)) {
+                result.add(entry);
+            }
+        }
+        return result;
+    }
+}
+
+class CompensationService {
+    public boolean triggerPaymentRefund(String orderId, double amount) {
+        System.out.println("SAGA COMPENSATOR: Refunding $" + amount + " to customer card for Order ID: " + orderId);
+        return true;
+    }
+
+    public boolean triggerInventoryRestoration(String orderId, List<OrderItem> items) {
+        for (OrderItem item : items) {
+            System.out.println("SAGA COMPENSATOR: Restoring Qty " + item.getQuantity() + " for Product ID: " + item.getProductId());
+        }
+        return true;
+    }
+}
+
+class OrderStateMachine {
+    private final Map<OrderStatus, Set<OrderStatus>> validTransitions = new ConcurrentHashMap<>();
+
+    public OrderStateMachine() {
+        validTransitions.put(OrderStatus.PLACED, Set.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED));
+        validTransitions.put(OrderStatus.CONFIRMED, Set.of(OrderStatus.PACKED, OrderStatus.CANCELLED));
+        validTransitions.put(OrderStatus.PACKED, Set.of(OrderStatus.SHIPPED, OrderStatus.CANCELLED));
+        validTransitions.put(OrderStatus.SHIPPED, Set.of(OrderStatus.DELIVERED, OrderStatus.CANCELLED));
+        validTransitions.put(OrderStatus.DELIVERED, Set.of(OrderStatus.REFUNDED));
+        validTransitions.put(OrderStatus.CANCELLED, Set.of());
+        validTransitions.put(OrderStatus.REFUNDED, Set.of());
+    }
+
+    public boolean isValidTransition(OrderStatus from, OrderStatus to) {
+        Set<OrderStatus> allowed = validTransitions.get(from);
+        return allowed != null && allowed.contains(to);
+    }
+}
+
+class OrderManager {
+    private final Map<String, Order> orderRepository = new ConcurrentHashMap<>();
+    private final OrderStateMachine stateMachine;
+    private final OrderEventPublisher eventPublisher;
+    private final AuditService auditService;
+    private final CompensationService compensationService;
+
+    public OrderManager(
+        OrderStateMachine stateMachine,
+        OrderEventPublisher eventPublisher,
+        AuditService auditService,
+        CompensationService compensationService
+    ) {
+        this.stateMachine = stateMachine;
+        this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
+        this.compensationService = compensationService;
+    }
+
+    public void registerOrder(Order order) {
+        orderRepository.put(order.getOrderId(), order);
+        auditService.logTransition(order.getOrderId(), null, OrderStatus.PLACED, "Customer");
+    }
+
+    public synchronized void transitionTo(String orderId, OrderStatus nextStatus, String actor) {
+        Order order = orderRepository.get(orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found: " + orderId);
+        }
+
+        OrderStatus currentStatus = order.getStatus();
+        if (currentStatus == nextStatus) {
+            return;
+        }
+
+        if (!stateMachine.isValidTransition(currentStatus, nextStatus)) {
+            throw new InvalidTransitionException("Illegal state transition from " + currentStatus + " to " + nextStatus);
+        }
+
+        order.setStatus(nextStatus);
+        auditService.logTransition(orderId, currentStatus, nextStatus, actor);
+
+        OrderEvent event = new OrderEvent(orderId, currentStatus, nextStatus);
+        eventPublisher.publish(event);
+
+        if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.REFUNDED) {
+            compensationService.triggerPaymentRefund(orderId, order.getTotalAmount());
+            compensationService.triggerInventoryRestoration(orderId, order.getItems());
+        }
+    }
+
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== JAVA ORDER MANAGEMENT SYSTEM SIMULATION ===");
+        OrderStateMachine stateMachine = new OrderStateMachine();
+        AuditService auditService = new AuditService();
+        CompensationService compensationService = new CompensationService();
+        
+        OrderEventPublisher publisher = event -> {
+            System.out.println("🔊 EVENT EMITTED: Order ID " + event.getOrderId() + 
+                               " transitioned from " + event.getFromStatus() + 
+                               " to " + event.getToStatus());
+        };
+
+        OrderManager manager = new OrderManager(stateMachine, publisher, auditService, compensationService);
+
+        List<OrderItem> items = new ArrayList<>();
+        items.add(new OrderItem("laptop", 1, 1200.0));
+        items.add(new OrderItem("mouse", 2, 50.0));
+
+        Order order = new Order("ORD-12345", items);
+        manager.registerOrder(order);
+
+        System.out.println("Initial Order Status: " + order.getStatus());
+        System.out.println("Total Amount: $" + order.getTotalAmount());
+
+        // Confirmed order
+        manager.transitionTo("ORD-12345", OrderStatus.CONFIRMED, "Operator");
+        System.out.println("Current Order Status: " + order.getStatus());
+
+        // Attempt invalid transition
+        try {
+            System.out.println("\\nAttempting illegal transition from CONFIRMED to DELIVERED...");
+            manager.transitionTo("ORD-12345", OrderStatus.DELIVERED, "Operator");
+        } catch (InvalidTransitionException e) {
+            System.out.println("Caught Expected Error: " + e.getMessage());
+        }
+
+        // Cancel order to trigger compensating Saga transactions
+        System.out.println("\\nCancelling order to test compensating transaction...");
+        manager.transitionTo("ORD-12345", OrderStatus.CANCELLED, "Customer");
+        System.out.println("Final Order Status: " + order.getStatus());
+
+        System.out.println("\\nAudit Log History:");
+        for (AuditLogEntry log : auditService.getLogsForOrder("ORD-12345")) {
+            System.out.println(" - Status changed from " + log.getFromStatus() + 
+                               " to " + log.getToStatus() + " by " + log.getActor());
+        }
+
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum OrderStatus {
+  PLACED = "PLACED",
+  CONFIRMED = "CONFIRMED",
+  PACKED = "PACKED",
+  SHIPPED = "SHIPPED",
+  DELIVERED = "DELIVERED",
+  CANCELLED = "CANCELLED",
+  REFUNDED = "REFUNDED"
+}
+
+export interface OrderItem {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export class Order {
+  public status: OrderStatus = OrderStatus.PLACED;
+  public totalAmount: number;
+
+  constructor(public orderId: string, public items: OrderItem[]) {
+    this.totalAmount = items.reduce((acc, item) => acc + (item.quantity * item.unitPrice), 0);
+  }
+}
+
+export class InvalidTransitionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+export interface OrderEvent {
+  eventId: string;
+  orderId: string;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  timestamp: number;
+}
+
+export type EventPublisherCallback = (event: OrderEvent) => void;
+
+export interface AuditLogEntry {
+  orderId: string;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  actor: string;
+  timestamp: number;
+}
+
+export class AuditService {
+  private logs: AuditLogEntry[] = [];
+
+  public logTransition(orderId: string, from: OrderStatus | null, to: OrderStatus, actor: string): void {
+    this.logs.push({
+      orderId,
+      fromStatus: from,
+      toStatus: to,
+      actor,
+      timestamp: Date.now()
+    });
+  }
+
+  public getLogsForOrder(orderId: string): AuditLogEntry[] {
+    return this.logs.filter(entry => entry.orderId === orderId);
+  }
+}
+
+export class CompensationService {
+  public triggerPaymentRefund(orderId: string, amount: number): boolean {
+    console.log(\`SAGA COMPENSATOR: Refunding \\\$\${amount} to customer card for Order ID: \${orderId}\`);
+    return true;
+  }
+
+  public triggerInventoryRestoration(orderId: string, items: OrderItem[]): boolean {
+    items.forEach(item => {
+      console.log(\`SAGA COMPENSATOR: Restoring Qty \${item.quantity} for Product: \${item.productId}\`);
+    });
+    return true;
+  }
+}
+
+export class OrderStateMachine {
+  private validTransitions = new Map<OrderStatus, Set<OrderStatus>>([
+    [OrderStatus.PLACED, new Set([OrderStatus.CONFIRMED, OrderStatus.CANCELLED])],
+    [OrderStatus.CONFIRMED, new Set([OrderStatus.PACKED, OrderStatus.CANCELLED])],
+    [OrderStatus.PACKED, new Set([OrderStatus.SHIPPED, OrderStatus.CANCELLED])],
+    [OrderStatus.SHIPPED, new Set([OrderStatus.DELIVERED, OrderStatus.CANCELLED])],
+    [OrderStatus.DELIVERED, new Set([OrderStatus.REFUNDED])],
+    [OrderStatus.CANCELLED, new Set()],
+    [OrderStatus.REFUNDED, new Set()]
+  ]);
+
+  public isValidTransition(from: OrderStatus, to: OrderStatus): boolean {
+    const allowed = this.validTransitions.get(from);
+    return allowed?.has(to) ?? false;
+  }
+}
+
+export class OrderManager {
+  private orderRepository = new Map<string, Order>();
+
+  constructor(
+    private stateMachine: OrderStateMachine,
+    private eventPublisher: EventPublisherCallback,
+    private auditService: AuditService,
+    private compensationService: CompensationService
+  ) {}
+
+  public registerOrder(order: Order): void {
+    this.orderRepository.set(order.orderId, order);
+    this.auditService.logTransition(order.orderId, null, OrderStatus.PLACED, "Customer");
+  }
+
+  public transitionTo(orderId: string, nextStatus: OrderStatus, actor: string): void {
+    const order = this.orderRepository.get(orderId);
+    if (!order) {
+      throw new Error(\`Order not found: \${orderId}\`);
+    }
+
+    const currentStatus = order.status;
+    if (currentStatus === nextStatus) {
+      return;
+    }
+
+    if (!this.stateMachine.isValidTransition(currentStatus, nextStatus)) {
+      throw new InvalidTransitionError(\`Illegal state transition from \${currentStatus} to \${nextStatus}\`);
+    }
+
+    order.status = nextStatus;
+    this.auditService.logTransition(orderId, currentStatus, nextStatus, actor);
+
+    this.eventPublisher({
+      eventId: Math.random().toString(36).substring(2, 9),
+      orderId,
+      fromStatus: currentStatus,
+      toStatus: nextStatus,
+      timestamp: Date.now()
+    });
+
+    if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.REFUNDED) {
+      this.compensationService.triggerPaymentRefund(orderId, order.totalAmount);
+      this.compensationService.triggerInventoryRestoration(orderId, order.items);
+    }
+  }
+
+  public getOrder(orderId: string): Order | undefined {
+    return this.orderRepository.get(orderId);
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS ORDER MANAGEMENT SYSTEM DEMO ===");
+  const stateMachine = new OrderStateMachine();
+  const auditService = new AuditService();
+  const compensationService = new CompensationService();
+
+  const publisher = (event: OrderEvent) => {
+    console.log("🔊 EVENT EMITTED: Order ID " + event.orderId + 
+                " transitioned from " + event.fromStatus + 
+                " to " + event.toStatus);
+  };
+
+  const manager = new OrderManager(stateMachine, publisher, auditService, compensationService);
+
+  const order = new Order("ORD-12345", [
+    { productId: "laptop", quantity: 1, unitPrice: 1200.0 },
+    { productId: "mouse", quantity: 2, unitPrice: 50.0 }
+  ]);
+  manager.registerOrder(order);
+
+  console.log("Initial Order Status: " + order.status);
+  console.log("Total Amount: $" + order.totalAmount);
+
+  manager.transitionTo("ORD-12345", OrderStatus.CONFIRMED, "Operator");
+  console.log("Current Order Status: " + order.status);
+
+  try {
+    console.log("\nAttempting illegal transition from CONFIRMED to DELIVERED...");
+    manager.transitionTo("ORD-12345", OrderStatus.DELIVERED, "Operator");
+  } catch (e: any) {
+    console.log("Caught Expected Error: " + e.message);
+  }
+
+  console.log("\nCancelling order to test compensating transaction...");
+  manager.transitionTo("ORD-12345", OrderStatus.CANCELLED, "Customer");
+  console.log("Final Order Status: " + order.status);
+
+  console.log("\nAudit Log History:");
+  auditService.getLogsForOrder("ORD-12345").forEach(log => {
+    console.log(" - Status changed from " + log.fromStatus + 
+                " to " + log.toStatus + " by " + log.actor);
+  });
+
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import uuid
+import time
+from enum import Enum
+from typing import Dict, List, Set, Optional, Callable
+
+class OrderStatus(Enum):
+    PLACED = "PLACED"
+    CONFIRMED = "CONFIRMED"
+    PACKED = "PACKED"
+    SHIPPED = "SHIPPED"
+    DELIVERED = "DELIVERED"
+    CANCELLED = "CANCELLED"
+    REFUNDED = "REFUNDED"
+
+
+class OrderItem:
+    def __init__(self, product_id: str, quantity: int, unit_price: float):
+        self.product_id = product_id
+        self.quantity = quantity
+        self.unit_price = unit_price
+
+
+class Order:
+    def __init__(self, order_id: str, items: List[OrderItem]):
+        self.order_id = order_id
+        self.items = items
+        self.status = OrderStatus.PLACED
+        self.total_amount = sum(item.quantity * item.unit_price for item in items)
+
+
+class InvalidTransitionException(Exception):
+    pass
+
+
+class OrderEvent:
+    def __init__(self, order_id: str, from_status: Optional[OrderStatus], to_status: OrderStatus):
+        self.event_id = str(uuid.uuid4())
+        self.order_id = order_id
+        self.from_status = from_status
+        self.to_status = to_status
+        self.timestamp = int(time.time() * 1000)
+
+
+class AuditLogEntry:
+    def __init__(self, order_id: str, from_status: Optional[OrderStatus], to_status: OrderStatus, actor: str):
+        self.order_id = order_id
+        self.from_status = from_status
+        self.to_status = to_status
+        self.actor = actor
+        self.timestamp = int(time.time() * 1000)
+
+
+class AuditService:
+    def __init__(self):
+        self.logs: List[AuditLogEntry] = []
+
+    def log_transition(self, order_id: str, from_status: Optional[OrderStatus], to_status: OrderStatus, actor: str) -> None:
+        self.logs.append(AuditLogEntry(order_id, from_status, to_status, actor))
+
+    def get_logs_for_order(self, order_id: str) -> List[AuditLogEntry]:
+        return [entry for entry in self.logs if entry.order_id == order_id]
+
+
+class CompensationService:
+    def trigger_payment_refund(self, order_id: str, amount: float) -> bool:
+        print(f"SAGA COMPENSATOR: Refunding \${amount} to customer card for Order ID: {order_id}")
+        return True
+
+    def trigger_inventory_restoration(self, order_id: str, items: List[OrderItem]) -> bool:
+        for item in items:
+            print(f"SAGA COMPENSATOR: Restoring Qty {item.quantity} for Product ID: {item.product_id}")
+        return True
+
+
+class OrderStateMachine:
+    def __init__(self):
+        self.valid_transitions: Dict[OrderStatus, Set[OrderStatus]] = {
+            OrderStatus.PLACED: {OrderStatus.CONFIRMED, OrderStatus.CANCELLED},
+            OrderStatus.CONFIRMED: {OrderStatus.PACKED, OrderStatus.CANCELLED},
+            OrderStatus.PACKED: {OrderStatus.SHIPPED, OrderStatus.CANCELLED},
+            OrderStatus.SHIPPED: {OrderStatus.DELIVERED, OrderStatus.CANCELLED},
+            OrderStatus.DELIVERED: {OrderStatus.REFUNDED},
+            OrderStatus.CANCELLED: set(),
+            OrderStatus.REFUNDED: set()
+        }
+
+    def is_valid_transition(self, from_status: OrderStatus, to_status: OrderStatus) -> bool:
+        allowed = self.valid_transitions.get(from_status, set())
+        return to_status in allowed
+
+
+class OrderManager:
+    def __init__(
+        self,
+        state_machine: OrderStateMachine,
+        event_publisher: Callable[[OrderEvent], None],
+        audit_service: AuditService,
+        compensation_service: CompensationService
+    ):
+        self.order_repository: Dict[str, Order] = {}
+        self.state_machine = state_machine
+        self.event_publisher = event_publisher
+        self.audit_service = audit_service
+        self.compensation_service = compensation_service
+
+    def register_order(self, order: Order) -> None:
+        self.order_repository[order.order_id] = order
+        self.audit_service.log_transition(order.order_id, None, OrderStatus.PLACED, "Customer")
+
+    def transition_to(self, order_id: str, next_status: OrderStatus, actor: str) -> None:
+        order = self.order_repository.get(order_id)
+        if not order:
+            raise ValueError(f"Order not found: {order_id}")
+
+        current_status = order.status
+        if current_status == next_status:
+            return
+
+        if not self.state_machine.is_valid_transition(current_status, next_status):
+            raise InvalidTransitionException(f"Illegal state transition from {current_status} to {next_status}")
+
+        order.status = next_status
+        self.audit_service.log_transition(order_id, current_status, next_status, actor)
+
+        event = OrderEvent(order_id, current_status, next_status)
+        self.event_publisher(event)
+
+        if next_status in (OrderStatus.CANCELLED, OrderStatus.REFUNDED):
+            self.compensation_service.trigger_payment_refund(order_id, order.total_amount)
+            self.compensation_service.trigger_inventory_restoration(order_id, order.items)
+
+
+if __name__ == "__main__":
+    print("=== PYTHON ORDER MANAGEMENT SYSTEM SIMULATION ===")
+    state_machine = OrderStateMachine()
+    audit_service = AuditService()
+    compensation_service = CompensationService()
+
+    def publisher(event: OrderEvent):
+        from_str = event.from_status.name if event.from_status else "None"
+        to_str = event.to_status.name
+        print("🔊 EVENT EMITTED: Order ID " + event.order_id + " transitioned from " + from_str + " to " + to_str)
+
+    manager = OrderManager(state_machine, publisher, audit_service, compensation_service)
+
+    items = [
+        OrderItem("laptop", 1, 1200.0),
+        OrderItem("mouse", 2, 50.0)
+    ]
+    order = Order("ORD-12345", items)
+    manager.register_order(order)
+
+    print("Initial Order Status: " + order.status.name)
+    print("Total Amount: $" + str(order.total_amount))
+
+    # Confirmed order
+    manager.transition_to("ORD-12345", OrderStatus.CONFIRMED, "Operator")
+    print("Current Order Status: " + order.status.name)
+
+    # Attempt invalid transition
+    try:
+        print("\\nAttempting illegal transition from CONFIRMED to DELIVERED...")
+        manager.transition_to("ORD-12345", OrderStatus.DELIVERED, "Operator")
+    except Exception as e:
+        print("Caught Expected Error: " + str(e))
+
+    # Cancel order to trigger compensating Saga transactions
+    print("\\nCancelling order to test compensating transaction...")
+    manager.transition_to("ORD-12345", OrderStatus.CANCELLED, "Customer")
+    print("Final Order Status: " + order.status.name)
+
+    print("\\nAudit Log History:")
+    for log in audit_service.get_logs_for_order("ORD-12345"):
+        from_str = log.from_status.name if log.from_status else "None"
+        to_str = log.to_status.name
+        print(" - Status changed from " + from_str + " to " + to_str + " by " + log.actor)
+
+    print("=== END OF PYTHON SIMULATION ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "87-order-manager",
+  title: "Order Manager",
+  order: 87,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications (In-Scope)</h3>
+            <ul>
+              <li><strong>Strict Finite State Machine</strong>: Defines valid transitions between states and throws errors on illegal moves.</li>
+              <li><strong>Compensating Saga Transactions</strong>: Restores physical stock balances and triggers payment refunds if order flow fails.</li>
+              <li><strong>Audit log &amp; Event Stream</strong>: Records transitions to build structural tracking logs and emit domain events.</li>
+              <li><strong>Idempotency Guarantees</strong>: Avoids executing repeat actions for identical status inputs.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Out-of-Scope Boundaries</h3>
+            <ul>
+              <li><strong>Payment Gateway Handshakes</strong>: Excludes live Stripe/PayPal API endpoints, utilizing mock decorators.</li>
+              <li><strong>Warehousing Carrier Routing</strong>: Excludes actual dynamic logistics matching or warehouse pickup slips.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural blueprint mapping out state controls and Saga callbacks:</p>
+          <pre className="code-block language-text">
+            {`      [AuditService] ◄────┐ transition log
+                           │
+  [Client] ──► [OrderManager] ──► [OrderStateMachine] (validates transition)
+                     │
+                     ├───► Emits [OrderEvent] to downstream listeners
+                     │
+                     └───► On Failure / Cancel
+                           └───► Triggers [CompensationService]
+                                 ├── Refund Credit Cards
+                                 └── Reset Stock Reserves`}
+          </pre>
+          <ul>
+            <li><strong>OrderStateMachine</strong>: Core config mapping out valid transition routes.</li>
+            <li><strong>CompensationService</strong>: Restores external entities if transaction errors occur.</li>
+            <li><strong>AuditService</strong>: Read-only ledger tracking all status changes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Design Pattern</strong>: Encapsulates state-specific validation rules inside an order state machine.</li>
+            <li><strong>Saga Pattern (Choreography / Orchestration)</strong>: Executes local transaction steps and dispatches compensating actions if steps are cancelled or rejected.</li>
+            <li><strong>Open/Closed Principle (OCP)</strong>: New order states or custom events can be added without modifying the core orchestrator.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Order Lifecycle State Machine Transition Workflow</h3>
+          <ol>
+            <li><strong>Receive Event</strong>: Invoke <code>transitionTo(orderId, targetStatus)</code>.</li>
+            <li><strong>Verify Path</strong>:
+              <ol type="a">
+                <li>Load active order entity.</li>
+                <li>Compare target state with allowed target states under current state (e.g. <code>PLACED -&gt; CONFIRMED | CANCELLED</code>).</li>
+                <li>If invalid, throw <code>InvalidTransitionException</code>.</li>
+              </ol>
+            </li>
+            <li><strong>Execute Status Commit</strong>: Update order status.</li>
+            <li><strong>Audit &amp; Dispatch</strong>:
+              <ol type="a">
+                <li>Write detailed audit log (actor, timestamp, delta).</li>
+                <li>Emit reactive Kafka/RabbitMQ domain event.</li>
+              </ol>
+            </li>
+            <li><strong>Execute Compensations</strong>: If target is <code>CANCELLED</code> or <code>REFUNDED</code>, dispatch parallel Saga rollbacks.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Ensuring state machine updates are atomic and free of race conditions:
+          </p>
+          <ul>
+            <li><strong>Optimistic Concurrency Control (OCC)</strong>: Employs version numbers on database entity tables to reject out-of-order state mutations.</li>
+            <li><strong>Distributed Locking</strong>: Employs Redis locks on <code>orderId</code> to block duplicate concurrent webhooks.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating order state validation, audit log capture, and Saga compensations:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Types for Simulator
+interface SimAuditLog {
+  from: string | null;
+  to: string;
+  actor: string;
+  timestamp: string;
+}
+
+interface SimEvent {
+  eventId: string;
+  from: string | null;
+  to: string;
+  timestamp: string;
+}
+
+function Simulator() {
+  const [orderState, setOrderState] = useState<string>("PLACED");
+  const [allowInvalidTransitions, setAllowInvalidTransitions] = useState<boolean>(false);
+  const [auditLogs, setAuditLogs] = useState<SimAuditLog[]>([
+    { from: null, to: "PLACED", actor: "Customer", timestamp: new Date().toLocaleTimeString() }
+  ]);
+  const [emittedEvents, setEmittedEvents] = useState<SimEvent[]>([]);
+  const [compensationLogs, setCompensationLogs] = useState<string[]>([]);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isReplaying, setIsReplaying] = useState<boolean>(false);
+
+  const orderId = "ORD-488219";
+  const orderAmount = 250.00;
+
+  const validTransitions: Record<string, string[]> = {
+    PLACED: ["CONFIRMED", "CANCELLED"],
+    CONFIRMED: ["PACKED", "CANCELLED"],
+    PACKED: ["SHIPPED", "CANCELLED"],
+    SHIPPED: ["DELIVERED", "CANCELLED"],
+    DELIVERED: ["REFUNDED"],
+    CANCELLED: [],
+    REFUNDED: []
+  };
+
+  const handleTransition = (target: string, actor: string = "System") => {
+    setErrorMessage(null);
+
+    const allowed = validTransitions[orderState] || [];
+    const isIllegal = !allowed.includes(target);
+
+    if (isIllegal && !allowInvalidTransitions) {
+      setErrorMessage(`❌ InvalidTransitionException: Cannot transition Order from ${orderState} to ${target}!`);
+      return;
+    }
+
+    // Apply state change
+    setOrderState(target);
+
+    // Emplace logs
+    const now = new Date().toLocaleTimeString();
+    setAuditLogs(prev => [...prev, { from: orderState, to: target, actor, timestamp: now }]);
+
+    // Emit event
+    const eventId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    setEmittedEvents(prev => [...prev, { eventId, from: orderState, to: target, timestamp: now }]);
+
+    // Trigger compensations if failure/refund/cancelled
+    if (target === "CANCELLED" || target === "REFUNDED") {
+      const logs = [
+        `🔄 SAGA INIT: Initiating compensation sequence for ${target} order...`,
+        `💰 CARD REFUND: Reclaiming charges of $${orderAmount.toFixed(2)} -> Status: SUCCESS`,
+        `📦 INVENTORY: Restored reserved units to SEA warehouse -> Status: SUCCESS`,
+        `✅ SAGA COMPLETE: Compensations committed successfully.`
+      ];
+      setCompensationLogs(logs);
+    }
+  };
+
+  const handleReset = () => {
+    setOrderState("PLACED");
+    setAuditLogs([{ from: null, to: "PLACED", actor: "Customer", timestamp: new Date().toLocaleTimeString() }]);
+    setEmittedEvents([]);
+    setCompensationLogs([]);
+    setErrorMessage(null);
+    setIsReplaying(false);
+  };
+
+  const handleReplayAudit = () => {
+    if (auditLogs.length <= 1) return;
+    setIsReplaying(true);
+    setOrderState("PLACED");
+
+    let step = 0;
+    const interval = setInterval(() => {
+      step++;
+      if (step < auditLogs.length) {
+        const log = auditLogs[step];
+        setOrderState(log.to);
+      } else {
+        clearInterval(interval);
+        setIsReplaying(false);
+      }
+    }, 1000);
+  };
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif"
+    }}>
+      {/* Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+        <div>
+          <h2 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#a855f7" }}>❖</span> Order Lifecycle &amp; State Machine Simulator
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            State transition controls, illegal path blockades, saga compensators, and event sourced audit logs.
+          </p>
+        </div>
+        <button onClick={handleReset} style={{
+          background: "rgba(255,255,255,0.08)",
+          border: "none",
+          color: "#fff",
+          padding: "8px 14px",
+          borderRadius: "8px",
+          fontSize: "0.8rem",
+          cursor: "pointer",
+          transition: "background 0.2s"
+        }} onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,255,255,0.15)"}
+          onMouseLeave={(e) => e.currentTarget.style.background = "rgba(255,255,255,0.08)"}>
+          🔄 Reset Order
+        </button>
+      </div>
+
+      {/* State Machine Flow Visualizer */}
+      <div style={{
+        background: "rgba(0,0,0,0.25)",
+        border: "1px solid rgba(255,255,255,0.05)",
+        borderRadius: "12px",
+        padding: "20px",
+        marginBottom: "24px"
+      }}>
+        <h4 style={{ margin: "0 0 16px 0", fontSize: "0.9rem", color: "#a855f7" }}>📍 Order State Machine Visualization</h4>
+
+        <div style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "10px"
+        }}>
+          {["PLACED", "CONFIRMED", "PACKED", "SHIPPED", "DELIVERED"].map((state, idx, arr) => {
+            const isCurrent = orderState === state;
+            const isTerminal = orderState === "CANCELLED" || orderState === "REFUNDED";
+            const allowed = (validTransitions[orderState] || []);
+            const isPassed = !isTerminal && arr.indexOf(orderState) > idx;
+
+            let borderStyle = "1px solid rgba(255,255,255,0.1)";
+            let colorVal = "#64748b";
+            let backgroundVal = "transparent";
+
+            if (isCurrent) {
+              borderStyle = "2px solid #a855f7";
+              colorVal = "#fff";
+              backgroundVal = "rgba(168, 85, 247, 0.15)";
+            } else if (isPassed) {
+              borderStyle = "1px solid #10b981";
+              colorVal = "#34d399";
+              backgroundVal = "rgba(16, 185, 129, 0.05)";
+            }
+
+            return (
+              <React.Fragment key={state}>
+                <div style={{
+                  padding: "10px 16px",
+                  borderRadius: "8px",
+                  border: borderStyle,
+                  background: backgroundVal,
+                  color: colorVal,
+                  fontSize: "0.85rem",
+                  fontWeight: isCurrent ? 700 : 550,
+                  transition: "all 0.3s",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}>
+                  {isPassed && <span>✓</span>}
+                  {isCurrent && <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#a855f7", display: "inline-block" }}></span>}
+                  {state}
+                </div>
+                {idx < arr.length - 1 && (
+                  <span style={{ color: "#334155", fontWeight: 700 }}>➔</span>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Cancelled/Refunded Visual Row */}
+        {(orderState === "CANCELLED" || orderState === "REFUNDED") && (
+          <div style={{
+            marginTop: "16px",
+            padding: "10px 16px",
+            borderRadius: "8px",
+            background: "rgba(239, 68, 68, 0.12)",
+            border: "1px solid rgba(239, 68, 68, 0.3)",
+            color: "#f87171",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            fontSize: "0.85rem",
+            fontWeight: "bold"
+          }}>
+            <span>⚠️ Terminal Failure State Reacted: {orderState}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Main Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+
+        {/* Left Side: Controllers */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Controls Panel */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "1.1rem", color: "#a855f7", margin: "0 0 12px 0" }}>⚡ Trigger Transitions</h3>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "20px" }}>
+              <button disabled={isReplaying} onClick={() => handleTransition("CONFIRMED", "Merchant")} style={{
+                background: "rgba(56, 189, 248, 0.12)", border: "1px solid rgba(56, 189, 248, 0.3)", color: "#38bdf8",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Confirm Order</button>
+
+              <button disabled={isReplaying} onClick={() => handleTransition("PACKED", "Warehouse staff")} style={{
+                background: "rgba(168, 85, 247, 0.12)", border: "1px solid rgba(168, 85, 247, 0.3)", color: "#c084fc",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Pack Items</button>
+
+              <button disabled={isReplaying} onClick={() => handleTransition("SHIPPED", "FedEx Partner")} style={{
+                background: "rgba(251, 191, 36, 0.12)", border: "1px solid rgba(251, 191, 36, 0.3)", color: "#fbbf24",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Ship Cargo</button>
+
+              <button disabled={isReplaying} onClick={() => handleTransition("DELIVERED", "Courier")} style={{
+                background: "rgba(52, 211, 153, 0.12)", border: "1px solid rgba(52, 211, 153, 0.3)", color: "#34d399",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Deliver Package</button>
+
+              <button disabled={isReplaying} onClick={() => handleTransition("CANCELLED", "Customer")} style={{
+                background: "rgba(239, 68, 68, 0.12)", border: "1px solid rgba(239, 68, 68, 0.3)", color: "#f87171",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Cancel Order</button>
+
+              <button disabled={isReplaying} onClick={() => handleTransition("REFUNDED", "Finance Team")} style={{
+                background: "rgba(244, 63, 94, 0.12)", border: "1px solid rgba(244, 63, 94, 0.3)", color: "#fb7185",
+                padding: "8px 14px", borderRadius: "8px", fontSize: "0.85rem", cursor: "pointer", fontWeight: "bold"
+              }}>Refund Order</button>
+            </div>
+
+            {/* Error messaging */}
+            {errorMessage && (
+              <div style={{
+                background: "rgba(239, 68, 68, 0.15)",
+                border: "1px solid rgba(239, 68, 68, 0.3)",
+                color: "#fca5a5",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                fontSize: "0.8rem",
+                marginBottom: "20px"
+              }}>{errorMessage}</div>
+            )}
+
+            {/* Manual Slider to allow invalid transitions */}
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              background: "rgba(0,0,0,0.2)",
+              padding: "10px 14px",
+              borderRadius: "8px"
+            }}>
+              <div>
+                <span style={{ fontSize: "0.85rem", fontWeight: "bold", display: "block" }}>Disable Transition Gateways</span>
+                <span style={{ fontSize: "0.7rem", color: "#64748b" }}>Simulates raw database modification bugs.</span>
+              </div>
+              <input type="checkbox" checked={allowInvalidTransitions} onChange={() => setAllowInvalidTransitions(!allowInvalidTransitions)} style={{
+                width: "18px", height: "18px", accentColor: "#a855f7", cursor: "pointer"
+              }} />
+            </div>
+
+          </div>
+
+          {/* SAGA Compensation visual logs */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "1.1rem", color: "#34d399", margin: "0 0 12px 0", display: "flex", justifyItems: "center", gap: "8px" }}>
+              <span>🔄 Saga Compensations Service</span>
+            </h3>
+
+            <div style={{
+              height: "120px",
+              overflowY: "auto",
+              background: "rgba(0,0,0,0.25)",
+              border: "1px solid rgba(255,255,255,0.05)",
+              borderRadius: "8px",
+              padding: "12px",
+              fontSize: "0.75rem",
+              fontFamily: "monospace",
+              color: "#fbbf24",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px"
+            }}>
+              {compensationLogs.length === 0 ? (
+                <div style={{ color: "#64748b", textAlign: "center", paddingTop: "35px" }}>Compensating actions will display here on Order Failures.</div>
+              ) : (
+                compensationLogs.map((log, idx) => (
+                  <div key={idx}>{log}</div>
+                ))
+              )}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Side: Ledger & Events */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+
+          {/* Audit Log (Event Sourced Ledger) */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+              <h3 style={{ fontSize: "1.1rem", color: "#a855f7", margin: 0 }}>📜 State Transition Audit Log</h3>
+              <button disabled={isReplaying || auditLogs.length <= 1} onClick={handleReplayAudit} style={{
+                background: "none", border: "none", color: "#a855f7", cursor: "pointer", fontSize: "0.8rem", fontWeight: "bold"
+              }}> Replay History </button>
+            </div>
+
+            <div style={{
+              maxHeight: "180px",
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px"
+            }}>
+              {auditLogs.map((log, index) => (
+                <div key={index} style={{
+                  background: "rgba(255,255,255,0.03)",
+                  border: "1px solid rgba(255,255,255,0.05)",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  fontSize: "0.75rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center"
+                }}>
+                  <div>
+                    <span style={{ color: "#38bdf8", fontWeight: 700 }}>{log.to}</span>
+                    <span style={{ color: "#64748b", margin: "0 6px" }}>by</span>
+                    <span style={{ color: "#f1f5f9" }}>{log.actor}</span>
+                  </div>
+                  <span style={{ color: "#64748b" }}>{log.timestamp}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Emitted events telemetry */}
+          <div style={{
+            background: "rgba(255,255,255,0.02)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "1.1rem", color: "#38bdf8", margin: "0 0 12px 0" }}>📡 Emitted Domain Events Stream</h3>
+
+            <div style={{
+              height: "140px",
+              overflowY: "auto",
+              background: "rgba(0,0,0,0.2)",
+              borderRadius: "8px",
+              padding: "10px",
+              fontSize: "0.75rem",
+              fontFamily: "monospace",
+              color: "#a7f3d0",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px"
+            }}>
+              {emittedEvents.length === 0 ? (
+                <div style={{ color: "#64748b", textAlign: "center", paddingTop: "40px" }}>No event dispatches captured.</div>
+              ) : (
+                emittedEvents.map((evt, idx) => (
+                  <div key={idx} style={{ borderBottom: "1px solid rgba(255,255,255,0.03)", paddingBottom: "4px" }}>
+                    <span style={{ color: "#34d399" }}>[OrderStateChanged]</span> Event {evt.eventId}: transitioned {evt.from || "NULL"} → {evt.to} at {evt.timestamp}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

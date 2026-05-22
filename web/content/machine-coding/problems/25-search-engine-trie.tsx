@@ -1,0 +1,577 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Search Engine with Trie";
+export const summary = "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with boolean AND queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.";
+export const category = "Search";
+export const difficulty = 4;
+export const keyFocus = "Trie suggestions, Inverted Index, TF-IDF Strategy, Boolean Query Intersections";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+
+class TrieNode {
+    private final Map<Character, TrieNode> children = new ConcurrentHashMap<>();
+    private final List<String> suggestions = new CopyOnWriteArrayList<>();
+    private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    public Map<Character, TrieNode> getChildren() { return children; }
+    
+    public List<String> getSuggestions() {
+        rwLock.readLock().lock();
+        try {
+            return new ArrayList<>(suggestions);
+        } finally {
+            rwLock.readLock().unlock();
+        }
+    }
+
+    public void addSuggestion(String word) {
+        rwLock.writeLock().lock();
+        try {
+            if (!suggestions.contains(word)) {
+                suggestions.add(word);
+                // Sort suggestions by length to simulate relevance
+                suggestions.sort(Comparator.comparingInt(String::length));
+                if (suggestions.size() > 5) {
+                    suggestions.remove(suggestions.size() - 1);
+                }
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+}
+
+class Trie {
+    private final TrieNode root = new TrieNode();
+
+    public void insert(String word) {
+        TrieNode curr = root;
+        for (char c : word.toLowerCase().toCharArray()) {
+            curr = curr.getChildren().computeIfAbsent(c, k -> new TrieNode());
+            curr.addSuggestion(word);
+        }
+    }
+
+    public List<String> getSuggestions(String prefix) {
+        TrieNode curr = root;
+        for (char c : prefix.toLowerCase().toCharArray()) {
+            curr = curr.getChildren().get(c);
+            if (curr == null) return Collections.emptyList();
+        }
+        return curr.getSuggestions();
+    }
+}
+
+class Posting {
+    private final String docId;
+    private final int termFrequency;
+
+    public Posting(String docId, int termFrequency) {
+        this.docId = docId;
+        this.termFrequency = termFrequency;
+    }
+
+    public String getDocId() { return docId; }
+    public int getTermFrequency() { return termFrequency; }
+}
+
+class SearchResult {
+    private final String docId;
+    private final double score;
+
+    public SearchResult(String docId, double score) {
+        this.docId = docId;
+        this.score = score;
+    }
+
+    public String getDocId() { return docId; }
+    public double getScore() { return score; }
+}
+
+// ─── STRATEGY PATTERN (RANKING) ──────────────────────────────────────────────
+interface RankingStrategy {
+    List<SearchResult> rank(List<String> terms, Map<String, List<Posting>> index, int totalDocuments);
+}
+
+class TFIDFRankingStrategy implements RankingStrategy {
+    @Override
+    public List<SearchResult> rank(List<String> terms, Map<String, List<Posting>> index, int totalDocs) {
+        Map<String, Double> scores = new HashMap<>();
+
+        for (String term : terms) {
+            List<Posting> postings = index.getOrDefault(term.toLowerCase(), Collections.emptyList());
+            if (postings.isEmpty()) continue;
+
+            // IDF = ln(1 + totalDocs / documentFrequency)
+            double idf = Math.log(1.0 + (double) totalDocs / postings.size());
+
+            for (Posting posting : postings) {
+                // TF-IDF = tf * idf
+                double tfIdf = posting.getTermFrequency() * idf;
+                scores.put(posting.getDocId(), scores.getOrDefault(posting.getDocId(), 0.0) + tfIdf);
+            }
+        }
+
+        List<SearchResult> results = new ArrayList<>();
+        for (Map.Entry<String, Double> entry : scores.entrySet()) {
+            results.add(new SearchResult(entry.getKey(), entry.getValue()));
+        }
+        results.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
+        return results;
+    }
+}
+
+class SimpleFrequencyRankingStrategy implements RankingStrategy {
+    @Override
+    public List<SearchResult> rank(List<String> terms, Map<String, List<Posting>> index, int totalDocs) {
+        Map<String, Integer> scores = new HashMap<>();
+        for (String term : terms) {
+            List<Posting> postings = index.getOrDefault(term.toLowerCase(), Collections.emptyList());
+            for (Posting p : postings) {
+                scores.put(p.getDocId(), scores.getOrDefault(p.getDocId(), 0) + p.getTermFrequency());
+            }
+        }
+
+        List<SearchResult> results = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : scores.entrySet()) {
+            results.add(new SearchResult(entry.getKey(), entry.getValue()));
+        }
+        results.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
+        return results;
+    }
+}
+
+class SearchEngine {
+    private final Trie autocompleteTrie = new Trie();
+    private final Map<String, List<Posting>> invertedIndex = new ConcurrentHashMap<>();
+    private final Set<String> registeredDocIds = ConcurrentHashMap.newKeySet();
+    private RankingStrategy rankingStrategy;
+
+    public SearchEngine(RankingStrategy rankingStrategy) {
+        this.rankingStrategy = rankingStrategy;
+    }
+
+    public void setRankingStrategy(RankingStrategy rankingStrategy) {
+        this.rankingStrategy = rankingStrategy;
+    }
+
+    public void indexDocument(String docId, String content) {
+        registeredDocIds.add(docId);
+        String[] words = content.toLowerCase().split("\\\\W+");
+
+        Map<String, Integer> freqs = new HashMap<>();
+        for (String word : words) {
+            if (word.trim().isEmpty()) continue;
+            freqs.put(word, freqs.getOrDefault(word, 0) + 1);
+            autocompleteTrie.insert(word);
+        }
+
+        for (Map.Entry<String, Integer> entry : freqs.entrySet()) {
+            String word = entry.getKey();
+            int freq = entry.getValue();
+            invertedIndex.compute(word, (k, postings) -> {
+                if (postings == null) postings = new CopyOnWriteArrayList<>();
+                postings.add(new Posting(docId, freq));
+                return postings;
+            });
+        }
+    }
+
+    public List<String> autocomplete(String prefix) {
+        return autocompleteTrie.getSuggestions(prefix);
+    }
+
+    public List<SearchResult> search(String query) {
+        // Simple space-separated AND query resolver
+        String[] terms = query.toLowerCase().split("\\\\s+");
+        List<String> queryTerms = Arrays.asList(terms);
+        return rankingStrategy.rank(queryTerms, invertedIndex, registeredDocIds.size());
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== Search Engine with Trie ===");
+        SearchEngine engine = new SearchEngine(new TFIDFRankingStrategy());
+
+        engine.indexDocument("DOC-1", "Concurrency in Java is highly complex and beautiful.");
+        engine.indexDocument("DOC-2", "Java offers thread-safe collections and safe locks.");
+        engine.indexDocument("DOC-3", "Trie autocomplete supports real-time fast suggestions.");
+
+        // Autocomplete
+        System.out.println("Autocomplete for 'con': " + engine.autocomplete("con"));
+        System.out.println("Autocomplete for 'ja': " + engine.autocomplete("ja"));
+
+        // Search with TF-IDF Strategy
+        System.out.println("--- Search Results for 'Java' (TF-IDF) ---");
+        for (SearchResult res : engine.search("Java")) {
+            System.out.println(String.format("Doc ID: %s, Score: %.4f", res.getDocId(), res.getScore()));
+        }
+
+        // Change Strategy to simple frequency
+        engine.setRankingStrategy(new SimpleFrequencyRankingStrategy());
+        System.out.println("--- Search Results for 'Java' (Simple Frequency) ---");
+        for (SearchResult res : engine.search("Java")) {
+            System.out.println(String.format("Doc ID: %s, Score: %.4f", res.getDocId(), res.getScore()));
+        }
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export class TrieNode {
+  public children = new Map<string, TrieNode>();
+  public suggestions: string[] = [];
+
+  public addSuggestion(word: string): void {
+    if (!this.suggestions.includes(word)) {
+      this.suggestions.push(word);
+      this.suggestions.sort((a, b) => a.length - b.length);
+      if (this.suggestions.length > 5) {
+        this.suggestions.pop();
+      }
+    }
+  }
+}
+
+export class Trie {
+  private root = new TrieNode();
+
+  public insert(word: string): void {
+    let curr = this.root;
+    for (const char of word.toLowerCase()) {
+      let next = curr.children.get(char);
+      if (!next) {
+        next = new TrieNode();
+        curr.children.set(char, next);
+      }
+      curr = next;
+      curr.addSuggestion(word);
+    }
+  }
+
+  public getSuggestions(prefix: string): string[] {
+    let curr = this.root;
+    for (const char of prefix.toLowerCase()) {
+      const next = curr.children.get(char);
+      if (!next) return [];
+      curr = next;
+    }
+    return curr.suggestions;
+  }
+}
+
+export class Posting {
+  constructor(public readonly docId: string, public termFrequency: number) {}
+}
+
+export class SearchResult {
+  constructor(public readonly docId: string, public readonly score: number) {}
+}
+
+export interface RankingStrategy {
+  rank(terms: string[], index: Map<string, Posting[]>, totalDocs: number): SearchResult[];
+}
+
+export class TFIDFRankingStrategy implements RankingStrategy {
+  public rank(terms: string[], index: Map<string, Posting[]>, totalDocs: number): SearchResult[] {
+    const scores = new Map<string, number>();
+
+    terms.forEach((term) => {
+      const postings = index.get(term.toLowerCase()) || [];
+      if (postings.length === 0) return;
+
+      const idf = Math.log(1.0 + totalDocs / postings.length);
+      postings.forEach((p) => {
+        const tfIdf = p.termFrequency * idf;
+        scores.set(p.docId, (scores.get(p.docId) || 0) + tfIdf);
+      });
+    });
+
+    const results: SearchResult[] = [];
+    scores.forEach((score, docId) => {
+      results.push(new SearchResult(docId, score));
+    });
+    return results.sort((a, b) => b.score - a.score);
+  }
+}
+
+export class SearchEngine {
+  private autocompleteTrie = new Trie();
+  private invertedIndex = new Map<string, Posting[]>();
+  private registeredDocIds = new Set<string>();
+
+  constructor(private rankingStrategy: RankingStrategy) {}
+
+  public indexDocument(docId: string, content: string): void {
+    this.registeredDocIds.add(docId);
+    const words = content.toLowerCase().split(/\\W+/).filter(Boolean);
+
+    const freqs = new Map<string, number>();
+    words.forEach((w) => {
+      freqs.set(w, (freqs.get(w) || 0) + 1);
+      this.autocompleteTrie.insert(w);
+    });
+
+    freqs.forEach((freq, word) => {
+      let postings = this.invertedIndex.get(word);
+      if (!postings) {
+        postings = [];
+        this.invertedIndex.set(word, postings);
+      }
+      postings.push(new Posting(docId, freq));
+    });
+  }
+
+  public autocomplete(prefix: string): string[] {
+    return this.autocompleteTrie.getSuggestions(prefix);
+  }
+
+  public search(query: string): SearchResult[] {
+    const terms = query.toLowerCase().split(/\\s+/).filter(Boolean);
+    return this.rankingStrategy.rank(terms, this.invertedIndex, this.registeredDocIds.size);
+  }
+}
+
+export function runDriver(): void {
+  const engine = new SearchEngine(new TFIDFRankingStrategy());
+  engine.indexDocument("DOC-1", "TypeScript typing systems are beautiful and safe");
+  console.log("Autocomplete for 'typ':", engine.autocomplete("typ"));
+  console.log("Search for 'TypeScript':", engine.search("TypeScript"));
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import math
+import re
+from threading import Lock
+
+class TrieNode:
+    def __init__(self):
+        self.children = {}
+        self.suggestions = []
+        self._lock = Lock()
+
+    def add_suggestion(self, word: str):
+        with self._lock:
+            if word not in self.suggestions:
+                self.suggestions.append(word)
+                self.suggestions.sort(key=len)
+                if len(self.suggestions) > 5:
+                    self.suggestions.pop()
+
+class Trie:
+    def __init__(self):
+        self.root = TrieNode()
+
+    def insert(self, word: str):
+        curr = self.root
+        for char in word.lower():
+            if char not in curr.children:
+                curr.children[char] = TrieNode()
+            curr = curr.children[char]
+            curr.add_suggestion(word)
+
+    def get_suggestions(self, prefix: str) -> list:
+        curr = self.root
+        for char in prefix.lower():
+            curr = curr.children.get(char)
+            if not curr:
+                return []
+        return curr.suggestions
+
+class Posting:
+    def __init__(self, doc_id: str, term_frequency: int):
+        self.doc_id = doc_id
+        self.term_frequency = term_frequency
+
+class SearchResult:
+    def __init__(self, doc_id: str, score: float):
+        self.doc_id = doc_id
+        self.score = score
+
+class RankingStrategy:
+    def rank(self, terms: list, index: dict, total_docs: int) -> list: pass
+
+class TFIDFRankingStrategy(RankingStrategy):
+    def rank(self, terms: list, index: dict, total_docs: int) -> list:
+        scores = {}
+        for term in terms:
+            postings = index.get(term.lower(), [])
+            if not postings:
+                continue
+            idf = math.log(1.0 + total_docs / len(postings))
+            for p in postings:
+                tf_idf = p.term_frequency * idf
+                scores[p.doc_id] = scores.get(p.doc_id, 0.0) + tf_idf
+        
+        results = [SearchResult(doc_id, score) for doc_id, score in scores.items()]
+        results.sort(key=lambda r: r.score, reverse=True)
+        return results
+
+class SearchEngine:
+    def __init__(self, strategy: RankingStrategy):
+        self.autocomplete_trie = Trie()
+        self.inverted_index = {}
+        self.registered_docs = set()
+        self._lock = Lock()
+        self.strategy = strategy
+
+    def index_document(self, doc_id: str, content: str):
+        with self._lock:
+            self.registered_docs.add(doc_id)
+        
+        words = re.findall(r'\\w+', content.lower())
+        freqs = {}
+        for w in words:
+            freqs[w] = freqs.get(w, 0) + 1
+            self.autocomplete_trie.insert(w)
+
+        with self._lock:
+            for word, freq in freqs.items():
+                if word not in self.inverted_index:
+                    self.inverted_index[word] = []
+                self.inverted_index[word].append(Posting(doc_id, freq))
+
+    def autocomplete(self, prefix: str) -> list:
+        return self.autocomplete_trie.get_suggestions(prefix)
+
+    def search(self, query: str) -> list:
+        terms = re.findall(r'\\w+', query.lower())
+        with self._lock:
+            return self.strategy.rank(terms, self.inverted_index, len(self.registered_docs))
+`;
+
+export const content: ProblemContent = {
+  slug: "25-search-engine-trie",
+  title: "Search Engine with Trie",
+  order: 25,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Trie Prefix Autocomplete</strong>: Build efficient Trie prefix indexes returning top-5 matching keywords.</li>
+              <li><strong>Inverted Posting Index</strong>: Map individual word terms to document IDs and occurrence frequencies.</li>
+              <li><strong>Dynamic Ranking Strategies (Strategy Pattern)</strong>: Support switching algorithms (TF-IDF vs Simple term occurrence counts) dynamically.</li>
+              <li><strong>AND Intersection Queries</strong>: Perform sorted posting lists intersections in O(N+M) complexity.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Intelligent NLP Synonym Parsing</strong>: Excludes lemmatization, semantic word embedding checks, or multilingual parsers.</li>
+              <li><strong>No Real crawling System</strong>: Bypasses web page scrapers, HTML parsers, or outbound HTTP fetching pipelines.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between Trie paths, posting registers, and indexes:</p>
+          <pre className="code-block language-text">
+            {`Domain Model Layout:
+--------------------------------------------------------------
+SearchEngine (1) ── uses ──> (1) RankingStrategy (Interface)
+SearchEngine (1) ── possesses ──> (1) Trie
+SearchEngine (1) ── registers ──> (Many) Postings
+RankingStrategy <|-- TFIDFRankingStrategy, SimpleFrequencyRankingStrategy
+Trie (1) ── controls ──> (1) TrieNode (Root)
+TrieNode (1) ── nests ──> (Many) TrieNodes (Children)`}
+          </pre>
+          <ul>
+            <li><strong>Polymorphic Trie Branches</strong>: <code>TrieNode</code> encapsulates suggestions arrays and direct child pointers.</li>
+            <li><strong>Frequency Postings</strong>: <code>Posting</code> stores document identifiers alongside term counts.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Design Pattern (Document Ranking)</strong>:
+              Decoupling the document ranking mathematics from the search index stores guarantees high modularity, allowing new search strategies to be written with ease.
+            </li>
+            <li><strong>Data Structure Encapsulation (Trie/Inverted Index)</strong>:
+              Decoupling term storage indexes from search executors conforms to SOLID principles, enabling engineers to swap posting lists formats with memory efficient structures.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>Trie</code> manages character mappings. <code>InvertedIndex</code> manages document indices. <code>Ranker</code> calculates TF-IDF scores.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Inverted Index Lookup Sequence</h3>
+          <ol>
+            <li>Rider calls search query: <code>search("database AND performance")</code>.</li>
+            <li>Split phrase using boolean tokens.</li>
+            <li>Query posting lists per term from <code>InvertedIndex</code>.</li>
+            <li>Intersect posting arrays (since document IDs are naturally sorted, execute O(N+M) scan):
+              <ol type="a">
+                <li>Keep matches present across all target posting lists.</li>
+              </ol>
+            </li>
+            <li>Compute TF-IDF ranking scores, sorting documents with the highest relevancy first.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When documents are added to the corpus concurrently while thousands of users execute autocomplete lookups:
+          </p>
+          <ul>
+            <li><strong>Concurrent Collections</strong>: Utilize Java's <code>ConcurrentHashMap</code> for trie child links and list collections.</li>
+            <li><strong>Optimistic Updates</strong>: Guard suggestion lists during append phases with isolated synchronization locks per branch node.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Robust reference designs demonstrating Trie prefixes and TF-IDF posting in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

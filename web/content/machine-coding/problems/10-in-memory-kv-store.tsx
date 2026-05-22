@@ -1,0 +1,656 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "In-Memory Key-Value Store";
+export const summary = "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using a clean Command and Memento pattern.";
+export const category = "Infrastructure";
+export const difficulty = 4;
+export const keyFocus = "Nested Transactions & Command Logs";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+interface DatabaseCommand {
+    void execute(Map<String, String> buffer, Set<String> deletes);
+}
+
+class PutCommand implements DatabaseCommand {
+    private final String key;
+    private final String value;
+
+    public PutCommand(String key, String value) {
+        this.key = key;
+        this.value = value;
+    }
+
+    @Override
+    public void execute(Map<String, String> buffer, Set<String> deletes) {
+        deletes.remove(key);
+        buffer.put(key, value);
+    }
+}
+
+class DeleteCommand implements DatabaseCommand {
+    private final String key;
+
+    public DeleteCommand(String key) {
+        this.key = key;
+    }
+
+    @Override
+    public void execute(Map<String, String> buffer, Set<String> deletes) {
+        buffer.remove(key);
+        deletes.add(key);
+    }
+}
+
+class Transaction {
+    private final Map<String, String> localBuffer = new HashMap<>();
+    private final Set<String> deletedKeys = new HashSet<>();
+    private final List<DatabaseCommand> commandHistory = new ArrayList<>();
+    private final Transaction parent;
+
+    public Transaction(Transaction parent) {
+        this.parent = parent;
+    }
+
+    public Transaction getParent() { return parent; }
+    public Map<String, String> getLocalBuffer() { return localBuffer; }
+    public Set<String> getDeletedKeys() { return deletedKeys; }
+
+    public void applyCommand(DatabaseCommand cmd) {
+        cmd.execute(localBuffer, deletedKeys);
+        commandHistory.add(cmd);
+    }
+
+    public String get(String key) {
+        if (deletedKeys.contains(key)) return null;
+        if (localBuffer.containsKey(key)) return localBuffer.get(key);
+        if (parent != null) return parent.get(key);
+        return null;
+    }
+}
+
+class InMemoryKVStore {
+    private final Map<String, String> globalStore = new ConcurrentHashMap<>();
+    private final ThreadLocal<Stack<Transaction>> transactionStack = ThreadLocal.withInitial(Stack::new);
+    private final ReentrantReadWriteLock globalLock = new ReentrantReadWriteLock();
+
+    public void begin() {
+        Stack<Transaction> stack = transactionStack.get();
+        Transaction parent = stack.isEmpty() ? null : stack.peek();
+        stack.push(new Transaction(parent));
+        System.out.println("[Thread-" + Thread.currentThread().getId() + "] BEGIN Transaction. Stack depth: " + stack.size());
+    }
+
+    public void set(String key, String value) {
+        DatabaseCommand cmd = new PutCommand(key, value);
+        Stack<Transaction> stack = transactionStack.get();
+        if (stack.isEmpty()) {
+            globalLock.writeLock().lock();
+            try {
+                globalStore.put(key, value);
+                System.out.println("[Thread-" + Thread.currentThread().getId() + "] Global SET: " + key + " = " + value);
+            } finally {
+                globalLock.writeLock().unlock();
+            }
+        } else {
+            stack.peek().applyCommand(cmd);
+            System.out.println("[Thread-" + Thread.currentThread().getId() + "] Transaction SET: " + key + " = " + value);
+        }
+    }
+
+    public String get(String key) {
+        Stack<Transaction> stack = transactionStack.get();
+        if (!stack.isEmpty()) {
+            Transaction activeTx = stack.peek();
+            String val = activeTx.get(key);
+            if (val != null || activeTx.getDeletedKeys().contains(key)) {
+                return val;
+            }
+        }
+        globalLock.readLock().lock();
+        try {
+            return globalStore.get(key);
+        } finally {
+            globalLock.readLock().unlock();
+        }
+    }
+
+    public void delete(String key) {
+        DatabaseCommand cmd = new DeleteCommand(key);
+        Stack<Transaction> stack = transactionStack.get();
+        if (stack.isEmpty()) {
+            globalLock.writeLock().lock();
+            try {
+                globalStore.remove(key);
+                System.out.println("[Thread-" + Thread.currentThread().getId() + "] Global DELETE: " + key);
+            } finally {
+                globalLock.writeLock().unlock();
+            }
+        } else {
+            stack.peek().applyCommand(cmd);
+            System.out.println("[Thread-" + Thread.currentThread().getId() + "] Transaction DELETE: " + key);
+        }
+    }
+
+    public void commit() {
+        Stack<Transaction> stack = transactionStack.get();
+        if (stack.isEmpty()) {
+            throw new IllegalStateException("No active transaction to commit");
+        }
+        Transaction activeTx = stack.pop();
+        if (stack.isEmpty()) {
+            globalLock.writeLock().lock();
+            try {
+                for (String key : activeTx.getDeletedKeys()) {
+                    globalStore.remove(key);
+                }
+                globalStore.putAll(activeTx.getLocalBuffer());
+                System.out.println("[Thread-" + Thread.currentThread().getId() + "] Transaction committed to global store.");
+            } finally {
+                globalLock.writeLock().unlock();
+            }
+        } else {
+            Transaction parent = stack.peek();
+            for (String key : activeTx.getDeletedKeys()) {
+                parent.applyCommand(new DeleteCommand(key));
+            }
+            for (Map.Entry<String, String> entry : activeTx.getLocalBuffer().entrySet()) {
+                parent.applyCommand(new PutCommand(entry.getKey(), entry.getValue()));
+            }
+            System.out.println("[Thread-" + Thread.currentThread().getId() + "] Transaction committed to parent context.");
+        }
+    }
+
+    public void rollback() {
+        Stack<Transaction> stack = transactionStack.get();
+        if (stack.isEmpty()) {
+            throw new IllegalStateException("No active transaction to rollback");
+        }
+        stack.pop();
+        System.out.println("[Thread-" + Thread.currentThread().getId() + "] Transaction rolled back.");
+    }
+}
+
+public class InMemoryKVStoreDriver {
+    public static void main(String[] args) throws Exception {
+        System.out.println("=== IN-MEMORY KEY-VALUE STORE DRIVER ===");
+        InMemoryKVStore store = new InMemoryKVStore();
+
+        // 1. Basic Global Operations
+        store.set("a", "100");
+        System.out.println("Global GET a: " + store.get("a"));
+
+        // 2. Transaction isolation and nested rollback test
+        store.begin();
+        store.set("a", "200");
+        store.set("b", "300");
+        System.out.println("Tx GET a: " + store.get("a")); // 200 (dirty read)
+        System.out.println("Tx GET b: " + store.get("b")); // 300
+
+        store.begin();
+        store.set("b", "400");
+        System.out.println("Nested Tx GET b: " + store.get("b")); // 400
+
+        store.rollback(); // Rollback nested transaction
+        System.out.println("Post-rollback Tx GET b: " + store.get("b")); // 300 (restored parent state)
+
+        store.commit(); // Commit main transaction
+        System.out.println("Post-commit Global GET a: " + store.get("a")); // 200
+        System.out.println("Post-commit Global GET b: " + store.get("b")); // 300
+
+        // 3. Multi-threaded isolation demonstration
+        System.out.println("\\n--- Concurrent Thread Isolation Simulation ---");
+        Thread thread1 = new Thread(() -> {
+            store.begin();
+            store.set("threadLocalKey", "val1");
+            System.out.println("Thread-1 Local GET: " + store.get("threadLocalKey"));
+            try { Thread.sleep(100); } catch (InterruptedException e) {}
+            store.rollback();
+            System.out.println("Thread-1 Post-rollback Local GET: " + store.get("threadLocalKey")); // null
+        });
+
+        Thread thread2 = new Thread(() -> {
+            store.begin();
+            store.set("threadLocalKey", "val2");
+            System.out.println("Thread-2 Local GET: " + store.get("threadLocalKey"));
+            try { Thread.sleep(200); } catch (InterruptedException e) {}
+            store.commit();
+            System.out.println("Thread-2 Post-commit Global GET: " + store.get("threadLocalKey")); // val2
+        });
+
+        thread1.start();
+        thread2.start();
+        thread1.join();
+        thread2.join();
+
+        System.out.println("Global Final GET threadLocalKey: " + store.get("threadLocalKey")); // val2
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export interface DatabaseCommand {
+  execute(buffer: Map<string, string>, deletes: Set<string>): void;
+}
+
+export class PutCommand implements DatabaseCommand {
+  constructor(private readonly key: string, private readonly value: string) {}
+
+  public execute(buffer: Map<string, string>, deletes: Set<string>): void {
+    deletes.delete(this.key);
+    buffer.set(this.key, this.value);
+  }
+}
+
+export class DeleteCommand implements DatabaseCommand {
+  constructor(private readonly key: string) {}
+
+  public execute(buffer: Map<string, string>, deletes: Set<string>): void {
+    buffer.delete(this.key);
+    deletes.add(this.key);
+  }
+}
+
+export class Transaction {
+  public localBuffer = new Map<string, string>();
+  public deletedKeys = new Set<string>();
+  private commandHistory: DatabaseCommand[] = [];
+
+  constructor(public readonly parent: Transaction | null) {}
+
+  public applyCommand(cmd: DatabaseCommand): void {
+    cmd.execute(this.localBuffer, this.deletedKeys);
+    this.commandHistory.push(cmd);
+  }
+
+  public get(key: string): string | null {
+    if (this.deletedKeys.has(key)) {
+      return null;
+    }
+    if (this.localBuffer.has(key)) {
+      return this.localBuffer.get(key) ?? null;
+    }
+    if (this.parent) {
+      return this.parent.get(key);
+    }
+    return null;
+  }
+}
+
+export class InMemoryKVStore {
+  private globalStore = new Map<string, string>();
+  private transactionStack: Transaction[] = [];
+
+  public begin(): void {
+    const parent = this.transactionStack.length > 0 ? this.transactionStack[this.transactionStack.length - 1] : null;
+    this.transactionStack.push(new Transaction(parent));
+    console.log("Transaction Began. Stack Depth: " + this.transactionStack.length);
+  }
+
+  public set(key: string, value: string): void {
+    const cmd = new PutCommand(key, value);
+    if (this.transactionStack.length === 0) {
+      const dummyBuffer = new Map<string, string>();
+      const dummyDeletes = new Set<string>();
+      cmd.execute(dummyBuffer, dummyDeletes);
+      dummyBuffer.forEach((val, k) => this.globalStore.set(k, val));
+      console.log("Global SET: " + key + " = " + value);
+    } else {
+      const activeTx = this.transactionStack[this.transactionStack.length - 1];
+      activeTx.applyCommand(cmd);
+      console.log("Transaction SET: " + key + " = " + value);
+    }
+  }
+
+  public get(key: string): string | null {
+    if (this.transactionStack.length > 0) {
+      const activeTx = this.transactionStack[this.transactionStack.length - 1];
+      const val = activeTx.get(key);
+      if (val !== null || activeTx.deletedKeys.has(key)) {
+        return val;
+      }
+    }
+    return this.globalStore.get(key) ?? null;
+  }
+
+  public delete(key: string): void {
+    const cmd = new DeleteCommand(key);
+    if (this.transactionStack.length === 0) {
+      this.globalStore.delete(key);
+      console.log("Global DELETE: " + key);
+    } else {
+      const activeTx = this.transactionStack[this.transactionStack.length - 1];
+      activeTx.applyCommand(cmd);
+      console.log("Transaction DELETE: " + key);
+    }
+  }
+
+  public commit(): void {
+    if (this.transactionStack.length === 0) {
+      throw new Error("No active transaction to commit");
+    }
+    const activeTx = this.transactionStack.pop()!;
+    if (this.transactionStack.length === 0) {
+      activeTx.deletedKeys.forEach((key) => this.globalStore.delete(key));
+      activeTx.localBuffer.forEach((val, key) => this.globalStore.set(key, val));
+      console.log("Transaction committed to global store.");
+    } else {
+      const parent = this.transactionStack[this.transactionStack.length - 1];
+      activeTx.deletedKeys.forEach((key) => parent.applyCommand(new DeleteCommand(key)));
+      activeTx.localBuffer.forEach((val, key) => parent.applyCommand(new PutCommand(key, val)));
+      console.log("Transaction committed to parent transaction context.");
+    }
+  }
+
+  public rollback(): void {
+    if (this.transactionStack.length === 0) {
+      throw new Error("No active transaction to rollback");
+    }
+    this.transactionStack.pop();
+    console.log("Transaction rolled back.");
+  }
+}
+
+// ─── DRIVER EXECUTION ───────────────────────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== RUNNING TYPESCRIPT IN-MEMORY KV STORE DRIVER ===");
+  const store = new InMemoryKVStore();
+  store.set("x", "1");
+  store.begin();
+  store.set("x", "2");
+  store.set("y", "3");
+  console.log("Tx GET x: " + store.get("x")); // 2
+  store.begin();
+  store.set("y", "4");
+  console.log("Nested Tx GET y: " + store.get("y")); // 4
+  store.rollback();
+  console.log("Post-rollback Tx GET y: " + store.get("y")); // 3
+  store.commit();
+  console.log("Global GET x: " + store.get("x")); // 2
+  console.log("Global GET y: " + store.get("y")); // 3
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+import time
+
+class DatabaseCommand:
+    def execute(self, buffer: dict, deletes: set):
+        pass
+
+class PutCommand(DatabaseCommand):
+    def __init__(self, key: str, value: str):
+        self.key = key
+        self.value = value
+
+    def execute(self, buffer: dict, deletes: set):
+        deletes.discard(self.key)
+        buffer[self.key] = self.value
+
+class DeleteCommand(DatabaseCommand):
+    def __init__(self, key: str):
+        self.key = key
+
+    def execute(self, buffer: dict, deletes: set):
+        buffer.pop(self.key, None)
+        deletes.add(self.key)
+
+class Transaction:
+    def __init__(self, parent: 'Transaction' = None):
+        self.parent = parent
+        self.local_buffer = {}
+        self.deleted_keys = set()
+        self.command_history = []
+
+    def apply_command(self, cmd: DatabaseCommand):
+        cmd.execute(self.local_buffer, self.deleted_keys)
+        self.command_history.append(cmd)
+
+    def get(self, key: str) -> str | None:
+        if key in self.deleted_keys:
+            return None
+        if key in self.local_buffer:
+            return self.local_buffer[key]
+        if self.parent:
+            return self.parent.get(key)
+        return None
+
+class InMemoryKVStore:
+    def __init__(self):
+        self.global_store = {}
+        self._local = threading.local()
+        self.global_lock = threading.RLock()
+
+    @property
+    def _stack(self) -> list[Transaction]:
+        if not hasattr(self._local, 'stack'):
+            self._local.stack = []
+        return self._local.stack
+
+    def begin(self):
+        parent = self._stack[-1] if self._stack else None
+        self._stack.append(Transaction(parent))
+        print(f"[Thread-{threading.get_ident()}] BEGIN Transaction. Stack depth: {len(self._stack)}")
+
+    def set(self, key: str, value: str):
+        cmd = PutCommand(key, value)
+        if not self._stack:
+            with self.global_lock:
+                self.global_store[key] = value
+                print(f"[Thread-{threading.get_ident()}] Global SET: {key} = {value}")
+        else:
+            self._stack[-1].apply_command(cmd)
+            print(f"[Thread-{threading.get_ident()}] Transaction SET: {key} = {value}")
+
+    def get(self, key: str) -> str | None:
+        if self._stack:
+            active_tx = self._stack[-1]
+            val = active_tx.get(key)
+            if val is not None or key in active_tx.deleted_keys:
+                return val
+        with self.global_lock:
+            return self.global_store.get(key)
+
+    def delete(self, key: str):
+        cmd = DeleteCommand(key)
+        if not self._stack:
+            with self.global_lock:
+                self.global_store.pop(key, None)
+                print(f"[Thread-{threading.get_ident()}] Global DELETE: {key}")
+        else:
+            self._stack[-1].apply_command(cmd)
+            print(f"[Thread-{threading.get_ident()}] Transaction DELETE: {key}")
+
+    def commit(self):
+        if not self._stack:
+            raise RuntimeError("No active transaction to commit")
+        active_tx = self._stack.pop()
+        if not self._stack:
+            with self.global_lock:
+                for k in active_tx.deleted_keys:
+                    self.global_store.pop(k, None)
+                self.global_store.update(active_tx.local_buffer)
+                print(f"[Thread-{threading.get_ident()}] Transaction committed to global store.")
+        else:
+            parent = self._stack[-1]
+            for k in active_tx.deleted_keys:
+                parent.apply_command(DeleteCommand(k))
+            for k, v in active_tx.local_buffer.items():
+                parent.apply_command(PutCommand(k, v))
+            print(f"[Thread-{threading.get_ident()}] Transaction committed to parent transaction context.")
+
+    def rollback(self):
+        if not self._stack:
+            raise RuntimeError("No active transaction to rollback")
+        self._stack.pop()
+        print(f"[Thread-{threading.get_ident()}] Transaction rolled back.")
+
+if __name__ == "__main__":
+    print("=== RUNNING IN-MEMORY KV STORE PYTHON DRIVER ===")
+    store = InMemoryKVStore()
+    
+    store.set("a", "1")
+    store.begin()
+    store.set("a", "2")
+    store.begin()
+    store.set("a", "3")
+    print("Nested Tx GET a:", store.get("a")) # 3
+    store.rollback()
+    print("Post-rollback Tx GET a:", store.get("a")) # 2
+    store.commit()
+    print("Global GET a:", store.get("a")) # 2
+`;
+
+export const content: ProblemContent = {
+  slug: "10-in-memory-kv-store",
+  title: "In-Memory Key-Value Store",
+  order: 10,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Basic Operations</strong>: Supports standard key-value map GET, SET, and DELETE methods.</li>
+              <li><strong>Nested Transactions</strong>: Support BEGIN transactions inside parent operations recursively.</li>
+              <li><strong>Read-Your-Writes Consistency</strong>: Operations inside an active transaction instantly perceive local dirty changes before committed values.</li>
+              <li><strong>ACID Rollback Protection</strong>: ROLLBACK operations atomically discard all nested mutations, preserving global keys.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Durable Disk Log Persistence</strong>: All mutations reside entirely in memory. Out-of-scope to manage write-ahead logs to local file systems.</li>
+              <li><strong>No Range Queries / Custom Scans</strong>: The engine does not evaluate key prefix ranges or conditional sweeps.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing clean isolation of transaction contexts, command logs, and memory stores:</p>
+          <pre className="code-block language-text">
+{`Domain Model Layout:
+--------------------------------------------------------------
+InMemoryKVStore (1) ── possesses ──> (1) GlobalStore (Map)
+InMemoryKVStore (1) ── controls ──> (Many) Transactions (Stack)
+Transaction (1) ── maintains ──> (1) LocalBuffer (Map), (1) Parent
+Transaction (1) ── records ──> (Many) DatabaseCommand [Interface]
+DatabaseCommand <|-- PutCommand, DeleteCommand`}
+          </pre>
+          <ul>
+            <li><strong>Thread-Local Stack Configuration</strong>: <code>InMemoryKVStore</code> tracks active transaction paths using safe stacks, isolating operations cleanly.</li>
+            <li><strong>Polymorphic Savepoint Pointers</strong>: Each <code>Transaction</code> keeps reference to its parent savepoint, forming a clean singly-linked hierarchical list.</li>
+            <li><strong>Database Commands</strong>: Operations are cleanly encapsulated as <code>PutCommand</code> or <code>DeleteCommand</code> classes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Command Pattern (Database Actions)</strong>:
+              Encapsulates all modification operations (SET/DELETE) as command objects (<code>PutCommand</code> and <code>DeleteCommand</code>), standardizing how modifications are applied and propagated between active contexts.
+            </li>
+            <li><strong>Memento Pattern (Savepoint States)</strong>:
+              Each <code>Transaction</code> operates as an isolated memento, preserving its local buffer and deleted key lists, allowing instant rollback of actions by simply popping the transaction from the execution stack.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>Transaction</code> is solely focused on active change sets. <code>InMemoryKVStore</code> coordinates global index commits.
+            </li>
+            <li><strong>Singly-Linked Stack List Pattern (Nested States)</strong>:
+              By maintaining hierarchical pointers (<code>parent</code>), transaction states form a clean stack that enables flat commits and savepoint evaluations effortlessly.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Transaction Life Cycle</h3>
+          <ol>
+            <li>Client invokes <code>begin()</code>:
+              <ol type="a">
+                <li>Create new <code>Transaction</code> instance passing top of stack as parent.</li>
+                <li>Push new instance to stack.</li>
+              </ol>
+            </li>
+            <li>User invokes mutations: <code>set(k, v)</code> or <code>delete(k)</code>:
+              <ol type="a">
+                <li>Encapsulate action in a <code>DatabaseCommand</code> object.</li>
+                <li>If stack is empty, apply command directly to <code>globalStore</code> under a global lock.</li>
+                <li>Otherwise, apply command on the active transaction buffer.</li>
+              </ol>
+            </li>
+            <li>User queries index: <code>get(k)</code>:
+              <ol type="a">
+                <li>Search active transaction local buffer, moving up parent hierarchy.</li>
+                <li>On mismatch, fallback to query global committed store under a global read lock.</li>
+              </ol>
+            </li>
+            <li>User triggers <code>commit()</code>:
+              <ol type="a">
+                <li>Pop active transaction from stack.</li>
+                <li>If stack is now empty, flush all dirty local buffers and deletions directly to the global store under a global write lock.</li>
+                <li>Otherwise, propagate active transaction's deleted keys and put buffers down to the parent transaction using commands.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            In highly concurrent applications, multiple developer threads invoke keys mutations simultaneously. Without safety plans, commits collide:
+          </p>
+          <ul>
+            <li><strong>Thread-Local Isolation</strong>: Wrap transaction stack allocations in Thread-Local variables (<code>ThreadLocal&lt;Stack&lt;Transaction&gt;&gt;</code>) to isolate execution contexts completely per-thread, ensuring uncommitted updates are strictly invisible to other threads.</li>
+            <li><strong>Global Reentrant Read-Write Locks</strong>: Protect global store operations with a read-write lock, permitting high-throughput concurrent reads while serializing commits to maintain absolute global consistency.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Thread-safe reference implementations in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

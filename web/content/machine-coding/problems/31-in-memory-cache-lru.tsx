@@ -1,0 +1,592 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "In-Memory Cache (LRU/LFU)";
+export const summary = "Design a thread-safe in-memory cache with configurable eviction strategies (LRU, LFU), dynamic dynamic TTL expiration, and comprehensive telemetry metrics tracking.";
+export const category = "Infrastructure";
+export const difficulty = 3;
+export const keyFocus = "Strategy Pattern, Generics, Concurrent Read-Write Locks, Eviction Mechanics";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.*;
+
+interface EvictionStrategy<K> {
+    void onAccess(K key);
+    void onPut(K key);
+    void onRemove(K key);
+    K evict();
+}
+
+class LRUEvictionStrategy<K> implements EvictionStrategy<K> {
+    private final LinkedHashSet<K> order = new LinkedHashSet<>();
+
+    @Override
+    public void onAccess(K key) {
+        order.remove(key);
+        order.add(key);
+    }
+
+    @Override
+    public void onPut(K key) {
+        order.add(key);
+    }
+
+    @Override
+    public void onRemove(K key) {
+        order.remove(key);
+    }
+
+    @Override
+    public K evict() {
+        if (order.isEmpty()) return null;
+        K oldest = order.iterator().next();
+        order.remove(oldest);
+        return oldest;
+    }
+}
+
+class LFUEvictionStrategy<K> implements EvictionStrategy<K> {
+    private final Map<K, Integer> counts = new HashMap<>();
+    private final Map<K, Long> timestamps = new HashMap<>();
+
+    @Override
+    public void onAccess(K key) {
+        counts.put(key, counts.getOrDefault(key, 0) + 1);
+        timestamps.put(key, System.nanoTime());
+    }
+
+    @Override
+    public void onPut(K key) {
+        counts.putIfAbsent(key, 1);
+        timestamps.put(key, System.nanoTime());
+    }
+
+    @Override
+    public void onRemove(K key) {
+        counts.remove(key);
+        timestamps.remove(key);
+    }
+
+    @Override
+    public K evict() {
+        if (counts.isEmpty()) return null;
+        K lfuKey = null;
+        int minCount = Integer.MAX_VALUE;
+        long minTime = Long.MAX_VALUE;
+
+        for (Map.Entry<K, Integer> entry : counts.entrySet()) {
+            K key = entry.getKey();
+            int count = entry.getValue();
+            long time = timestamps.get(key);
+            if (count < minCount || (count == minCount && time < minTime)) {
+                minCount = count;
+                minTime = time;
+                lfuKey = key;
+            }
+        }
+        if (lfuKey != null) {
+            counts.remove(lfuKey);
+            timestamps.remove(lfuKey);
+        }
+        return lfuKey;
+    }
+}
+
+class CacheEntry<V> {
+    private final V value;
+    private final long expiryTime;
+
+    public CacheEntry(V value, long ttlMs) {
+        this.value = value;
+        this.expiryTime = ttlMs > 0 ? System.currentTimeMillis() + ttlMs : Long.MAX_VALUE;
+    }
+
+    public V getValue() { return value; }
+    public boolean isExpired() { return System.currentTimeMillis() > expiryTime; }
+}
+
+class CacheStats {
+    private final LongAdder hits = new LongAdder();
+    private final LongAdder misses = new LongAdder();
+    private final LongAdder evictions = new LongAdder();
+
+    public void recordHit() { hits.increment(); }
+    public void recordMiss() { misses.increment(); }
+    public void recordEviction() { evictions.increment(); }
+
+    public long getHits() { return hits.sum(); }
+    public long getMisses() { return misses.sum(); }
+    public long getEvictions() { return evictions.sum(); }
+}
+
+class InMemoryCache<K, V> {
+    private final int capacity;
+    private final Map<K, CacheEntry<V>> store = new HashMap<>();
+    private final EvictionStrategy<K> evictionStrategy;
+    private final CacheStats stats = new CacheStats();
+    private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
+
+    public InMemoryCache(int capacity, EvictionStrategy<K> strategy) {
+        this.capacity = capacity;
+        this.evictionStrategy = strategy;
+    }
+
+    public V get(K key) {
+        rwLock.writeLock().lock();
+        try {
+            CacheEntry<V> entry = store.get(key);
+            if (entry == null) {
+                stats.recordMiss();
+                return null;
+            }
+            if (entry.isExpired()) {
+                store.remove(key);
+                evictionStrategy.onRemove(key);
+                stats.recordMiss();
+                return null;
+            }
+            evictionStrategy.onAccess(key);
+            stats.recordHit();
+            return entry.getValue();
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public void put(K key, V value, long ttlMs) {
+        rwLock.writeLock().lock();
+        try {
+            if (store.containsKey(key)) {
+                store.put(key, new CacheEntry<>(value, ttlMs));
+                evictionStrategy.onAccess(key);
+            } else {
+                if (store.size() >= capacity) {
+                    K evictedKey = evictionStrategy.evict();
+                    if (evictedKey != null) {
+                        store.remove(evictedKey);
+                        stats.recordEviction();
+                    }
+                }
+                store.put(key, new CacheEntry<>(value, ttlMs));
+                evictionStrategy.onPut(key);
+            }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    public CacheStats getStats() { return stats; }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== In-Memory Cache (LRU Strategy) ===");
+        InMemoryCache<String, String> lruCache = new InMemoryCache<>(2, new LRUEvictionStrategy<>());
+        lruCache.put("A", "Apple", 0);
+        lruCache.put("B", "Banana", 0);
+        lruCache.get("A");
+        lruCache.put("C", "Cherry", 0); // Evicts B
+
+        System.out.println("Hits: " + lruCache.getStats().getHits());
+        System.out.println("Misses: " + lruCache.getStats().getMisses());
+        System.out.println("Evictions: " + lruCache.getStats().getEvictions());
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export interface EvictionStrategy<K> {
+  onAccess(key: K): void;
+  onPut(key: K): void;
+  onRemove(key: K): void;
+  evict(): K | null;
+}
+
+export class LRUEvictionStrategy<K> implements EvictionStrategy<K> {
+  private order = new Set<K>();
+
+  public onAccess(key: K): void {
+    this.order.delete(key);
+    this.order.add(key);
+  }
+
+  public onPut(key: K): void {
+    this.order.add(key);
+  }
+
+  public onRemove(key: K): void {
+    this.order.delete(key);
+  }
+
+  public evict(): K | null {
+    if (this.order.size === 0) return null;
+    const oldest = this.order.values().next().value;
+    if (oldest !== undefined) {
+      this.order.delete(oldest);
+      return oldest;
+    }
+    return null;
+  }
+}
+
+export class LFUEvictionStrategy<K> implements EvictionStrategy<K> {
+  private counts = new Map<K, number>();
+  private timestamps = new Map<K, number>();
+
+  public onAccess(key: K): void {
+    this.counts.set(key, (this.counts.get(key) || 0) + 1);
+    this.timestamps.set(key, Date.now());
+  }
+
+  public onPut(key: K): void {
+    if (!this.counts.has(key)) {
+      this.counts.set(key, 1);
+    }
+    this.timestamps.set(key, Date.now());
+  }
+
+  public onRemove(key: K): void {
+    this.counts.delete(key);
+    this.timestamps.delete(key);
+  }
+
+  public evict(): K | null {
+    if (this.counts.size === 0) return null;
+    let lfuKey: K | null = null;
+    let minCount = Infinity;
+    let minTime = Infinity;
+
+    for (const [key, count] of this.counts.entries()) {
+      const time = this.timestamps.get(key) || 0;
+      if (count < minCount || (count === minCount && time < minTime)) {
+        minCount = count;
+        minTime = time;
+        lfuKey = key;
+      }
+    }
+
+    if (lfuKey !== null) {
+      this.counts.delete(lfuKey);
+      this.timestamps.delete(lfuKey);
+    }
+    return lfuKey;
+  }
+}
+
+export class CacheEntry<V> {
+  public readonly expiryTime: number;
+  constructor(public readonly value: V, ttlMs: number) {
+    this.expiryTime = ttlMs > 0 ? Date.now() + ttlMs : Infinity;
+  }
+  public isExpired(): boolean { return Date.now() > this.expiryTime; }
+}
+
+export class CacheStats {
+  public hits = 0;
+  public misses = 0;
+  public evictions = 0;
+}
+
+export class InMemoryCache<K, V> {
+  private store = new Map<K, CacheEntry<V>>();
+  private stats = new CacheStats();
+
+  constructor(
+    private readonly capacity: number,
+    private readonly evictionStrategy: EvictionStrategy<K>
+  ) {}
+
+  public get(key: K): V | null {
+    const entry = this.store.get(key);
+    if (!entry) {
+      this.stats.misses++;
+      return null;
+    }
+    if (entry.isExpired()) {
+      this.store.delete(key);
+      this.evictionStrategy.onRemove(key);
+      this.stats.misses++;
+      return null;
+    }
+    this.evictionStrategy.onAccess(key);
+    this.stats.hits++;
+    return entry.value;
+  }
+
+  public put(key: K, value: V, ttlMs: number): void {
+    if (this.store.has(key)) {
+      this.store.set(key, new CacheEntry(value, ttlMs));
+      this.evictionStrategy.onAccess(key);
+    } else {
+      if (this.store.size >= this.capacity) {
+        const evictedKey = this.evictionStrategy.evict();
+        if (evictedKey !== null) {
+          this.store.delete(evictedKey);
+          this.stats.evictions++;
+        }
+      }
+      this.store.set(key, new CacheEntry(value, ttlMs));
+      this.evictionStrategy.onPut(key);
+    }
+  }
+
+  public getStats(): CacheStats { return this.stats; }
+}
+
+export function runDriver(): void {
+  console.log("=== TS LRU Cache ===");
+  const cache = new InMemoryCache<string, string>(2, new LRUEvictionStrategy());
+  cache.put("A", "Apple", 0);
+  cache.put("B", "Banana", 0);
+  cache.get("A");
+  cache.put("C", "Cherry", 0);
+
+  const stats = cache.getStats();
+  console.log("Hits: " + stats.hits + ", Misses: " + stats.misses + ", Evictions: " + stats.evictions);
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import time
+from threading import Lock
+
+class EvictionStrategy:
+    def on_access(self, key): pass
+    def on_put(self, key): pass
+    def on_remove(self, key): pass
+    def evict(self): pass
+
+class LRUEvictionStrategy(EvictionStrategy):
+    def __init__(self):
+        self.order = []
+
+    def on_access(self, key):
+        if key in self.order:
+            self.order.remove(key)
+        self.order.append(key)
+
+    def on_put(self, key):
+        if key not in self.order:
+            self.order.append(key)
+
+    def on_remove(self, key):
+        if key in self.order:
+            self.order.remove(key)
+
+    def evict(self):
+        if not self.order:
+            return None
+        return self.order.pop(0)
+
+class LFUEvictionStrategy(EvictionStrategy):
+    def __init__(self):
+        self.counts = {}
+        self.timestamps = {}
+
+    def on_access(self, key):
+        self.counts[key] = self.counts.get(key, 0) + 1
+        self.timestamps[key] = time.time_ns()
+
+    def on_put(self, key):
+        if key not in self.counts:
+            self.counts[key] = 1
+        self.timestamps[key] = time.time_ns()
+
+    def on_remove(self, key):
+        self.counts.pop(key, None)
+        self.timestamps.pop(key, None)
+
+    def evict(self):
+        if not self.counts:
+            return None
+        lfu_key = None
+        min_count = float('inf')
+        min_time = float('inf')
+
+        for key, count in self.counts.items():
+            t = self.timestamps.get(key, 0)
+            if count < min_count or (count == min_count and t < min_time):
+                min_count = count
+                min_time = t
+                lfu_key = key
+
+        if lfu_key is not None:
+            self.counts.pop(lfu_key, None)
+            self.timestamps.pop(lfu_key, None)
+        return lfu_key
+
+class CacheEntry:
+    def __init__(self, value, ttl_ms: int):
+        self.value = value
+        self.expiry_time = time.time() + (ttl_ms / 1000.0) if ttl_ms > 0 else float('inf')
+
+    def is_expired(self) -> bool:
+        return time.time() > self.expiry_time
+
+class CacheStats:
+    def __init__(self):
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+
+class InMemoryCache:
+    def __init__(self, capacity: int, strategy: EvictionStrategy):
+        self.capacity = capacity
+        self.store = {}
+        self.eviction_strategy = strategy
+        self.stats = CacheStats()
+        self._lock = Lock()
+
+    def get(self, key):
+        with self._lock:
+            entry = self.store.get(key)
+            if not entry:
+                self.stats.misses += 1
+                return None
+            if entry.is_expired():
+                del self.store[key]
+                self.eviction_strategy.on_remove(key)
+                self.stats.misses += 1
+                return None
+            self.eviction_strategy.on_access(key)
+            self.stats.hits += 1
+            return entry.value
+
+    def put(self, key, value, ttl_ms: int):
+        with self._lock:
+            if key in self.store:
+                self.store[key] = CacheEntry(value, ttl_ms)
+                self.eviction_strategy.on_access(key)
+            else:
+                if len(self.store) >= self.capacity:
+                    evicted_key = self.eviction_strategy.evict()
+                    if evicted_key is not None:
+                        self.store.pop(evicted_key, None)
+                        self.stats.evictions += 1
+                self.store[key] = CacheEntry(value, ttl_ms)
+                self.eviction_strategy.on_put(key)
+`;
+
+export const content: ProblemContent = {
+  slug: "31-in-memory-cache-lru",
+  title: "In-Memory Cache (LRU/LFU)",
+  order: 31,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Strategy-driven Eviction</strong>: Support multiple eviction mechanics (LRU and LFU) using the Strategy Pattern.</li>
+              <li><strong>Dynamic TTL Expired Invalidation</strong>: Cleanly check and invalidate cache entries lazily upon query.</li>
+              <li><strong>Multi-threaded Locks</strong>: Shield backing dictionaries with concurrent read-write synchronization locks.</li>
+              <li><strong>Telemetry Tracking Stats</strong>: Aggregate hit, miss, and eviction totals per-cache instance.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Cluster Node Replica Sync</strong>: Bypasses state serialization across multiple servers.</li>
+              <li><strong>No Swap Disk Spillage</strong>: Restricts operations memory capacity strictly to RAM storage heaps.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Strategy Pattern layout representing interchangeable eviction algorithms:</p>
+          <pre className="code-block language-text">
+{`Domain Model Layout:
+--------------------------------------------------------------
+InMemoryCache (1) ── possesses ──> (1) EvictionStrategy (Interface)
+EvictionStrategy <|-- LRUEvictionStrategy
+EvictionStrategy <|-- LFUEvictionStrategy
+InMemoryCache (1) ── stores ──> (Many) CacheEntry
+InMemoryCache (1) ── records ──> (1) CacheStats`}
+          </pre>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern (Eviction Management)</strong>:
+              Decoupling eviction rules inside concrete strategy instances makes it easy to plug in LFU, LRU, or FIFO structures at construction time.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>CacheStats</code> measures cache hit metadata, <code>CacheEntry</code> monitors lifespans, and <code>InMemoryCache</code> controls coordination.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Cache Get & Access Sequence</h3>
+          <ol>
+            <li>Caller requests key: <code>get(key)</code>.</li>
+            <li>Validate existence in backing dictionary. Return null on miss.</li>
+            <li>Validate TTL lifespan:
+              <ol type="a">
+                <li>If the entry has expired, purge it from the store, signal <code>onRemove</code> to the eviction strategy, and record a cache miss.</li>
+              </ol>
+            </li>
+            <li>Otherwise, signal <code>onAccess</code> to register access timestamps or counts, record a cache hit, and return the item.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When multiple threads fetch, write, and evict keys simultaneously:
+          </p>
+          <ul>
+            <li><strong>Concurrent Locks Safeguards</strong>: Protect backing collections with thread-safe reader/writer locks (ReentrantReadWriteLock).</li>
+            <li><strong>Lazy TTL Expirations</strong>: Minimises locks holding duration by resolving item validity lazily during read execution.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Clean reference designs demonstrating interchangeable eviction caches in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

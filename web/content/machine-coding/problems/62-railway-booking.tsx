@@ -1,0 +1,846 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+
+export const title = "Railway Booking System";
+export const summary = "Design a railway booking system supporting seat allocation with quota categories (general, ladies, tatkal, foreign tourist), waitlist management, PNR generation, and cancellation with fare refund rules.";
+export const category = "Commerce";
+export const difficulty = 4;
+export const keyFocus = "Quota Logic, Waitlisting";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+
+enum QuotaType {
+    GENERAL, LADIES, TATKAL, FOREIGN_TOURIST
+}
+
+enum PNRStatus {
+    CONFIRMED, WAITLISTED, CANCELLED
+}
+
+class Seat {
+    private final String seatId;
+    private final String coachNumber;
+    private final int seatNumber;
+    private final String berthType; // "UPPER", "LOWER", "MIDDLE", "SIDE_LOWER"
+
+    public Seat(String seatId, String coachNumber, int seatNumber, String berthType) {
+        this.seatId = seatId;
+        this.coachNumber = coachNumber;
+        this.seatNumber = seatNumber;
+        this.berthType = berthType;
+    }
+
+    public String getSeatId() { return seatId; }
+    public String getCoachNumber() { return coachNumber; }
+    public int getSeatNumber() { return seatNumber; }
+    public String getBerthType() { return berthType; }
+}
+
+class Passenger {
+    private final String name;
+    private final int age;
+    private final String gender;
+
+    public Passenger(String name, int age, String gender) {
+        this.name = name;
+        this.age = age;
+        this.gender = gender;
+    }
+
+    public String getName() { return name; }
+    public int getAge() { return age; }
+    public String getGender() { return gender; }
+}
+
+class PNR {
+    private final String pnrNumber;
+    private final String trainId;
+    private final String travelDate;
+    private final List<Passenger> passengers;
+    private final List<Seat> assignedSeats;
+    private PNRStatus status;
+    private double farePaid;
+    private final QuotaType bookedUnderQuota;
+
+    public PNR(String pnrNumber, String trainId, String travelDate, List<Passenger> passengers, QuotaType bookedUnderQuota) {
+        this.pnrNumber = pnrNumber;
+        this.trainId = trainId;
+        this.travelDate = travelDate;
+        this.passengers = passengers;
+        this.assignedSeats = new CopyOnWriteArrayList<>();
+        this.status = PNRStatus.WAITLISTED;
+        this.bookedUnderQuota = bookedUnderQuota;
+    }
+
+    public String getPnrNumber() { return pnrNumber; }
+    public String getTrainId() { return trainId; }
+    public String getTravelDate() { return travelDate; }
+    public List<Passenger> getPassengers() { return passengers; }
+    public List<Seat> getAssignedSeats() { return assignedSeats; }
+    public synchronized PNRStatus getStatus() { return status; }
+    public synchronized void setStatus(PNRStatus status) { this.status = status; }
+    public synchronized double getFarePaid() { return farePaid; }
+    public synchronized void setFarePaid(double farePaid) { this.farePaid = farePaid; }
+    public QuotaType getBookedUnderQuota() { return bookedUnderQuota; }
+}
+
+class RailwayBookingSystem {
+    // Lock striping per train route and date: TrainId_TravelDate -> ReentrantLock
+    private final ConcurrentHashMap<String, ReentrantLock> segmentLocks = new ConcurrentHashMap<>();
+    
+    // TrainID -> (TravelDate -> (QuotaType -> Count of Available Seats))
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentHashMap<QuotaType, AtomicInteger>>> quotaInventory = new ConcurrentHashMap<>();
+    
+    // TrainID -> (TravelDate -> List of Free Seats)
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, CopyOnWriteArrayList<Seat>>> availableSeatsMap = new ConcurrentHashMap<>();
+    
+    // TrainID -> (TravelDate -> List of Waitlisted PNRs)
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, CopyOnWriteArrayList<PNR>>> waitlistQueues = new ConcurrentHashMap<>();
+    
+    private final ConcurrentHashMap<String, PNR> activeBookings = new ConcurrentHashMap<>();
+    private final double baseFare = 500.0;
+
+    private ReentrantLock getSegmentLock(String trainId, String date) {
+        String key = trainId + "_" + date;
+        return segmentLocks.computeIfAbsent(key, k -> new ReentrantLock());
+    }
+
+    public void initializeTrainRoute(String trainId, String date, List<Seat> totalSeats, Map<QuotaType, Integer> quotaDistribution) {
+        ConcurrentHashMap<String, ConcurrentHashMap<QuotaType, AtomicInteger>> dateMap = quotaInventory.computeIfAbsent(trainId, k -> new ConcurrentHashMap<>());
+        ConcurrentHashMap<QuotaType, AtomicInteger> quotaMap = dateMap.computeIfAbsent(date, k -> new ConcurrentHashMap<>());
+        
+        for (Map.Entry<QuotaType, Integer> entry : quotaDistribution.entrySet()) {
+            quotaMap.put(entry.getKey(), new AtomicInteger(entry.getValue()));
+        }
+
+        availableSeatsMap.computeIfAbsent(trainId, k -> new ConcurrentHashMap<>()).put(date, new CopyOnWriteArrayList<>(totalSeats));
+        waitlistQueues.computeIfAbsent(trainId, k -> new ConcurrentHashMap<>()).put(date, new CopyOnWriteArrayList<>());
+    }
+
+    // High performance striped check-and-book transactions
+    public PNR bookTicket(String pnrNumber, String trainId, String date, List<Passenger> passengers, QuotaType preferredQuota) {
+        int ticketCount = passengers.size();
+        ReentrantLock lock = getSegmentLock(trainId, date);
+        lock.lock();
+        try {
+            ConcurrentHashMap<QuotaType, AtomicInteger> quotas = quotaInventory.get(trainId).get(date);
+            if (quotas == null) throw new IllegalArgumentException("Train segment not initialized.");
+
+            AtomicInteger preferredStock = quotas.get(preferredQuota);
+            AtomicInteger generalStock = quotas.get(QuotaType.GENERAL);
+
+            QuotaType finalQuotaAllocated = preferredQuota;
+            AtomicInteger allocatedStock = preferredStock;
+
+            // Check if preferred quota has slots, fallback to General
+            if (preferredStock == null || preferredStock.get() < ticketCount) {
+                if (preferredQuota != QuotaType.GENERAL && generalStock != null && generalStock.get() >= ticketCount) {
+                    finalQuotaAllocated = QuotaType.GENERAL;
+                    allocatedStock = generalStock;
+                } else {
+                    // Quota exhausted -> Enqueue to Waitlist
+                    PNR pnr = new PNR(pnrNumber, trainId, date, passengers, preferredQuota);
+                    pnr.setFarePaid(calculateFare(preferredQuota, ticketCount));
+                    pnr.setStatus(PNRStatus.WAITLISTED);
+                    
+                    waitlistQueues.get(trainId).get(date).add(pnr);
+                    activeBookings.put(pnrNumber, pnr);
+                    return pnr;
+                }
+            }
+
+            // Deduct from allocation pool
+            allocatedStock.addAndGet(-ticketCount);
+
+            PNR pnr = new PNR(pnrNumber, trainId, date, passengers, finalQuotaAllocated);
+            pnr.setStatus(PNRStatus.CONFIRMED);
+            pnr.setFarePaid(calculateFare(finalQuotaAllocated, ticketCount));
+
+            // Populate seat arrangements
+            CopyOnWriteArrayList<Seat> freeSeats = availableSeatsMap.get(trainId).get(date);
+            for (int i = 0; i < ticketCount; i++) {
+                pnr.getAssignedSeats().add(freeSeats.remove(0));
+            }
+
+            activeBookings.put(pnrNumber, pnr);
+            return pnr;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Cancellation & Waitlist Promotion engine
+    public double cancelTicket(String pnrNumber, LocalDateTime departureTime, LocalDateTime cancelTime) {
+        PNR pnr = activeBookings.get(pnrNumber);
+        if (pnr == null) {
+            throw new IllegalArgumentException("Active booking not found.");
+        }
+
+        ReentrantLock lock = getSegmentLock(pnr.getTrainId(), pnr.getTravelDate());
+        lock.lock();
+        try {
+            if (pnr.getStatus() == PNRStatus.CANCELLED) {
+                throw new IllegalStateException("PNR already cancelled.");
+            }
+
+            double fareRefund = computeRefund(pnr.getFarePaid(), departureTime, cancelTime);
+            PNRStatus oldStatus = pnr.getStatus();
+            pnr.setStatus(PNRStatus.CANCELLED);
+
+            if (oldStatus == PNRStatus.CONFIRMED) {
+                List<Seat> releasedSeats = new ArrayList<>(pnr.getAssignedSeats());
+                pnr.getAssignedSeats().clear();
+
+                // Restore quota inventory
+                quotaInventory.get(pnr.getTrainId()).get(pnr.getTravelDate())
+                        .get(pnr.getBookedUnderQuota()).addAndGet(pnr.getPassengers().size());
+
+                availableSeatsMap.get(pnr.getTrainId()).get(pnr.getTravelDate()).addAll(releasedSeats);
+
+                // Run Waitlist promotion check
+                processWaitlistPromotions(pnr.getTrainId(), pnr.getTravelDate());
+            } else {
+                // Remove from waitlist queue
+                waitlistQueues.get(pnr.getTrainId()).get(pnr.getTravelDate()).remove(pnr);
+            }
+
+            return fareRefund;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void processWaitlistPromotions(String trainId, String date) {
+        CopyOnWriteArrayList<PNR> waitlist = waitlistQueues.get(trainId).get(date);
+        CopyOnWriteArrayList<Seat> freeSeats = availableSeatsMap.get(trainId).get(date);
+        ConcurrentHashMap<QuotaType, AtomicInteger> quotas = quotaInventory.get(trainId).get(date);
+
+        Iterator<PNR> iterator = waitlist.iterator();
+        while (iterator.hasNext() && !freeSeats.isEmpty()) {
+            PNR waitlistedPNR = iterator.next();
+            int requiredSeats = waitlistedPNR.getPassengers().size();
+            AtomicInteger quotaCounter = quotas.get(waitlistedPNR.getBookedUnderQuota());
+
+            if (quotaCounter != null && quotaCounter.get() >= requiredSeats) {
+                // Confirmed!
+                quotaCounter.addAndGet(-requiredSeats);
+                waitlistedPNR.setStatus(PNRStatus.CONFIRMED);
+
+                for (int i = 0; i < requiredSeats; i++) {
+                    waitlistedPNR.getAssignedSeats().add(freeSeats.remove(0));
+                }
+                waitlist.remove(waitlistedPNR);
+            }
+        }
+    }
+
+    private double calculateFare(QuotaType quota, int passengerCount) {
+        double multiplier = 1.0;
+        if (quota == QuotaType.TATKAL) multiplier = 1.3;
+        else if (quota == QuotaType.FOREIGN_TOURIST) multiplier = 1.5;
+        return baseFare * multiplier * passengerCount;
+    }
+
+    private double computeRefund(double fare, LocalDateTime departure, LocalDateTime cancel) {
+        long hoursDiff = ChronoUnit.HOURS.between(cancel, departure);
+        if (hoursDiff >= 48) return fare * 0.90;
+        else if (hoursDiff >= 24) return fare * 0.75;
+        else if (hoursDiff >= 12) return fare * 0.50;
+        return 0.0;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== STARTING RAILWAY RESERVATION SYSTEM SIMULATION ===");
+        RailwayBookingSystem system = new RailwayBookingSystem();
+
+        // Initialize coach seats
+        List<Seat> seats = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            seats.add(new Seat("S" + i, "A1", i, i % 2 == 0 ? "LOWER" : "UPPER"));
+        }
+
+        // Configure quotas: 3 General, 2 Tatkal
+        Map<QuotaType, Integer> quotas = new HashMap<>();
+        quotas.put(QuotaType.GENERAL, 3);
+        quotas.put(QuotaType.TATKAL, 2);
+
+        system.initializeTrainRoute("express-101", "2026-06-05", seats, quotas);
+
+        // 1. Concurrent Tatkal Rush Booking Attempt
+        System.out.println("--- Testing Tatkal Rush Concurrency (2 spots available) ---");
+        ExecutorService executor = Executors.newFixedThreadPool(5);
+        CountDownLatch latch = new CountDownLatch(1);
+
+        for (int i = 1; i <= 4; i++) {
+            final String pnrNum = "PNR-00" + i;
+            final String name = "User-" + i;
+            executor.submit(() -> {
+                try {
+                    latch.await();
+                    List<Passenger> plist = List.of(new Passenger(name, 30, "M"));
+                    PNR pnr = system.bookTicket(pnrNum, "express-101", "2026-06-05", plist, QuotaType.TATKAL);
+                    System.out.println("  Booking " + pnrNum + " state: " + pnr.getStatus() + " | Assigned seat counts: " + pnr.getAssignedSeats().size());
+                } catch (Exception e) {
+                    System.out.println("  Failed booking " + pnrNum + ": " + e.getMessage());
+                }
+            });
+        }
+
+        latch.countDown();
+        executor.shutdown();
+        executor.awaitTermination(2, TimeUnit.SECONDS);
+
+        // 2. Cancellation & Auto-Promotion Test
+        System.out.println("\\n--- Cancelling confirmed ticket to trigger waitlist auto-promotion ---");
+        LocalDateTime departure = LocalDateTime.of(2026, 6, 5, 20, 0);
+        LocalDateTime cancelTime = LocalDateTime.of(2026, 6, 4, 20, 0); // 24 Hours before -> 75% refund
+
+        // Find a confirmed Tatkal PNR
+        String confirmedPNR = "PNR-001";
+        System.out.println("Cancelling confirmed booking " + confirmedPNR + "...");
+        double refund = system.cancelTicket(confirmedPNR, departure, cancelTime);
+        System.out.println("  Refund processed: $" + refund);
+
+        System.out.println("=== RAILWAY RESERVATION SYSTEM SIMULATION COMPLETE ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum QuotaType {
+  GENERAL = "GENERAL",
+  LADIES = "LADIES",
+  TATKAL = "TATKAL",
+  FOREIGN_TOURIST = "FOREIGN_TOURIST"
+}
+
+export enum PNRStatus {
+  CONFIRMED = "CONFIRMED",
+  WAITLISTED = "WAITLISTED",
+  CANCELLED = "CANCELLED"
+}
+
+export interface Seat {
+  seatId: string;
+  coachNumber: string;
+  seatNumber: number;
+  berthType: "UPPER" | "LOWER" | "MIDDLE" | "SIDE_LOWER";
+}
+
+export interface Passenger {
+  name: string;
+  age: number;
+  gender: string;
+}
+
+export class PNR {
+  public assignedSeats: Seat[] = [];
+  public status: PNRStatus = PNRStatus.WAITLISTED;
+  public farePaid = 0;
+
+  constructor(
+    public readonly pnrNumber: string,
+    public readonly trainId: string,
+    public readonly travelDate: string,
+    public readonly passengers: Passenger[],
+    public readonly bookedUnderQuota: QuotaType
+  ) {}
+}
+
+export class RailwayBookingSystem {
+  private quotaInventory = new Map<string, Map<string, Map<QuotaType, number>>>();
+  private availableSeatsMap = new Map<string, Map<string, Seat[]>>();
+  private waitlistQueues = new Map<string, Map<string, PNR[]>>();
+  private activeBookings = new Map<string, PNR>();
+  private baseFare = 500;
+
+  public initializeTrainRoute(
+    trainId: string,
+    date: string,
+    totalSeats: Seat[],
+    quotaDistribution: Map<QuotaType, number>
+  ): void {
+    if (!this.quotaInventory.has(trainId)) {
+      this.quotaInventory.set(trainId, new Map());
+    }
+    const dateMap = this.quotaInventory.get(trainId)!;
+    if (!dateMap.has(date)) {
+      dateMap.set(date, new Map());
+    }
+    const quotaMap = dateMap.get(date)!;
+    for (const [quota, count] of Array.from(quotaDistribution.entries())) {
+      quotaMap.set(quota, count);
+    }
+
+    if (!this.availableSeatsMap.has(trainId)) {
+      this.availableSeatsMap.set(trainId, new Map());
+    }
+    this.availableSeatsMap.get(trainId)!.set(date, [...totalSeats]);
+
+    if (!this.waitlistQueues.has(trainId)) {
+      this.waitlistQueues.set(trainId, new Map());
+    }
+    this.waitlistQueues.get(trainId)!.set(date, []);
+  }
+
+  public bookTicket(
+    pnrNumber: string,
+    trainId: string,
+    date: string,
+    passengers: Passenger[],
+    preferredQuota: QuotaType
+  ): PNR {
+    const ticketCount = passengers.length;
+    const trainQuotas = this.quotaInventory.get(trainId)?.get(date);
+    if (!trainQuotas) throw new Error("Train route not initialized.");
+
+    const preferredStock = trainQuotas.get(preferredQuota) || 0;
+    const generalStock = trainQuotas.get(QuotaType.GENERAL) || 0;
+
+    let finalQuotaAllocated = preferredQuota;
+    let availableCount = preferredStock;
+
+    if (availableCount < ticketCount) {
+      if (preferredQuota !== QuotaType.GENERAL && generalStock >= ticketCount) {
+        finalQuotaAllocated = QuotaType.GENERAL;
+        availableCount = generalStock;
+      } else {
+        // Enqueue waitlist
+        const pnr = new PNR(pnrNumber, trainId, date, passengers, preferredQuota);
+        pnr.farePaid = this.calculateFare(preferredQuota, ticketCount);
+        pnr.status = PNRStatus.WAITLISTED;
+
+        this.waitlistQueues.get(trainId)!.get(date)!.push(pnr);
+        this.activeBookings.set(pnrNumber, pnr);
+        return pnr;
+      }
+    }
+
+    trainQuotas.set(finalQuotaAllocated, availableCount - ticketCount);
+
+    const pnr = new PNR(pnrNumber, trainId, date, passengers, finalQuotaAllocated);
+    pnr.status = PNRStatus.CONFIRMED;
+    pnr.farePaid = this.calculateFare(finalQuotaAllocated, ticketCount);
+
+    const freeSeats = this.availableSeatsMap.get(trainId)!.get(date)!;
+    for (let i = 0; i < ticketCount; i++) {
+      pnr.assignedSeats.push(freeSeats.shift()!);
+    }
+
+    this.activeBookings.set(pnrNumber, pnr);
+    return pnr;
+  }
+
+  public cancelTicket(pnrNumber: string, departureTimeMs: number, cancelTimeMs: number): number {
+    const pnr = this.activeBookings.get(pnrNumber);
+    if (!pnr || pnr.status === PNRStatus.CANCELLED) {
+      throw new Error("Active booking not found.");
+    }
+
+    const refund = this.computeRefund(pnr.farePaid, departureTimeMs, cancelTimeMs);
+    pnr.status = PNRStatus.CANCELLED;
+
+    const seats = [...pnr.assignedSeats];
+    pnr.assignedSeats = [];
+
+    const trainQuotas = this.quotaInventory.get(pnr.trainId)!.get(pnr.travelDate)!;
+    const currentStock = trainQuotas.get(pnr.bookedUnderQuota) || 0;
+    trainQuotas.set(pnr.bookedUnderQuota, currentStock + pnr.passengers.length);
+
+    this.availableSeatsMap.get(pnr.trainId)!.get(pnr.travelDate)!.push(...seats);
+
+    this.processWaitlistPromotions(pnr.trainId, pnr.travelDate);
+    return refund;
+  }
+
+  private processWaitlistPromotions(trainId: string, date: string): void {
+    const waitlist = this.waitlistQueues.get(trainId)!.get(date)!;
+    const trainQuotas = this.quotaInventory.get(trainId)!.get(date)!;
+    const freeSeats = this.availableSeatsMap.get(trainId)!.get(date)!;
+
+    let idx = 0;
+    while (idx < waitlist.length && freeSeats.length > 0) {
+      const nextPnr = waitlist[idx];
+      const count = nextPnr.passengers.length;
+      const targetQuota = trainQuotas.get(nextPnr.bookedUnderQuota) || 0;
+
+      if (targetQuota >= count) {
+        waitlist.splice(idx, 1);
+        trainQuotas.set(nextPnr.bookedUnderQuota, targetQuota - count);
+        nextPnr.status = PNRStatus.CONFIRMED;
+
+        for (let i = 0; i < count; i++) {
+          nextPnr.assignedSeats.push(freeSeats.shift()!);
+        }
+      } else {
+        idx++;
+      }
+    }
+  }
+
+  private calculateFare(quota: QuotaType, count: number): number {
+    let multiplier = 1.0;
+    if (quota === QuotaType.TATKAL) multiplier = 1.3;
+    else if (quota === QuotaType.FOREIGN_TOURIST) multiplier = 1.5;
+    return this.baseFare * multiplier * count;
+  }
+
+  private computeRefund(fare: number, departureMs: number, cancelMs: number): number {
+    const hoursDiff = (departureMs - cancelMs) / (1000 * 60 * 60);
+    if (hoursDiff >= 48) return fare * 0.90;
+    if (hoursDiff >= 24) return fare * 0.75;
+    if (hoursDiff >= 12) return fare * 0.50;
+    return 0.0;
+  }
+}
+
+export function runDemoSimulation(): void {
+  console.log("=== RUNNING TS RAILWAY SIMULATION ===");
+  const system = new RailwayBookingSystem();
+  
+  const totalSeats: Seat[] = [
+    { seatId: "S-1", coachNumber: "B1", seatNumber: 1, berthType: "LOWER" },
+    { seatId: "S-2", coachNumber: "B1", seatNumber: 2, berthType: "UPPER" }
+  ];
+
+  const distribution = new Map<QuotaType, number>([
+    [QuotaType.GENERAL, 1],
+    [QuotaType.TATKAL, 1]
+  ]);
+
+  system.initializeTrainRoute("express-5", "2026-10-10", totalSeats, distribution);
+
+  const passenger = { name: "Rajesh", age: 34, gender: "M" };
+  const pnr1 = system.bookTicket("PNR-555", "express-5", "2026-10-10", [passenger], QuotaType.TATKAL);
+  console.log("PNR555 Status: " + pnr1.status);
+
+  const pnr2 = system.bookTicket("PNR-777", "express-5", "2026-10-10", [passenger], QuotaType.TATKAL);
+  console.log("PNR777 Status (Expected WAITLISTED): " + pnr2.status);
+
+  console.log("=== TS RAILWAY SIMULATION COMPLETE ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+from enum import Enum
+from datetime import datetime, timedelta
+from typing import List, Dict, Set, Optional
+import threading
+
+class QuotaType(Enum):
+    GENERAL = "GENERAL"
+    LADIES = "LADIES"
+    TATKAL = "TATKAL"
+    FOREIGN_TOURIST = "FOREIGN_TOURIST"
+
+class PNRStatus(Enum):
+    CONFIRMED = "CONFIRMED"
+    WAITLISTED = "WAITLISTED"
+    CANCELLED = "CANCELLED"
+
+class Seat:
+    def __init__(self, seat_id: str, coach_number: str, seat_number: int, berth_type: str):
+        self.seat_id = seat_id
+        self.coach_number = coach_number
+        self.seat_number = seat_number
+        self.berth_type = berth_type
+
+class Passenger:
+    def __init__(self, name: str, age: int, gender: str):
+        self.name = name
+        self.age = age
+        self.gender = gender
+
+class PNR:
+    def __init__(self, pnr_number: str, train_id: str, travel_date: str, passengers: List[Passenger], booked_under_quota: QuotaType):
+        self.pnr_number = pnr_number
+        self.train_id = train_id
+        self.travel_date = travel_date
+        self.passengers = passengers
+        self.assigned_seats: List[Seat] = []
+        self.status = PNRStatus.WAITLISTED
+        self.fare_paid = 0.0
+        self.booked_under_quota = booked_under_quota
+
+class RailwayBookingSystem:
+    def __init__(self):
+        self.quota_inventory: Dict[str, Dict[str, Dict[QuotaType, int]]] = {}
+        self.available_seats_map: Dict[str, Dict[str, List[Seat]]] = {}
+        self.waitlist_queues: Dict[str, Dict[str, List[PNR]]] = {}
+        self.active_bookings: Dict[str, PNR] = {}
+        self.segment_locks: Dict[str, threading.Lock] = {}
+        self.base_fare = 500.0
+        self._global_lock = threading.Lock()
+
+    def _get_segment_lock(self, train_id: str, travel_date: str) -> threading.Lock:
+        key = f"{train_id}_{travel_date}"
+        with self._global_lock:
+            if key not in self.segment_locks:
+                self.segment_locks[key] = threading.Lock()
+            return self.segment_locks[key]
+
+    def initialize_train_route(self, train_id: str, date_str: str, total_seats: List[Seat], quota_distribution: Dict[QuotaType, int]) -> None:
+        self.quota_inventory.setdefault(train_id, {}).setdefault(date_str, {})
+        for quota, count in quota_distribution.items():
+            self.quota_inventory[train_id][date_str][quota] = count
+
+        self.available_seats_map.setdefault(train_id, {})[date_str] = list(total_seats)
+        self.waitlist_queues.setdefault(train_id, {}).setdefault(date_str, [])
+
+    def book_ticket(self, pnr_number: str, train_id: str, date_str: str, passengers: List[Passenger], preferred_quota: QuotaType) -> PNR:
+        ticket_count = len(passengers)
+        lock = self._get_segment_lock(train_id, date_str)
+
+        with lock:
+            train_quotas = self.quota_inventory.get(train_id, {}).get(date_str)
+            if not train_quotas:
+                raise ValueError("Route/Date segment not initialized.")
+
+            preferred_stock = train_quotas.get(preferred_quota, 0)
+            general_stock = train_quotas.get(QuotaType.GENERAL, 0)
+
+            final_quota = preferred_quota
+            available = preferred_stock
+
+            if available < ticket_count:
+                if preferred_quota != QuotaType.GENERAL and general_stock >= ticket_count:
+                    final_quota = QuotaType.GENERAL
+                    available = general_stock
+                else:
+                    pnr = PNR(pnr_number, train_id, date_str, passengers, preferred_quota)
+                    pnr.fare_paid = self._calculate_fare(preferred_quota, ticket_count)
+                    pnr.status = PNRStatus.WAITLISTED
+                    self.waitlist_queues[train_id][date_str].append(pnr)
+                    self.active_bookings[pnr_number] = pnr
+                    return pnr
+
+            train_quotas[final_quota] -= ticket_count
+
+            pnr = PNR(pnr_number, train_id, date_str, passengers, final_quota)
+            pnr.status = PNRStatus.CONFIRMED
+            pnr.fare_paid = self._calculate_fare(final_quota, ticket_count)
+
+            free_seats = self.available_seats_map[train_id][date_str]
+            for _ in range(ticket_count):
+                pnr.assigned_seats.append(free_seats.pop(0))
+
+            self.active_bookings[pnr_number] = pnr
+            return pnr
+
+    def cancel_ticket(self, pnr_number: str, departure_dt: datetime, cancel_dt: datetime) -> float:
+        pnr = self.active_bookings.get(pnr_number)
+        if not pnr or pnr.status == PNRStatus.CANCELLED:
+            raise ValueError("Active PNR not found.")
+
+        lock = self._get_segment_lock(pnr.train_id, pnr.travel_date)
+        with lock:
+            refund = self._compute_refund(pnr.fare_paid, departure_dt, cancel_dt)
+            pnr.status = PNRStatus.CANCELLED
+
+            seats_released = list(pnr.assigned_seats)
+            pnr.assigned_seats.clear()
+
+            train_quotas = self.quota_inventory[pnr.train_id][pnr.travel_date]
+            train_quotas[pnr.booked_under_quota] += len(pnr.passengers)
+            self.available_seats_map[pnr.train_id][pnr.travel_date].extend(seats_released)
+
+            self._process_waitlist_promotions(pnr.train_id, pnr.travel_date)
+            return refund
+
+    def _process_waitlist_promotions(self, train_id: str, date_str: str) -> None:
+        waitlist = self.waitlist_queues[train_id][date_str]
+        train_quotas = self.quota_inventory[train_id][date_str]
+        free_seats = self.available_seats_map[train_id][date_str]
+
+        idx = 0
+        while idx < len(waitlist) and free_seats:
+            next_pnr = waitlist[idx]
+            count = len(next_pnr.passengers)
+            target_quota = train_quotas.get(next_pnr.booked_under_quota, 0)
+
+            if target_quota >= count:
+                waitlist.pop(idx)
+                train_quotas[next_pnr.booked_under_quota] -= count
+                next_pnr.status = PNRStatus.CONFIRMED
+
+                for _ in range(count):
+                    next_pnr.assigned_seats.append(free_seats.pop(0))
+            else:
+                idx += 1
+
+    def _calculate_fare(self, quota: QuotaType, count: int) -> float:
+        multiplier = 1.0
+        if quota == QuotaType.TATKAL:
+            multiplier = 1.3
+        elif quota == QuotaType.FOREIGN_TOURIST:
+            multiplier = 1.5
+        return self.base_fare * multiplier * count
+
+    def _compute_refund(self, fare: float, departure_dt: datetime, cancel_dt: datetime) -> float:
+        hours = (departure_dt - cancel_dt).total_seconds() / 3600
+        if hours >= 48:
+            return fare * 0.90
+        if hours >= 24:
+            return fare * 0.75
+        if hours >= 12:
+            return fare * 0.50
+        return 0.0
+
+if __name__ == "__main__":
+    print("=== STARTING PYTHON RAILWAY SIMULATION ===")
+    system = RailwayBookingSystem()
+    
+    total_seats = [
+        Seat("S1", "A1", 1, "LOWER"),
+        Seat("S2", "A1", 2, "UPPER")
+    ]
+    distribution = {
+        QuotaType.GENERAL: 1,
+        QuotaType.TATKAL: 1
+    }
+    system.initialize_train_route("exp-1", "2026-06-05", total_seats, distribution)
+
+    p1 = Passenger("Ankit", 28, "M")
+    res1 = system.book_ticket("PNR-100", "exp-1", "2026-06-05", [p1], QuotaType.GENERAL)
+    print(f"PNR-100 Status: {res1.status.name} | Seats: {[s.seat_id for s in res1.assigned_seats]}")
+    
+    res2 = system.book_ticket("PNR-200", "exp-1", "2026-06-05", [p1], QuotaType.GENERAL)
+    print(f"PNR-200 Status: {res2.status.name} (Waiting list expected)")
+
+    print("=== PYTHON RAILWAY SIMULATION COMPLETE ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "62-railway-booking",
+  title: "Railway Booking System",
+  order: 62,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Hierarchical Quota Allocation Engine</strong>: Handles General, Tatkal, Ladies, and Foreign Quotas with automatic General pool fallbacks.</li>
+              <li><strong>Waitlist/RAC State Machine Management</strong>: Holds waitlisted PNR entities and resolves active promotions automatically upon cancellation.</li>
+              <li><strong>PNR lifecycle Transitioning</strong>: Enforces strict transitions from <code>WAITLISTED</code> ➔ <code>CONFIRMED</code> on cancellations.</li>
+              <li><strong>Dynamic Hourly Refund Engine</strong>: Automatically calculates refunds based on standard cancellation policies.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>IRCTC Legacy Serial Sockets</strong>: Stubbed database calculations instead of live governmental mainframes integration.</li>
+              <li><strong>Live GPS Telemetry Tracking</strong>: Skips dynamic mapping of trains on tracks and signaling networks.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Entity structure linking train seats, quotas, and waitlist systems:</p>
+          <pre className="code-block language-text">
+            {`Railway Reservation Entity Model:
+--------------------------------------------------------------
+Train (1) ── owns inventory ──> (Many) Seats
+QuotaManager ── handles allocations ──> QuotaType distributions
+PNR (1) ── maps passengers ➔ Seat assignments
+WaitlistQueue ── stores blocked PNRs ➔ Auto-promotion links`}
+          </pre>
+          <ul>
+            <li><strong>PNR Object</strong>: Tracks complete details including passengers, specific seat rows, current status, and total ticket cost.</li>
+            <li><strong>Seat Record</strong>: Keeps specific layout data (Coach reference, row, seat type upper/lower).</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Pattern</strong>: Controls transitions inside PNR states (WAITLISTED ➔ CONFIRMED ➔ CANCELLED) cleanly.</li>
+            <li><strong>Strategy Pattern</strong>: Encapsulates custom refund rules depending on hourly intervals.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates segment seat layouts mapping from ticket pricing and refund pipelines.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Booking & Auto-Promotion Pipelines</h3>
+          <ol>
+            <li><strong>Quota Evaluation & Allocation</strong>:
+              <ol type="a">
+                <li>Receive preferred quota request (e.g. Ladies or Tatkal) and verify slot inventory.</li>
+                <li>If slot is available, deduct count and associate specific seat IDs.</li>
+                <li>If preferred slot is full, check General pool slots. If that is also full, push passenger into Waitlist queue.</li>
+              </ol>
+            </li>
+            <li><strong>Waitlist Promotion on Cancellation</strong>:
+              <ol type="a">
+                <li>Release seats and restore quota stock on cancel requests.</li>
+                <li>Evaluate first PNR waiting in the queue.</li>
+                <li>If the released slot capacity satisfies the waiting group size, dequeue, allocate seats, and set PNR status to CONFIRMED.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Ensuring high-frequency, thread-safe reservations in high-demand tatkal moments:
+          </p>
+          <ul>
+            <li><strong>Deadlock-Free Segment locks</strong>: Segments locks per train and travel date using high-performance striping.</li>
+            <li><strong>Copy-on-Write collections</strong>: Handles seat lists and waitlist queues using thread-safe, concurrent collections.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java, TypeScript, and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            typescript={typescriptCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

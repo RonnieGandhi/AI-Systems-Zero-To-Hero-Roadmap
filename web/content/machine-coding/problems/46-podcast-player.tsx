@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Podcast Player";
 export const summary = "Design a podcast player supporting episode browsing, subscription management, playback with variable speed, download for offline, and listen history tracking.";
@@ -654,14 +655,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between players, state machines, and listen histories:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 Player (1) ── controls ──> (1) PlayerStateController (State Pattern)
 Player (1) ── plays ──> (1) Episode
 Podcast (1) ── contains ──> (Many) Episodes
 Player (1) ── records progress ──> (Many) PlaybackProgress`}
-          </pre>
+          />
           <ul>
             <li><strong>State Trackers</strong>: <code>Player</code> manages current playback states, media speeds, and timestamps.</li>
             <li><strong>Episode Metadata</strong>: <code>Episode</code> keeps track of download statuses, durations, and audio URLs.</li>
@@ -729,7 +730,6 @@ Player (1) ── records progress ──> (Many) PlaybackProgress`}
           <p>Clean reference designs demonstrating player state machines in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

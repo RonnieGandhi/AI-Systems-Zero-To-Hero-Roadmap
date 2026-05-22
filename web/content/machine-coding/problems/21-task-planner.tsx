@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Task Planner (Jira-lite)";
 export const summary = "Design a dynamic task planning system supporting projects, capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.";
@@ -537,8 +538,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between tasks, state patterns, and sprint lanes:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Sprint (1) ── allocates ──> (Many) Tasks (Abstract)
 Task (1) ── delegates ──> (1) TaskState (Interface)
@@ -546,7 +547,7 @@ Task (1) ── notifies ───> (Many) TaskObserver (Interface)
 TaskState <|-- TodoState, InProgressState, ReviewState, DoneState
 TaskObserver <|-- ConsoleTaskLogger
 TaskFactory ── builds ──> Task`}
-          </pre>
+          />
           <ul>
             <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
             <li><strong>Observer updates</strong>: Status modifications broadcast to all registered observers dynamically.</li>
@@ -621,7 +622,6 @@ TaskFactory ── builds ──> Task`}
           <p>Clean reference designs detailing sprint capacities in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

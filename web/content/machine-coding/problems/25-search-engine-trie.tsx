@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Search Engine with Trie";
 export const summary = "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with boolean AND queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.";
@@ -484,7 +485,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between Trie paths, posting registers, and indexes:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 SearchEngine (1) ── uses ──> (1) RankingStrategy (Interface)
@@ -493,7 +494,7 @@ SearchEngine (1) ── registers ──> (Many) Postings
 RankingStrategy <|-- TFIDFRankingStrategy, SimpleFrequencyRankingStrategy
 Trie (1) ── controls ──> (1) TrieNode (Root)
 TrieNode (1) ── nests ──> (Many) TrieNodes (Children)`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Trie Branches</strong>: <code>TrieNode</code> encapsulates suggestions arrays and direct child pointers.</li>
             <li><strong>Frequency Postings</strong>: <code>Posting</code> stores document identifiers alongside term counts.</li>
@@ -567,7 +568,6 @@ TrieNode (1) ── nests ──> (Many) TrieNodes (Children)`}
           <p>Robust reference designs demonstrating Trie prefixes and TF-IDF posting in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

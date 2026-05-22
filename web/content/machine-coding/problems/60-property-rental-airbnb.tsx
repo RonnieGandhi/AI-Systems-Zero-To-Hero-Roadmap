@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Property Rental (Airbnb)";
 export const summary = "Design a property rental platform supporting listing management, availability calendar, search by location/dates/guests, booking with payment hold, and host/guest review exchange.";
@@ -880,14 +881,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint linking calendar blocks, geo-searches, and public/private reviews:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Airbnb Property Service Entity Map:
 --------------------------------------------------------------
 Listing (1) ── maps to ──> (Many) Booking records
 Booking (1) ── controls check-in / check-out ──> Date Range
 PropertyRentalService ── calculates geo distance ──> Listing Geocoords
 PropertyRentalService ── releases ──> Double Blind Reviews`}
-          </pre>
+          />
           <ul>
             <li><strong>Listing Entity</strong>: Stores basic specs including coordinates, overnight pricing, and head-count capacity limit rules.</li>
             <li><strong>Booking Node</strong>: Preserves date metrics, current status flags, and payment hold references safely.</li>
@@ -960,7 +961,6 @@ PropertyRentalService ── releases ──> Double Blind Reviews`}
           <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

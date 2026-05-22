@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Pub-Sub System (Kafka-lite)";
 export const summary = "Design an in-process pub-sub message broker supporting topics, multiple consumer groups, at-least-once delivery, and backpressure.";
@@ -421,14 +422,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between brokers, partitions, and consumers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 PubSubBroker (1) ── maps ──> (Many) Topics
 PubSubBroker (1) ── maps ──> (Many) ConsumerGroups
 Topic (1) ── contains ──> (Many) Partitions
 Partition (1) ── possesses ──> (Many) Messages`}
-          </pre>
+          />
           <ul>
             <li><strong>Decoupled Offset Managers</strong>: <code>ConsumerGroup</code> houses distinct offset maps mapping partition IDs to read indices, preventing cross-group interference.</li>
             <li><strong>Thread-Safe Partition Logs</strong>: <code>Partition</code> wraps structural message append pipelines under synchronized mutex guards.</li>
@@ -506,7 +507,6 @@ Partition (1) ── possesses ──> (Many) Messages`}
           <p>Highly scalable production blueprints in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

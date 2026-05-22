@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Like Count System (Sharded)";
 export const summary = "Design a like/reaction count system for high-profile posts that handles extreme write throughput via sharded counters, eventual consistency, and periodic rollup.";
@@ -460,7 +461,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Shard counter allocations, hash divisions, and aggregation caches:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`High Throughput Sharded Counter:
 --------------------------------------------------------------
 [Liking Users] ──> hash(userId) % 4
@@ -477,7 +478,7 @@ Exact Read Pipeline:
 
 Fast Read Pipeline:
   Retrieve pre-calculated Rollup Cache value: 95,500 (O(1) latency)`}
-          </pre>
+          />
           <ul>
             <li><strong>ShardedCounter</strong>: Allocates an array of atomic counter shards per post.</li>
             <li><strong>PostStats</strong>: Caches rolled-up aggregates for low-latency queries.</li>
@@ -550,7 +551,6 @@ Fast Read Pipeline:
           <p>Production reference implementations demonstrating sharded counters, user deduplication, fast/exact read pathways, and background rollup jobs in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

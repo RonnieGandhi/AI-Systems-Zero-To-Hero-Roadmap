@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Pastebin (LLD)";
 export const summary = "Design the low-level data model and service logic for a Pastebin-like service supporting paste creation with optional TTL, Base62 short URL generation, and expiry cleanup.";
@@ -729,14 +730,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between paste metadata, Base62 encoders, and sweeper engines:</p>
-          <pre className="code-block language-text">
-{`Pastebin Service Component Map:
+          <AsciiDiagram diagram=
+            {`Pastebin Service Component Map:
 --------------------------------------------------------------
 PasteService ── manages storage ──> (Many) Paste entries
 PasteService ── relies on ──> Base62Encoder translator
 PasteService ── maintains content reference ──> SHA256 Hash mappings
 Expiry Sweeper ── monitors periodically ──> PasteStore`}
-          </pre>
+          />
           <ul>
             <li><strong>Paste Object</strong>: Preserves text content, creator labels, absolute expiration time limits, and public accessibility tags.</li>
             <li><strong>Base62Encoder Module</strong>: Static translator converting keys safely using alphanumeric alphabets.</li>
@@ -810,7 +811,6 @@ Expiry Sweeper ── monitors periodically ──> PasteStore`}
           <p>Production reference implementations demonstrating content deduplication, Base62 encoders, and lazy evictions in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

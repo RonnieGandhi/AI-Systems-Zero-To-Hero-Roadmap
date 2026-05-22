@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Notification Service";
 export const summary = "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.";
@@ -665,8 +666,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between service handlers, routers, token limiters, and message decorators:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 NotificationService (1) ── uses ──> (1) TokenBucketRateLimiter
 NotificationService (1) ── uses ──> (1) RoutingStrategy (Interface)
@@ -675,7 +676,7 @@ ChannelFactory (1) ── resolves ──> (Many) NotificationChannel (Interface
 SendableNotification (Interface) <|-- SimpleNotification
 SendableNotification (Interface) <|-- NotificationDecorator
 NotificationDecorator <|-- EncryptedNotificationDecorator, TrackingNotificationDecorator`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Delivery Channels</strong>: SMS, Email, and Push channels inherit a shared <code>NotificationChannel</code> structure.</li>
             <li><strong>Strategy Pattern for Routing</strong>: The routing strategy selects optimal channels dynamically based on Priority or Cost constraints.</li>
@@ -756,7 +757,6 @@ NotificationDecorator <|-- EncryptedNotificationDecorator, TrackingNotificationD
           <p>Thread-safe priority messaging blueprints in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

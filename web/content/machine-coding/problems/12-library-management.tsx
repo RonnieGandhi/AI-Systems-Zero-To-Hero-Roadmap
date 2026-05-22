@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Library Management System";
 export const summary = "Design a library management system supporting book search, member checkout/return, reservation queue, and overdue penalty calculations under multiple strategies.";
@@ -585,15 +586,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing models and lending associations:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 LibraryService (1) ── maps ──> (Many) Books
 LibraryService (1) ── maps ──> (Many) Members
 Member (1) ── possesses ──> (Many) Loans
 LibraryService (1) ── delegates ──> (1) PenaltyStrategy [Interface]
 PenaltyStrategy <|-- StandardPenaltyStrategy, PremiumPenaltyStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Book Statuses</strong>: <code>BookStatus</code> tracks active book states (AVAILABLE, LOANED, RESERVED) to streamline checkout checks.</li>
             <li><strong>Self-Contained Loans</strong>: <code>Loan</code> encapsulates borrow parameters (issue date, due date, fine rates) to prevent logical pollution of member files.</li>
@@ -667,7 +668,6 @@ PenaltyStrategy <|-- StandardPenaltyStrategy, PremiumPenaltyStrategy`}
           <p>Highly robust reference designs in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

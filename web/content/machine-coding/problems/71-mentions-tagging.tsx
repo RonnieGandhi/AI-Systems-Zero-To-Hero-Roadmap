@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Mentions & Tagging System";
 export const summary = "Design a mentions and tagging system for a social platform that parses @user and #hashtag tokens from post content, resolves usernames to IDs, stores tag associations, and sends mention notifications.";
@@ -485,7 +486,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the parsers, indexing registries, and notification systems:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Text Parsing and Alarm Flow:
 --------------------------------------------------------------
 [User Publish] ── content text ──> [MentionsTaggingService]
@@ -503,7 +504,7 @@ export const content: ProblemContent = {
                                                    │
                                                    v
                                              Deduplicated push`}
-          </pre>
+          />
           <ul>
             <li><strong>Post Entity</strong>: Holds author IDs, text content, resolved mentioned user ID sets, and extracted hashtag lists.</li>
             <li><strong>HashtagIndex</strong>: Links tags to posts, serving as the data source for trend calculations.</li>
@@ -577,7 +578,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

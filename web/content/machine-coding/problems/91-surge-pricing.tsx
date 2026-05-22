@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Surge Pricing Engine";
 export const summary = "Design a surge pricing engine for a ride-hailing or delivery platform that computes real-time price multipliers per geo-zone based on supply/demand ratio, with caps and gradual ramp-down.";
@@ -362,12 +363,12 @@ if __name__ == "__main__":
     print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x")
     print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
 
-    print("\\\\nSpike demand: 2 drivers, 20 requests (severe mismatch)...")
+    print("\\\nSpike demand: 2 drivers, 20 requests (severe mismatch)...")
     cache.update_snapshot(zone_id, 2, 20)
     print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x")
     print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
 
-    print("\\\\nDemand resolves instantly: 20 drivers, 0 requests...")
+    print("\\nDemand resolves instantly: 20 drivers, 0 requests...")
     cache.update_snapshot(zone_id, 20, 0)
     print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x (smooth gradual ramp-down)")
     print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
@@ -411,7 +412,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>System components map for dynamic calculations, updates, and spatial routing:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌──────────────────────┐
                   │  SurgePricingEngine  │
                   └──────────┬───────────┘
@@ -421,7 +422,7 @@ export const content: ProblemContent = {
      [SurgeCache]     [SurgeCalculator]  [PriceEstimator]
      ├── In-Memory    ├── Ratio Math     └── Base Fare X
      └── 30s TTL      └── Ramp-Down          Multiplier`}
-          </pre>
+          />
           <ul>
             <li><strong>SurgeCalculator</strong>: Resolves demand/supply ratios into multipliers using an exponential or step-coeff curve.</li>
             <li><strong>SurgeCache</strong>: Multi-region high-read cache offering microsecond lookup bounds during bookings.</li>
@@ -468,7 +469,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating ratio curves, cached indexes, and ramp down smoothing checks:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -622,7 +622,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -705,7 +705,7 @@ function Simulator() {
 
       {/* Main Grid mapping Zones vs Estimation */}
       <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
-        
+
         {/* Spatial Zone Cards */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           {zones.map(zone => {
@@ -789,7 +789,7 @@ function Simulator() {
 
         {/* Live Booking & Calculations */}
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          
+
           {/* Fare Estimator */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -799,7 +799,7 @@ function Simulator() {
           }}>
             <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>🚕 Live Fare Estimation Tool</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.85rem" }}>
-              
+
               <div>
                 <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Select Geozoned Hub:</label>
                 <select

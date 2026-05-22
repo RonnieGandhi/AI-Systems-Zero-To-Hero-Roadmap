@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Survey Monkey (Survey System)";
 export const summary = "Design a survey platform supporting dynamic form creation with diverse question types, conditional logic (skip-logic), response collection, and result aggregation.";
@@ -488,6 +489,7 @@ export class SurveyResponseValidator {
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
 from enum import Enum
 from typing import List, Dict, Set, Any, Optional
 
@@ -559,44 +561,160 @@ class SurveyResponse:
         self.response_id = response_id
         self.survey_id = survey_id
         self.answers: Dict[str, Any] = {}
+        self._lock = threading.Lock()
 
     def put_answer(self, q_id: str, answer: Any):
-        self.answers[q_id] = answer
+        with self._lock:
+            self.answers[q_id] = answer
 
     def get_answer(self, q_id: str) -> Any:
-        return self.answers.get(q_id)
+        with self._lock:
+            return self.answers.get(q_id)
 
 class Survey:
     def __init__(self, survey_id: str):
         self.id = survey_id
         self.questions: List[Question] = []
         self.skip_rules: Dict[str, List[SkipRule]] = {}
+        self._lock = threading.Lock()
 
     def add_question(self, q: Question):
-        self.questions.append(q)
+        with self._lock:
+            self.questions.append(q)
 
     def add_skip_rule(self, question_id: str, answer: str, jump_to_id: str):
-        if question_id not in self.skip_rules:
-            self.skip_rules[question_id] = []
-        self.skip_rules[question_id].append(SkipRule(answer, jumpToQuestionId=jump_to_id))
+        with self._lock:
+            if question_id not in self.skip_rules:
+                self.skip_rules[question_id] = []
+            self.skip_rules[question_id].append(SkipRule(answer, jump_to_id))
 
     def get_question(self, q_id: str) -> Optional[Question]:
-        for q in self.questions:
-            if q.id == q_id:
-                return q
-        return None
+        with self._lock:
+            for q in self.questions:
+                if q.id == q_id:
+                    return q
+            return None
 
     def get_next_question_id(self, current_id: str, answer: Any) -> Optional[str]:
-        rules = self.skip_rules.get(current_id, [])
-        if rules and answer is not None:
-            for r in rules:
-                if r.expected_answer.lower() == str(answer).lower():
-                    return r.jump_to_question_id
+        with self._lock:
+            rules = self.skip_rules.get(current_id, [])
+            if rules and answer is not None:
+                for r in rules:
+                    if r.expected_answer.lower() == str(answer).lower():
+                        return r.jump_to_question_id
 
-        for i in range(len(self.questions) - 1):
-            if self.questions[i].id == current_id:
-                return self.questions[i + 1].id
-        return None
+            for i in range(len(self.questions) - 1):
+                if self.questions[i].id == current_id:
+                    return self.questions[i + 1].id
+            return None
+
+class SurveyResponseValidator:
+    def validate(self, survey: Survey, response: SurveyResponse) -> bool:
+        if not survey.questions:
+            return True
+
+        current_id = survey.questions[0].id
+        expected_path = set()
+
+        while current_id is not None:
+            expected_path.add(current_id)
+            q = survey.get_question(current_id)
+            if not q:
+                return False
+
+            ans = response.get_answer(current_id)
+            if ans is None:
+                print(f"Validation fail: Missing answer on active logical path for question {current_id}")
+                return False
+
+            if not q.validate_response(ans):
+                print(f"Validation fail: Invalid format value for question {current_id}: {ans}")
+                return False
+
+            current_id = survey.get_next_question_id(current_id, ans)
+
+        # Check if any extra answers exist that were supposed to be skipped
+        extra_key_flag = False
+        for q_id in response.answers.keys():
+            if q_id not in expected_path:
+                print(f"Validation warning: Extra answer registered for skipped question {q_id}")
+                extra_key_flag = True
+
+        return not extra_key_flag
+
+# Analytical Visitor implementation
+class AnalyticsAggregator(QuestionVisitor):
+    def __init__(self, responses: List[SurveyResponse]):
+        self.responses = responses
+
+    def visit_choice(self, q: ChoiceQuestion):
+        counts = {}
+        for res in self.responses:
+            ans = res.get_answer(q.id)
+            if ans is not None:
+                counts[str(ans)] = counts.get(str(ans), 0) + 1
+        print(f"Choice Question [{q.text}] Results: {counts}")
+
+    def visit_scale(self, q: ScaleQuestion):
+        total = 0.0
+        count = 0
+        for res in self.responses:
+            ans = res.get_answer(q.id)
+            if isinstance(ans, int):
+                total += ans
+                count += 1
+        avg = 0.0 if count == 0 else total / count
+        print(f"Scale Question [{q.text}] Average Score: {avg:.2f}")
+
+    def visit_text(self, q: TextQuestion):
+        entries = []
+        for res in self.responses:
+            ans = res.get_answer(q.id)
+            if ans is not None:
+                entries.append(str(ans))
+        print(f"Text Question [{q.text}] Responses: {entries}")
+
+# Complete Simulation
+if __name__ == '__main__':
+    survey = Survey("S-101")
+
+    # Add Questions
+    survey.add_question(ChoiceQuestion("Q-1", "Do you own a car?", ["Yes", "No"]))
+    survey.add_question(TextQuestion("Q-2", "What brand of car is it?"))
+    survey.add_question(ScaleQuestion("Q-3", "Rate your car satisfaction", 1, 5))
+
+    # Skip logic: If Q-1 answer is "No", jump straight to Q-3 (skip Q-2)
+    survey.add_skip_rule("Q-1", "No", "Q-3")
+
+    # 1. Create a valid "Yes" path response
+    res1 = SurveyResponse("R-1", "S-101")
+    res1.put_answer("Q-1", "Yes")
+    res1.put_answer("Q-2", "Tesla Model 3")
+    res1.put_answer("Q-3", 5)
+
+    # 2. Create a valid "No" path response (skipped Q-2)
+    res2 = SurveyResponse("R-2", "S-101")
+    res2.put_answer("Q-1", "No")
+    res2.put_answer("Q-3", 4)
+
+    # 3. Create an invalid response (submitted Q-2 answer but chose "No")
+    res3 = SurveyResponse("R-3", "S-101")
+    res3.put_answer("Q-1", "No")
+    res3.put_answer("Q-2", "Toyota")
+    res3.put_answer("Q-3", 3)
+
+    validator = SurveyResponseValidator()
+    print(f"Is response 1 valid? {validator.validate(survey, res1)}")
+    print(f"Is response 2 valid? {validator.validate(survey, res2)}")
+    print(f"Is response 3 valid? {validator.validate(survey, res3)}")
+
+    # 4. Run visitor analytics
+    print("\\n--- Aggregating Analytics ---")
+    all_responses = [res1, res2]
+    aggregator = AnalyticsAggregator(all_responses)
+
+    for q in survey.questions:
+        q.accept(aggregator)
 `;
 
 export const content: ProblemContent = {
@@ -636,14 +754,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between surveys, polymorphic question types, and skip rules:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Survey (1) ── owns ──> (Many) Question (Abstract)
 Survey (1) ── maps ──> (Many) SkipRule
 QuestionVisitor ── visits ──> ChoiceQuestion, ScaleQuestion, TextQuestion
 SurveyResponseValidator ── verifies ──> SurveyResponse`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Question Node</strong>: <code>Question</code> abstracts dynamic layouts and validates answers according to schema parameters.</li>
             <li><strong>Conditional Rules</strong>: <code>SkipRule</code> stores condition checks and target question jumps.</li>
@@ -714,7 +832,6 @@ SurveyResponseValidator ── verifies ──> SurveyResponse`}
           <p>Clean reference designs demonstrating dynamic skip logic in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

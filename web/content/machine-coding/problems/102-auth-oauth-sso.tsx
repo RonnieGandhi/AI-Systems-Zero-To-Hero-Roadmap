@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Auth Service (OAuth / SSO)";
 export const summary = "Design an authentication and authorization service supporting OAuth 2.0 flows, SSO with SAML/OIDC, JWT token issuance with rotation, and RBAC/ABAC policy enforcement.";
@@ -17,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 class User {
     private final String userId;
     private final String username;
@@ -28,8 +31,8 @@ class User {
         this.userId = userId;
         this.username = username;
         this.passwordHash = passwordHash;
-        this.roles = roles;
-        this.attributes = attributes;
+        this.roles = Collections.unmodifiableSet(new HashSet<>(roles));
+        this.attributes = Collections.unmodifiableMap(new HashMap<>(attributes));
     }
 
     public String getUserId() { return userId; }
@@ -48,8 +51,8 @@ class OAuthClient {
     public OAuthClient(String clientId, String clientSecretHash, Set<String> allowedScopes, Set<String> redirectUris) {
         this.clientId = clientId;
         this.clientSecretHash = clientSecretHash;
-        this.allowedScopes = allowedScopes;
-        this.redirectUris = redirectUris;
+        this.allowedScopes = Collections.unmodifiableSet(new HashSet<>(allowedScopes));
+        this.redirectUris = Collections.unmodifiableSet(new HashSet<>(redirectUris));
     }
 
     public String getClientId() { return clientId; }
@@ -73,7 +76,7 @@ class AuthorizationCode {
         this.clientId = clientId;
         this.userId = userId;
         this.redirectUri = redirectUri;
-        this.scopes = scopes;
+        this.scopes = Collections.unmodifiableSet(new HashSet<>(scopes));
         this.expiresAt = System.currentTimeMillis() + ttlMs;
         this.codeChallenge = codeChallenge;
         this.codeChallengeMethod = codeChallengeMethod;
@@ -106,40 +109,40 @@ class TokenPair {
 }
 
 class RefreshTokenMetadata {
-    private final String token;
-    private final String parentToken;
-    private final String userId;
-    private final String clientId;
-    private final Set<String> scopes;
-    private boolean isUsed;
-    private boolean isRevoked;
+    final String token;
+    final String parentToken;
+    final String userId;
+    final String clientId;
+    final Set<String> scopes;
+    volatile boolean isUsed;
+    volatile boolean isRevoked;
 
     public RefreshTokenMetadata(String token, String parentToken, String userId, String clientId, Set<String> scopes) {
         this.token = token;
         this.parentToken = parentToken;
         this.userId = userId;
         this.clientId = clientId;
-        this.scopes = scopes;
+        this.scopes = Collections.unmodifiableSet(new HashSet<>(scopes));
         this.isUsed = false;
         this.isRevoked = false;
     }
 }
 
 class AuthService {
-    private final Map<String, User> userDb = new HashMap<>();
-    private final Map<String, OAuthClient> clientDb = new HashMap<>();
-    private final Map<String, AuthorizationCode> codeDb = new HashMap<>();
-    private final Map<String, RefreshTokenMetadata> refreshTokenDb = new HashMap<>();
-    private final Map<String, Set<String>> rbacPolicy = new HashMap<>();
+    private final Map<String, User> userDb = new ConcurrentHashMap<>();
+    private final Map<String, OAuthClient> clientDb = new ConcurrentHashMap<>();
+    private final Map<String, AuthorizationCode> codeDb = new ConcurrentHashMap<>();
+    private final Map<String, RefreshTokenMetadata> refreshTokenDb = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> rbacPolicy = new ConcurrentHashMap<>();
     private final String jwtSigningSecret = "oauth-secret-key-signature-hmac-sha-256";
 
-    public void registerUser(User user) { userDb.put(user.getUserId(), user); }
-    public void registerClient(OAuthClient client) { clientDb.put(client.getClientId(), client); }
-    public void addRolePermission(String role, String permission) {
-        rbacPolicy.computeIfAbsent(role, k -> new HashSet<>()).add(permission);
+    public synchronized void registerUser(User user) { userDb.put(user.getUserId(), user); }
+    public synchronized void registerClient(OAuthClient client) { clientDb.put(client.getClientId(), client); }
+    public synchronized void addRolePermission(String role, String permission) {
+        rbacPolicy.computeIfAbsent(role, k -> ConcurrentHashMap.newKeySet()).add(permission);
     }
 
-    public String issueAuthorizationCode(String clientId, String userId, String redirectUri, Set<String> scopes, String challenge, String method) {
+    public synchronized String issueAuthorizationCode(String clientId, String userId, String redirectUri, Set<String> scopes, String challenge, String method) {
         OAuthClient client = clientDb.get(clientId);
         if (client == null) throw new IllegalArgumentException("Client not found");
         if (!client.getRedirectUris().contains(redirectUri)) throw new IllegalArgumentException("Invalid redirect URI");
@@ -150,7 +153,7 @@ class AuthService {
         return code;
     }
 
-    public TokenPair exchangeCode(String code, String clientId, String clientSecret, String redirectUri, String verifier) throws Exception {
+    public synchronized TokenPair exchangeCode(String code, String clientId, String clientSecret, String redirectUri, String verifier) throws Exception {
         AuthorizationCode authCode = codeDb.remove(code);
         if (authCode == null) throw new SecurityException("Invalid/Used auth code");
         if (authCode.isExpired()) throw new SecurityException("Auth code expired");
@@ -175,7 +178,7 @@ class AuthService {
         return generateTokenPair(authCode.getUserId(), clientId, authCode.getScopes(), null);
     }
 
-    public TokenPair refreshTokens(String refreshToken) throws Exception {
+    public synchronized TokenPair refreshTokens(String refreshToken) throws Exception {
         RefreshTokenMetadata meta = refreshTokenDb.get(refreshToken);
         if (meta == null) throw new SecurityException("Refresh token does not exist");
 
@@ -188,7 +191,7 @@ class AuthService {
         return generateTokenPair(meta.userId, meta.clientId, meta.scopes, meta.token);
     }
 
-    private TokenPair generateTokenPair(String userId, String clientId, Set<String> scopes, String parentToken) throws Exception {
+    private synchronized TokenPair generateTokenPair(String userId, String clientId, Set<String> scopes, String parentToken) throws Exception {
         User user = userDb.get(userId);
         if (user == null) throw new IllegalArgumentException("User not found");
 
@@ -201,7 +204,7 @@ class AuthService {
         return new TokenPair(accessToken, refreshToken, 900000);
     }
 
-    private void revokeFamilyTree(String rootToken) {
+    private synchronized void revokeFamilyTree(String rootToken) {
         RefreshTokenMetadata meta = refreshTokenDb.get(rootToken);
         if (meta != null) {
             meta.isRevoked = true;
@@ -215,9 +218,9 @@ class AuthService {
 
     private String generateMockJWT(User user, String clientId, Set<String> scopes) throws Exception {
         long exp = System.currentTimeMillis() + 900000;
-        String header = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
-        String rolesStr = "[" + String.join(",", user.getRoles().stream().map(r -> "\"" + r + "\"").toArray(String[]::new)) + "]";
-        String payloadJson = String.format("{\"sub\":\"%s\",\"aud\":\"%s\",\"roles\":%s,\"exp\":%d}", user.getUserId(), clientId, rolesStr, exp);
+        String header = Base64.getUrlEncoder().withoutPadding().encodeToString("{\\"alg\\":\\"HS256\\",\\"typ\\":\\"JWT\\"}".getBytes(StandardCharsets.UTF_8));
+        String rolesStr = "[" + String.join(",", user.getRoles().stream().map(r -> "\\"" + r + "\\"").toArray(String[]::new)) + "]";
+        String payloadJson = String.format("{\\"sub\\":\\"%s\\",\\"aud\\":\\"%s\\",\\"roles\\":%s,\\"exp\\":%d}", user.getUserId(), clientId, rolesStr, exp);
         String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
         
         Mac mac = Mac.getInstance("HmacSHA256");
@@ -246,16 +249,16 @@ class AuthService {
         return Base64.getEncoder().encodeToString(hash);
     }
 
-    public boolean checkAccess(String accessToken, String resourceDept, int requiredClearance) {
+    public synchronized boolean checkAccess(String accessToken, String resourceDept, int requiredClearance) {
         try {
-            String[] parts = accessToken.split("\\.");
+            String[] parts = accessToken.split("\.");
             if (parts.length < 3) return false;
             
             String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
             String userId = null;
-            int startSub = payload.indexOf("\"sub\":\"");
+            int startSub = payload.indexOf("\\"sub\\":\\"");
             if (startSub != -1) {
-                int endSub = payload.indexOf("\"", startSub + 7);
+                int endSub = payload.indexOf("\\"", startSub + 7);
                 userId = payload.substring(startSub + 7, endSub);
             }
             
@@ -677,6 +680,7 @@ export async function runDemo(): Promise<void> {
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import time
+import threading
 import uuid
 import hashlib
 import hmac
@@ -737,74 +741,81 @@ class AuthService:
         self.refresh_token_db: Dict[str, RefreshTokenMetadata] = {}
         self.rbac_policy: Dict[str, Set[str]] = {}
         self.jwt_secret = b"oauth-secret-key-signature-hmac-sha-256"
+        self._lock = threading.Lock()
 
     def register_user(self, user: User) -> None:
-        self.user_db[user.user_id] = user
+        with self._lock:
+            self.user_db[user.user_id] = user
 
     def register_client(self, client: OAuthClient) -> None:
-        self.client_db[client.client_id] = client
+        with self._lock:
+            self.client_db[client.client_id] = client
 
     def add_role_permission(self, role: str, permission: str) -> None:
-        if role not in self.rbac_policy:
-            self.rbac_policy[role] = set()
-        self.rbac_policy[role].add(permission)
+        with self._lock:
+            if role not in self.rbac_policy:
+                self.rbac_policy[role] = set()
+            self.rbac_policy[role].add(permission)
 
     def issue_authorization_code(self, client_id: str, user_id: str, redirect_uri: str, scopes: Set[str], challenge: Optional[str] = None, method: Optional[str] = None) -> str:
-        client = self.client_db.get(client_id)
-        if not client:
-            raise ValueError("Client not found")
-        if redirect_uri not in client.redirect_uris:
-            raise ValueError("Invalid redirect URI")
+        with self._lock:
+            client = self.client_db.get(client_id)
+            if not client:
+                raise ValueError("Client not found")
+            if redirect_uri not in client.redirect_uris:
+                raise ValueError("Invalid redirect URI")
 
-        code = str(uuid.uuid4())
-        auth_code = AuthorizationCode(code, client_id, user_id, redirect_uri, scopes, 60, challenge, method)
-        self.code_db[code] = auth_code
-        return code
+            code = str(uuid.uuid4())
+            auth_code = AuthorizationCode(code, client_id, user_id, redirect_uri, scopes, 60, challenge, method)
+            self.code_db[code] = auth_code
+            return code
 
     def exchange_code(self, code: str, client_id: str, client_secret: str, redirect_uri: str, verifier: Optional[str] = None) -> TokenPair:
-        auth_code = self.code_db.pop(code, None)
-        if not auth_code:
-            raise PermissionError("Authorization code invalid or consumed")
-        
-        if auth_code.is_expired():
-            raise PermissionError("Authorization code expired")
+        with self._lock:
+            auth_code = self.code_db.pop(code, None)
+            if not auth_code:
+                raise PermissionError("Authorization code invalid or consumed")
+            
+            if auth_code.is_expired():
+                raise PermissionError("Authorization code expired")
 
-        client = self.client_db.get(client_id)
-        if not client:
-            raise ValueError("Client not found")
+            client = self.client_db.get(client_id)
+            if not client:
+                raise ValueError("Client not found")
 
-        secret_hash = hashlib.sha256(client_secret.encode()).hexdigest()
-        if client.client_secret_hash != secret_hash:
-            raise PermissionError("Invalid client secret")
-        if auth_code.redirect_uri != redirect_uri:
-            raise PermissionError("Redirect URI mismatch")
+            secret_hash = hashlib.sha256(client_secret.encode()).hexdigest()
+            if client.client_secret_hash != secret_hash:
+                raise PermissionError("Invalid client secret")
+            if auth_code.redirect_uri != redirect_uri:
+                raise PermissionError("Redirect URI mismatch")
 
-        if auth_code.code_challenge:
-            if not verifier:
-                raise PermissionError("PKCE code verifier required")
-            if not self.verify_pkce(auth_code.code_challenge, auth_code.code_challenge_method, verifier):
-                raise PermissionError("PKCE verification failed")
+            if auth_code.code_challenge:
+                if not verifier:
+                    raise PermissionError("PKCE code verifier required")
+                if not self.verify_pkce(auth_code.code_challenge, auth_code.code_challenge_method, verifier):
+                    raise PermissionError("PKCE verification failed")
 
-        return self.generate_token_pair(auth_code.user_id, client_id, auth_code.scopes)
+            return self.generate_token_pair_unlocked(auth_code.user_id, client_id, auth_code.scopes)
 
     def refresh_tokens(self, token: str) -> TokenPair:
-        meta = self.refresh_token_db.get(token)
-        if not meta:
-            raise PermissionError("Invalid refresh token")
+        with self._lock:
+            meta = self.refresh_token_db.get(token)
+            if not meta:
+                raise PermissionError("Invalid refresh token")
 
-        if meta.is_used or meta.is_revoked:
-            self.revoke_family_tree(meta.token)
-            raise PermissionError("Token reuse detected! Revoking full session chain.")
+            if meta.is_used or meta.is_revoked:
+                self.revoke_family_tree_unlocked(meta.token)
+                raise PermissionError("Token reuse detected! Revoking full session chain.")
 
-        meta.is_used = True
-        return self.generate_token_pair(meta.user_id, meta.client_id, meta.scopes, meta.token)
+            meta.is_used = True
+            return self.generate_token_pair_unlocked(meta.user_id, meta.client_id, meta.scopes, meta.token)
 
-    def generate_token_pair(self, user_id: str, client_id: str, scopes: Set[str], parent_token: Optional[str] = None) -> TokenPair:
+    def generate_token_pair_unlocked(self, user_id: str, client_id: str, scopes: Set[str], parent_token: Optional[str] = None) -> TokenPair:
         user = self.user_db.get(user_id)
         if not user:
             raise ValueError("User not found")
 
-        access_token = self.generate_mock_jwt(user, client_id, scopes)
+        access_token = self.generate_mock_jwt_unlocked(user, client_id, scopes)
         refresh_token = str(uuid.uuid4())
         
         meta = RefreshTokenMetadata(refresh_token, parent_token, user_id, client_id, scopes)
@@ -812,15 +823,23 @@ class AuthService:
 
         return TokenPair(access_token, refresh_token, 900)
 
-    def revoke_family_tree(self, root_token: str) -> None:
+    def generate_token_pair(self, user_id: str, client_id: str, scopes: Set[str], parent_token: Optional[str] = None) -> TokenPair:
+        with self._lock:
+            return self.generate_token_pair_unlocked(user_id, client_id, scopes, parent_token)
+
+    def revoke_family_tree_unlocked(self, root_token: str) -> None:
         meta = self.refresh_token_db.get(root_token)
         if meta:
             meta.is_revoked = True
             for m in self.refresh_token_db.values():
                 if m.parent_token == root_token:
-                    self.revoke_family_tree(m.token)
+                    self.revoke_family_tree_unlocked(m.token)
 
-    def generate_mock_jwt(self, user: User, client_id: str, scopes: Set[str]) -> str:
+    def revoke_family_tree(self, root_token: str) -> None:
+        with self._lock:
+            self.revoke_family_tree_unlocked(root_token)
+
+    def generate_mock_jwt_unlocked(self, user: User, client_id: str, scopes: Set[str]) -> str:
         exp = int(time.time()) + 900
         header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).decode().rstrip("=")
         payload = base64.urlsafe_b64encode(json.dumps({
@@ -835,6 +854,10 @@ class AuthService:
         sig = base64.urlsafe_b64encode(hmac.new(self.jwt_secret, sig_input, hashlib.sha256).digest()).decode().rstrip("=")
         return "{}.{}.{}".format(header, payload, sig)
 
+    def generate_mock_jwt(self, user: User, client_id: str, scopes: Set[str]) -> str:
+        with self._lock:
+            return self.generate_mock_jwt_unlocked(user, client_id, scopes)
+
     def verify_pkce(self, challenge: str, method: str, verifier: str) -> bool:
         if method == "plain":
             return challenge == verifier
@@ -844,40 +867,41 @@ class AuthService:
         return challenge == calc
 
     def check_access(self, access_token: str, resource_dept: str, required_clearance: int) -> bool:
-        try:
-            parts = access_token.split(".")
-            if len(parts) < 3:
+        with self._lock:
+            try:
+                parts = access_token.split(".")
+                if len(parts) < 3:
+                    return False
+                
+                padding = "=" * (4 - len(parts[1]) % 4)
+                payload_bytes = base64.urlsafe_b64decode(parts[1] + padding)
+                payload = json.loads(payload_bytes.decode("utf-8"))
+                
+                user_id = payload.get("sub")
+                user = self.user_db.get(user_id)
+                if not user:
+                    return False
+                
+                # RBAC Check
+                has_role = "Administrator" in user.roles or "Developer" in user.roles
+                print("    [RBAC Check] User roles: {} -> {}".format(user.roles, "PASSED" if has_role else "FAILED"))
+                if not has_role:
+                    return False
+                
+                # ABAC Check
+                user_dept = user.attributes.get("department", "")
+                user_clearance = int(user.attributes.get("clearanceLevel", 0))
+                
+                dept_match = user_dept.lower() == resource_dept.lower()
+                clearance_match = user_clearance >= required_clearance
+                
+                print("    [ABAC Check] Dept matches ({} vs {}) -> {}".format(user_dept, resource_dept, "PASSED" if dept_match else "FAILED"))
+                print("    [ABAC Check] Clearance level {} >= {} -> {}".format(user_clearance, required_clearance, "PASSED" if clearance_match else "FAILED"))
+                
+                return dept_match and clearance_match
+            except Exception as e:
+                print("    [Access Control] Token validation error: {}".format(str(e)))
                 return False
-            
-            padding = "=" * (4 - len(parts[1]) % 4)
-            payload_bytes = base64.urlsafe_b64decode(parts[1] + padding)
-            payload = json.loads(payload_bytes.decode("utf-8"))
-            
-            user_id = payload.get("sub")
-            user = self.user_db.get(user_id)
-            if not user:
-                return False
-            
-            # RBAC Check
-            has_role = "Administrator" in user.roles or "Developer" in user.roles
-            print("    [RBAC Check] User roles: {} -> {}".format(user.roles, "PASSED" if has_role else "FAILED"))
-            if not has_role:
-                return False
-            
-            # ABAC Check
-            user_dept = user.attributes.get("department", "")
-            user_clearance = int(user.attributes.get("clearanceLevel", 0))
-            
-            dept_match = user_dept.lower() == resource_dept.lower()
-            clearance_match = user_clearance >= required_clearance
-            
-            print("    [ABAC Check] Dept matches ({} vs {}) -> {}".format(user_dept, resource_dept, "PASSED" if dept_match else "FAILED"))
-            print("    [ABAC Check] Clearance level {} >= {} -> {}".format(user_clearance, required_clearance, "PASSED" if clearance_match else "FAILED"))
-            
-            return dept_match and clearance_match
-        except Exception as e:
-            print("    [Access Control] Token validation error: {}".format(str(e)))
-            return False
 
 if __name__ == '__main__':
     print("=== STARTING AUTH & SSO SERVICE PYTHON SIMULATION ===")
@@ -974,7 +998,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between Users, OAuth clients, short-lived verification codes, and rotated token records:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌───────────────────────────────┐
                   │          AuthService          │
                   └──────────────┬────────────────┘
@@ -985,7 +1009,7 @@ export const content: ProblemContent = {
   ├── Credentials        ├── Redirect URIs        ├── Parent session link
   ├── RBAC Role Set      ├── Cryptographic Secret ├── Rotation status flag
   └── ABAC Attributes    └── Permitted Scopes     └── Revocation cascade`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -1054,7 +1078,6 @@ export const content: ProblemContent = {
           <p>Clean reference class setups featuring PKCE S256 verification, JWT base64 mock compilation, and cascaded parent-child RTR family revocation:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1385,7 +1408,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Panel */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -1403,10 +1426,10 @@ function Simulator() {
 
       {/* Grid Layout */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr", gap: "24px" }}>
-        
+
         {/* Left Side: Controller Configs & Step walkthroughs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Step 1: User & Client Settings */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1418,7 +1441,7 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: 0, fontWeight: 650 }}>⚙️ Step 1: Identity &amp; Client Setup</h3>
-            
+
             <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span style={{ fontSize: "0.75rem", color: "#64748b" }}>SSO User:</span>
@@ -1481,9 +1504,9 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: 0, fontWeight: 650 }}>🛠️ Step 2: Protocol Handshake</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              
+
               <button
                 onClick={handleInitiateAuth}
                 style={{
@@ -1602,7 +1625,7 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: 0, fontWeight: 650 }}>🔑 Step 3: Resource Enforcement (RBAC + ABAC)</h3>
-            
+
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span style={{ fontSize: "0.7rem", color: "#64748b" }}>Resource Dept:</span>
@@ -1672,7 +1695,7 @@ function Simulator() {
 
         {/* Right Side: Active Token decoders, lineages, and console auditing logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* JWT Decoder Panel */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1691,13 +1714,13 @@ function Simulator() {
                   background: tokenPairs[activeTokenIndex].isRevoked
                     ? "rgba(239, 68, 68, 0.2)"
                     : tokenPairs[activeTokenIndex].isUsed
-                    ? "rgba(245, 158, 11, 0.2)"
-                    : "rgba(52, 211, 153, 0.2)",
+                      ? "rgba(245, 158, 11, 0.2)"
+                      : "rgba(52, 211, 153, 0.2)",
                   color: tokenPairs[activeTokenIndex].isRevoked
                     ? "#f87171"
                     : tokenPairs[activeTokenIndex].isUsed
-                    ? "#fbbf24"
-                    : "#34d399",
+                      ? "#fbbf24"
+                      : "#34d399",
                   fontSize: "0.65rem",
                   padding: "2px 6px",
                   borderRadius: "4px",
@@ -1710,7 +1733,7 @@ function Simulator() {
 
             {decodedJwt ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.75rem", fontFamily: "monospace" }}>
-                
+
                 {/* Header block */}
                 <div style={{ background: "rgba(239, 68, 68, 0.08)", border: "1px solid rgba(239, 68, 68, 0.15)", borderRadius: "8px", padding: "8px" }}>
                   <div style={{ color: "#f87171", fontWeight: "bold", fontSize: "0.7rem", marginBottom: "4px" }}>HEADER (Algorithm &amp; Token Type)</div>

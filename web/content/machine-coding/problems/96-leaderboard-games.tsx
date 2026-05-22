@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Game Leaderboard (Min-Heap/Skip List)";
 export const summary = "Design a game leaderboard with O(log n) rank updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.";
@@ -481,7 +482,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity relationships and hierarchical skip list indexing models:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌──────────────────────┐
                   │  LeaderboardService  │
                   └──────────┬───────────┘
@@ -497,7 +498,7 @@ export const content: ProblemContent = {
             └───────────────┬─────────────────┘
                             ▼
       Composite Key: (Score DESC, Timestamp ASC)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -541,7 +542,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating composite score keys, sorted skip lists, dynamic rank lookup, and sliding rank windows:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -645,7 +645,7 @@ function Simulator() {
 
   const handleSimulateActivity = () => {
     if (players.length === 0) return;
-    
+
     // Choose a random player and bump their score
     const idx = Math.floor(Math.random() * players.length);
     const target = players[idx];
@@ -714,7 +714,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Panel */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -743,7 +743,7 @@ function Simulator() {
         padding: "16px"
       }}>
         <h3 style={{ fontSize: "0.95rem", color: "#6366f1", margin: "0 0 16px 0", fontWeight: 650 }}>📊 Skip List Multi-Level Index Visualizer</h3>
-        
+
         {/* Render Skip List levels */}
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           {[3, 2, 1, 0].map(level => {
@@ -814,10 +814,10 @@ function Simulator() {
 
       {/* Split Control & Scoreboard Panel */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px", minHeight: "350px" }}>
-        
+
         {/* Left Side: Scoreboard & Add Form */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Add / Update score form */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -918,7 +918,7 @@ function Simulator() {
 
         {/* Right Side: Window Queries & Rank Search & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Nearby Rank Window Queries */}
           <div style={{
             background: "rgba(255,255,255,0.02)",

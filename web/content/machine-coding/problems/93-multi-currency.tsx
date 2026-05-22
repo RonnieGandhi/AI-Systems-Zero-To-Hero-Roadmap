@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Multi-Currency Wallet";
 export const summary = "Design a multi-currency wallet supporting holdings in multiple currencies, FX conversion at current rates, cross-currency transfers, and precise decimal handling.";
@@ -539,7 +540,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint for FX services, locked quotes, and atomic transfers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`    [CurrencyBalance] ◄──── holds multiple balance records
             ▲
             │ updates balances atomically
@@ -550,7 +551,7 @@ export const content: ProblemContent = {
 [FXRateService]     [ConversionService]
 ├── Spread calculation └── Precise decimal rounding
 └── Quotes with TTLs        (Bankers' half-even)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -593,7 +594,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating currency holdings maps, Banker's rounding calculations, and cross-currency FX flows:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -868,7 +868,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Banner Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -899,7 +899,7 @@ function Simulator() {
             <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{(feeSpread * 100).toFixed(1)}%</span>
           </div>
         </div>
-        
+
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "12px" }}>
           {fxRates.map(rate => (
             <div key={rate.pair} style={{
@@ -919,10 +919,10 @@ function Simulator() {
 
       {/* Main Panel Grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Wallets Holdings */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Alice's Wallet */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -1014,7 +1014,7 @@ function Simulator() {
 
         {/* Right Side: Quote Calculator & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* FX Converter Widget */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -1024,7 +1024,7 @@ function Simulator() {
           }}>
             <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>💱 Locked quote FX converter</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.85rem" }}>
-              
+
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Wallet Owner:</label>
@@ -1088,8 +1088,8 @@ function Simulator() {
                     <span>{activeQuote.rate.toFixed(4)}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", color: "#ef4444" }}>
-                    <span>Spread Fee ({ (activeQuote.feeRate * 100).toFixed(1) }%):</span>
-                    <span>-{ (activeQuote.sourceAmount * activeQuote.rate * activeQuote.feeRate).toFixed(4) } {activeQuote.to}</span>
+                    <span>Spread Fee ({(activeQuote.feeRate * 100).toFixed(1)}%):</span>
+                    <span>-{(activeQuote.sourceAmount * activeQuote.rate * activeQuote.feeRate).toFixed(4)} {activeQuote.to}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "6px", marginTop: "2px" }}>
                     <span>Estimated Credit:</span>

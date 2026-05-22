@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "On-Call Pager / Escalation System";
 export const summary = "Design an on-call escalation system that manages alert routing, escalation policies with timeouts, acknowledgment tracking, and rotation schedules.";
@@ -697,7 +698,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured alert flow and escalation scheduler chains:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Raw Alert Ingestion ──> Deduplicator Check (recent firing index?)
                                      │
                              [New Alert Created]
@@ -711,7 +712,7 @@ export const content: ProblemContent = {
                               [Scheduled Timer] ──> wait N sec ──> Acknowledged?
                                                                         ├── YES ──> Cancel Timer
                                                                         └── NO  ──> Trigger Level N+1`}
-          </pre>
+          />
           <ul>
             <li><strong>Alert</strong>: Preserves lifecycle metadata (firing index, tier tracking, status, and responder logs).</li>
             <li><strong>EscalationPolicy</strong>: Defines ordered target levels and timeouts per service.</li>
@@ -790,7 +791,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

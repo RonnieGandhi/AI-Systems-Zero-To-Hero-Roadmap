@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Log Search (ELK-style)";
 export const summary = "Design an ELK-style log ingestion and search system with time-based index rotation, hot-warm-cold tier management, full-text log search, and aggregation queries.";
@@ -475,7 +476,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout detailing segment directories, index maps, and rotation triggers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                      ┌────────────────────────┐
                       │     LogSearchEngine    │
                       └───────────┬────────────┘
@@ -487,7 +488,7 @@ export const content: ProblemContent = {
    ├── tier: HOT | WARM | COLD                  └── SSD -> HDD -> S3 Purge
    ├── invertedIndex: Map<String, List<Log>>
    └── logs: List<LogEvent>`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -529,7 +530,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating index rotations, inverted keyword maps, tier shifts, and query range intersections:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -613,7 +613,7 @@ function Simulator() {
   const [searchKeyword, setSearchKeyword] = useState("database");
   const [searchedLogs, setSearchedLogs] = useState<SimLogEvent[]>([]);
   const [queryExecutionTime, setQueryExecutionTime] = useState<number | null>(null);
-  
+
   // Ingest states
   const [inputLevel, setInputLevel] = useState<"INFO" | "WARN" | "ERROR">("INFO");
   const [inputService, setInputService] = useState("gateway");
@@ -759,7 +759,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Header Banner */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -788,9 +788,9 @@ function Simulator() {
         padding: "16px"
       }}>
         <h3 style={{ fontSize: "0.95rem", color: "#34d399", margin: "0 0 16px 0", fontWeight: 650 }}>🛠 Storage Tiers Pipeline (SSD ──► HDD ──► Object Archive)</h3>
-        
+
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "20px" }}>
-          
+
           {/* HOT Lane */}
           <div style={{ background: "rgba(16, 185, 129, 0.02)", border: "1px dashed rgba(16, 185, 129, 0.3)", borderRadius: "8px", padding: "12px", minHeight: "130px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "bold", color: "#10b981" }}>
@@ -844,10 +844,10 @@ function Simulator() {
 
       {/* Ingestion & Search Panel */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Log Search engine */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Query console */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -946,7 +946,7 @@ function Simulator() {
 
         {/* Right Side: Log Ingestion Form & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Ingestion Center */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -958,7 +958,7 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#10b981", margin: "0 0 4px 0", fontWeight: 650 }}>📥 Log Ingest pipeline</h3>
-            
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Log Level:</span>

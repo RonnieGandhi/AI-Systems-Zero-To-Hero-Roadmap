@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Digital Wallet (Advanced)";
 export const summary = "Design a digital wallet with serialized, strongly consistent balance updates, optimistic concurrency control, double-entry ledger, and real-time fraud hold.";
@@ -621,7 +622,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>System components map for balance mutators, fraud services, and reconciling engines:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`  ┌──────────────────┐
   │  WalletService   │ ◄─── Transfers & CAS Retry Orchestrator
   └────────┬─────────┘
@@ -631,7 +632,7 @@ export const content: ProblemContent = {
      [Wallet Model]   [Ledger Database] [BalanceReconciler]
      ├── version      ├── Debit records └── Checks: Sum(Credits) -
      └── balance      └── Credit records     Sum(Debits) == Wallet`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -673,7 +674,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating retry loops, CAS, double entry ledger logs, and reconciliation audits:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -958,7 +958,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Banner */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -1028,10 +1028,10 @@ function Simulator() {
 
       {/* Control Widgets Grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Actions */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Transfer Funds Widget */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1070,7 +1070,7 @@ function Simulator() {
               <button onClick={handleTransfer} style={{
                 flex: 1, background: "#3b82f6", border: "none", borderRadius: "8px", color: "#fff", padding: "10px", fontWeight: "bold", cursor: "pointer"
               }}>Submit OCC Transfer</button>
-              
+
               <button onClick={simulateConcurrencyConflicts} style={{
                 background: "rgba(234, 179, 8, 0.12)", border: "1px solid rgba(234, 179, 8, 0.3)", borderRadius: "8px", color: "#fbbf24", padding: "10px 16px", cursor: "pointer", fontWeight: "bold"
               }}>⚡ Simulate Concurrency Conflict</button>
@@ -1116,7 +1116,7 @@ function Simulator() {
 
         {/* Right Side: Ledger & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          
+
           {/* Double entry ledger registry */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",

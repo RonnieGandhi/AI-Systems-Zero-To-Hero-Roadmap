@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "ETA Calculator";
 export const summary = "Design an ETA calculation service that computes estimated travel time using a road graph with live traffic weights, supports re-computation on route deviation, and handles multiple transport modes.";
@@ -522,6 +523,8 @@ import heapq
 from enum import Enum
 from typing import List, Dict, Set, Optional
 
+import threading
+
 class TransportMode(Enum):
     CAR = 1.0
     BIKE = 2.0
@@ -555,27 +558,41 @@ class RoadEdge:
         self.base_travel_time_seconds = base_travel_time_seconds
         self.allowed_modes = allowed_modes
         self.live_multiplier = 1.0
+        self.lock = threading.Lock()
 
     def get_weight(self, mode: TransportMode) -> float:
-        if mode not in self.allowed_modes:
-            return float("inf")
-        return self.base_travel_time_seconds * self.live_multiplier * mode.value
+        with self.lock:
+            if mode not in self.allowed_modes:
+                return float("inf")
+            return self.base_travel_time_seconds * self.live_multiplier * mode.value
+
+    def set_live_multiplier(self, multiplier: float) -> None:
+        with self.lock:
+            self.live_multiplier = multiplier
 
 class RoadGraph:
     def __init__(self):
         self.nodes: Dict[str, RoadNode] = {}
         self.adjacency_list: Dict[str, List[RoadEdge]] = {}
+        self.lock = threading.RLock()
 
     def add_node(self, node: RoadNode) -> None:
-        self.nodes[node.node_id] = node
+        with self.lock:
+            self.nodes[node.node_id] = node
 
     def add_edge(self, edge: RoadEdge) -> None:
-        if edge.source_id not in self.adjacency_list:
-            self.adjacency_list[edge.source_id] = []
-        self.adjacency_list[edge.source_id].append(edge)
+        with self.lock:
+            if edge.source_id not in self.adjacency_list:
+                self.adjacency_list[edge.source_id] = []
+            self.adjacency_list[edge.source_id].append(edge)
 
     def get_outgoing_edges(self, node_id: str) -> List[RoadEdge]:
-        return self.adjacency_list.get(node_id, [])
+        with self.lock:
+            return list(self.adjacency_list.get(node_id, []))
+
+    def get_node(self, node_id: str) -> Optional[RoadNode]:
+        with self.lock:
+            return self.nodes.get(node_id)
 
 class Route:
     def __init__(self, node_ids: List[str], total_time_seconds: float):
@@ -587,7 +604,7 @@ class ETAEngine:
         self.graph = graph
 
     def calculate_fastest_route(self, source_id: str, target_id: str, mode: TransportMode) -> Optional[Route]:
-        if source_id not in self.graph.nodes or target_id not in self.graph.nodes:
+        if not self.graph.get_node(source_id) or not self.graph.get_node(target_id):
             return None
 
         pq = [(0.0, source_id)]
@@ -636,41 +653,44 @@ class RouteMonitor:
         self.deviation_start_ms = 0
         self.max_allowed_deviation_meters = 50.0
         self.deviation_threshold_ms = 10000
+        self.lock = threading.RLock()
 
     def start_route(self, route: Route, mode: TransportMode, destination_node_id: str) -> None:
-        self.active_route = route
-        self.active_mode = mode
-        self.target_node_id = destination_node_id
-        self.deviation_start_ms = 0
+        with self.lock:
+            self.active_route = route
+            self.active_mode = mode
+            self.target_node_id = destination_node_id
+            self.deviation_start_ms = 0
 
     def process_gps_update(self, current_gps: GeoPoint) -> Optional[Route]:
-        if not self.active_route:
+        with self.lock:
+            if not self.active_route:
+                return None
+
+            min_distance = float("inf")
+            nearest_node = ""
+
+            for node_id in self.active_route.node_ids:
+                node = self.graph.get_node(node_id)
+                if node:
+                    distance = current_gps.distance_to(node.location)
+                    if distance < min_distance:
+                        min_distance = distance
+                        nearest_node = node_id
+
+            if min_distance > self.max_allowed_deviation_meters:
+                now = int(time.time() * 1000)
+                if self.deviation_start_ms == 0:
+                    self.deviation_start_ms = now
+                elif now - self.deviation_start_ms >= self.deviation_threshold_ms:
+                    print("ROUTE MONITOR -> User deviated by " + str(min_distance) + "m. RE-ROUTING...")
+                    new_route = self.eta_engine.calculate_fastest_route(nearest_node, self.target_node_id, self.active_mode)
+                    if new_route:
+                        self.start_route(new_route, self.active_mode, self.target_node_id)
+                        return new_route
+            else:
+                self.deviation_start_ms = 0
             return None
-
-        min_distance = float("inf")
-        nearest_node = ""
-
-        for node_id in self.active_route.node_ids:
-            node = self.graph.nodes.get(node_id)
-            if node:
-                distance = current_gps.distance_to(node.location)
-                if distance < min_distance:
-                    min_distance = distance
-                    nearest_node = node_id
-
-        if min_distance > self.max_allowed_deviation_meters:
-            now = int(time.time() * 1000)
-            if self.deviation_start_ms == 0:
-                self.deviation_start_ms = now
-            elif now - self.deviation_start_ms >= self.deviation_threshold_ms:
-                print("ROUTE MONITOR -> User deviated by " + str(min_distance) + "m. RE-ROUTING...")
-                new_route = self.eta_engine.calculate_fastest_route(nearest_node, self.target_node_id, self.active_mode)
-                if new_route:
-                    self.start_route(new_route, self.active_mode, self.target_node_id)
-                    return new_route
-        else:
-            self.deviation_start_ms = 0
-        return None
 
 if __name__ == "__main__":
     print("=== PYTHON ETA CALCULATOR SIMULATION ===")
@@ -736,7 +756,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Adjacency lists, Dijkstra priorities, and deviation monitoring loops:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`GPS Coordinates (GeoPoint)
              │
              ▼
@@ -752,7 +772,7 @@ export const content: ProblemContent = {
                        ├── Applies TransportMode filters & speeds
                        ├── Applies TrafficLayer multipliers
                        └── Returns fresh shortest time Route`}
-          </pre>
+          />
           <ul>
             <li><strong>RoadNode & RoadEdge</strong>: Build the core spatial adjacency maps.</li>
             <li><strong>ETAEngine</strong>: Computes routes using Dijkstra's shortest-path algorithm.</li>
@@ -827,7 +847,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

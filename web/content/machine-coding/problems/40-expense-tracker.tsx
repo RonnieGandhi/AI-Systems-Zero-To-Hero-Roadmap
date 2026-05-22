@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Expense Tracker";
 export const summary = "Design a personal expense tracker supporting transaction entry, category tagging, monthly budget limits, spending summaries, and trend visualization data.";
@@ -475,14 +476,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between transactions, category budgets, and service modules:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 ExpenseService (1) ── tracks ──> (Many) Transaction
 ExpenseService (1) ── enforces ──> (Many) Budget
 ExpenseService (1) ── notifies ──> (Many) BudgetObserver
 ExpenseService (1) ── delegates ──> (1) CategorizationStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Transactional Logs</strong>: <code>Transaction</code> stores basic payment data alongside assigned category tags.</li>
             <li><strong>Budget Monitors</strong>: <code>Budget</code> pairs category limits with volatile rolling spent counts.</li>
@@ -553,7 +554,6 @@ ExpenseService (1) ── delegates ──> (1) CategorizationStrategy`}
           <p>Clean reference designs demonstrating budget alarms in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

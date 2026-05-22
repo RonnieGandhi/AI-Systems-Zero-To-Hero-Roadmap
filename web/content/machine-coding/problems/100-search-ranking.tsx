@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Search Ranking (Learning to Rank)";
 export const summary = "Design the LLD of a learning-to-rank search system — feature extraction per query-document pair, model scoring, NDCG evaluation, and online/offline ranking pipeline.";
@@ -475,7 +476,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure linking document indexes, feature extractors, score models, and quality evaluators:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                      ┌────────────────────────┐
                       │    SearchRankingService│
                       └───────────┬────────────┘
@@ -491,7 +492,7 @@ export const content: ProblemContent = {
    ├── bm25, pageRank
    ├── clickThroughRate (CTR)
    └── recencyScore`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -533,7 +534,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating BM25 calculations, linear ranking models, and NDCG@K evaluators:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -575,7 +575,7 @@ function Simulator() {
   ]);
 
   const [query, setQuery] = useState("learning rank LLD");
-  
+
   // Model weights state
   const [wBm25, setWBm25] = useState(0.4);
   const [wPageRank, setWPageRank] = useState(0.2);
@@ -684,7 +684,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Banner */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -730,10 +730,10 @@ function Simulator() {
 
       {/* Main Grid: Weights adjuster, Scores list & Evaluator NDCG */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "24px" }}>
-        
+
         {/* Left column: Feature adjusters & NDCG gauge */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Model Weights editor */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -745,7 +745,7 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 4px 0", fontWeight: 650 }}>⚙️ Scoring Weights Vector</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem" }}>
                 <span>BM25 Similarity Weight:</span>
@@ -803,7 +803,7 @@ function Simulator() {
 
         {/* Right column: Ranked output list & relevance tags */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           <div style={{
             background: "rgba(255,255,255,0.02)",
             border: "1px solid rgba(255,255,255,0.06)",
@@ -811,7 +811,7 @@ function Simulator() {
             padding: "16px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>📊 Scored &amp; Ranked Doc Results</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "350px", overflowY: "auto" }}>
               {scoredDocuments.map((doc, idx) => {
                 const rank = idx + 1;
@@ -842,7 +842,7 @@ function Simulator() {
                       <p style={{ margin: 0, fontSize: "0.75rem", color: "#94a3b8" }}>
                         {doc.content.substring(0, 80)}...
                       </p>
-                      
+
                       {/* Metric vector inline badges */}
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "2px" }}>
                         <span style={{ fontSize: "0.6rem", color: "#64748b" }}>BM25: {doc.bm25}</span>

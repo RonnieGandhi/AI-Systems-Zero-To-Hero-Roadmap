@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Live Comments System";
 export const summary = "Design a live comment system for streaming events that handles high-volume comment ingestion, orders comments by timestamp, applies moderation filtering, and delivers paginated comment streams to viewers.";
@@ -275,6 +276,8 @@ import uuid
 from enum import Enum
 from typing import Dict, List, Set, Optional
 
+import threading
+
 class ModerationStatus(Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
@@ -297,60 +300,66 @@ class LiveCommentsService:
         self.sequence_generators: Dict[str, int] = {}
         self.moderation_blacklist: Set[str] = set()
         self.catch_up_buffer_size = 50
+        self.lock = threading.RLock()
 
     def add_blacklist_word(self, word: str) -> None:
-        self.moderation_blacklist.add(word.lower())
+        with self.lock:
+            self.moderation_blacklist.add(word.lower())
 
     def ingest_comment(self, author_id: str, stream_id: str, text: str) -> Comment:
-        # 1. Moderation filter
-        status = self._run_moderation_filter(text)
+        with self.lock:
+            # 1. Moderation filter
+            status = self._run_moderation_filter(text)
 
-        if status == ModerationStatus.REJECTED:
-            return Comment(str(uuid.uuid4()), stream_id, author_id, text, -1, ModerationStatus.REJECTED)
+            if status == ModerationStatus.REJECTED:
+                return Comment(str(uuid.uuid4()), stream_id, author_id, text, -1, ModerationStatus.REJECTED)
 
-        # 2. Server sequence assignment
-        next_seq = self.sequence_generators.get(stream_id, 0) + 1
-        self.sequence_generators[stream_id] = next_seq
+            # 2. Server sequence assignment
+            next_seq = self.sequence_generators.get(stream_id, 0) + 1
+            self.sequence_generators[stream_id] = next_seq
 
-        comment_id = str(uuid.uuid4())
-        comment = Comment(comment_id, stream_id, author_id, text, next_seq, ModerationStatus.APPROVED)
+            comment_id = str(uuid.uuid4())
+            comment = Comment(comment_id, stream_id, author_id, text, next_seq, ModerationStatus.APPROVED)
 
-        # 3. Add to VOD replay archive list
-        if stream_id not in self.comments_store:
-            self.comments_store[stream_id] = []
-        self.comments_store[stream_id].append(comment)
+            # 3. Add to VOD replay archive list
+            if stream_id not in self.comments_store:
+                self.comments_store[stream_id] = []
+            self.comments_store[stream_id].append(comment)
 
-        # 4. Update circular catch-up buffers
-        if stream_id not in self.catch_up_buffers:
-            self.catch_up_buffers[stream_id] = []
-        buffer = self.catch_up_buffers[stream_id]
-        buffer.append(comment)
-        if len(buffer) > self.catch_up_buffer_size:
-            buffer.pop(0) # Evict oldest
+            # 4. Update circular catch-up buffers
+            if stream_id not in self.catch_up_buffers:
+                self.catch_up_buffers[stream_id] = []
+            buffer = self.catch_up_buffers[stream_id]
+            buffer.append(comment)
+            if len(buffer) > self.catch_up_buffer_size:
+                buffer.pop(0) # Evict oldest
 
-        # 5. Broadcast to connected channels
-        self._broadcast_comment(comment)
+            # 5. Broadcast to connected channels
+            self._broadcast_comment(comment)
 
-        return comment
+            return comment
 
     def get_joiner_catch_up_snapshot(self, stream_id: str) -> List[Comment]:
-        return list(self.catch_up_buffers.get(stream_id, []))
+        with self.lock:
+            return list(self.catch_up_buffers.get(stream_id, []))
 
     def get_vod_replay_range(self, stream_id: str, start_ms: int, end_ms: int) -> List[Comment]:
-        comments = self.comments_store.get(stream_id, [])
-        filtered = [
-            c for c in comments
-            if c.timestamp_ms >= start_ms and c.timestamp_ms <= end_ms
-        ]
+        with self.lock:
+            comments = self.comments_store.get(stream_id, [])
+            filtered = [
+                c for c in comments
+                if c.timestamp_ms >= start_ms and c.timestamp_ms <= end_ms
+            ]
         filtered.sort(key=lambda c: c.sequence_number)
         return filtered
 
     def _run_moderation_filter(self, text: str) -> ModerationStatus:
-        normalized = text.lower()
-        for bad_word in self.moderation_blacklist:
-            if bad_word in normalized:
-                return ModerationStatus.REJECTED
-        return ModerationStatus.APPROVED
+        with self.lock:
+            normalized = text.lower()
+            for bad_word in self.moderation_blacklist:
+                if bad_word in normalized:
+                    return ModerationStatus.REJECTED
+            return ModerationStatus.APPROVED
 
     def _broadcast_comment(self, comment: Comment) -> None:
         print("BROADCAST COMMENT -> Stream: " + comment.stream_id + " [" + str(comment.sequence_number) + "] " + comment.author_id + ": " + comment.text)
@@ -409,7 +418,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Ingestion pathways, circular queues, and sequence engines:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Live Comment Aggregator:
 --------------------------------------------------------------
 [Viewer Comment] ── Ingest ──> [ModerationFilter]
@@ -426,7 +435,7 @@ export const content: ProblemContent = {
                                                 │
                                                 v
                                          [Broadcaster] ──> Fan-out`}
-          </pre>
+          />
           <ul>
             <li><strong>Comment Entity</strong>: Preserves text data, author metadata, sequence counters, and moderation status.</li>
             <li><strong>CatchUp Buffer</strong>: Implements a circular deque storing recent comments for new stream joiners.</li>
@@ -500,7 +509,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

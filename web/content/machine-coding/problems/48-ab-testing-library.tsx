@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "A/B Testing Library";
 export const summary = "Design an A/B testing library supporting experiment creation with multiple variants, deterministic user bucketing, traffic allocation, feature flag integration, and experiment result tracking.";
@@ -464,14 +465,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between experiments, variants, bucketing utilities, and logging endpoints:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 ABTestingEngine (1) ── uses ──> (1) HashStrategy (Interface)
 ABTestingEngine (1) ── resolves ──> (Many) Experiments
 Experiment (1) ── holds ──> (Many) Variants & Overrides
 ABTestingEngine (1) ── reports ──> (1) ExposureLogger`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Variants</strong>: <code>Variant</code> maps experimental configurations and traffic percentages.</li>
             <li><strong>Audit Logs</strong>: <code>ExposureLogger</code> captures deduplicated exposure events to track user traffic.</li>
@@ -544,7 +545,6 @@ ABTestingEngine (1) ── reports ──> (1) ExposureLogger`}
           <p>Clean reference designs demonstrating deterministic bucketing in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

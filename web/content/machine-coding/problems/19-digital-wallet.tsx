@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Digital Wallet";
 export const summary = "Design a highly robust digital wallet supporting top-up, withdraw, atomic peer-to-peer transfers with alphabetical lock-ordering, and full transaction histories using the Command Pattern to facilitate atomic rollback operations.";
@@ -522,7 +523,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between wallets, transaction commands, and the wallet coordinator service:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 WalletService (1) ── tracks ──> (Many) Wallets
@@ -530,7 +531,7 @@ WalletService (1) ── executes ─> (Many) TransactionCommand (Interface)
 TransactionCommand <|-- P2PTransferCommand
 Wallet (1) ── possesses ──> (1) ReentrantLock
 Wallet (1) ── possesses ──> (1) Decimal Balance`}
-          </pre>
+          />
           <ul>
             <li><strong>Command Pattern Representation</strong>: Transactions are modeled as command objects, maintaining internal states (PENDING, SUCCESS, FAILED, ROLLED_BACK) and referencing target wallets directly.</li>
             <li><strong>Atomic Account Protection</strong>: Wallets contain individual ReentrantLocks to support high-performance thread safety.</li>
@@ -612,7 +613,6 @@ Wallet (1) ── possesses ──> (1) Decimal Balance`}
           <p>Thread-safe, command-pattern-driven financial transfer blueprints in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "API Rate Limiter";
 export const summary = "Design a thread-safe API rate limiter supporting multiple algorithms (token bucket, sliding window) configurable per client, with fail-open and fail-closed modes.";
@@ -415,13 +416,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing Strategy abstractions and client limit containers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 RateLimiterService (1) ── maps ──> (Many) RateLimiter [Interface]
 RateLimiter <|-- TokenBucketLimiter, SlidingWindowLogLimiter, LeakyBucketLimiter
 RateLimiter (1) ── holds ──> ReentrantLock, lastRefillTime`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Limiters</strong>: Different limiting rules implement a common <code>RateLimiter</code> interface, letting the service orchestrate algorithms transparently.</li>
             <li><strong>Fail-Safe Controller</strong>: <code>RateLimiterService</code> routes incoming calls to the registered strategy, falling back on custom safety parameters.</li>
@@ -503,7 +504,6 @@ RateLimiter (1) ── holds ──> ReentrantLock, lastRefillTime`}
           <p>Clean reference designs showing thread-safe token bucket and sliding window log limits in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

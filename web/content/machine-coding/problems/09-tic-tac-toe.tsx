@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Tic-Tac-Toe";
 export const summary = "Design an N×N Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.";
@@ -621,14 +622,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of active game orchestrators, stateful boards, and win check strategies:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 TicTacToeGame (1) ── controls ──> (1) Board
 TicTacToeGame (1) ── keeps ──> (Many) Players
 TicTacToeGame (1) ── delegates ──> (1) WinStrategy [Interface]
 WinStrategy <|-- StandardWinStrategy (O(1)), FourCornersWinStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Stateful Board</strong>: <code>Board</code> houses the atomic move placements, coordinates grid queries, and encapsulates moves count.</li>
             <li><strong>Decoupled Win strategies</strong>: <code>WinStrategy</code> abstracts different winning configurations, separating state tracking from grid representation.</li>
@@ -715,7 +716,6 @@ WinStrategy <|-- StandardWinStrategy (O(1)), FourCornersWinStrategy`}
           <p>Practical, high-performance reference implementations in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

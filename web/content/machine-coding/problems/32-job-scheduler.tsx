@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Job Scheduler";
 export const summary = "Design a cron-style job scheduler supporting one-time & recurring tasks, priority queues, exponential back-off retries, dynamic cancellations, and observer-based execution telemetry.";
@@ -461,14 +462,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relationships showing task scheduling, queue sorting, and execution monitoring:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 JobScheduler (1) ── owns ──> (1) PriorityQueue (ScheduledJobs)
 JobScheduler (1) ── dispatches ──> (Many) Threads (Worker Pool)
 JobScheduler (1) ── notifies ──> (Many) JobObservers (Interface)
 ScheduledJob (1) ── wraps ──> (1) Job`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -539,7 +540,6 @@ ScheduledJob (1) ── wraps ──> (1) Job`}
           <p>Clean reference designs demonstrating prioritized dispatch loops in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Shared Calendar";
 export const summary = "Design a shared team calendar with event creation, recurring event support (daily/weekly/monthly/custom RRULE), conflict detection across participants, and timezone-aware display.";
@@ -565,7 +566,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class model illustrating recurrence patterns, organizer status, and conflict checkers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                      ┌────────────────────────┐
                       │  SharedCalendarService │
                       └───────────┬────────────┘
@@ -583,7 +584,7 @@ export const content: ProblemContent = {
    ├── frequency: DAILY | WEEKLY
    ├── interval: Integer
    └── exceptionDates: Set<LocalDate>`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -625,7 +626,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating rule expanders, dynamic conflicts, exclusions, and timezone conversions:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -742,7 +742,7 @@ function Simulator() {
     events.forEach(ev => {
       const start = new Date(ev.startUtc);
       const current = new Date(start.getTime());
-      
+
       if (ev.recurrence === "NONE") {
         const end = new Date(current.getTime() + ev.durationMinutes * 60 * 1000);
         if (end >= rangeStart && current <= rangeEnd) {
@@ -794,7 +794,7 @@ function Simulator() {
 
   // Filter schedule for the selected user
   const userSchedule = useMemo(() => {
-    return expandedOccurrences.filter(occ => 
+    return expandedOccurrences.filter(occ =>
       occ.organizer === selectedUser || occ.attendees.includes(selectedUser)
     );
   }, [expandedOccurrences, selectedUser]);
@@ -913,7 +913,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Banner Control Panel */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -961,10 +961,10 @@ function Simulator() {
 
       {/* Main Form & Calendar Grid Split */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "24px" }}>
-        
+
         {/* Left Side: Create Event & Invite Settings */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           <div style={{
             background: "rgba(255,255,255,0.02)",
             border: "1px solid rgba(255,255,255,0.06)",
@@ -975,7 +975,7 @@ function Simulator() {
             gap: "14px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#34d399", margin: "0 0 4px 0", fontWeight: 650 }}>📅 Book Shared Event Room</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <label style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Event Subject Title:</label>
               <input
@@ -1087,7 +1087,7 @@ function Simulator() {
 
         {/* Right Side: Timeline & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Calendar Occurrences Grid */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -1098,7 +1098,7 @@ function Simulator() {
             <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>
               📅 Schedule Occurrences (May 20 – May 26)
             </h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "300px", overflowY: "auto" }}>
               {userSchedule.length === 0 ? (
                 <div style={{ color: "#64748b", fontSize: "0.8rem", textAlign: "center", padding: "20px 0" }}>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Feature Store (ML)";
 export const summary = "Design an ML feature store supporting online (low-latency) and offline (bulk) feature serving, point-in-time correct historical feature retrieval, and feature pipeline registration.";
@@ -405,7 +406,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showcasing online serving caches, offline columnar registries, and pipelines:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                      ┌────────────────────────┐
                       │      FeatureStore      │
                       └───────────┬────────────┘
@@ -420,7 +421,7 @@ export const content: ProblemContent = {
                             ▼
                   [PointInTimeJoiner]
                   └── floorEntry(asOfTimestamp)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -462,7 +463,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating online caches, offline time-series records, binary floor searches, and training join checks:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -614,7 +614,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Banner Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -663,10 +663,10 @@ function Simulator() {
 
       {/* Main interaction grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Offline Ledger Timeline & Ingestion */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Feature event ingestion */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -727,7 +727,7 @@ function Simulator() {
                 <span>Value</span>
                 <span>Timestamp</span>
               </div>
-              {offlineLedger.sort((a,b) => a.timestampUtc.localeCompare(b.timestampUtc)).map((row, idx) => (
+              {offlineLedger.sort((a, b) => a.timestampUtc.localeCompare(b.timestampUtc)).map((row, idx) => (
                 <div key={idx} style={{
                   display: "grid",
                   gridTemplateColumns: "1.2fr 1.5fr 1fr 1fr",
@@ -751,7 +751,7 @@ function Simulator() {
 
         {/* Right Side: Point-in-Time Joiner & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Historical Join tool */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -760,7 +760,7 @@ function Simulator() {
             padding: "16px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 12px 0", fontWeight: 650 }}>🎯 Point-in-Time Historical Joiner</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               <div style={{ display: "flex", gap: "10px" }}>
                 <div style={{ flex: 1.2, display: "flex", flexDirection: "column", gap: "4px" }}>

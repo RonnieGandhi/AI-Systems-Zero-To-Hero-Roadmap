@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Smart Home System";
 export const summary = "Design a smart home controller utilizing the Command Pattern for executable remote commands, the Composite Pattern for scene macro configurations, thread-safe device states, and Observer-based state logs.";
@@ -669,15 +670,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relations showing remote slots, scene commands, and observers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 RemoteControl (1) ── retains ──> (Many) Commands (History Stack)
 Command (Interface) <|-- LightOnCommand, MacroCommand, LockCommand
 MacroCommand (1) ── composes ──> (Many) Commands
 SmartDevice (Interface) <|-- SmartLight, SmartLock
 SmartDevice (1) ── notifies ──> (Many) DeviceObservers (Interface)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -740,7 +741,6 @@ SmartDevice (1) ── notifies ──> (Many) DeviceObservers (Interface)`}
           <p>Clean reference designs demonstrating Command patterns in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

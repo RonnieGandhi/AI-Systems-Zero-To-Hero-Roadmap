@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Coffee Machine";
 export const summary = "Design a smart Coffee Machine implementing the Decorator Pattern for modular beverage add-ons, alongside the State Design Pattern to govern machine cycles and ingredient inventories.";
@@ -479,7 +480,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between base items, decorators, and operations states:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 CoffeeMachine (1) ── possesses ──> (1) CoffeeMachineState (Interface)
@@ -488,7 +489,7 @@ Beverage (Interface) <|-- Espresso, Americano
 Beverage (Interface) <|-- BeverageDecorator (Abstract)
 BeverageDecorator (1) ── wraps ──> (1) Beverage
 BeverageDecorator <|-- MilkDecorator, SugarDecorator, SyrupDecorator`}
-          </pre>
+          />
           <ul>
             <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
             <li><strong>Condiment Customizations</strong>: Decoupled decorators stack recursively around target baseline beverages.</li>
@@ -563,7 +564,6 @@ BeverageDecorator <|-- MilkDecorator, SugarDecorator, SyrupDecorator`}
           <p>Clean reference designs demonstrating Beverage Decorators in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

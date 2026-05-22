@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Distributed Lock Manager";
 export const summary = "Design an LLD model of a distributed lock manager supporting lease-based locking, lock renewal, fencing tokens to prevent stale-lock actions, and deadlock detection.";
@@ -661,14 +662,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint tracking CAS operations, fencing tokens, and cycle detectors:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Distributed Lock Domain Map:
 --------------------------------------------------------------
 DistributedLockManager ── manages ──> (Many) DistributedLocks
 DistributedLock ── updates ──> Monotonic Fencing Token counter
 FencingTokenValidator ── asserts writes ──> Last Token registry
 DeadlockDetector ── constructs wait-for relationships ──> Dependency Graph`}
-          </pre>
+          />
           <ul>
             <li><strong>DistributedLock Instance</strong>: Maintains client owner strings, lease timestamps, and thread-safe lock fields.</li>
             <li><strong>FencingTokenValidator Class</strong>: Keeps track of monotonic write values for individual data nodes.</li>
@@ -741,7 +742,6 @@ DeadlockDetector ── constructs wait-for relationships ──> Dependency Gra
           <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

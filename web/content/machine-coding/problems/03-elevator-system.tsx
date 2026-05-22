@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Elevator System";
 export const summary = "Design an elevator control system for a building with N floors and M elevators, handling concurrent floor requests and minimizing wait time.";
@@ -484,14 +485,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Model layout showcasing state representation and strategy abstraction:</p>
-          <pre className="code-block language-text">
-{`Domain Object Blueprint:
+          <AsciiDiagram diagram=
+            {`Domain Object Blueprint:
 --------------------------------------------------------------
 ElevatorController (1) ── controls ──> (Many) Elevators
 ElevatorController (1) ── delegates ──> (1) DispatchStrategy
 Elevator (1) ── maintains ──> (Many) CabinRequests
 Request (1) ── represents ──> (1) HallCall / CabinCall`}
-          </pre>
+          />
           <ul>
             <li><strong>Encapsulated State Machine</strong>: Each <code>Elevator</code> cabin encapsulates its internal state (IDLE, MOVING_UP, MOVING_DOWN) and private request sorting collections.</li>
             <li><strong>Strategy Separation</strong>: The <code>DispatchStrategy</code> interface is isolated, letting the controller swap dispatch algorithms at runtime.</li>
@@ -566,7 +567,6 @@ Request (1) ── represents ──> (1) HallCall / CabinCall`}
           <p>Clean reference designs showcasing operational patterns and thread-safety in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

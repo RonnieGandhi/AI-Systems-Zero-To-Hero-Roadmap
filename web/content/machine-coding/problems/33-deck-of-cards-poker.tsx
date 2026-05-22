@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Deck of Cards / Poker";
 export const summary = "Model a standard 52-card deck with Fisher-Yates shuffling, card dealing, and a rule-engine Poker hand evaluator that classifies hand tiers (Royal Flush down to High Card) and implements kicker-based tie breaking.";
@@ -58,7 +59,7 @@ class Deck {
 
     public Deck() { reset(); }
 
-    public void reset() {
+    public synchronized void reset() {
         cards.clear();
         for (Suit s : Suit.values()) {
             for (Rank r : Rank.values()) {
@@ -67,7 +68,7 @@ class Deck {
         }
     }
 
-    public void shuffle() {
+    public synchronized void shuffle() {
         Random rand = new Random();
         for (int i = cards.size() - 1; i > 0; i--) {
             int j = rand.nextInt(i + 1);
@@ -77,7 +78,7 @@ class Deck {
         }
     }
 
-    public List<Card> deal(int count) {
+    public synchronized List<Card> deal(int count) {
         List<Card> hand = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             if (!cards.isEmpty()) {
@@ -380,6 +381,7 @@ export function runDriver(): void {
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import random
 from enum import IntEnum
+from threading import Lock
 
 class Suit(IntEnum):
     SPADES = 1
@@ -428,23 +430,27 @@ class Card:
 class Deck:
     def __init__(self):
         self.cards = []
+        self._lock = Lock()
         self.reset()
 
     def reset(self):
-        self.cards = [Card(r, s) for s in Suit for r in Rank]
+        with self._lock:
+            self.cards = [Card(r, s) for s in Suit for r in Rank]
 
     def shuffle(self):
-        n = len(self.cards)
-        for i in range(n - 1, 0, -1):
-            j = random.randint(0, i)
-            self.cards[i], self.cards[j] = self.cards[j], self.cards[i]
+        with self._lock:
+            n = len(self.cards)
+            for i in range(n - 1, 0, -1):
+                j = random.randint(0, i)
+                self.cards[i], self.cards[j] = self.cards[j], self.cards[i]
 
     def deal(self, count: int) -> list:
-        hand = []
-        for _ in range(count):
-            if self.cards:
-                hand.append(self.cards.pop())
-        return hand
+        with self._lock:
+            hand = []
+            for _ in range(count):
+                if self.cards:
+                    hand.append(self.cards.pop())
+            return hand
 
 class PokerHand:
     def __init__(self, cards: list):
@@ -550,14 +556,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization showing Deck, Card, and Hand evaluation:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Deck (1) ── contains ──> (52) Cards
 Card (1) ── possesses ──> (1) Rank & (1) Suit
 PokerHand (1) ── encapsulates ──> (5) Cards
 PokerHand (1) ── calculates ──> (1) HandRank (Enum)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -625,7 +631,6 @@ PokerHand (1) ── calculates ──> (1) HandRank (Enum)`}
           <p>Clean reference designs demonstrating modular shufflers in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

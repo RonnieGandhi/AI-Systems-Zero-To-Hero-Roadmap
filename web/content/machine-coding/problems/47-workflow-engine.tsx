@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Workflow Engine";
 export const summary = "Design a workflow execution engine that runs directed acyclic graphs (DAGs) of tasks, supports parallel branches, handles step failures with retry/compensation, and provides execution status visibility.";
@@ -649,13 +650,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between DAG schedulers, context maps, and workflow definitions:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 DAGScheduler (1) ── maintains ──> (Many) Steps
 DAGScheduler (1) ── executes ──> (Many) Execution Threads
 Step (1) ── modifies ──> (1) Shared Context Map`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Step Actions</strong>: <code>Step</code> defines execution logic, retry settings, and compensation behaviors.</li>
             <li><strong>Context Ledger</strong>: <code>ExecutionContext</code> manages a thread-safe map of step outputs for downstream steps to read.</li>
@@ -727,7 +728,6 @@ Step (1) ── modifies ──> (1) Shared Context Map`}
           <p>Clean reference designs demonstrating topological scheduling in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "LinkedIn (Social Graph)";
 export const summary = "Design a highly optimized professional social graph network featuring Bidirectional BFS pathfinding for connection degrees, Strategy-based member recommendations, and Observer notifications.";
@@ -483,15 +484,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing social graphs, bidirectional traversals, and dynamic recommendation engines:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 ConnectionGraph (1) ── maps ──> (Many) Users
 ConnectionGraph (1) ── notifies ──> (Many) GraphObservers (Interface)
 DegreeOfSeparationService (1) ── traverses ──> (1) ConnectionGraph
 RecommendationStrategy <|-- MutualConnectionsRecommendationStrategy
 GraphObserver <|-- NetworkNotifier`}
-          </pre>
+          />
           <ul>
             <li><strong>Optimized Adjacency Sets</strong>: <code>User</code> maintains isolated thread-safe connection ID arrays to query graph links simply.</li>
             <li><strong>Bi-Directional BFS Resolvers</strong>: <code>DegreeOfSeparationService</code> computes shortest separations between nodes starting concurrently from both boundaries.</li>
@@ -565,7 +566,6 @@ GraphObserver <|-- NetworkNotifier`}
           <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java, TS, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Discount Engine";
 export const summary = "Design a discount engine that applies multiple promotion types (percentage off, flat off, free shipping, BOGO) to an order, enforces stacking rules, and atomically tracks usage limits.";
@@ -320,6 +321,37 @@ class DiscountEngine {
 
     private boolean processPayment(OrderContext order) {
         return true; 
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== JAVA DISCOUNT ENGINE SIMULATION ===");
+        DiscountEngine engine = new DiscountEngine();
+
+        List<OrderItem> items = Arrays.asList(
+            new OrderItem("item1", "Electronics", 200.0, 1),
+            new OrderItem("item2", "Apparel", 50.0, 2)
+        );
+        OrderContext order = new OrderContext("ORD123", "USER_A", items, 15.0);
+
+        List<Promotion> promos = Arrays.asList(
+            new Promotion("P1", "ELEC10", PromotionType.PERCENTAGE, 0.1, "Electronics", 100.0, StackingGroup.ITEM_LEVEL, false, 5),
+            new Promotion("P2", "FLAT20", PromotionType.FLAT_OFF, 20.0, null, 150.0, StackingGroup.CART_TOTAL, false, 10),
+            new Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0.0, null, 50.0, StackingGroup.SHIPPING, false, 2)
+        );
+
+        System.out.println("Calculating best discounts under StackingPolicy.BEST_DEAL...");
+        List<DiscountResult> applied = engine.calculateBestDiscounts(order, promos, StackingPolicy.BEST_DEAL);
+
+        for (DiscountResult discount : applied) {
+            System.out.println(" - Applied promo: " + discount.getPromotion().getCode() + " | Discount: $" + discount.getDiscountAmount() + " (" + discount.getDescription() + ")");
+        }
+
+        boolean checkoutSuccess = engine.checkout(order, applied);
+        System.out.println("Checkout status: " + (checkoutSuccess ? "SUCCESS" : "FAILED"));
+        System.out.println("Remaining limits: P1=" + promos.get(0).getRemainingLimit() + ", P2=" + promos.get(1).getRemainingLimit());
+        System.out.println("=== END OF JAVA SIMULATION ===");
     }
 }`;
 
@@ -880,7 +912,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Object model mapping strategies, stacking guards, and concurrency limits:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌──────────────────────┐
                   │   DiscountEngine     │
                   └──────────┬───────────┘
@@ -892,7 +924,7 @@ export const content: ProblemContent = {
    ├── Flat Off        ├── ADDITIVE      └── Atomic Counters (CAS)
    ├── Free Shipping   └── BEST_DEAL
    └── BOGO Category`}
-          </pre>
+          />
           <ul>
             <li><strong>DiscountStrategy</strong>: Interface encapsulating target category checks and value computations.</li>
             <li><strong>UsageGuard</strong>: Atomic double-check-and-decrement layer to lock campaign capacities securely.</li>
@@ -940,7 +972,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations showcasing polymorphic discount engines, stacking resolution logic, and lock releases:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1097,19 +1128,19 @@ function Simulator() {
             desc = `${promo.value * 100}% off entire cart`;
           }
         }
-      } 
+      }
       else if (promo.type === "FLAT_OFF") {
         if (subtotal >= promo.minSpend) {
           amount = Math.min(subtotal, promo.value);
           desc = `$${promo.value} Flat Off`;
         }
-      } 
+      }
       else if (promo.type === "FREE_SHIPPING") {
         if (subtotal >= promo.minSpend) {
           amount = shippingCost;
           desc = "Free standard shipping ($15 savings)";
         }
-      } 
+      }
       else if (promo.type === "BOGO") {
         cart.forEach(item => {
           if (!promo.targetCategory || item.category === promo.targetCategory) {
@@ -1134,7 +1165,7 @@ function Simulator() {
       // Find single highest
       const highest = [...applicable].sort((a, b) => b.amount - a.amount)[0];
       if (highest) finalApplied = [highest];
-    } 
+    }
     else if (stackingPolicy === "BEST_DEAL") {
       // Find highest single exclusive OR sum of all compatible non-exclusives
       const exclusives = applicable.filter(a => a.promo.isExclusive);
@@ -1148,7 +1179,7 @@ function Simulator() {
       } else {
         finalApplied = nonExclusives;
       }
-    } 
+    }
     else {
       // ADDITIVE - stack all non-exclusives
       finalApplied = applicable.filter(a => !a.promo.isExclusive);
@@ -1283,7 +1314,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Panel */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -1297,15 +1328,15 @@ function Simulator() {
         <button onClick={handleReset} style={{
           background: "rgba(255,255,255,0.08)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", transition: "all 0.2s"
         }}
-        onMouseOver={e => e.currentTarget.style.background = "rgba(255,255,255,0.12)"}
-        onMouseOut={e => e.currentTarget.style.background = "rgba(255,255,255,0.08)"}>🔄 Reset Pools</button>
+          onMouseOver={e => e.currentTarget.style.background = "rgba(255,255,255,0.12)"}
+          onMouseOut={e => e.currentTarget.style.background = "rgba(255,255,255,0.08)"}>🔄 Reset Pools</button>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.1fr", gap: "24px" }}>
-        
+
         {/* Left Column: Cart & Operations */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Shop Item Selector */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1426,7 +1457,7 @@ function Simulator() {
 
         {/* Right Column: Calculations & Logging Console */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Active Campaigns Counters */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",

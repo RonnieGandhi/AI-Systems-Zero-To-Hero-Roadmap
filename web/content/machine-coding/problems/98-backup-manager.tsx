@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Backup Manager";
 export const summary = "Design a backup management system supporting full and incremental backups, configurable retention policies, restore operations, and RPO/RTO tracking.";
@@ -484,7 +485,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout of manifests, file metadata tracking, and restore handlers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                      ┌────────────────────────┐
                       │      BackupManager     │
                       └───────────┬────────────┘
@@ -502,7 +503,7 @@ export const content: ProblemContent = {
    ├── path: String
    ├── checksum: String
    └── lastModified: Long`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -544,7 +545,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating incremental comparisons, backup registries, chain recoveries, and dependency retention guards:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -726,7 +726,7 @@ function Simulator() {
     if (!target) return;
 
     addLog(`Initiating restore operation for target backup [${target.id}]...`, "info");
-    
+
     // Trace and log restore chain
     const chain: SimBackup[] = [];
     let current: SimBackup | undefined = target;
@@ -737,7 +737,7 @@ function Simulator() {
     }
 
     addLog(`Found restore chain: ${chain.map(b => b.id).join(" ──► ")}`, "info");
-    
+
     // Resolve final state
     const restored: Record<string, string> = {};
     chain.forEach(b => {
@@ -775,7 +775,7 @@ function Simulator() {
 
     const prunedCount = backups.length - activeDependencyIds.size;
     setBackups(prev => prev.filter(b => activeDependencyIds.has(b.id)));
-    
+
     addLog(`🔒 Retention audit ran: pruned ${prunedCount} old backups. Chain integrity verified.`, "success");
   };
 
@@ -794,7 +794,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Banner Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -849,10 +849,10 @@ function Simulator() {
 
       {/* Main Grid: Files & Backup Chain Timeline */}
       <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        
+
         {/* Left column: Files & Modification controls */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Active File list */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -891,7 +891,7 @@ function Simulator() {
 
           {/* Form panel to create / edit files */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-            
+
             {/* Create File box */}
             <div style={{
               background: "rgba(255,255,255,0.02)",
@@ -979,7 +979,7 @@ function Simulator() {
 
         {/* Right column: Backups list, Restore actions & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Backup History registry list */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -988,7 +988,7 @@ function Simulator() {
             padding: "16px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>📋 Backups Registry (Dependency chain)</h3>
-            
+
             <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "180px", overflowY: "auto" }}>
               {backups.length === 0 ? (
                 <div style={{ color: "#64748b", fontSize: "0.75rem", textAlign: "center", padding: "10px" }}>No backups created yet.</div>

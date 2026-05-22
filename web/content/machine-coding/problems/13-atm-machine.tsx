@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "ATM Machine";
 export const summary = "Design an ATM system supporting authentication, balance inquiry, cash withdrawal, and deposit with concurrent account access safety.";
@@ -759,8 +760,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of active states and banknote registers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 ATMMachine (1) ── maintains ──> (1) ATMState (Interface)
 ATMState <|-- IdleState, CardInsertedState, PinVerifiedState, DispensingState
@@ -768,7 +769,7 @@ ATMMachine (1) ── uses ──> (1) CashDispenser
 CashDispenser (1) ── runs ──> (Many) CashDispenseChain
 CashDispenseChain <|-- NoteDispenser
 ATMMachine (1) ── accesses ──> (Many) Accounts`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Context state</strong>: <code>ATMState</code> tracks step sequences, shielding core account debit operations from direct out-of-order execution attempts.</li>
             <li><strong>Decoupled note Dispenser</strong>: <code>CashDispenser</code> houses banknote configurations isolated from bank accounts.</li>
@@ -845,7 +846,6 @@ ATMMachine (1) ── accesses ──> (Many) Accounts`}
           <p>Practical reference designs showing ATM state control and transaction safety in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

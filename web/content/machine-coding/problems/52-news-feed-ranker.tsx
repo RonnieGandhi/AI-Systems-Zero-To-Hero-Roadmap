@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "News Feed Ranker";
 export const summary = "Design a news feed ranking system that selects and scores posts from a user's social graph, applies engagement-based ranking signals, and produces a personalized, paginated feed.";
@@ -460,14 +461,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout modeling scoring extractors and generation pipelines:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Entities Diagram:
 --------------------------------------------------------------
 User (1) ── follows ──> (Many) Users
 User (1) ── author of ──> (Many) Posts
 FeedService ── queries ──> SignalExtractor
 FeedService ── ranks candidates to ──> Feed`}
-          </pre>
+          />
           <ul>
             <li><strong>FeedCandidate Wrapper</strong>: Attaches temporary evaluation scores to a base \`Post\` entity for clean, mutable sorting.</li>
             <li><strong>Affinity Affinity Edge Map</strong>: Tracks bidirectional closeness metrics between users to boost close friends.</li>
@@ -533,7 +534,6 @@ FeedService ── ranks candidates to ──> Feed`}
           <p>Clean reference designs demonstrating personalized feed ranking in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

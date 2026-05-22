@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Vending Machine";
 export const summary = "Design a vending machine that accepts coins/notes, dispenses products, handles insufficient funds, gives change, and supports admin restocking.";
@@ -753,13 +754,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of state entities and context classes:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 VendingMachine (1) ── possesses ──> (1) State [IdleState, HasMoneyState, DispensingState]
 VendingMachine (1) ── tracks ──> Map<String, Product>, Map<Coin, Integer> [Cash Box]
 State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
-          </pre>
+          />
           <ul>
             <li><strong>State Context Pattern</strong>: <code>VendingMachine</code> holds the active State reference, delegating all operations to polymorphic state methods.</li>
             <li><strong>Decoupled Product Management</strong>: <code>Product</code> handles thread-safe quantites internally without leaking inventory state.</li>
@@ -842,7 +843,6 @@ State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
           <p>Clean reference designs showing transactional state transitions and inventory updates in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

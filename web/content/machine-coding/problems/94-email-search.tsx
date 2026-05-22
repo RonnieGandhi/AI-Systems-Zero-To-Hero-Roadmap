@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Email Search Engine";
 export const summary = "Design full-text email search supporting keyword queries, sender/date filters, thread grouping, attachment filtering, and ranked results.";
@@ -640,7 +641,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Search flow from user query parsing down to index postings comparison:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`       [User Search String]
                 │
                 ▼
@@ -651,7 +652,7 @@ export const content: ProblemContent = {
                 │
                 ▼
         [ThreadGrouper] ◄─── collapses results & groups by threadId`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -693,7 +694,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating inverted indexes, stopword filters, TF-IDF rating math, and thread folding:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -793,7 +793,7 @@ function Simulator() {
 
     emails.forEach(doc => {
       const tokenize = (txt: string) => txt.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(w => w && !stopwords.has(w));
-      
+
       const sToks = tokenize(doc.subject);
       sToks.forEach((tok, pos) => {
         if (!map.has(tok)) map.set(tok, []);
@@ -893,7 +893,7 @@ function Simulator() {
         items.sort((a, b) => b.score - a.score);
         collapsed.push(items[0]); // highest scorer representing thread
       });
-      
+
       collapsed.sort((a, b) => b.score - a.score);
       return collapsed;
     }
@@ -940,7 +940,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Top Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -1079,11 +1079,11 @@ function Simulator() {
 
       {/* Lower Main Panels */}
       <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
-        
+
         {/* Search Results Board */}
         <div>
           <h3 style={{ fontSize: "1rem", color: "#38bdf8", margin: "0 0 12px 0", fontWeight: 650 }}>💬 Search Results ({searchResults.length})</h3>
-          
+
           {searchResults.length === 0 ? (
             <div style={{
               background: "rgba(255,255,255,0.01)",
@@ -1121,7 +1121,7 @@ function Simulator() {
                         {item.doc.subject}
                       </h4>
                     </div>
-                    
+
                     <div style={{ textAlign: "right" }}>
                       <span style={{
                         background: "rgba(16, 185, 129, 0.12)", color: "#10b981", fontSize: "0.8rem", fontWeight: "bold", padding: "2px 8px", borderRadius: "4px"
@@ -1133,7 +1133,7 @@ function Simulator() {
                   <p style={{ margin: "8px 0 0 0", fontSize: "0.85rem", color: "#94a3b8", lineHeight: "1.4" }}>
                     {item.doc.body}
                   </p>
-                  
+
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
                     {item.matchedWords.map((word, wIdx) => (
                       <span key={wIdx} style={{
@@ -1149,7 +1149,7 @@ function Simulator() {
 
         {/* Right Side: Ingestion & Terminal Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Email Ingest Form */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
@@ -1159,7 +1159,7 @@ function Simulator() {
           }}>
             <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>➕ Index New Email Document</h3>
             <form onSubmit={handleIngestEmail} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-              
+
               <div>
                 <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "4px" }}>Subject Line:</label>
                 <input
@@ -1216,7 +1216,7 @@ function Simulator() {
                     }}
                   />
                 </div>
-                
+
                 <div style={{ paddingTop: "14px" }}>
                   <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.75rem", cursor: "pointer", color: "#94a3b8" }}>
                     <input

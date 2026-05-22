@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Ride Pooling Logic";
 export const summary = "Design the core matching and routing logic for a ride-pooling system — finding compatible rides, computing optimal multi-stop routes, and calculating per-rider fare splits.";
@@ -664,15 +665,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between pooled routes, stop stops, and insertion builders:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 RideMatchingManager (1) ── matches ──> (Many) PooledRoute
 PooledRoute (1) ── maintains ──> (Many) Stop (Ordered List)
 PooledRoute (1) ── maintains ──> (Many) RideRequest
 PooledRoute (1) ── evaluates ──> (1) Location
 PooledRoute (1) ── delegates ──> (1) FareSplittingStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Route Lists</strong>: <code>PooledRoute</code> holds lists of stops and tracks vehicle capacity limits.</li>
             <li><strong>Route Steps</strong>: <code>Stop</code> encapsulates stop types (PICKUP/DROPOFF), locations, and rider IDs.</li>
@@ -744,7 +745,6 @@ PooledRoute (1) ── delegates ──> (1) FareSplittingStrategy`}
           <p>Clean reference designs demonstrating optimal detour stop insertions in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Image Gallery";
 export const summary = "Design an image gallery app supporting album creation, image upload with metadata, hierarchical folder organization, tag-based search, and shared album access.";
@@ -766,7 +767,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Composite folder organization hierarchy and inverted tag lookup structures:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Composite Tree structure:
 --------------------------------------------------------------
 [Folder: Root]
@@ -781,7 +782,7 @@ Tag Index Table:
 "nature" ──> Set { Image 1, Image 2 }
 "hills"  ──> Set { Image 1 }
 "travel" ──> Set { Image 3 }`}
-          </pre>
+          />
           <ul>
             <li><strong>Folder Entity</strong>: Retains list links referencing subfolders and raw image nodes (Composite Pattern base).</li>
             <li><strong>ExifMetadata Entity</strong>: Implements value-object properties detailing file metrics.</li>
@@ -855,7 +856,6 @@ Tag Index Table:
           <p>Production reference implementations demonstrating nested folders, O(1) multi-tag queries, and stateless HMAC links in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

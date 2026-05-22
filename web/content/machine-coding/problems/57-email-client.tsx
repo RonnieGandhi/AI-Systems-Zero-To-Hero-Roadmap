@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Email Client";
 export const summary = "Design an email client supporting send/receive, folder hierarchy, full-text search, threading, and filter rules for automated sorting.";
@@ -661,14 +662,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Email client and data catalog hierarchy models:</p>
-          <pre className="code-block language-text">
-{`Domain Entities Diagram:
+          <AsciiDiagram diagram=
+            {`Domain Entities Diagram:
 --------------------------------------------------------------
 Folder (1) ── contains ──> (Many) Email IDs
 EmailClient ── manages ──> (Many) Folders
 EmailClient ── holds ──> (Many) Emails
 SearchIndex ── indexes ──> (Many) Emails`}
-          </pre>
+          />
           <ul>
             <li><strong>Email</strong>: Immutable record indicating message identities, threading reference headers, bodies, read states, and labels.</li>
             <li><strong>FilterRule</strong>: Configuration parameters indicating match regex patterns and exclusive destination folder IDs.</li>
@@ -732,7 +733,6 @@ SearchIndex ── indexes ──> (Many) Emails`}
           <p>Clean reference designs demonstrating search token index and routing rules in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Coupon Management System";
 export const summary = "Design a coupon management system supporting creation of percentage/flat/BOGO coupons, applicability rules (min order, category, user segment), stacking policies, and real-time redemption with usage caps.";
@@ -717,7 +718,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between cart contexts, rule engines, and usage caps:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 RedemptionService (1) ── uses ──> (1) CouponManager
@@ -725,7 +726,7 @@ CouponManager (1) ── evaluates ──> (Many) Coupon
 Coupon (1) ── uses ──> (1) CouponSpecification
 Coupon (1) ── uses ──> (1) StackingStrategy
 Coupon (1) ── tests ──> (1) OrderContext`}
-          </pre>
+          />
           <ul>
             <li><strong>Predicate Rule Chains</strong>: <code>Coupon</code> wraps configuration rules alongside thread-safe atomic limit counters.</li>
             <li><strong>Cart Context Values</strong>: <code>OrderContext</code> represents purchase totals, category flags, and user segments.</li>
@@ -802,7 +803,6 @@ Coupon (1) ── tests ──> (1) OrderContext`}
           <p>Clean reference designs demonstrating atomic discount checkouts in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

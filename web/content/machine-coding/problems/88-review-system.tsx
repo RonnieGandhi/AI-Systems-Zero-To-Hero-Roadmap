@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Review & Rating System";
 export const summary = "Design a product review system supporting rating submission, verified-purchase tagging, spam filtering, weighted average computation, and helpful vote ranking.";
@@ -498,6 +499,7 @@ runDemo();
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import time
 import re
+import threading
 from enum import Enum
 from typing import Dict, List, Set, Tuple
 from abc import ABC, abstractmethod
@@ -510,20 +512,60 @@ class ReviewStatus(Enum):
 
 class Review:
     def __init__(self, user_id: str, product_id: str, rating: int, text: str, is_verified: bool):
+        self._lock = threading.RLock()
         self.review_id = str(int(time.time() * 1000))
         self.user_id = user_id
         self.product_id = product_id
         self.rating = rating
         self.review_text = text
         self.is_verified = is_verified
-        self.status = ReviewStatus.ACTIVE
+        self._status = ReviewStatus.ACTIVE
         self.created_at = int(time.time() * 1000)
-        self.upvotes = 0
-        self.downvotes = 0
+        self._upvotes = 0
+        self._downvotes = 0
+
+    @property
+    def status(self) -> ReviewStatus:
+        with self._lock:
+            return self._status
+
+    @status.setter
+    def status(self, val: ReviewStatus):
+        with self._lock:
+            self._status = val
+
+    @property
+    def upvotes(self) -> int:
+        with self._lock:
+            return self._upvotes
+
+    @upvotes.setter
+    def upvotes(self, val: int):
+        with self._lock:
+            self._upvotes = val
+
+    @property
+    def downvotes(self) -> int:
+        with self._lock:
+            return self._downvotes
+
+    @downvotes.setter
+    def downvotes(self, val: int):
+        with self._lock:
+            self._downvotes = val
+
+    def upvote(self) -> None:
+        with self._lock:
+            self._upvotes += 1
+
+    def downvote(self) -> None:
+        with self._lock:
+            self._downvotes += 1
 
     def get_helpful_score(self) -> float:
-        total = self.upvotes + self.downvotes
-        return 0.0 if total == 0 else self.upvotes / total
+        with self._lock:
+            total = self._upvotes + self._downvotes
+            return 0.0 if total == 0 else self._upvotes / total
 
 
 class SpamFilter(ABC):
@@ -534,19 +576,21 @@ class SpamFilter(ABC):
 
 class ContentDuplicationFilter(SpamFilter):
     def __init__(self):
+        self._lock = threading.RLock()
         self.user_review_texts: Dict[str, List[str]] = {}
 
     def is_spam(self, review: Review) -> bool:
-        user_id = review.user_id
-        if user_id not in self.user_review_texts:
-            self.user_review_texts[user_id] = []
-        
-        existing = self.user_review_texts[user_id]
-        for text in existing:
-            if self._calculate_similarity(text, review.review_text) > 0.8:
-                return True
-        existing.append(review.review_text)
-        return False
+        with self._lock:
+            user_id = review.user_id
+            if user_id not in self.user_review_texts:
+                self.user_review_texts[user_id] = []
+            
+            existing = self.user_review_texts[user_id]
+            for text in existing:
+                if self._calculate_similarity(text, review.review_text) > 0.8:
+                    return True
+            existing.append(review.review_text)
+            return False
 
     def _calculate_similarity(self, s1: str, s2: str) -> float:
         words1 = set(re.findall(r'\\w+', s1.lower()))
@@ -558,16 +602,18 @@ class ContentDuplicationFilter(SpamFilter):
 
 class VelocityAbuseFilter(SpamFilter):
     def __init__(self):
+        self._lock = threading.RLock()
         self.user_last_submit_time: Dict[str, float] = {}
         self.cooldown_ms = 5000
 
     def is_spam(self, review: Review) -> bool:
-        now = int(time.time() * 1000)
-        last_submit = self.user_last_submit_time.get(review.user_id)
-        if last_submit is not None and (now - last_submit) < self.cooldown_ms:
-            return True
-        self.user_last_submit_time[review.user_id] = now
-        return False
+        with self._lock:
+            now = int(time.time() * 1000)
+            last_submit = self.user_last_submit_time.get(review.user_id)
+            if last_submit is not None and (now - last_submit) < self.cooldown_ms:
+                return True
+            self.user_last_submit_time[review.user_id] = now
+            return False
 
 
 class RatingAggregation:
@@ -618,36 +664,41 @@ class ReviewRanker:
 
 class ReviewManager:
     def __init__(self):
+        self._lock = threading.RLock()
         self.product_reviews: Dict[str, List[Review]] = {}
         self.spam_filters: List[SpamFilter] = []
         self.aggregator = RatingAggregator()
         self.ranker = ReviewRanker()
 
     def add_spam_filter(self, spam_filter: SpamFilter) -> None:
-        self.spam_filters.append(spam_filter)
+        with self._lock:
+            self.spam_filters.append(spam_filter)
 
     def submit_review(self, review: Review) -> bool:
-        for spam_filter in self.spam_filters:
-            if spam_filter.is_spam(review):
-                review.status = ReviewStatus.FLAGGED_SPAM
-                print("🚨 SPAM ALERT: Review by " + review.user_id + " flagged as spam.")
-                if review.product_id not in self.product_reviews:
-                    self.product_reviews[review.product_id] = []
-                self.product_reviews[review.product_id].append(review)
-                return False
-        
-        if review.product_id not in self.product_reviews:
-            self.product_reviews[review.product_id] = []
-        self.product_reviews[review.product_id].append(review)
-        print("✅ REVIEW ACCEPTED: Review by " + review.user_id + " successfully submitted.")
-        return True
+        with self._lock:
+            for spam_filter in self.spam_filters:
+                if spam_filter.is_spam(review):
+                    review.status = ReviewStatus.FLAGGED_SPAM
+                    print("🚨 SPAM ALERT: Review by " + review.user_id + " flagged as spam.")
+                    if review.product_id not in self.product_reviews:
+                        self.product_reviews[review.product_id] = []
+                    self.product_reviews[review.product_id].append(review)
+                    return False
+            
+            if review.product_id not in self.product_reviews:
+                self.product_reviews[review.product_id] = []
+            self.product_reviews[review.product_id].append(review)
+            print("✅ REVIEW ACCEPTED: Review by " + review.user_id + " successfully submitted.")
+            return True
 
     def get_product_rating(self, product_id: str) -> RatingAggregation:
-        reviews = self.product_reviews.get(product_id, [])
+        with self._lock:
+            reviews = list(self.product_reviews.get(product_id, []))
         return self.aggregator.aggregate(reviews)
 
     def get_sorted_reviews(self, product_id: str) -> List[Review]:
-        reviews = self.product_reviews.get(product_id, [])
+        with self._lock:
+            reviews = list(self.product_reviews.get(product_id, []))
         return self.ranker.sort(reviews)
 
 
@@ -736,7 +787,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Architectural breakdown of submission hooks, spam shields, and aggregate caches:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`     [Review Submission Request]
                  │
                  ▼
@@ -752,7 +803,7 @@ export const content: ProblemContent = {
    [ReviewRanker]               [RatingAggregator]
    ├── Filter active reviews    ├── Simple Average
    └── Sort by helpful ratios   └── Weighted Average (1.5x Verified)`}
-          </pre>
+          />
           <ul>
             <li><strong>Review</strong>: Core entity mapping user comments, star rankings, and upvote states.</li>
             <li><strong>SpamFilter</strong>: Extensible interface validating user activities prior to persistence.</li>
@@ -826,7 +877,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating duplicate checkers, verified tags, and aggregate calculations:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -970,7 +1020,7 @@ function Simulator() {
     // 1. Velocity abuse filter simulation (5 seconds cooldown)
     if (now - lastSubmitTime < 5000) {
       setSpamAlert("🚨 VelocityAbuseFilter: Review submission rate exceeded! Cooldown active.");
-      
+
       const newReview: SimReview = {
         reviewId: Math.random().toString(36).substring(2, 6).toUpperCase(),
         userId: inputUser,
@@ -989,7 +1039,7 @@ function Simulator() {
     // 2. Content duplication check
     if (checkTextOverlap(inputText)) {
       setSpamAlert("🚨 ContentDuplicationFilter: Duplicative review text detected for this user!");
-      
+
       const newReview: SimReview = {
         reviewId: Math.random().toString(36).substring(2, 6).toUpperCase(),
         userId: inputUser,
@@ -1083,7 +1133,7 @@ function Simulator() {
       color: "#f1f5f9",
       fontFamily: "Inter, sans-serif"
     }}>
-      
+
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
         <div>
@@ -1122,7 +1172,7 @@ function Simulator() {
         gap: "24px",
         marginBottom: "24px"
       }}>
-        
+
         {/* Rating Breakdown */}
         <div style={{
           background: "rgba(255, 255, 255, 0.02)",
@@ -1173,7 +1223,7 @@ function Simulator() {
 
       {/* Main content grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Reviews List */}
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>

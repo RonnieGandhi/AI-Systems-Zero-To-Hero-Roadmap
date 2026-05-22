@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "File System (Unix-like)";
 export const summary = "Design an in-memory Unix-like file system using the Composite Pattern to manage directories and files uniformly, supported by fine-grained read-write locks for safe concurrent operations and recursive resolution.";
@@ -575,13 +576,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between composite elements in the hierarchical tree:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 FileSystem (1) ── controls ──> (1) Directory (Root Node)
 FileSystemNode <|-- File, Directory
 Directory (1) ── aggregates ──> (Many) FileSystemNode (Composite children)`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Composite Entities</strong>: <code>FileSystemNode</code> exposes parent paths, creation timestamps, and abstract directory checking.</li>
             <li><strong>Directory Component</strong>: Aggregates multiple polymorphic nodes, computing the total dynamic space usage on demand.</li>
@@ -652,7 +653,6 @@ Directory (1) ── aggregates ──> (Many) FileSystemNode (Composite childre
           <p>Practical reference designs showing Unix-like file hierarchies in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

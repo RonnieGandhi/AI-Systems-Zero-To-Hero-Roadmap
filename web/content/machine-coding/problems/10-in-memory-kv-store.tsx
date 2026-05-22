@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "In-Memory Key-Value Store";
 export const summary = "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using a clean Command and Memento pattern.";
@@ -543,15 +544,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean isolation of transaction contexts, command logs, and memory stores:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 InMemoryKVStore (1) ── possesses ──> (1) GlobalStore (Map)
 InMemoryKVStore (1) ── controls ──> (Many) Transactions (Stack)
 Transaction (1) ── maintains ──> (1) LocalBuffer (Map), (1) Parent
 Transaction (1) ── records ──> (Many) DatabaseCommand [Interface]
 DatabaseCommand <|-- PutCommand, DeleteCommand`}
-          </pre>
+          />
           <ul>
             <li><strong>Thread-Local Stack Configuration</strong>: <code>InMemoryKVStore</code> tracks active transaction paths using safe stacks, isolating operations cleanly.</li>
             <li><strong>Polymorphic Savepoint Pointers</strong>: Each <code>Transaction</code> keeps reference to its parent savepoint, forming a clean singly-linked hierarchical list.</li>
@@ -646,7 +647,6 @@ DatabaseCommand <|-- PutCommand, DeleteCommand`}
           <p>Thread-safe reference implementations in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

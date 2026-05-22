@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Tinder Swipe Engine";
 export const summary = "Design the swipe and matching engine for a dating app — user profile serving, swipe recording, mutual match detection, geo-based candidate filtering, and daily swipe cap enforcement.";
@@ -588,14 +589,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between profile indexes, swipe logs, and match services:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 SwipeEngine (1) ── delegates ──> (1) MatchService
 SwipeEngine (1) ── records ──> (Many) Swipes
 MatchService (1) ── creates ──> (Many) Matches
 MatchListener (1) ── listens ──> Match Events`}
-          </pre>
+          />
           <ul>
             <li><strong>Recommendation Ranks</strong>: <code>UserProfile</code> stores geographic coordinates, active preferences, and Elo score ratings.</li>
             <li><strong>Swipe Ledger Records</strong>: <code>SwipeRecord</code> captures swipers, swipees, swipe directions, and timestamps.</li>
@@ -672,7 +673,6 @@ MatchListener (1) ── listens ──> Match Events`}
           <p>Clean reference designs demonstrating matchmaking engines in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

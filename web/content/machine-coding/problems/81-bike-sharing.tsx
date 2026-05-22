@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Bike Sharing System";
 export const summary = "Design a bike-sharing platform supporting dock/dockless bikes, QR/PIN-based unlock, trip lifecycle management, geofenced parking zones, and per-minute billing.";
@@ -877,7 +878,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>IoT triggers, trip states, geofence zones, and billing structures:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Booking Request (userId, bikeId)
               │
               ▼
@@ -901,7 +902,7 @@ End Trip Request (userId, returnLocation)
               └───> [BillingEngine]
                        ├── calculate duration & apply base + per-minute rate
                        └── complete Trip -> reset BikeStatus to AVAILABLE`}
-          </pre>
+          />
           <ul>
             <li><strong>Bike & Dock</strong>: Tracks location arrays and physical slots.</li>
             <li><strong>Trip</strong>: Logs coordinates, timestamps, and fees.</li>
@@ -975,7 +976,6 @@ End Trip Request (userId, returnLocation)
           <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

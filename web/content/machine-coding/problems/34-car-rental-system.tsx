@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Car Rental System";
 export const summary = "Design a concurrent Car Rental System featuring location-based fleet management, Strategy-based dynamic pricing policies, atomic reservations, dynamic return billing with late/damage fee assessments, and Observer alert systems.";
@@ -529,15 +530,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization demonstrating modular pricing strategies, state transitions, and observers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 CarRentalService (1) ── possesses ──> (Many) Vehicles
 CarRentalService (1) ── retains ──> (Many) Reservations
 Vehicle (1) ── features ──> (1) RentalPricingStrategy (Interface)
 RentalPricingStrategy <|-- SedanPricingStrategy, SUVPricingStrategy
 CarRentalService (1) ── triggers ──> (Many) FleetObservers (Interface)`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -605,7 +606,6 @@ CarRentalService (1) ── triggers ──> (Many) FleetObservers (Interface)`}
           <p>Clean reference designs demonstrating stateful fleet rentals in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Health Tracker";
 export const summary = "Design a health and fitness tracker storing vitals (heart rate, steps, sleep, blood pressure), aggregating daily/weekly stats, and alerting on threshold breaches.";
@@ -622,14 +623,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout mapping vital measurements, rules, and aggregator dependencies:</p>
-          <pre className="code-block language-text">
-{`Health Tracker Domain Model:
+          <AsciiDiagram diagram=
+            {`Health Tracker Domain Model:
 --------------------------------------------------------------
 HealthTrackerService (1) ── owns ──> (Many) Measurement Records
 HealthTrackerService (1) ── evaluates ──> (Many) AlertRules
 AlertCallback (1) <── triggers notification on ── HealthTrackerService
 AggregatedStats <── produced by query on ── HealthTrackerService`}
-          </pre>
+          />
           <ul>
             <li><strong>Measurement Class</strong>: Models the primary vital payload, keeping type, device identifier, and raw value context.</li>
             <li><strong>AlertRule Strategy</strong>: Evaluates operator comparisons in real-time, executing lightweight validation immediately on ingestion.</li>
@@ -702,7 +703,6 @@ AggregatedStats <── produced by query on ── HealthTrackerService`}
           <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

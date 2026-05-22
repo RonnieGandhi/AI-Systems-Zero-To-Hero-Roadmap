@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Auction System";
 export const summary = "Design an auction platform handling high-frequency bidding for limited-time auctions, with reserve prices, proxy bidding, last-minute extension, and concurrent bid safety.";
@@ -790,14 +791,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure highlighting CAS-compatible bidding data structures and observers:</p>
-          <pre className="code-block language-text">
-{`Domain Entities Diagram:
+          <AsciiDiagram diagram=
+            {`Domain Entities Diagram:
 --------------------------------------------------------------
 Auction (1) ── contains ──> (1) currentHighestBid: Bid
 Auction (1) ── holds ──> (0..1) activeProxyBid: ProxyBid
 BidProcessor ── notifies ──> (Many) BidObserver
 BidProcessor ── coordinates ──> (Many) Auctions`}
-          </pre>
+          />
           <ul>
             <li><strong>Auction</strong>: Container of current state, start/end dates, increments, reserve values, and active locks.</li>
             <li><strong>ProxyBid</strong>: Keeps a bidder's secret maximum limit, triggered to bid automatically against competitor actions.</li>
@@ -867,7 +868,6 @@ BidProcessor ── coordinates ──> (Many) Auctions`}
           <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

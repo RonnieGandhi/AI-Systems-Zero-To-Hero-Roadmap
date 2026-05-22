@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Video Recommendation Engine (LLD)";
 export const summary = "Design the LLD of a video recommendation engine — feature extraction, candidate generation, two-stage ranking (retrieval + ranking), and real-time feedback incorporation.";
@@ -544,10 +545,12 @@ runDemo();
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import time
 import math
+import threading
 from typing import List, Dict, Set, Optional
 
 class VideoFeature:
     def __init__(self, video_id: str, title: str, category: str, creator_id: str, embedding: List[float]):
+        self._lock = threading.RLock()
         self.video_id = video_id
         self.title = title
         self.category = category
@@ -558,16 +561,20 @@ class VideoFeature:
         self.created_at = int(time.time() * 1000)
 
     def get_engagement_rate(self) -> float:
-        return self.likes / self.views
+        with self._lock:
+            return self.likes / self.views
 
     def increment_views(self) -> None:
-        self.views += 1
+        with self._lock:
+            self.views += 1
 
     def increment_likes(self) -> None:
-        self.likes += 1
+        with self._lock:
+            self.likes += 1
 
 class UserFeature:
     def __init__(self, user_id: str, initial_embedding: List[float]):
+        self._lock = threading.RLock()
         self.user_id = user_id
         self.watch_history: List[str] = []
         self.category_preferences: Dict[str, int] = {}
@@ -575,15 +582,17 @@ class UserFeature:
         self.last_updated = int(time.time() * 1000)
 
     def add_watched_video(self, video_id: str, category: str) -> None:
-        self.watch_history.append(video_id)
-        self.category_preferences[category] = self.category_preferences.get(category, 0) + 1
-        self.last_updated = int(time.time() * 1000)
+        with self._lock:
+            self.watch_history.append(video_id)
+            self.category_preferences[category] = self.category_preferences.get(category, 0) + 1
+            self.last_updated = int(time.time() * 1000)
 
     def shift_embedding_towards(self, video_embedding: List[float], learning_rate: float) -> None:
-        for i in range(len(self.embedding)):
-            self.embedding[i] = self.embedding[i] + learning_rate * (video_embedding[i] - self.embedding[i])
-        self._normalize_embedding()
-        self.last_updated = int(time.time() * 1000)
+        with self._lock:
+            for i in range(len(self.embedding)):
+                self.embedding[i] = self.embedding[i] + learning_rate * (video_embedding[i] - self.embedding[i])
+            self._normalize_embedding()
+            self.last_updated = int(time.time() * 1000)
 
     def _normalize_embedding(self) -> None:
         sum_sq = sum(val * val for val in self.embedding)
@@ -605,18 +614,24 @@ class EmbeddingMath:
 
 class CandidateGenerator:
     def __init__(self):
+        self._lock = threading.RLock()
         self.video_catalog: Dict[str, VideoFeature] = {}
 
     def add_video(self, video: VideoFeature) -> None:
-        self.video_catalog[video.video_id] = video
+        with self._lock:
+            self.video_catalog[video.video_id] = video
 
     def generate_candidates(self, user: UserFeature, limit: int) -> List[VideoFeature]:
-        pool = list(self.video_catalog.values())
-        watched = set(user.watch_history)
+        with self._lock:
+            pool = list(self.video_catalog.values())
+        
+        with user._lock:
+            watched = set(user.watch_history)
+            user_embedding = list(user.embedding)
 
         unwatched = [v for v in pool if v.video_id not in watched]
         unwatched.sort(
-            key=lambda v: EmbeddingMath.cosine_similarity(user.embedding, v.embedding),
+            key=lambda v: EmbeddingMath.cosine_similarity(user_embedding, v.embedding),
             reverse=True
         )
         return unwatched[:limit * 3]
@@ -628,12 +643,18 @@ class RankingModel:
         self.w_freshness = 0.1
 
     def calculate_rank_score(self, user: UserFeature, video: VideoFeature) -> float:
-        similarity = EmbeddingMath.cosine_similarity(user.embedding, video.embedding)
+        with user._lock:
+            user_embedding = list(user.embedding)
+        with video._lock:
+            video_embedding = list(video.embedding)
+            video_created_at = video.created_at
+
+        similarity = EmbeddingMath.cosine_similarity(user_embedding, video_embedding)
         normalized_sim = (similarity + 1.0) / 2.0
 
         engagement = video.get_engagement_rate()
 
-        time_delta_hrs = (int(time.time() * 1000) - video.created_at) / (1000.0 * 3600.0)
+        time_delta_hrs = (int(time.time() * 1000) - video_created_at) / (1000.0 * 3600.0)
         freshness = 1.0 / (1.0 + (time_delta_hrs / 24.0))
 
         return (self.w_similarity * normalized_sim) + (self.w_engagement * engagement) + (self.w_freshness * freshness)
@@ -671,21 +692,25 @@ class DiversityFilter:
 
 class RecommendationService:
     def __init__(self):
+        self._lock = threading.RLock()
         self.candidate_generator = CandidateGenerator()
         self.ranking_model = RankingModel()
         self.user_feature_store: Dict[str, UserFeature] = {}
 
     def register_user(self, user_id: str, initial_embedding: List[float]) -> None:
-        self.user_feature_store[user_id] = UserFeature(user_id, initial_embedding)
+        with self._lock:
+            self.user_feature_store[user_id] = UserFeature(user_id, initial_embedding)
 
     def add_video_to_catalog(self, video: VideoFeature) -> None:
         self.candidate_generator.add_video(video)
 
     def get_user(self, user_id: str) -> Optional[UserFeature]:
-        return self.user_feature_store.get(user_id)
+        with self._lock:
+            return self.user_feature_store.get(user_id)
 
     def get_recommendations(self, user_id: str, target_count: int) -> List[VideoFeature]:
-        user = self.user_feature_store.get(user_id)
+        with self._lock:
+            user = self.user_feature_store.get(user_id)
         if not user:
             return []
 
@@ -704,7 +729,8 @@ class RecommendationService:
         return DiversityFilter.apply_diversity(candidates, scores, 2, target_count)
 
     def record_watch_event(self, user_id: str, video: VideoFeature, completion_ratio: float, liked: bool) -> None:
-        user = self.user_feature_store.get(user_id)
+        with self._lock:
+            user = self.user_feature_store.get(user_id)
         if not user:
             return
 
@@ -812,7 +838,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Two-stage retrieval and ranking pipeline structure:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {` User Watch Events (liked: bool, completionPercentage)
                   │
                   ▼
@@ -829,7 +855,7 @@ export const content: ProblemContent = {
                   │
                   └── Stage 3: DiversityFilter.applyDiversity()
                         └── Penalty filters / maximum caps of category & creator`}
-          </pre>
+          />
           <ul>
             <li><strong>VideoFeature & UserFeature</strong>: Hold engagement weights, interaction metrics, and normalized vector coordinates.</li>
             <li><strong>RankingModel</strong>: Weighs contextual factors (semantic matching, popularity, and half-life timestamp decay).</li>
@@ -903,7 +929,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

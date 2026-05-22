@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "In-Memory Cache (LRU/LFU)";
 export const summary = "Design a thread-safe in-memory cache with configurable eviction strategies (LRU, LFU), dynamic dynamic TTL expiration, and comprehensive telemetry metrics tracking.";
@@ -508,15 +509,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Strategy Pattern layout representing interchangeable eviction algorithms:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 InMemoryCache (1) ── possesses ──> (1) EvictionStrategy (Interface)
 EvictionStrategy <|-- LRUEvictionStrategy
 EvictionStrategy <|-- LFUEvictionStrategy
 InMemoryCache (1) ── stores ──> (Many) CacheEntry
 InMemoryCache (1) ── records ──> (1) CacheStats`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -582,7 +583,6 @@ InMemoryCache (1) ── records ──> (1) CacheStats`}
           <p>Clean reference designs demonstrating interchangeable eviction caches in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

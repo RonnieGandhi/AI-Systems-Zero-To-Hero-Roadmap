@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Thumbnail Service";
 export const summary = "Design a thumbnail generation service that accepts image upload events, generates multiple resolution variants asynchronously, stores results, and notifies callers on completion.";
@@ -634,7 +635,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Worker-pool thread allocations, non-blocking queues, and job states:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Asynchronous Dispatch Flow:
 --------------------------------------------------------------
 [Client API] ── submit() ──> [ThumbnailService]
@@ -654,7 +655,7 @@ export const content: ProblemContent = {
             │
             v
       [StorageClient] (Persist resolutions) ──> Webhook Callback`}
-          </pre>
+          />
           <ul>
             <li><strong>ThumbnailJob Entity</strong>: Tracks execution variables, back-off counts, resolution sets, and destination paths.</li>
             <li><strong>BlockingQueue Pool</strong>: Decouples high-volume API requests from active thumbnail generation threads.</li>
@@ -727,7 +728,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

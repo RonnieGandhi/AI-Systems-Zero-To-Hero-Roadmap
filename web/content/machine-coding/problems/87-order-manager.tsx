@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Order Manager";
 export const summary = "Design an order management system tracking orders through their lifecycle with state transitions, compensation on failure, and event emission for downstream services.";
@@ -479,6 +480,7 @@ runDemo();
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import uuid
 import time
+import threading
 from enum import Enum
 from typing import Dict, List, Set, Optional, Callable
 
@@ -501,6 +503,7 @@ class OrderItem:
 
 class Order:
     def __init__(self, order_id: str, items: List[OrderItem]):
+        self._lock = threading.RLock()
         self.order_id = order_id
         self.items = items
         self.status = OrderStatus.PLACED
@@ -531,13 +534,16 @@ class AuditLogEntry:
 
 class AuditService:
     def __init__(self):
+        self._lock = threading.RLock()
         self.logs: List[AuditLogEntry] = []
 
     def log_transition(self, order_id: str, from_status: Optional[OrderStatus], to_status: OrderStatus, actor: str) -> None:
-        self.logs.append(AuditLogEntry(order_id, from_status, to_status, actor))
+        with self._lock:
+            self.logs.append(AuditLogEntry(order_id, from_status, to_status, actor))
 
     def get_logs_for_order(self, order_id: str) -> List[AuditLogEntry]:
-        return [entry for entry in self.logs if entry.order_id == order_id]
+        with self._lock:
+            return [entry for entry in self.logs if entry.order_id == order_id]
 
 
 class CompensationService:
@@ -576,6 +582,7 @@ class OrderManager:
         audit_service: AuditService,
         compensation_service: CompensationService
     ):
+        self._lock = threading.RLock()
         self.order_repository: Dict[str, Order] = {}
         self.state_machine = state_machine
         self.event_publisher = event_publisher
@@ -583,30 +590,33 @@ class OrderManager:
         self.compensation_service = compensation_service
 
     def register_order(self, order: Order) -> None:
-        self.order_repository[order.order_id] = order
-        self.audit_service.log_transition(order.order_id, None, OrderStatus.PLACED, "Customer")
+        with self._lock:
+            self.order_repository[order.order_id] = order
+            self.audit_service.log_transition(order.order_id, None, OrderStatus.PLACED, "Customer")
 
     def transition_to(self, order_id: str, next_status: OrderStatus, actor: str) -> None:
-        order = self.order_repository.get(order_id)
-        if not order:
-            raise ValueError(f"Order not found: {order_id}")
+        with self._lock:
+            order = self.order_repository.get(order_id)
+            if not order:
+                raise ValueError(f"Order not found: {order_id}")
 
-        current_status = order.status
-        if current_status == next_status:
-            return
+            with order._lock:
+                current_status = order.status
+                if current_status == next_status:
+                    return
 
-        if not self.state_machine.is_valid_transition(current_status, next_status):
-            raise InvalidTransitionException(f"Illegal state transition from {current_status} to {next_status}")
+                if not self.state_machine.is_valid_transition(current_status, next_status):
+                    raise InvalidTransitionException(f"Illegal state transition from {current_status} to {next_status}")
 
-        order.status = next_status
-        self.audit_service.log_transition(order_id, current_status, next_status, actor)
+                order.status = next_status
+                self.audit_service.log_transition(order_id, current_status, next_status, actor)
 
-        event = OrderEvent(order_id, current_status, next_status)
-        self.event_publisher(event)
+                event = OrderEvent(order_id, current_status, next_status)
+                self.event_publisher(event)
 
-        if next_status in (OrderStatus.CANCELLED, OrderStatus.REFUNDED):
-            self.compensation_service.trigger_payment_refund(order_id, order.total_amount)
-            self.compensation_service.trigger_inventory_restoration(order_id, order.items)
+                if next_status in (OrderStatus.CANCELLED, OrderStatus.REFUNDED):
+                    self.compensation_service.trigger_payment_refund(order_id, order.total_amount)
+                    self.compensation_service.trigger_inventory_restoration(order_id, order.items)
 
 
 if __name__ == "__main__":
@@ -694,7 +704,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint mapping out state controls and Saga callbacks:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`      [AuditService] ◄────┐ transition log
                            │
   [Client] ──► [OrderManager] ──► [OrderStateMachine] (validates transition)
@@ -705,7 +715,7 @@ export const content: ProblemContent = {
                            └───► Triggers [CompensationService]
                                  ├── Refund Credit Cards
                                  └── Reset Stock Reserves`}
-          </pre>
+          />
           <ul>
             <li><strong>OrderStateMachine</strong>: Core config mapping out valid transition routes.</li>
             <li><strong>CompensationService</strong>: Restores external entities if transaction errors occur.</li>
@@ -781,7 +791,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating order state validation, audit log capture, and Saga compensations:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Splitwise";
 export const summary = "Design an expense-splitting app where users can add shared expenses, track who owes whom, and settle debts with minimum cash-flow transactions.";
@@ -921,14 +922,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured layout showcasing decoupling of split styles and central service operations:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 SplitwiseService (1) ── tracks ──> (1) BalanceSheet (Map)
 Expense (1) ── aggregates ──> (Many) Splits
 Split (1) ── holds ──> (1) User, (1) Amount
 Split <|-- EqualSplit, ExactSplit, PercentageSplit`}
-          </pre>
+          />
           <ul>
             <li><strong>Strategy Inheritance</strong>: <code>Split</code> acts as a polymorphic abstract base, enabling split type behaviors (Equal vs Percentage) to extend dynamically.</li>
             <li><strong>Graph Balance Sheet</strong>: <code>BalanceSheet</code> stores a consolidated directed graph representation (<code>Map&lt;User, Map&lt;User, Double&gt;&gt;</code>) of net values.</li>
@@ -1014,7 +1015,6 @@ Split <|-- EqualSplit, ExactSplit, PercentageSplit`}
           <p>Production reference implementations showing robust split allocations and graph settlement algorithms in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

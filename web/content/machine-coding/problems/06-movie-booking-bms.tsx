@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Movie Booking (BookMyShow)";
 export const summary = "Design a movie ticket booking system supporting concurrent seat reservations, preventing double-booking, and handling payment failure with rollback.";
@@ -753,14 +754,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing entities and reservation states:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 Show (1) ── maps ──> (Many) Seats [Silver, Gold, VIP]
 Seat (1) ── possesses ──> ReentrantLock, SeatStatus [AVAILABLE, RESERVED, BOOKED]
 Booking (1) ── links ──> (Many) Seats, BookingState [PENDING, CONFIRMED, EXPIRED]
 BookingService (1) ── utilizes ──> PricingStrategy [DynamicPricingStrategy]`}
-          </pre>
+          />
           <ul>
             <li><strong>Fine-Grained Concurrency Lock</strong>: Each <code>Seat</code> contains a dedicated mutex lock, allowing localized concurrency checks without locking the entire theater or show.</li>
             <li><strong>Strategy Encapsulation</strong>: decoupled pricing strategy processes amounts based on seat categories and dates.</li>
@@ -837,7 +838,6 @@ BookingService (1) ── utilizes ──> PricingStrategy [DynamicPricingStrate
           <p>Clean reference designs showing transactional booking mechanics and thread-safety in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

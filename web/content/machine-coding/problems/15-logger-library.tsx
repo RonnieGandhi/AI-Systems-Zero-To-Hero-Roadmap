@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Logger Library";
 export const summary = "Design a flexible logging library supporting multiple log levels, multiple sinks (file, console, remote), asynchronous writing, and per-logger configuration.";
@@ -472,15 +473,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing entities and logging sinks:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Logger (1) ── uses ──> (1) AsyncLogManager
 AsyncLogManager (1) ── directs ──> (Many) LogSinks (Interface)
 LogSinks <|-- ConsoleSink, FileSink
 AsyncLogManager (1) ── delegates ──> (1) LogFormatter (Interface)
 LogFormatter <|-- TextFormatter, JsonFormatter`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Log Sinks</strong>: Custom output sinks implement a shared <code>LogSink</code> contract, decoupling the output destination from the core logger thread.</li>
             <li><strong>Isolated Async Coordinator</strong>: <code>AsyncLogManager</code> houses bounded execution queues, protecting developer threads from slow I/O writes.</li>
@@ -554,7 +555,6 @@ LogFormatter <|-- TextFormatter, JsonFormatter`}
           <p>Thread-safe async logging setups in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

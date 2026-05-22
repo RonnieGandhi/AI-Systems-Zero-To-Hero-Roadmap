@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Basic Blockchain";
 export const summary = "Design a simplified blockchain data structure supporting block creation with transactions, proof-of-work mining, chain validation, and chain fork resolution.";
@@ -619,13 +620,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showcasing block linking and transaction storage:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Chain Model Structure:
 --------------------------------------------------------------
 Blockchain (1) ── contains ──> (Many) Blocks
 Block (1) ── holds ──> (Many) Transactions
 MiningService ── resolves hash for ──> Block`}
-          </pre>
+          />
           <ul>
             <li><strong>Genesis block</strong>: Formulates the zero-index root of the trust hierarchy with a custom hardcoded previous hash.</li>
             <li><strong>Previous Hash Pointer</strong>: Binds block sequence; any single bit modification invalidates all forward linkages.</li>
@@ -689,7 +690,6 @@ MiningService ── resolves hash for ──> Block`}
           <p>Clean reference designs demonstrating basic proof-of-work blockchain in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

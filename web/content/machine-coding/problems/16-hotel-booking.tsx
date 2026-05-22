@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Hotel Booking System";
 export const summary = "Design a hotel booking system supporting room search by date range and type, reservation management, concurrent booking prevention, and cancellation with refund policy.";
@@ -449,15 +450,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between hotel rooms and bookings:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 HotelBookingService (1) ── maps ──> (Many) Rooms
 HotelBookingService (1) ── maps ──> (Many) Reservations
 Reservation (1) ── references ──> (1) Room
 HotelBookingService (1) ── delegates ──> (1) CancellationStrategy [Interface]
 CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellationStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Room Profiles</strong>: <code>Room</code> registers individual types and prices.</li>
             <li><strong>Overlapping Reservations</strong>: <code>Reservation</code> houses guest profiles, check-in indices, and overlap calculations.</li>
@@ -529,7 +530,6 @@ CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellatio
           <p>Practical reference designs showing booking security in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Crypto Wallet";
 export const summary = "Design a non-custodial crypto wallet supporting key-pair generation, transaction signing, UTXO-based balance calculation, multi-address management, and immutable transaction log.";
@@ -1013,14 +1014,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between transactions, inputs, outputs, and the unspent transaction set:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 Wallet (1) ── owns ──> (Many) KeyPairs & Addresses
 Transaction (1) ── consumes ──> (Many) TransactionInput (points to UTXO)
 Transaction (1) ── creates ──> (Many) TransactionOutput (recipient address + amount)
 BlockchainLedger (1) ── validates & maintains ──> UTXOPool (UTXOs)`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Transactions</strong>: <code>Transaction</code> links consumed inputs to newly created outputs.</li>
             <li><strong>Immutable Inputs</strong>: <code>UTXO</code> maps unspent transaction amounts to their specific owner addresses.</li>
@@ -1093,7 +1094,6 @@ BlockchainLedger (1) ── validates & maintains ──> UTXOPool (UTXOs)`}
           <p>Clean reference designs demonstrating UTXO-based balance calculations in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

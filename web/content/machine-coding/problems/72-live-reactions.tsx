@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Live Reactions System";
 export const summary = "Design a live reactions system for streaming events (concerts, sports) handling millions of concurrent emoji reactions per second, aggregating counts in real time, and broadcasting aggregated stats to all viewers.";
@@ -489,7 +490,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Sharded counter layouts and background flushing pipelines:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`High Scale In-memory Pipeline:
 --------------------------------------------------------------
 [100,000 Concurrent Users]
@@ -505,7 +506,7 @@ export const content: ProblemContent = {
   4. Persist delta snapshot to TimeSeriesHistory
   5. Increment CumulativeTotals index
   6. Broadcast Delta Snapshot to connected viewers`}
-          </pre>
+          />
           <ul>
             <li><strong>CounterShard</strong>: Manages atomic counters per emoji type.</li>
             <li><strong>StreamReactionBuffer</strong>: Shards incoming events randomly to minimize write contention.</li>
@@ -578,7 +579,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

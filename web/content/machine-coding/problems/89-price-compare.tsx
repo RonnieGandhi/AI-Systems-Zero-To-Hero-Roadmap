@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Price Comparison Engine";
 export const summary = "Design a price comparison engine that ingests product prices from multiple retailers, normalizes product entities across sources, detects the same product, and serves the best-price query.";
@@ -611,7 +612,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure of normalizers, matchers, and indexed stores:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`   [Retailer Feed Ingest]
                │
                ▼ (rawTitle, price, barcode)
@@ -627,7 +628,7 @@ export const content: ProblemContent = {
                │
                ▼ query
        [BestPriceService] ──► Filter out stale entries & sort ASC`}
-          </pre>
+          />
           <ul>
             <li><strong>RetailerProduct</strong>: Raw ingestion model containing retailer-specific strings and pricing.</li>
             <li><strong>NormalizedProduct</strong>: Cleaned model mapping brand, model, and barcode.</li>
@@ -698,7 +699,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating normalization cleanups, Jaccard matching, and price querying:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -927,7 +927,7 @@ function Simulator() {
       color: "#f1f5f9",
       fontFamily: "Inter, sans-serif"
     }}>
-      
+
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
         <div>
@@ -948,7 +948,7 @@ function Simulator() {
 
         {/* Left Side: Ingest Forms & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Feed Ingest Form */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -957,7 +957,7 @@ function Simulator() {
             padding: "20px"
           }}>
             <h3 style={{ fontSize: "1.1rem", color: "#38bdf8", margin: "0 0 16px 0" }}>📥 Ingest Retailer Pricing Feed</h3>
-            
+
             <form onSubmit={handleIngest} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div>
                 <label style={{ fontSize: "0.8rem", color: "#94a3b8", display: "block", marginBottom: "6px" }}>Retailer Source</label>
@@ -1034,7 +1034,7 @@ function Simulator() {
 
         {/* Right Side: Catalog & Prices */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Canonical catalog selector */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1070,7 +1070,7 @@ function Simulator() {
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
               <h3 style={{ fontSize: "1.1rem", color: "#38bdf8", margin: 0 }}>📊 Retailer Prices Array</h3>
-              
+
               {/* Staleness Threshold Slider */}
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Max Age: {maxAgeHours}h</span>

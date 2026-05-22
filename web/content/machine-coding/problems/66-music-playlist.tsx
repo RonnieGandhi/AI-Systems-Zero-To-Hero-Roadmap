@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Music Playlist Manager";
 export const summary = "Design a music playlist data structure supporting O(1) add, remove, move, and next/prev navigation using a doubly linked list, with shuffle mode and repeat variants.";
@@ -1003,7 +1004,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the Map indexer, DLL nodes, and playback pointers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Doubly Linked List Structure:
 --------------------------------------------------------------
 [Head: NodeA] <===> [NodeB] <===> [Current: NodeC] <===> [Tail: NodeD]
@@ -1017,7 +1018,7 @@ Random Access Lookup Map:
 "songIdB" ──> NodeB (O(1) Reference)
 "songIdC" ──> NodeC (O(1) Reference)
 "songIdD" ──> NodeD (O(1) Reference)`}
-          </pre>
+          />
           <ul>
             <li><strong>PlaylistNode</strong>: Retains strong references to adjacent nodes (prev and next) alongside Song entity objects.</li>
             <li><strong>PlaylistManager</strong>: Manages DLL head/tail anchors, active node pointers, and lookup tables.</li>
@@ -1091,7 +1092,6 @@ Random Access Lookup Map:
           <p>Production reference implementations demonstrating doubly linked lists, O(1) removals, re-linking, and playlist traversal states in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

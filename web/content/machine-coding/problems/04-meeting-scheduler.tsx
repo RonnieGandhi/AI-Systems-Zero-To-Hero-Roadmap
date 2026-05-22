@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Meeting Scheduler";
 export const summary = "Design a meeting scheduler that books rooms for time slots, prevents double-booking, finds available rooms, and handles concurrent reservation attempts.";
@@ -490,13 +491,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured structural layout showing decoupled domain scheduling objects:</p>
-          <pre className="code-block language-text">
-{`Domain Object Blueprint:
+          <AsciiDiagram diagram=
+            {`Domain Object Blueprint:
 --------------------------------------------------------------
 MeetingScheduler (1) ── maps ──> (Many) Rooms
 Room (1) ── aggregates ──> (Many) Bookings
 Booking (1) ── holds ──> (1) TimeSlot, (1) Organizer`}
-          </pre>
+          />
           <ul>
             <li><strong>Value Object (TimeSlot)</strong>: <code>TimeSlot</code> acts as a pure value object encapsulating mathematical interval overlaps, preventing logic leaks into parent classes.</li>
             <li><strong>Decoupled Locks</strong>: Fine-grained locks live inside individual <code>Room</code> instances rather than global orchestrators, maximizing performance during concurrent non-colliding reservations.</li>
@@ -569,7 +570,6 @@ Booking (1) ── holds ──> (1) TimeSlot, (1) Organizer`}
           <p>Clean reference designs showcasing operational patterns and thread-safety in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

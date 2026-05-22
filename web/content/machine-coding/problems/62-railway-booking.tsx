@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Railway Booking System";
 export const summary = "Design a railway booking system supporting seat allocation with quota categories (general, ladies, tatkal, foreign tourist), waitlist management, PNR generation, and cancellation with fare refund rules.";
@@ -756,14 +757,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure linking train seats, quotas, and waitlist systems:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Railway Reservation Entity Model:
 --------------------------------------------------------------
 Train (1) ── owns inventory ──> (Many) Seats
 QuotaManager ── handles allocations ──> QuotaType distributions
 PNR (1) ── maps passengers ➔ Seat assignments
 WaitlistQueue ── stores blocked PNRs ➔ Auto-promotion links`}
-          </pre>
+          />
           <ul>
             <li><strong>PNR Object</strong>: Tracks complete details including passengers, specific seat rows, current status, and total ticket cost.</li>
             <li><strong>Seat Record</strong>: Keeps specific layout data (Coach reference, row, seat type upper/lower).</li>
@@ -836,7 +837,6 @@ WaitlistQueue ── stores blocked PNRs ➔ Auto-promotion links`}
           <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

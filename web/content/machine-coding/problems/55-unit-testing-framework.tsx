@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Unit Testing Framework";
 export const summary = "Design a lightweight unit testing framework (JUnit-lite) supporting test discovery via annotations, setup/teardown lifecycle, assertions, and a result reporter.";
@@ -85,7 +86,7 @@ class TestResult {
 
 class TestRunner {
     public List<TestResult> run(Class<?> testClass) {
-        List<TestResult> results = new ArrayList<>();
+        List<TestResult> results = Collections.synchronizedList(new ArrayList<>());
         List<Method> testMethods = new ArrayList<>();
         List<Method> beforeMethods = new ArrayList<>();
         List<Method> afterMethods = new ArrayList<>();
@@ -106,44 +107,61 @@ class TestRunner {
                 m.invoke(null); // Expect static methods
             }
 
-            for (Method testMethod : testMethods) {
-                Object instance = testClass.getDeclaredConstructor().newInstance();
-                Throwable failure = null;
-                TestStatus status = TestStatus.PASS;
-
+            if (!testMethods.isEmpty()) {
+                java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(4);
                 try {
-                    // Run Before
-                    for (Method before : beforeMethods) {
-                        before.invoke(instance);
-                    }
+                    java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(testMethods.size());
+                    for (Method testMethod : testMethods) {
+                        executor.submit(() -> {
+                            try {
+                                Object instance = testClass.getDeclaredConstructor().newInstance();
+                                Throwable failure = null;
+                                TestStatus status = TestStatus.PASS;
 
-                    // Run Test
-                    testMethod.invoke(instance);
+                                try {
+                                    // Run Before
+                                    for (Method before : beforeMethods) {
+                                        before.invoke(instance);
+                                    }
 
-                } catch (InvocationTargetException ite) {
-                    Throwable cause = ite.getCause();
-                    if (cause instanceof AssertionError) {
-                        status = TestStatus.FAIL;
-                    } else {
-                        status = TestStatus.ERROR;
+                                    // Run Test
+                                    testMethod.invoke(instance);
+
+                                } catch (InvocationTargetException ite) {
+                                    Throwable cause = ite.getCause();
+                                    if (cause instanceof AssertionError) {
+                                        status = TestStatus.FAIL;
+                                    } else {
+                                        status = TestStatus.ERROR;
+                                    }
+                                    failure = cause;
+                                } catch (Exception e) {
+                                    status = TestStatus.ERROR;
+                                    failure = e;
+                                } finally {
+                                    // Run After
+                                    try {
+                                        for (Method after : afterMethods) {
+                                            after.invoke(instance);
+                                        }
+                                    } catch (Exception e) {
+                                        status = TestStatus.ERROR;
+                                        failure = e;
+                                    }
+                                }
+
+                                results.add(new TestResult(testMethod.getName(), status, failure));
+                            } catch (Exception e) {
+                                results.add(new TestResult(testMethod.getName(), TestStatus.ERROR, e));
+                            } finally {
+                                latch.countDown();
+                            }
+                        });
                     }
-                    failure = cause;
-                } catch (Exception e) {
-                    status = TestStatus.ERROR;
-                    failure = e;
+                    latch.await();
                 } finally {
-                    // Run After
-                    try {
-                        for (Method after : afterMethods) {
-                            after.invoke(instance);
-                        }
-                    } catch (Exception e) {
-                        status = TestStatus.ERROR;
-                        failure = e;
-                    }
+                    executor.shutdown();
                 }
-
-                results.add(new TestResult(testMethod.getName(), status, failure));
             }
 
             // Run AfterAll
@@ -464,6 +482,8 @@ class TestResult:
 class TestRunner:
     def run(self, test_class) -> list:
         results = []
+        import threading
+        results_lock = threading.Lock()
         
         # Scrape all attributes callable in the class
         class_items = [getattr(test_class, name) for name in dir(test_class)]
@@ -484,8 +504,10 @@ class TestRunner:
             for hook in before_all_methods:
                 hook()
 
-            # 2. Iterative test cycles
-            for test_method in test_methods:
+            # 2. Concurrently run test cases
+            import concurrent.futures
+            
+            def run_single_test(test_method):
                 instance = test_class()
                 status = TestStatus.PASS
                 failure_reason = None
@@ -493,7 +515,6 @@ class TestRunner:
                 try:
                     # Before
                     for before_hook in before_methods:
-                        # Call bound or unbound correctly
                         before_hook(instance)
 
                     # Execute actual test
@@ -514,7 +535,12 @@ class TestRunner:
                         status = TestStatus.ERROR
                         failure_reason = e
 
-                results.append(TestResult(test_method.__name__, status, failure_reason))
+                with results_lock:
+                    results.append(TestResult(test_method.__name__, status, failure_reason))
+
+            if test_methods:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+                    executor.map(run_single_test, test_methods)
 
             # 3. AfterAll
             for hook in after_all_methods:
@@ -608,14 +634,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class interactions illustrating how the Runner controls Class Instances and captures Results:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Entities Diagram:
 --------------------------------------------------------------
 TestRunner ── scans ──> (1) TestClass
 TestRunner ── instantiates ──> (Many) TestInstances (1 per test)
 TestRunner ── generates ──> (Many) TestResults
 Assert ── throws ──> AssertionError (caught as FAIL, vs ERROR)`}
-          </pre>
+          />
           <ul>
             <li><strong>TestResult</strong>: Contains test method name, completion status (PASS, FAIL for assertion mismatches, or ERROR for unhandled exceptions), and failure traces.</li>
             <li><strong>AssertionError</strong>: Special semantic exception subclass used specifically to classify expected evaluation errors vs runtime environment crashes.</li>
@@ -687,7 +713,6 @@ Assert ── throws ──> AssertionError (caught as FAIL, vs ERROR)`}
           <p>Clean reference designs demonstrating dynamic metadata scanning and lifecycle runners in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Quora (LLD)";
 export const summary = "Design Quora's core Q&A features — question creation, answer submission, topic taxonomy, expertise scoring, and personalized question feed.";
@@ -579,6 +580,7 @@ runDemo();
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import time
 import re
+import threading
 from enum import Enum
 from typing import List, Dict, Set, Optional, Tuple
 
@@ -600,6 +602,7 @@ class Topic:
 
 class Answer:
     def __init__(self, answer_id: str, question_id: str, author_id: str, content: str):
+        self._lock = threading.RLock()
         self.answer_id = answer_id
         self.question_id = question_id
         self.author_id = author_id
@@ -609,8 +612,21 @@ class Answer:
         self.status = AnswerStatus.PUBLISHED
         self.created_at = int(time.time() * 1000)
 
+    def increment_upvotes(self) -> None:
+        with self._lock:
+            self.upvotes += 1
+
+    def increment_downvotes(self) -> None:
+        with self._lock:
+            self.downvotes += 1
+
+    def set_status(self, status: AnswerStatus) -> None:
+        with self._lock:
+            self.status = status
+
 class Question:
     def __init__(self, question_id: str, title: str, body: str, author_id: str, topic_ids: List[str]):
+        self._lock = threading.RLock()
         self.question_id = question_id
         self.title = title
         self.body = body
@@ -622,76 +638,102 @@ class Question:
         self.created_at = int(time.time() * 1000)
         self.duplicate_of_id: Optional[str] = None
 
+    def increment_views(self) -> None:
+        with self._lock:
+            self.views += 1
+
+    def increment_followers(self) -> None:
+        with self._lock:
+            self.follower_count += 1
+
+    def set_duplicate_of(self, primary_id: str) -> None:
+        with self._lock:
+            self.duplicate_of_id = primary_id
+
+    def add_answer(self, answer: Answer) -> None:
+        with self._lock:
+            self.answers.append(answer)
+
 class TopicTaxonomy:
     def __init__(self):
+        self._lock = threading.RLock()
         self.topics: Dict[str, Topic] = {}
         self.child_topics: Dict[str, List[str]] = {}
 
     def add_topic(self, topic: Topic) -> None:
-        self.topics[topic.topic_id] = topic
-        if topic.parent_topic_id:
-            if topic.parent_topic_id not in self.child_topics:
-                self.child_topics[topic.parent_topic_id] = []
-            self.child_topics[topic.parent_topic_id].append(topic.topic_id)
+        with self._lock:
+            self.topics[topic.topic_id] = topic
+            if topic.parent_topic_id:
+                if topic.parent_topic_id not in self.child_topics:
+                    self.child_topics[topic.parent_topic_id] = []
+                self.child_topics[topic.parent_topic_id].append(topic.topic_id)
 
     def get_topic(self, topic_id: str) -> Optional[Topic]:
-        return self.topics.get(topic_id)
+        with self._lock:
+            return self.topics.get(topic_id)
 
     def get_children(self, topic_id: str) -> List[str]:
-        return self.child_topics.get(topic_id, [])
+        with self._lock:
+            return list(self.child_topics.get(topic_id, []))
 
 class ExpertiseService:
     def __init__(self, taxonomy: TopicTaxonomy):
         self.taxonomy = taxonomy
+        self._lock = threading.RLock()
         self.user_answers_by_topic: Dict[str, Dict[str, List[Answer]]] = {}
         self.DECAY_FACTOR = 0.5
         self.SMOOTHING = 2.0
 
     def record_answer_submission(self, answer: Answer, topic_ids: List[str]) -> None:
-        author_id = answer.author_id
-        if author_id not in self.user_answers_by_topic:
-            self.user_answers_by_topic[author_id] = {}
-        topic_map = self.user_answers_by_topic[author_id]
+        with self._lock:
+            author_id = answer.author_id
+            if author_id not in self.user_answers_by_topic:
+                self.user_answers_by_topic[author_id] = {}
+            topic_map = self.user_answers_by_topic[author_id]
 
-        for topic_id in topic_ids:
-            if topic_id not in topic_map:
-                topic_map[topic_id] = []
-            topic_map[topic_id].append(answer)
+            for topic_id in topic_ids:
+                if topic_id not in topic_map:
+                    topic_map[topic_id] = []
+                topic_map[topic_id].append(answer)
 
     def _get_direct_stats(self, user_id: str, topic_id: str) -> Tuple[int, int]:
-        topic_map = self.user_answers_by_topic.get(user_id)
-        if not topic_map:
-            return 0, 0
-        answers = topic_map.get(topic_id)
-        if not answers:
-            return 0, 0
+        with self._lock:
+            topic_map = self.user_answers_by_topic.get(user_id)
+            if not topic_map:
+                return 0, 0
+            answers = topic_map.get(topic_id)
+            if not answers:
+                return 0, 0
 
-        total_upvotes = 0
-        answers_count = 0
-        for ans in answers:
-            if ans.status == AnswerStatus.PUBLISHED:
-                total_upvotes += ans.upvotes
-                answers_count += 1
-        return total_upvotes, answers_count
+            total_upvotes = 0
+            answers_count = 0
+            for ans in answers:
+                with ans._lock:
+                    if ans.status == AnswerStatus.PUBLISHED:
+                        total_upvotes += ans.upvotes
+                        answers_count += 1
+            return total_upvotes, answers_count
 
     def _aggregate_stats_recursive(self, user_id: str, topic_id: str) -> Tuple[float, float]:
-        direct_upvotes, direct_answers = self._get_direct_stats(user_id, topic_id)
-        upvotes = float(direct_upvotes)
-        answers = float(direct_answers)
+        with self._lock:
+            direct_upvotes, direct_answers = self._get_direct_stats(user_id, topic_id)
+            upvotes = float(direct_upvotes)
+            answers = float(direct_answers)
 
-        children = self.taxonomy.get_children(topic_id)
-        for child_id in children:
-            child_upvotes, child_answers = self._aggregate_stats_recursive(user_id, child_id)
-            upvotes += child_upvotes * self.DECAY_FACTOR
-            answers += child_answers * self.DECAY_FACTOR
+            children = self.taxonomy.get_children(topic_id)
+            for child_id in children:
+                child_upvotes, child_answers = self._aggregate_stats_recursive(user_id, child_id)
+                upvotes += child_upvotes * self.DECAY_FACTOR
+                answers += child_answers * self.DECAY_FACTOR
 
-        return upvotes, answers
+            return upvotes, answers
 
     def get_expertise_score(self, user_id: str, topic_id: str) -> float:
-        upvotes, answers = self._aggregate_stats_recursive(user_id, topic_id)
-        if answers == 0.0:
-            return 0.0
-        return upvotes / (answers + self.SMOOTHING)
+        with self._lock:
+            upvotes, answers = self._aggregate_stats_recursive(user_id, topic_id)
+            if answers == 0.0:
+                return 0.0
+            return upvotes / (answers + self.SMOOTHING)
 
 class DuplicateQuestionDetector:
     SIMILARITY_THRESHOLD = 0.6
@@ -724,43 +766,55 @@ class DuplicateQuestionDetector:
 class FeedService:
     def __init__(self, expertise_service: ExpertiseService):
         self.expertise_service = expertise_service
+        self._lock = threading.RLock()
         self.questions: List[Question] = []
 
     def add_question(self, question: Question) -> None:
-        self.questions.append(question)
+        with self._lock:
+            self.questions.append(question)
 
     def get_personalized_feed(self, user_id: str, interested_topic_ids: List[str]) -> List[Question]:
-        now = int(time.time() * 1000)
-        
-        filtered = []
-        for q in self.questions:
-            if q.duplicate_of_id:
-                continue
-            if q.author_id == user_id:
-                continue
-            if any(a.author_id == user_id for a in q.answers):
-                continue
-            if not any(t in interested_topic_ids for t in q.topic_ids):
-                continue
-            filtered.append(q)
+        with self._lock:
+            now = int(time.time() * 1000)
+            
+            filtered = []
+            for q in self.questions:
+                with q._lock:
+                    if q.duplicate_of_id:
+                        continue
+                    if q.author_id == user_id:
+                        continue
+                    if any(a.author_id == user_id for a in q.answers):
+                        continue
+                    if not any(t in interested_topic_ids for t in q.topic_ids):
+                        continue
+                    filtered.append(q)
 
-        scored = []
-        for q in filtered:
-            score = self._calculate_feed_score(user_id, q, now)
-            scored.append((q, score))
+            scored = []
+            for q in filtered:
+                score = self._calculate_feed_score(user_id, q, now)
+                scored.append((q, score))
 
-        scored.sort(key=lambda item: item[1], reverse=True)
-        return [item[0] for item in scored]
+            scored.sort(key=lambda item: item[1], reverse=True)
+            return [item[0] for item in scored]
 
     def _calculate_feed_score(self, user_id: str, question: Question, now: int) -> float:
-        max_expertise = 0.0
-        for topic_id in question.topic_ids:
-            max_expertise = max(max_expertise, self.expertise_service.get_expertise_score(user_id, topic_id))
+        with self._lock:
+            max_expertise = 0.0
+            with question._lock:
+                topic_ids = list(question.topic_ids)
+            for topic_id in topic_ids:
+                max_expertise = max(max_expertise, self.expertise_service.get_expertise_score(user_id, topic_id))
 
-        time_delta_hours = (now - question.created_at) / (1000.0 * 3600.0)
-        urgency = (question.follower_count * 3.0 + question.views * 0.2) / ((time_delta_hours + 2.0) ** 1.2)
+            with question._lock:
+                follower_count = question.follower_count
+                views = question.views
+                created_at = question.created_at
 
-        return (max_expertise * 10.0) + urgency
+            time_delta_hours = (now - created_at) / (1000.0 * 3600.0)
+            urgency = (follower_count * 3.0 + views * 0.2) / ((time_delta_hours + 2.0) ** 1.2)
+
+            return (max_expertise * 10.0) + urgency
 
 if __name__ == "__main__":
     print("=== PYTHON QUORA LLD SIMULATION ===")
@@ -772,14 +826,15 @@ if __name__ == "__main__":
     feed = FeedService(expertise)
 
     q1 = Question("q-101", "What is quantum entanglement?", "Can someone explain...", "user1", ["physics"])
-    q1.views += 1
-    q1.follower_count += 1
+    q1.increment_views()
+    q1.increment_followers()
     feed.add_question(q1)
 
     a1 = Answer("a-201", "q-101", "user2", "Entanglement is...")
-    a1.upvotes += 2
+    a1.increment_upvotes()
+    a1.increment_upvotes()
     expertise.record_answer_submission(a1, ["physics"])
-    q1.answers.append(a1)
+    q1.add_answer(a1)
 
     print("Bob's Physics Expertise: " + str(expertise.get_expertise_score("user2", "physics")))
     print("Bob's Science Expertise (recursive decay): " + str(expertise.get_expertise_score("user2", "science")))
@@ -862,8 +917,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The entity model mapping questions, recursive taxonomy levels, and personalized scores:</p>
-          <pre className="code-block language-text">
-            {`  ┌──────────────┐             ┌──────────────┐
+          <AsciiDiagram diagram=
+            {`
+  ┌──────────────┐             ┌──────────────┐
   │     User     │             │    Topic     │◄─────────┐ (Parent)
   └──────┬───────┘             └──────┬───────┘          │
          │                            │                  │
@@ -883,8 +939,7 @@ export const content: ProblemContent = {
   │---------------------│      │---------------------│
   │ - calculateRecursive│      │ - rankByExpertise   │
   │ - trickleUpDecay    │      │ - scoreUrgencyDecay │
-  └─────────────────────┘      └─────────────────────┘`}
-          </pre>
+  └─────────────────────┘      └─────────────────────┘`} />
           <ul>
             <li><strong>TopicTaxonomy</strong>: Holds hierarchical trees. Children cascade child activity metrics up to parents with a 50% decay modifier.</li>
             <li><strong>ExpertiseService</strong>: Aggregates direct and recursive upvote counts divided by answers plus smoothing factor.</li>
@@ -960,7 +1015,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating topic hierarchy structures, trickled expertise scores, duplicate detection, and feed ranks in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1044,7 +1098,7 @@ function Simulator() {
   const [newQuestionBody, setNewQuestionBody] = useState<string>("");
   const [newQuestionAuthorId, setNewQuestionAuthorId] = useState<string>("u2");
   const [newQuestionTopicIds, setNewQuestionTopicIds] = useState<string[]>(["ts"]);
-  
+
   const [newAnswerContent, setNewAnswerContent] = useState<string>("");
   const [newAnswerAuthorId, setNewAnswerAuthorId] = useState<string>("u1");
   const [answeringQuestionId, setAnsweringQuestionId] = useState<string>("q2");
@@ -1294,7 +1348,7 @@ function Simulator() {
 
         {/* Left Side: Creation Forms & Stats */}
         <div className="stack-md" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Topic Hierarchy Manager */}
           <div style={{ background: "rgba(255, 255, 255, 0.03)", padding: "15px", borderRadius: "10px" }}>
             <h4 style={{ color: "#fff", margin: "0 0 10px 0" }}>1. Add Topic to Taxonomy</h4>
@@ -1509,7 +1563,7 @@ function Simulator() {
 
         {/* Right Side: Questions Browsing, Feeds & Solicitations */}
         <div className="stack-md" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Personalized Feed View */}
           <div style={{ background: "rgba(255, 255, 255, 0.03)", padding: "15px", borderRadius: "10px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -1639,7 +1693,7 @@ function Simulator() {
                 </button>
               ))}
             </div>
-            
+
             {answeringQuestionId && (
               <div>
                 <div style={{ fontSize: "0.8rem", color: "#94a3b8", marginBottom: "8px" }}>

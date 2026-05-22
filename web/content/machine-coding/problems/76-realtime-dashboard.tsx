@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Real-time Dashboard";
 export const summary = "Design a real-time metrics dashboard that streams live data to browser clients over WebSocket, materializes frequently-queried aggregates, and handles connection lifecycle.";
@@ -574,7 +575,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Real-time data flow, subscriber lists, and throttle loops:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Ingested Metric updates -> MaterializedViewCache (caching last values)
                                      │
                              [Pub-Sub Router]
@@ -589,7 +590,7 @@ export const content: ProblemContent = {
                                      │
                              [Background Thread]
                                      └── Sweep flushes pending queue snapshots`}
-          </pre>
+          />
           <ul>
             <li><strong>DashboardSession</strong>: Represents a single connected client session, managing its own list of metrics.</li>
             <li><strong>MaterializedViewCache</strong>: Pre-computes and holds snapshots of all metrics for instantaneous connection boosts.</li>
@@ -668,7 +669,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating real-time WebSocket pushes, materialized cache views, and adaptive throttle loops in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

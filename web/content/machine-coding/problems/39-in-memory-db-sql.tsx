@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "In-Memory SQL Database";
 export const summary = "Design an in-memory relational database supporting CREATE TABLE, INSERT, SELECT (with WHERE, ORDER BY, LIMIT), DELETE, and basic transactions.";
@@ -685,15 +686,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between schemas, query builders, and row lists:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Database (1) ── contains ──> (Many) Table
 Table (1) ── maintains ──> (1) Schema (Column Map)
 Table (1) ── stores ──> (Many) Column
 Table (1) ── retains ──> (Many) Index Map
 Transaction (1) ── operates ──> (1) Database`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Schemas</strong>: <code>Table</code> stores row records and maps column definitions.</li>
             <li><strong>Row Documents</strong>: Rows are stored as fast primitive maps matching column names to values.</li>
@@ -770,7 +771,6 @@ Transaction (1) ── operates ──> (1) Database`}
           <p>Clean reference designs demonstrating SQL executors in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

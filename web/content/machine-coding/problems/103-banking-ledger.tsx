@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Banking Ledger";
 export const summary = "Design a core banking ledger using double-entry bookkeeping — every financial event creates two journal entries (debit + credit), maintaining immutability, auditability, and balance invariants.";
@@ -15,62 +16,62 @@ import java.util.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-public class BankingLedgerSystem {
-    public enum AccountType {
-        ASSET,       // Normal Debit (Debit increases, Credit decreases)
-        LIABILITY,   // Normal Credit (Credit increases, Debit decreases)
-        EQUITY,      // Normal Credit
-        INCOME,      // Normal Credit
-        EXPENSE      // Normal Debit
+enum AccountType {
+    ASSET,       // Normal Debit (Debit increases, Credit decreases)
+    LIABILITY,   // Normal Credit (Credit increases, Debit decreases)
+    EQUITY,      // Normal Credit
+    INCOME,      // Normal Credit
+    EXPENSE      // Normal Debit
+}
+
+class Account {
+    private final String accountId;
+    private final String name;
+    private final AccountType type;
+    private final String currency;
+
+    public Account(String accountId, String name, AccountType type, String currency) {
+        this.accountId = accountId;
+        this.name = name;
+        this.type = type;
+        this.currency = currency;
     }
 
-    public static class Account {
-        private final String accountId;
-        private final String name;
-        private final AccountType type;
-        private final String currency;
+    public String getAccountId() { return accountId; }
+    public String getName() { return name; }
+    public AccountType getType() { return type; }
+    public String getCurrency() { return currency; }
+}
 
-        public Account(String accountId, String name, AccountType type, String currency) {
-            this.accountId = accountId;
-            this.name = name;
-            this.type = type;
-            this.currency = currency;
-        }
+class JournalEntry {
+    private final String entryId;
+    private final String referenceId; // External Transaction / Idempotency Key
+    private final String debitAccountId;
+    private final String creditAccountId;
+    private final long amountCents; // Cents used to avoid IEEE 754 float precision errors
+    private final Instant timestamp;
+    private final String description;
 
-        public String getAccountId() { return accountId; }
-        public String getName() { return name; }
-        public AccountType getType() { return type; }
-        public String getCurrency() { return currency; }
+    public JournalEntry(String entryId, String referenceId, String debitAccountId, String creditAccountId, long amountCents, String description) {
+        this.entryId = entryId;
+        this.referenceId = referenceId;
+        this.debitAccountId = debitAccountId;
+        this.creditAccountId = creditAccountId;
+        this.amountCents = amountCents;
+        this.timestamp = Instant.now();
+        this.description = description;
     }
 
-    public static class JournalEntry {
-        private final String entryId;
-        private final String referenceId; // External Transaction / Idempotency Key
-        private final String debitAccountId;
-        private final String creditAccountId;
-        private final long amountCents; // Cents used to avoid IEEE 754 float precision errors
-        private final Instant timestamp;
-        private final String description;
+    public String getEntryId() { return entryId; }
+    public String getReferenceId() { return referenceId; }
+    public String getDebitAccountId() { return debitAccountId; }
+    public String getCreditAccountId() { return creditAccountId; }
+    public long getAmountCents() { return amountCents; }
+    public Instant getTimestamp() { return timestamp; }
+    public String getDescription() { return description; }
+}
 
-        public JournalEntry(String entryId, String referenceId, String debitAccountId, String creditAccountId, long amountCents, String description) {
-            this.entryId = entryId;
-            this.referenceId = referenceId;
-            this.debitAccountId = debitAccountId;
-            this.creditAccountId = creditAccountId;
-            this.amountCents = amountCents;
-            this.timestamp = Instant.now();
-            this.description = description;
-        }
-
-        public String getEntryId() { return entryId; }
-        public String getReferenceId() { return referenceId; }
-        public String getDebitAccountId() { return debitAccountId; }
-        public String getCreditAccountId() { return creditAccountId; }
-        public long getAmountCents() { return amountCents; }
-        public Instant getTimestamp() { return timestamp; }
-        public String getDescription() { return description; }
-    }
-
+class BankingLedgerSystem {
     // In-memory Ledger Data Stores
     private final Map<String, Account> accounts = new HashMap<>();
     private final List<JournalEntry> journal = new ArrayList<>();
@@ -177,7 +178,63 @@ public class BankingLedgerSystem {
         return totalDebits == totalCredits;
     }
 }
-`;
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== CORE BANKING LEDGER SIMULATION ===");
+
+        BankingLedgerSystem ledger = new BankingLedgerSystem();
+
+        // 1. Create accounts
+        Account cash = new Account("acc-cash", "Cash Reserve", AccountType.ASSET, "USD");
+        Account deposits = new Account("acc-deposits", "Customer Deposits", AccountType.LIABILITY, "USD");
+        Account revenue = new Account("acc-revenue", "Service Fees", AccountType.INCOME, "USD");
+
+        ledger.createAccount(cash);
+        ledger.createAccount(deposits);
+        ledger.createAccount(revenue);
+
+        System.out.println("Accounts successfully created: Cash (ASSET), Deposits (LIABILITY), Revenue (INCOME).");
+
+        // 2. Post transactions (Initial deposits and fees)
+        System.out.println("\\nPosting initial transactions...");
+        JournalEntry entry1 = ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Initial client cash deposit");
+        System.out.println("Posted Entry ID: " + entry1.getEntryId() + " | Ref: " + entry1.getReferenceId() + " | Amount: $5000.00");
+
+        JournalEntry entry2 = ledger.postTransaction("ref-init-200", "acc-cash", "acc-revenue", 15000, "Account creation service charge");
+        System.out.println("Posted Entry ID: " + entry2.getEntryId() + " | Ref: " + entry2.getReferenceId() + " | Amount: $150.00");
+
+        // 3. Verify Balances
+        Instant now = Instant.now();
+        System.out.println("\\nChecking balances as of now:");
+        System.out.println("Cash Account Balance: $" + (ledger.getBalance("acc-cash", now) / 100.0));
+        System.out.println("Deposits Account Balance: $" + (ledger.getBalance("acc-deposits", now) / 100.0));
+        System.out.println("Revenue Account Balance: $" + (ledger.getBalance("acc-revenue", now) / 100.0));
+
+        // 4. Test Idempotency
+        System.out.println("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...");
+        try {
+            ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
+            System.out.println("WARNING: Duplicate transaction succeeded incorrectly!");
+        } catch (IllegalStateException e) {
+            System.out.println("SUCCESS: Duplicate transaction blocked as expected. Message: " + e.getMessage());
+        }
+
+        // 5. Post Reversal
+        System.out.println("\\nReversing the service charge transaction (ref-init-200)...");
+        JournalEntry reversal = ledger.postReversal("ref-init-200", "ref-rev-200");
+        System.out.println("Reversal Entry ID: " + reversal.getEntryId() + " | Ref: " + reversal.getReferenceId() + " | Amount: $150.00");
+
+        System.out.println("Updated Cash Account Balance: $" + (ledger.getBalance("acc-cash", Instant.now()) / 100.0));
+        System.out.println("Updated Revenue Account Balance: $" + (ledger.getBalance("acc-revenue", Instant.now()) / 100.0));
+
+        // 6. Verify Trial Balance Invariant
+        System.out.println("\\nVerifying global Trial Balance (Debit == Credit) invariant...");
+        boolean isBalanced = ledger.verifyTrialBalance();
+        System.out.println("Ledger is in balance: " + isBalanced);
+    }
+}
+`
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
 export enum AccountType {
@@ -319,6 +376,7 @@ export class BankingLedgerSystem {
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 from enum import Enum
 import time
+import threading
 import uuid
 from typing import Dict, List, Set, Optional
 
@@ -351,13 +409,84 @@ class BankingLedgerSystem:
         self.accounts: Dict[str, Account] = {}
         self.journal: List[JournalEntry] = []
         self.processed_reference_ids: Set[str] = set()
+        self._lock = threading.Lock()
 
     def create_account(self, account: Account) -> None:
-        if account.account_id in self.accounts:
-            raise ValueError(f"Account {account.account_id} already exists")
-        self.accounts[account.account_id] = account
+        with self._lock:
+            if account.account_id in self.accounts:
+                raise ValueError(f"Account {account.account_id} already exists")
+            self.accounts[account.account_id] = account
 
     def post_transaction(self, reference_id: str, debit_acc_id: str, credit_acc_id: str, amount_cents: int, description: str) -> JournalEntry:
+        with self._lock:
+            if amount_cents <= 0:
+                raise ValueError("Amount must be positive")
+                
+            # Idempotency check
+            if reference_id in self.processed_reference_ids:
+                raise ValueError(f"Idempotency error: reference {reference_id} already posted")
+
+            debit_acc = self.accounts.get(debit_acc_id)
+            credit_acc = self.accounts.get(credit_acc_id)
+
+            if not debit_acc or not credit_acc:
+                raise ValueError("Both Debit and Credit accounts must exist")
+
+            if debit_acc.currency != credit_acc.currency:
+                raise ValueError("Currency mismatch across double-entry pair")
+
+            entry_id = str(uuid.uuid4())
+            entry = JournalEntry(entry_id, reference_id, debit_acc_id, credit_acc_id, amount_cents, description)
+            
+            self.journal.append(entry)
+            self.processed_reference_ids.add(reference_id)
+            return entry
+
+    def get_balance(self, account_id: str, as_of_ms: Optional[int] = None) -> int:
+        with self._lock:
+            account = self.accounts.get(account_id)
+            if not account:
+                raise ValueError("Account not found")
+
+            as_of = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
+            debits = 0
+            credits = 0
+
+            for entry in self.journal:
+                if entry.timestamp > as_of:
+                    continue
+
+                if entry.debit_account_id == account_id:
+                    debits += entry.amount_cents
+                if entry.credit_account_id == account_id:
+                    credits += entry.amount_cents
+
+            if account.type in (AccountType.ASSET, AccountType.EXPENSE):
+                return debits - credits
+            else:
+                return credits - debits
+
+    def post_reversal(self, original_reference_id: str, new_reference_id: str) -> JournalEntry:
+        with self._lock:
+            target = None
+            for entry in self.journal:
+                if entry.reference_id == original_reference_id:
+                    target = entry
+                    break
+            if not target:
+                raise ValueError("Original transaction not found")
+
+            # Swap debit/credit for reversal adjustment (note: post_transaction acquires lock, but since threading.Lock is not reentrant, we need RLock or do it unlocked).
+            # To handle this cleanly and safely, let's use threading.RLock() instead of threading.Lock() so that reentrant calls to post_transaction work!
+            return self.post_transaction_unlocked(
+                new_reference_id,
+                target.credit_account_id,
+                target.debit_account_id,
+                target.amount_cents,
+                f"Reversal adjustment for: {original_reference_id}"
+            )
+
+    def post_transaction_unlocked(self, reference_id: str, debit_acc_id: str, credit_acc_id: str, amount_cents: int, description: str) -> JournalEntry:
         if amount_cents <= 0:
             raise ValueError("Amount must be positive")
             
@@ -381,51 +510,62 @@ class BankingLedgerSystem:
         self.processed_reference_ids.add(reference_id)
         return entry
 
-    def get_balance(self, account_id: str, as_of_ms: Optional[int] = None) -> int:
-        account = self.accounts.get(account_id)
-        if not account:
-            raise ValueError("Account not found")
-
-        as_of = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
-        debits = 0
-        credits = 0
-
-        for entry in self.journal:
-            if entry.timestamp > as_of:
-                continue
-
-            if entry.debit_account_id == account_id:
-                debits += entry.amount_cents
-            if entry.credit_account_id == account_id:
-                credits += entry.amount_cents
-
-        if account.type in (AccountType.ASSET, AccountType.EXPENSE):
-            return debits - credits
-        else:
-            return credits - debits
-
-    def post_reversal(self, original_reference_id: str, new_reference_id: str) -> JournalEntry:
-        target = None
-        for entry in self.journal:
-            if entry.reference_id == original_reference_id:
-                target = entry
-                break
-        if not target:
-            raise ValueError("Original transaction not found")
-
-        # Swap debit/credit for reversal adjustment
-        return self.post_transaction(
-            new_reference_id,
-            target.credit_account_id,
-            target.debit_account_id,
-            target.amount_cents,
-            f"Reversal adjustment for: {original_reference_id}"
-        )
-
     def verify_trial_balance(self) -> bool:
-        debits_sum = sum(e.amount_cents for e in self.journal)
-        credits_sum = sum(e.amount_cents for e in self.journal)
-        return debits_sum == credits_sum
+        with self._lock:
+            debits_sum = sum(e.amount_cents for e in self.journal)
+            credits_sum = sum(e.amount_cents for e in self.journal)
+            return debits_sum == credits_sum
+
+if __name__ == '__main__':
+    print("=== CORE BANKING LEDGER SIMULATION (PYTHON) ===")
+    
+    ledger = BankingLedgerSystem()
+    
+    # 1. Create accounts
+    cash = Account("acc-cash", "Cash Reserve", AccountType.ASSET, "USD")
+    deposits = Account("acc-deposits", "Customer Deposits", AccountType.LIABILITY, "USD")
+    revenue = Account("acc-revenue", "Service Fees", AccountType.INCOME, "USD")
+    
+    ledger.create_account(cash)
+    ledger.create_account(deposits)
+    ledger.create_account(revenue)
+    
+    print("Accounts successfully created: Cash (ASSET), Deposits (LIABILITY), Revenue (INCOME).")
+    
+    # 2. Post transactions
+    print("\\nPosting initial transactions...")
+    entry1 = ledger.post_transaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Initial client cash deposit")
+    print(f"Posted Entry ID: {entry1.entry_id} | Ref: {entry1.reference_id} | Amount: $5000.00")
+    
+    entry2 = ledger.post_transaction("ref-init-200", "acc-cash", "acc-revenue", 15000, "Account creation service charge")
+    print(f"Posted Entry ID: {entry2.entry_id} | Ref: {entry2.reference_id} | Amount: $150.00")
+    
+    # 3. Verify Balances
+    print("\\nChecking balances as of now:")
+    print(f"Cash Account Balance: \${ledger.get_balance('acc-cash') / 100.0}")
+    print(f"Deposits Account Balance: \${ledger.get_balance('acc-deposits') / 100.0}")
+    print(f"Revenue Account Balance: \${ledger.get_balance('acc-revenue') / 100.0}")
+    
+    # 4. Test Idempotency
+    print("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...")
+    try:
+        ledger.post_transaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt")
+        print("WARNING: Duplicate transaction succeeded incorrectly!")
+    except ValueError as e:
+        print(f"SUCCESS: Duplicate transaction blocked as expected. Message: {e}")
+        
+    # 5. Post Reversal
+    print("\\nReversing the service charge transaction (ref-init-200)...")
+    reversal = ledger.post_reversal("ref-init-200", "ref-rev-200")
+    print(f"Reversal Entry ID: {reversal.entry_id} | Ref: {reversal.reference_id} | Amount: $150.00")
+    
+    print(f"Updated Cash Account Balance: \${ledger.get_balance('acc-cash') / 100.0}")
+    print(f"Updated Revenue Account Balance: \${ledger.get_balance('acc-revenue') / 100.0}")
+    
+    # 6. Verify Trial Balance Invariant
+    print("\\nVerifying global Trial Balance (Debit == Credit) invariant...")
+    is_balanced = ledger.verify_trial_balance()
+    print(f"Ledger is in balance: {is_balanced}")
 `;
 
 export const content: ProblemContent = {
@@ -458,7 +598,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship mapping of Accounts, Journal entries, Invariant trial balances, and Idempotency key stores:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌───────────────────────────────┐
                   │      BankingLedgerSystem      │
                   └──────────────┬────────────────┘
@@ -469,7 +609,7 @@ export const content: ProblemContent = {
   ├── Account Type      ├── Debit Account        └── Reference ID set
   ├── Currency          ├── Credit Account       
   └── Net Balance calc  └── Integer Cents        `}
-          </pre>
+          />
         </div>
       ),
     },
@@ -538,7 +678,6 @@ export const content: ProblemContent = {
           <p>Clean reference class setups featuring normal-balance equations, atomic double-entry logs, and transaction reversals:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -699,7 +838,7 @@ function Simulator() {
     setJournal(newJournal);
     setTimeSliderIndex(newJournal.length);
 
-    addLog(`Posted transaction pair: [Debit: ${debitAcc} | Credit: ${creditAcc}] of ${formatUSD(cents/100)}.`, "success");
+    addLog(`Posted transaction pair: [Debit: ${debitAcc} | Credit: ${creditAcc}] of ${formatUSD(cents / 100)}.`, "success");
     addLog(`Trial balance invariant assertion successful: Total Debits == Total Credits.`, "success");
 
     // Automatically rotate reference key to prevent lazy UI copy errors
@@ -709,7 +848,7 @@ function Simulator() {
   // Post Reversal Correction
   const handlePostReversal = (originalEntry: SimJournalEntry) => {
     const reversalRef = `rev_${originalEntry.referenceId}_${Math.random().toString(36).substring(2, 5)}`;
-    
+
     // Swap accounts: original Debit becomes Credit, original Credit becomes Debit
     const reversedEntry: SimJournalEntry = {
       entryId: `ent_rev_${Math.random().toString(36).substring(2, 9)}`,
@@ -761,7 +900,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Panel */}
       <div>
         <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
@@ -774,10 +913,10 @@ function Simulator() {
 
       {/* Main Grid: Ledger Post Form, Balances Sheet, & Log details */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "24px" }}>
-        
+
         {/* Left Column: Post transaction & Live Balances */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Post Transaction Form */}
           <form onSubmit={handlePostTransaction} style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -789,7 +928,7 @@ function Simulator() {
             gap: "10px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 4px 0", fontWeight: 650 }}>📝 Post Double-Entry Journal Entry</h3>
-            
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span style={{ fontSize: "0.7rem", color: "#64748b" }}>Debit Account (Dr):</span>
@@ -912,7 +1051,7 @@ function Simulator() {
               <span>🕰️ Ledger Historical Time-Traveler</span>
               <strong style={{ color: "#34d399" }}>Entry {timeSliderIndex} of {journal.length}</strong>
             </h3>
-            
+
             <input
               type="range"
               min={0}
@@ -925,7 +1064,7 @@ function Simulator() {
               }}
               style={{ width: "100%", cursor: "pointer" }}
             />
-            
+
             <p style={{ margin: 0, fontSize: "0.7rem", color: "#64748b" }}>
               Drag the timeline bar to reconstruct exact bank account state values as of past committed transaction sequences.
             </p>
@@ -935,7 +1074,7 @@ function Simulator() {
 
         {/* Right Column: Live Account Balances Sheet & Trial Invariant Gauge */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Balances Sheet */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -944,7 +1083,7 @@ function Simulator() {
             padding: "16px"
           }}>
             <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>📋 Dynamic Account Balance Sheet</h3>
-            
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               {accounts.map(acc => {
                 const bal = getDynamicBalance(acc.id, timeSliderIndex);
@@ -1024,7 +1163,7 @@ function Simulator() {
         padding: "16px"
       }}>
         <h3 style={{ fontSize: "0.9rem", color: "#fff", margin: "0 0 12px 0", fontWeight: 650 }}>📂 Immutable Append-Only Ledger Journal ({journal.length} Entries)</h3>
-        
+
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.75rem", textAlign: "left" }}>
             <thead>

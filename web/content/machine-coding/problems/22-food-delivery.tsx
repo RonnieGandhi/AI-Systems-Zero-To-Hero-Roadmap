@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Food Delivery (Zomato-lite)";
 export const summary = "Design a food delivery system supporting restaurant searches, order placement with dynamic Strategy-based driver matching, order tracking, and Observer-based state notification pipelines.";
@@ -609,7 +610,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between restaurant orders, delivery strategies, and drivers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 FoodDeliveryService (1) ── uses ──> (1) DeliveryAssignmentStrategy (Interface)
@@ -618,7 +619,7 @@ FoodDeliveryService (1) ── registers ──> (Many) Orders
 Order (1) ── possesses ──> (Many) OrderObservers (Interface)
 DeliveryAssignmentStrategy <|-- NearestDriverStrategy, HighestRatedDriverStrategy
 OrderObserver <|-- CustomerNotifier, RestaurantNotifier`}
-          </pre>
+          />
           <ul>
             <li><strong>Strategy Encapsulation</strong>: <code>DeliveryAssignmentStrategy</code> isolates vehicle matching logic from the core order operations.</li>
             <li><strong>Observer updates</strong>: Status changes broadcast notifications immediately to registered customer and restaurant dashboard list subscribers.</li>
@@ -694,7 +695,6 @@ OrderObserver <|-- CustomerNotifier, RestaurantNotifier`}
           <p>Clean reference designs showing delivery matching flows in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Metrics Aggregator";
 export const summary = "Design a metrics aggregation system collecting raw metric samples, computing rollups at multiple resolutions (1m/5m/1h), and serving percentile queries (p50/p95/p99).";
@@ -726,7 +727,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Pyramidal aggregation tree showing raw sample routing to bucket buckets:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Raw Metrics Stream -> MetricSample (value, timestamp, tags)
                               │
                     [Raw In-Memory Stores]
@@ -740,7 +741,7 @@ export const content: ProblemContent = {
                               │
                     [Percentile Calculator]
                               └── Linear Interpolation -> p50, p95, p99`}
-          </pre>
+          />
           <ul>
             <li><strong>MetricSample</strong>: Encapsulates value, time, and tag metadata.</li>
             <li><strong>RollupBucket</strong>: Maintains basic aggregations (min, max, sum, count) and histogram bucket distributions.</li>
@@ -820,7 +821,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

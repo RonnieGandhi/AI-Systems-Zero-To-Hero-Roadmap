@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Cricbuzz Scoreboard";
 export const summary = "Design a real-time cricket scoring system supporting live score updates, multiple subscriber dashboards, dynamic final score projections, and historical ball-by-ball commentary.";
@@ -493,7 +494,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between match scorecard elements, projection strategies, and score update observers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 MatchScorecard (1) ── maintains ──> (Many) Deliveries
@@ -501,7 +502,7 @@ MatchScorecard (1) ── uses ────────> (1) ProjectionStrategy 
 MatchScorecard (1) ── notifies ───> (Many) ScoreObserver (Interface)
 ScoreObserver <|-- WebDashboardObserver, FantasySportsObserver
 ProjectionStrategy <|-- CurrentRunRateProjector, DefensiveMatchProjector`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Observers</strong>: Dashboards and external alert systems register via a unified <code>ScoreObserver</code> contract, letting notifications run smoothly.</li>
             <li><strong>Strategy Pattern for Projections</strong>: The scorecard calculates projected final scores dynamically using pluggable projection algorithms.</li>
@@ -576,7 +577,6 @@ ProjectionStrategy <|-- CurrentRunRateProjector, DefensiveMatchProjector`}
           <p>Thread-safe real-time scoring blueprints in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

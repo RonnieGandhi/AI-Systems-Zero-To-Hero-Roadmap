@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Ephemeral Stories";
 export const summary = "Design an ephemeral stories feature (Instagram/Snapchat style) where media posts expire after 24 hours, are visible to followers, support view tracking, and are archived for the creator.";
@@ -574,7 +575,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Soft delete indicator triggers, view counts, and follower matrix mapping:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Social Story Topology:
 --------------------------------------------------------------
 [Follow Matrix]
@@ -592,7 +593,7 @@ User A requests Feed:
   3. Filter out Story 2 (isExpired = true)
   4. Display active Story 1
   5. User B views own list: both active and expired are returned`}
-          </pre>
+          />
           <ul>
             <li><strong>Story Model</strong>: Holds creator IDs, absolute expirations, a soft-delete boolean, and unique viewer sets.</li>
             <li><strong>Follower Registry</strong>: Maps followers to targets to drive feed generation.</li>
@@ -666,7 +667,6 @@ User A requests Feed:
           <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

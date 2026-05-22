@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Distributed ID Generator";
 export const summary = "Design a highly concurrent distributed ID generation service supporting multiple Strategy-based generation algorithms (Snowflake vs UUID) with mockable Clock Providers and resilient clock-skew backoffs.";
@@ -341,13 +342,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing generator strategies, mockable clock providers, and layouts:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 IdGenerationStrategy (Interface) <|-- SnowflakeIdStrategy, UUIDGenerationStrategy
 SnowflakeIdStrategy (1) ── uses ──> (1) ClockProvider (Interface)
 ClockProvider <|-- SystemClockProvider`}
-          </pre>
+          />
           <ul>
             <li><strong>Bit Layout Shifts</strong>: <code>SnowflakeIdStrategy</code> houses constant bit lengths and shifts to build compound ID integers.</li>
             <li><strong>Clock Decoupling</strong>: <code>ClockProvider</code> abstracts system timers for testability.</li>
@@ -428,7 +429,6 @@ ClockProvider <|-- SystemClockProvider`}
           <p>Clean reference designs demonstrating Snowflake generators in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Shopping Cart (Guest Merge)";
 export const summary = "Design a shopping cart supporting both guest (session-based) and authenticated (account-based) modes, with cart merge on login and conflict resolution when items exist in both carts.";
@@ -169,6 +170,8 @@ class CartMergeService {
 
         // Clean up Session Guest Cart
         guestCarts.remove(sessionId);
+
+        return new MergeResult(userCart, notifications);
 
     }
 }
@@ -394,6 +397,7 @@ runDemo();
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import time
+import threading
 from enum import Enum
 from typing import Dict, List, Tuple
 
@@ -412,95 +416,110 @@ class CartItem:
 
 class Cart:
     def __init__(self, cart_id: str):
+        self._lock = threading.RLock()
         self.cart_id = cart_id
         self.items: Dict[str, CartItem] = {}
         self.last_updated = int(time.time() * 1000)
 
     def add_item(self, product_id: str, qty: int, price: float) -> None:
-        if product_id in self.items:
-            self.items[product_id].quantity += qty
-        else:
-            self.items[product_id] = CartItem(product_id, qty, price)
-        self.last_updated = int(time.time() * 1000)
+        with self._lock:
+            if product_id in self.items:
+                self.items[product_id].quantity += qty
+            else:
+                self.items[product_id] = CartItem(product_id, qty, price)
+            self.last_updated = int(time.time() * 1000)
 
     def clear(self) -> None:
-        self.items.clear()
-        self.last_updated = int(time.time() * 1000)
+        with self._lock:
+            self.items.clear()
+            self.last_updated = int(time.time() * 1000)
 
 class InventoryService:
     def __init__(self):
+        self._lock = threading.RLock()
         self.stock_registry: Dict[str, int] = {}
 
     def set_stock(self, product_id: str, qty: int) -> None:
-        self.stock_registry[product_id] = qty
+        with self._lock:
+            self.stock_registry[product_id] = qty
 
     def get_available_stock(self, product_id: str) -> int:
-        return self.stock_registry.get(product_id, 0)
+        with self._lock:
+            return self.stock_registry.get(product_id, 0)
 
 class CartMergeService:
     def __init__(self, inventory_service: InventoryService):
         self.inventory_service = inventory_service
+        self._lock = threading.RLock()
         self.guest_carts: Dict[str, Cart] = {}
         self.user_carts: Dict[str, Cart] = {}
 
     def get_guest_cart(self, session_id: str) -> Cart:
-        if session_id not in self.guest_carts:
-            self.guest_carts[session_id] = Cart(session_id)
-        return self.guest_carts[session_id]
+        with self._lock:
+            if session_id not in self.guest_carts:
+                self.guest_carts[session_id] = Cart(session_id)
+            return self.guest_carts[session_id]
 
     def get_user_cart(self, user_id: str) -> Cart:
-        if user_id not in self.user_carts:
-            self.user_carts[user_id] = Cart(user_id)
-        return self.user_carts[user_id]
+        with self._lock:
+            if user_id not in self.user_carts:
+                self.user_carts[user_id] = Cart(user_id)
+            return self.user_carts[user_id]
 
     def merge(self, session_id: str, user_id: str, policy: MergePolicy) -> Tuple[Cart, List[str]]:
-        guest_cart = self.guest_carts.get(session_id)
-        user_cart = self.get_user_cart(user_id)
-        notifications = []
+        with self._lock:
+            guest_cart = self.guest_carts.get(session_id)
+            user_cart = self.get_user_cart(user_id)
+            notifications = []
 
-        if not guest_cart or not guest_cart.items:
+            if not guest_cart:
+                return user_cart, notifications
+
+            with guest_cart._lock, user_cart._lock:
+                guest_items = list(guest_cart.items.values())
+                if not guest_items:
+                    return user_cart, notifications
+
+                for guest_item in guest_items:
+                    prod_id = guest_item.product_id
+                    user_item = user_cart.items.get(prod_id)
+
+                    target_qty = 0
+                    if not user_item:
+                        target_qty = guest_item.quantity
+                    else:
+                        if policy == MergePolicy.KEEP_GUEST:
+                            target_qty = guest_item.quantity
+                        elif policy == MergePolicy.KEEP_USER:
+                            target_qty = user_item.quantity
+                        elif policy == MergePolicy.SUM_QUANTITIES:
+                            target_qty = user_item.quantity + guest_item.quantity
+                        elif policy == MergePolicy.PREFER_HIGHER_QTY:
+                            target_qty = max(user_item.quantity, guest_item.quantity)
+
+                    # Available stock checks
+                    available_stock = self.inventory_service.get_available_stock(prod_id)
+                    if available_stock <= 0:
+                        notifications.append("Removed product: " + prod_id + " (Out of Stock)")
+                        if prod_id in user_cart.items:
+                            del user_cart.items[prod_id]
+                    elif target_qty > available_stock:
+                        notifications.append("Reduced qty of: " + prod_id + " from " + str(target_qty) + " to " + str(available_stock) + " due to limited stock.")
+                        if user_item:
+                            user_item.quantity = available_stock
+                        else:
+                            user_cart.add_item(prod_id, available_stock, guest_item.unit_price)
+                    else:
+                        if user_item:
+                            user_item.quantity = target_qty
+                        else:
+                            user_cart.add_item(prod_id, target_qty, guest_item.unit_price)
+
+                # Cleanup guest session cart
+                if session_id in self.guest_carts:
+                    del self.guest_carts[session_id]
+
             return user_cart, notifications
-
-        for guest_item in list(guest_cart.items.values()):
-            prod_id = guest_item.product_id
-            user_item = user_cart.items.get(prod_id)
-
-            target_qty = 0
-            if not user_item:
-                target_qty = guest_item.quantity
-            else:
-                if policy == MergePolicy.KEEP_GUEST:
-                    target_qty = guest_item.quantity
-                elif policy == MergePolicy.KEEP_USER:
-                    target_qty = user_item.quantity
-                elif policy == MergePolicy.SUM_QUANTITIES:
-                    target_qty = user_item.quantity + guest_item.quantity
-                elif policy == MergePolicy.PREFER_HIGHER_QTY:
-                    target_qty = max(user_item.quantity, guest_item.quantity)
-
-            # Available stock checks
-            available_stock = self.inventory_service.get_available_stock(prod_id)
-            if available_stock <= 0:
-                notifications.append("Removed product: " + prod_id + " (Out of Stock)")
-                if prod_id in user_cart.items:
-                    del user_cart.items[prod_id]
-            elif target_qty > available_stock:
-                notifications.append("Reduced qty of: " + prod_id + " from " + str(target_qty) + " to " + str(available_stock) + " due to limited stock.")
-                if user_item:
-                    user_item.quantity = available_stock
-                else:
-                    user_cart.add_item(prod_id, available_stock, guest_item.unit_price)
-            else:
-                if user_item:
-                    user_item.quantity = target_qty
-                else:
-                    user_cart.add_item(prod_id, target_qty, guest_item.unit_price)
-
-        # Cleanup guest session cart
-        if session_id in self.guest_carts:
-            del self.guest_carts[session_id]
-
-        return user_cart, notifications
 
 # ─── PYTHON RUNNER / TEST DRIVER ─────────────────────────────────────────────
 if __name__ == "__main__":
@@ -598,7 +617,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity blueprint mapping session carts, user records, and stock checkers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Anonymous Session (sessionId)           Authenticated (userId)
               │                                      │
               ▼                                      ▼
@@ -619,7 +638,7 @@ export const content: ProblemContent = {
                         - Merged Cart Saved to User Cart
                         - Guest Cart Deleted
                         - List of Stock Warnings/Notifications`}
-          </pre>
+          />
           <ul>
             <li><strong>Cart & CartItem</strong>: Models generic collection bins with quantity and unit cost fields.</li>
             <li><strong>InventoryService</strong>: Checks product counts before finalizing user balances.</li>
@@ -698,7 +717,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating conflict solvers, inventory integrations, and clean cleanup mechanisms in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

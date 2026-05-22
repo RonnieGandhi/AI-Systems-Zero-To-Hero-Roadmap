@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Circuit Breaker";
 export const summary = "Design a circuit breaker component that wraps remote service calls, tracks failure rates in a sliding window, transitions through CLOSED/OPEN/HALF_OPEN states, and auto-recovers.";
@@ -645,13 +646,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the circuit state, configuration, and sliding window monitors:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 CircuitBreaker (1) ── retains ──> (1) CircuitBreakerConfig
 CircuitBreaker (1) ── updates ──> (1) SlidingWindowCounter
 CircuitBreaker (1) ── transitions ──> (1) CircuitBreakerState (Polymorphic)`}
-          </pre>
+          />
           <ul>
             <li><strong>Thread-Safe States</strong>: <code>CircuitBreaker</code> encapsulates success/failure atomic registers alongside transition logs.</li>
             <li><strong>Resilience Rules</strong>: <code>CircuitBreakerConfig</code> defines failure thresholds, wait periods, and probe call counts.</li>
@@ -733,7 +734,6 @@ CircuitBreaker (1) ── transitions ──> (1) CircuitBreakerState (Polymorph
           <p>Clean reference designs demonstrating state transitions in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

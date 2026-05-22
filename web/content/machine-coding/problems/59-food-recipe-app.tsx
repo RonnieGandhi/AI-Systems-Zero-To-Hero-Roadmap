@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Food Recipe App";
 export const summary = "Design a recipe management app supporting recipe creation with structured ingredients, unit conversion, dietary filter search, and serving-size scaling.";
@@ -544,14 +545,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between recipes, ingredient measurements, and conversions:</p>
-          <pre className="code-block language-text">
-{`Recipe Application Entity Map:
+          <AsciiDiagram diagram=
+            {`Recipe Application Entity Map:
 --------------------------------------------------------------
 Recipe (1) ── contains ──> (Many) Ingredient nodes
 Ingredient (1) ── typed with ──> Unit Metadata
 UnitConverter ── evaluates conversions ──> Density Table
 RecipeService (1) ── searches ──> Recipe List`}
-          </pre>
+          />
           <ul>
             <li><strong>Ingredient Class</strong>: Encapsulates compound metrics (quantity, specific unit type, name reference).</li>
             <li><strong>UnitConverter Service</strong>: Static translation matrix evaluating cross-family volumes and weights dynamically.</li>
@@ -625,7 +626,6 @@ RecipeService (1) ── searches ──> Recipe List`}
           <p>Production reference implementations demonstrating ingredient density translations and recipe scaling in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Inventory Management (Advanced)";
 export const summary = "Design an advanced inventory system supporting distributed stock across multiple warehouses, overbooking with configurable buffer, global vs local allocation, and real-time low-stock alerts.";
@@ -701,7 +702,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>UML architecture depicting the components of a multi-warehouse reservation loop:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`  [Client Order Request]
               │
               ▼ (sku, qty, destinationLocation)
@@ -718,7 +719,7 @@ export const content: ProblemContent = {
               │
               ├─► Success: Return AllocationResult [Segments: {whId, qty}]
               └─► Alerts: Trigger LowStock callbacks`}
-          </pre>
+          />
           <ul>
             <li><strong>SKUStock</strong>: Thread-safe atomics protecting item levels (physical, reserved, damaged).</li>
             <li><strong>Warehouse</strong>: Logical node representing a local shipping hub and its operational availability toggle.</li>
@@ -792,7 +793,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating distributed allocation, overbooking buffers, and two-phase atomic locking:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

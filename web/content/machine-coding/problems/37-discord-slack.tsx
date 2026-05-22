@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Discord / Slack (Messaging)";
 export const summary = "Design a team messaging platform supporting workspaces, channels, direct messages, real-time message delivery, read receipts, and online presence.";
@@ -674,13 +675,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between messaging workspaces, channels, sessions, and pub-sub topics:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 Workspace (1) ── contains ──> (Many) Channels
 Channel (1) ── publishes ──> (Many) Messages
 Channel (1) ── has ──> (Many) Subscribers (Active Sessions)`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Channels</strong>: <code>Channel</code> manages message history logs and active subscriber connections.</li>
             <li><strong>Active Session Handlers</strong>: <code>Session</code> links socket endpoints to specific user profiles to push incoming payloads.</li>
@@ -752,7 +753,6 @@ Channel (1) ── has ──> (Many) Subscribers (Active Sessions)`}
           <p>Clean reference designs demonstrating pub-sub channels in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

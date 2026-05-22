@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Stock Brokerage System";
 export const summary = "Design a concurrent Stock Brokerage System featuring a price-time priority matching engine, dynamic Command-based trading transactions, and Observer trade event notification pipelines.";
@@ -478,8 +479,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between order commands, books, matching engines, and observers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 BrokerageSystem (1) ── maps ──> (Many) OrderBooks
 OrderBook (1) ── possesses ──> (Many) TradeObservers (Interface)
@@ -487,7 +488,7 @@ OrderBook (1) ── contains ──> (2) PriorityQueues (Bids & Asks)
 OrderBook ── matches ──> Orders
 OrderCommand <|-- PlaceOrderCommand
 TradeObserver <|-- TransactionLogger`}
-          </pre>
+          />
           <ul>
             <li><strong>Atomic Share Orders</strong>: <code>Order</code> keeps track of purchase side (BUY/SELL), price constraints, and timestamps.</li>
             <li><strong>Command Pattern Actions</strong>: <code>PlaceOrderCommand</code> handles audit executions uniformly.</li>
@@ -564,7 +565,6 @@ TradeObserver <|-- TransactionLogger`}
           <p>Clean reference designs demonstrating order-matching engines in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

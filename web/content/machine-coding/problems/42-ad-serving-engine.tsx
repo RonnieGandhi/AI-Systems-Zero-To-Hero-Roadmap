@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Ad-Serving Engine";
 export const summary = "Design a real-time ad serving engine supporting advertiser bid management, second-price auction for slot allocation, targeting filters (geo, device, audience), and impression/click tracking.";
@@ -606,14 +607,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between targeting engines, auctions, and campaign budgets:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 AdServingEngine (1) ── retains ──> (Many) AdCampaign
 AdServingEngine (1) ── uses ──> (1) FrequencyCapper
 AdServingEngine (1) ── delegates ──> (1) AuctionStrategy
 AdCampaign (1) ── uses ──> (Many) TargetingSpecification`}
-          </pre>
+          />
           <ul>
             <li><strong>Targeting Filters</strong>: <code>TargetingSpecification</code> filters campaigns using composite boolean predicates.</li>
             <li><strong>Auction Solvers</strong>: <code>AuctionStrategy</code> runs second-price auction mechanics over candidate bids.</li>
@@ -686,7 +687,6 @@ AdCampaign (1) ── uses ──> (Many) TargetingSpecification`}
           <p>Clean reference designs demonstrating second-price auctions in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

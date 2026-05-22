@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Online Judge (LeetCode-lite)";
 export const summary = "Design an online judge platform featuring Strategy-based sandbox execution runners, asynchronous thread pools for code evaluation, and Observer-based leaderboard/user profile updates.";
@@ -526,8 +527,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between runners, test cases, evaluation engines, and observers:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 JudgeEngine (1) ── uses ──> (1) CodeRunner (Interface)
 JudgeEngine (1) ── possesses ──> (Many) Problems
@@ -535,7 +536,7 @@ JudgeEngine (1) ── notifies ──> (Many) SubmissionObservers (Interface)
 CodeRunner <|-- PythonRunner, JavaRunner
 SubmissionObserver <|-- LeaderboardUpdater, UserStatManager
 Problem (1) ── contains ──> (Many) TestCases`}
-          </pre>
+          />
           <ul>
             <li><strong>Polymorphic Code Runners</strong>: <code>CodeRunner</code> abstracts sandbox executions away from submission managers.</li>
             <li><strong>Test Case Validators</strong>: <code>TestCase</code> pairs input matrices with exact target expected outputs.</li>
@@ -613,7 +614,6 @@ Problem (1) ── contains ──> (Many) TestCases`}
           <p>Clean reference designs demonstrating sandbox runner abstractions in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

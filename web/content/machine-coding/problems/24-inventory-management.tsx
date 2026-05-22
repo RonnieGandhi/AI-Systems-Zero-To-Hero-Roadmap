@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Inventory Management";
 export const summary = "Design a highly concurrent inventory management system for e-commerce platforms featuring two-phase stock reservations with TTL expirations, and Observer-driven low-stock threshold alerts.";
@@ -481,15 +482,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between products, reservations, and inventory events:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 InventoryService (1) ── controls ──> (Many) Products
 InventoryService (1) ── tracks ──> (Many) Reservations
 Product (1) ── possesses ──> (Many) InventoryObservers (Interface)
 Reservation (1) ── references ──> (1) Product
 InventoryObserver <|-- RestockAlertSystem`}
-          </pre>
+          />
           <ul>
             <li><strong>Atomic Product Items</strong>: <code>Product</code> handles counts for available vs reserved items behind thread-safe structures.</li>
             <li><strong>Observer updates</strong>: Stock level warnings are dispatched cleanly using decouple interfaces.</li>
@@ -568,7 +569,6 @@ InventoryObserver <|-- RestockAlertSystem`}
           <p>Practical reference implementations showing transactional inventory checkouts in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

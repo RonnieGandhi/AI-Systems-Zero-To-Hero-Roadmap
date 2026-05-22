@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Cab Sharing (Uber-lite)";
 export const summary = "Design a ride-hailing platform supporting ride matching by proximity, Strategy-based dynamic/surge pricing, atomic state CAS modifications, and Observer-based trip status tracking.";
@@ -588,7 +589,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between riders, drivers, pricing models, and active trips:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Model Layout:
 --------------------------------------------------------------
 CabSharingService (1) ── uses ──> (1) PricingStrategy (Interface)
@@ -597,7 +598,7 @@ Trip (1) ── contains ──> (1) Driver
 Trip (1) ── notifies ──> (Many) TripObservers (Interface)
 PricingStrategy <|-- StandardPricingStrategy, SurgePricingStrategy
 TripObserver <|-- RiderNotifier, DriverNotifier`}
-          </pre>
+          />
           <ul>
             <li><strong>Strategy Pricing Polymorphism</strong>: <code>PricingStrategy</code> enables modular surge and dynamic base rate definitions.</li>
             <li><strong>Trip Observer Pipelines</strong>: Enforces decoupled notification flows to keep interfaces independent.</li>
@@ -671,7 +672,6 @@ TripObserver <|-- RiderNotifier, DriverNotifier`}
           <p>Clean reference designs detailing dynamic pricing and trip observers in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "E-commerce Cart & Checkout";
 export const summary = "Design a shopping cart and checkout system supporting item management, promo code application, tax calculation by jurisdiction, shipping cost estimation, and order placement.";
@@ -804,14 +805,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint tracking carts, orders, taxes, and promotional workflows:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Cart & Checkout System Map:
 --------------------------------------------------------------
 Cart (1) ── contains ──> (Many) CartItems
 CartItem (1) ── locks in price ──> Snapshot Price
 OrderService ── queries ──> TaxCalculator & ShippingEstimator
 OrderService ── applies ──> Promotion Engine rules`}
-          </pre>
+          />
           <ul>
             <li><strong>CartItem Instance</strong>: Stores immutable price snapshots explicitly, avoiding reliance on catalog queries during payment.</li>
             <li><strong>TaxCalculator Module</strong>: Maintains tax code structures and applies appropriate percentage factors dynamically.</li>
@@ -885,7 +886,6 @@ OrderService ── applies ──> Promotion Engine rules`}
           <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

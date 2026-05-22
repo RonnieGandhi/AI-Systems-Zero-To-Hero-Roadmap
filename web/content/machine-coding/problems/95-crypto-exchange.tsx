@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Crypto Exchange";
 export const summary = "Design a cryptocurrency exchange supporting order book trading, hot/cold wallet architecture, block confirmation tracking, and withdrawal security controls.";
@@ -616,7 +617,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Exchange entity layouts, blockchain watchers, and audit checkpoints:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`                  ┌──────────────────────┐
                   │ ExchangeWalletSystem │
                   └──────────┬───────────┘
@@ -629,7 +630,7 @@ export const content: ProblemContent = {
             │
             ▼ (Triggers dynamic triggers)
    [Cold/Hot Sweeper Pool]`}
-          </pre>
+          />
         </div>
       ),
     },
@@ -671,7 +672,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating blockchain monitoring, automatic sweeps, block tracking, and manual reviews:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -749,10 +749,10 @@ function Simulator() {
         if (tx.status === "PENDING") {
           const nextConf = tx.confirmations + 1;
           const isConfirmed = nextConf >= 6;
-          
+
           if (isConfirmed) {
             addLog(`Deposit [${tx.id}] reached 6 block confirmations. Crediting user account!`, "success");
-            
+
             // Credit Alice Account balance
             setUserBalance(b => Number((b + tx.amount).toFixed(4)));
 
@@ -845,7 +845,7 @@ function Simulator() {
     if (!target) return;
 
     setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status: "COMPLETED" } : w));
-    
+
     // Debit hot wallet or pull cold first
     setHotBalance(prev => {
       if (prev >= target.amount) {
@@ -886,7 +886,7 @@ function Simulator() {
       flexDirection: "column",
       gap: "24px"
     }}>
-      
+
       {/* Header Banner */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
@@ -916,7 +916,7 @@ function Simulator() {
       }}>
         <h3 style={{ fontSize: "0.95rem", color: "#fbbf24", margin: "0 0 12px 0", fontWeight: 650 }}>🔐 Custody Liquidity Split Ratio (Target: 95% Cold / 5% Hot)</h3>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-          
+
           <div style={{ background: "rgba(255,255,255,0.01)", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.04)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", color: "#94a3b8" }}>
               <span>🔥 Online Hot Wallet Liquidity Pool:</span>
@@ -942,10 +942,10 @@ function Simulator() {
 
       {/* Main interaction grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
-        
+
         {/* Left Side: Operations */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* User Account Portfolio */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -967,7 +967,7 @@ function Simulator() {
 
           {/* Form Actions (Deposit / Withdraw) */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-            
+
             {/* Deposit Box */}
             <div style={{
               background: "rgba(255, 255, 255, 0.02)",
@@ -1054,7 +1054,7 @@ function Simulator() {
 
         {/* Right Side: Manual Audit Reviews & Logs */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Withdrawal Manual Audits */}
           <div style={{
             background: "rgba(255,255,255,0.02)",

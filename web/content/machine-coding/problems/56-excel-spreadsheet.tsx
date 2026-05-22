@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Excel / Spreadsheet Engine";
 export const summary = "Design an in-memory spreadsheet engine supporting cell value/formula assignment, reference resolution (`A1` style), dependency-ordered recalculation, and circular reference detection.";
@@ -881,6 +882,7 @@ export function runSpreadsheetSimulation() {
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import re
+import threading
 
 class Cell:
     def __init__(self, name: str):
@@ -893,40 +895,44 @@ class Cell:
 class Spreadsheet:
     def __init__(self):
         self.cells = {}
+        self.lock = threading.RLock()
 
     def get_or_create_cell(self, name: str) -> Cell:
-        if name not in self.cells:
-            self.cells[name] = Cell(name)
-        return self.cells[name]
+        with self.lock:
+            if name not in self.cells:
+                self.cells[name] = Cell(name)
+            return self.cells[name]
 
     def set_cell(self, name: str, input_str: str):
-        cell = self.get_or_create_cell(name)
-        old_deps = set(cell.dependencies)
-        new_deps = self._parse_dependencies(input_str)
+        with self.lock:
+            cell = self.get_or_create_cell(name)
+            old_deps = set(cell.dependencies)
+            new_deps = self._parse_dependencies(input_str)
 
-        cell.dependencies = new_deps
-        if self._has_cycle(name):
-            cell.dependencies = old_deps
-            raise ValueError(f"Circular dependency detected for cell: {name}")
+            cell.dependencies = new_deps
+            if self._has_cycle(name):
+                cell.dependencies = old_deps
+                raise ValueError(f"Circular dependency detected for cell: {name}")
 
-        for old_dep in old_deps:
-            if old_dep not in new_deps:
-                dep_cell = self.cells.get(old_dep)
-                if dep_cell:
-                    dep_cell.dependents.discard(name)
+            for old_dep in old_deps:
+                if old_dep not in new_deps:
+                    dep_cell = self.cells.get(old_dep)
+                    if dep_cell:
+                        dep_cell.dependents.discard(name)
 
-        for new_dep in new_deps:
-            if new_dep not in old_deps:
-                self.get_or_create_cell(new_dep).dependents.add(name)
+            for new_dep in new_deps:
+                if new_dep not in old_deps:
+                    self.get_or_create_cell(new_dep).dependents.add(name)
 
-        cell.raw_input = input_str
-        self._recalculate(name)
+            cell.raw_input = input_str
+            self._recalculate(name)
 
     def get_cell_value(self, name: str):
-        cell = self.cells.get(name)
-        if not cell:
-            return 0.0
-        return cell.computed_value
+        with self.lock:
+            cell = self.cells.get(name)
+            if not cell:
+                return 0.0
+            return cell.computed_value
 
     def _parse_dependencies(self, input_str: str) -> set:
         deps = set()
@@ -1126,13 +1132,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Spreadsheet internal DAG relationships mapping Cell references:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Entities Diagram:
 --------------------------------------------------------------
 Spreadsheet ── owns ──> (Many) Cells
 Cell (1) ── references (dependencies) ──> (Many) Cells
 Cell (1) ── propagates to (dependents) ──> (Many) Cells`}
-          </pre>
+          />
           <ul>
             <li><strong>Cell</strong>: Represents a coordinate container holding raw input inputs, resolved computed double or error string, and topological graph vectors.</li>
             <li><strong>Spreadsheet</strong>: Map container managing active coordinates, building topological orderings, and orchestrating evaluations.</li>
@@ -1197,7 +1203,6 @@ Cell (1) ── propagates to (dependents) ──> (Many) Cells`}
           <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

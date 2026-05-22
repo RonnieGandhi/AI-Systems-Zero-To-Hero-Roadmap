@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Snake & Ladder";
 export const summary = "Design a Snake & Ladder board game supporting multiple players, configurable snakes/ladders, and dice rolls with win detection.";
@@ -445,13 +446,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean encapsulation of state and simulation rules:</p>
-          <pre className="code-block language-text">
-{`Domain Model Layout:
+          <AsciiDiagram diagram=
+            {`Domain Model Layout:
 --------------------------------------------------------------
 GameManager (1) ── owns ──> (1) Board, (1) Dice
 GameManager (1) ── holds ──> (Many) Players (Queue)
 Board (1) ── maps ──> (Many) Head-to-Tail/Base-to-Top cells`}
-          </pre>
+          />
           <ul>
             <li><strong>Encapsulated Game State</strong>: <code>Board</code> exposes cell traversal logic but holds no player state. It remains entirely immutable during execution.</li>
             <li><strong>Polymorphic Entities</strong>: Snakes and Ladders are simplified to key-value entries in a <code>specialCells</code> lookup map to minimize class proliferation.</li>
@@ -528,7 +529,6 @@ Board (1) ── maps ──> (Many) Head-to-Tail/Base-to-Top cells`}
           <p>Modular clean implementations in all 3 target languages:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

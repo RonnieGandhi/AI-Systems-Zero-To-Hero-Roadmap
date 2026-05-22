@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Parking Lot";
 export const summary = "Design a multi-floor parking lot that supports entry/exit gates, spot allocation by vehicle type, ticket generation, fee calculation, and pluggable payment processing.";
@@ -778,15 +779,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The structured domain model below shows the hierarchy of a robust Object-Oriented Parking Lot implementation:</p>
-          <pre className="code-block language-text">
-{`Domain Structure & Mappings:
+          <AsciiDiagram diagram=
+            {`Domain Structure & Mappings:
 --------------------------------------------------------------
 ParkingLot (1) ── owns ──> (Many) ParkingFloor
 ParkingFloor (1) ── owns ──> (Many) ParkingSpot
 ParkingSpot (1) ── holds ──> (0..1) Vehicle
 Ticket (1) ── references ──> (1) Vehicle, (1) ParkingSpot
 PaymentController (1) ── resolves ──> (1) PricingStrategy`}
-          </pre>
+          />
           <ul>
             <li><strong>Composition Pattern</strong>: <code>ParkingLot</code> acts as a composite anchor containing <code>ParkingFloor</code> arrays which themselves compose <code>ParkingSpot</code> objects.</li>
             <li><strong>Polymorphic Spot Matching</strong>: Type compatibility is managed using enums (<code>VehicleType</code> and <code>SpotType</code>), mapped at runtime.</li>
@@ -871,7 +872,6 @@ PaymentController (1) ── resolves ──> (1) PricingStrategy`}
           <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

@@ -3,6 +3,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo, useEffect } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Package Manager";
 export const summary = "Design a package manager supporting package installation with dependency resolution, version constraint satisfaction, conflict detection, and lock file generation.";
@@ -98,15 +99,17 @@ class PackageMetadata {
 }
 
 class Registry {
-    private final Map<String, List<PackageMetadata>> packages = new HashMap<>();
+    private final Map<String, List<PackageMetadata>> packages = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public void register(PackageMetadata pkg) {
+    public synchronized void register(PackageMetadata pkg) {
         packages.computeIfAbsent(pkg.getName(), k -> new ArrayList<>()).add(pkg);
         packages.get(pkg.getName()).sort((a, b) -> b.getVersion().compareTo(a.getVersion()));
     }
 
-    public List<PackageMetadata> getVersions(String packageName) {
-        return packages.getOrDefault(packageName, Collections.emptyList());
+    public synchronized List<PackageMetadata> getVersions(String packageName) {
+        List<PackageMetadata> list = packages.get(packageName);
+        if (list == null) return Collections.emptyList();
+        return new ArrayList<>(list);
     }
 }
 
@@ -536,14 +539,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Object structural map delineating registry data and traversal entities:</p>
-          <pre className="code-block language-text">
-{`Resolution Diagram Model:
+          <AsciiDiagram diagram=
+            {`Resolution Diagram Model:
 --------------------------------------------------------------
 Registry (1) ── maps packages to ──> (Many) PackageMetadata
 PackageMetadata (1) ── owns dependencies ──> (Many) DependencyConstraints
 DependencyResolver ── queries ──> Registry
 DependencyResolver ── outputs ──> Resolved LockFile Map`}
-          </pre>
+          />
           <ul>
             <li><strong>PackageVersion comparison</strong>: Custom comparable objects executing ordered hierarchical major, minor, patch comparisons.</li>
             <li><strong>Constraint checks</strong>: Logical strategies checking boundaries recursively during DFS search phases.</li>
@@ -612,7 +615,6 @@ DependencyResolver ── outputs ──> Resolved LockFile Map`}
           <p>Clean reference designs demonstrating deterministic dependency graph resolution in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -737,11 +739,11 @@ function Simulator() {
   const [rootPackageName, setRootPackageName] = useState<string>("app");
   const [rootConstraint, setRootConstraint] = useState<string>("^1.0.0");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  
+
   // Resolution results
   const [result, setResult] = useState<{ success: boolean; resolved: Record<string, string>; error?: string; trace: ResolutionStep[] } | null>(null);
   const [traceIndex, setTraceIndex] = useState<number>(0);
-  
+
   // Custom package builder form
   const [showAddForm, setShowAddForm] = useState<boolean>(false);
   const [newPkgName, setNewPkgName] = useState<string>("");
@@ -985,10 +987,10 @@ function Simulator() {
 
       {/* Main Resolution Workspace Layout */}
       <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1.3fr", gap: "24px" }}>
-        
+
         {/* Left Column: Local Package Registry Database & Form Mutation */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Package registry container */}
           <div style={{
             background: "rgba(255, 255, 255, 0.02)",
@@ -1200,7 +1202,7 @@ function Simulator() {
             gap: "12px"
           }}>
             <h3 style={{ fontSize: "0.95rem", color: "#a5b4fc", margin: 0, fontWeight: 650 }}>🎯 Resolution Target</h3>
-            
+
             <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "10px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Target Root Package:</span>
@@ -1251,7 +1253,7 @@ function Simulator() {
 
         {/* Right Column: Visual Resolution Engine & Graph Audits */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* Resolution Result Banner Status */}
           {result && (
             <div style={{
@@ -1270,7 +1272,7 @@ function Simulator() {
                 </h4>
               </div>
               <p style={{ margin: 0, fontSize: "0.8rem", color: "#94a3b8" }}>
-                {result.success 
+                {result.success
                   ? "Successfully built clean, non-conflicting dependency mapping."
                   : result.error
                 }
@@ -1293,7 +1295,7 @@ function Simulator() {
                 <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#a5b4fc" }}>🔬 Resolution Step Debugger</span>
                 <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Step {traceIndex + 1} of {result.trace.length}</span>
               </div>
-              
+
               <input
                 type="range"
                 min={0}
@@ -1340,7 +1342,7 @@ function Simulator() {
               flexDirection: "column",
               gap: "14px"
             }}>
-              
+
               {/* DFS stack visualizer */}
               <div>
                 <span style={{ fontSize: "0.75rem", color: "#94a3b8", display: "block", marginBottom: "8px", fontWeight: 600 }}>
@@ -1450,11 +1452,11 @@ function Simulator() {
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
               <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 Dependency Traversal Log Daemon</span>
-              <button 
-                onClick={() => setResult(null)} 
+              <button
+                onClick={() => setResult(null)}
                 disabled={!result}
-                style={{ 
-                  background: "none", border: "none", color: result ? "#818cf8" : "#475569", fontSize: "0.7rem", cursor: result ? "pointer" : "default" 
+                style={{
+                  background: "none", border: "none", color: result ? "#818cf8" : "#475569", fontSize: "0.7rem", cursor: result ? "pointer" : "default"
                 }}
               >
                 Clear log

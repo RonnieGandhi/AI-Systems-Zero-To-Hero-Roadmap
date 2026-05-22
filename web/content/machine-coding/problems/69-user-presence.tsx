@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "User Presence System";
 export const summary = "Design a user presence system tracking online/away/offline status via heartbeats, broadcasting status changes to relevant subscribers, and handling network partitions gracefully.";
@@ -486,7 +487,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the heartbeat listener, subscription maps, and sweep threads:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Heartbeat & Presence Topology:
 --------------------------------------------------------------
 [User Device 1] ── heartbeat() ──> [HeartbeatReceiver]
@@ -502,7 +503,7 @@ export const content: ProblemContent = {
                                           │
                                           v
                                    Queue Push to Logs`}
-          </pre>
+          />
           <ul>
             <li><strong>UserPresence Entity</strong>: Tracks user status, timestamp registers, and active devices.</li>
             <li><strong>SubscriptionManager Map</strong>: Maps users to active subscriber channels.</li>
@@ -576,7 +577,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

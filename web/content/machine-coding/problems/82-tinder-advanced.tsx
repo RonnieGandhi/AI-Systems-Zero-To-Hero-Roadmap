@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Tinder Advanced (Elo/Glicko)";
 export const summary = "Design the advanced ranking and score update system for a dating app — computing attractiveness scores using Elo/Glicko, personalizing candidate ordering, and managing score decay for inactive users.";
@@ -446,6 +447,8 @@ class SwipeResult(Enum):
     LIKE = "LIKE"
     PASS = "PASS"
 
+import threading
+
 class UserScore:
     def __init__(self, user_id: str, initial_rating: float, initial_rd: float):
         self.user_id = user_id
@@ -453,6 +456,7 @@ class UserScore:
         self.glicko_rating = initial_rating
         self.rating_deviation = initial_rd
         self.last_active_at = int(time.time() * 1000)
+        self.lock = threading.RLock()
 
 class EloUpdater:
     DEFAULT_K = 32.0
@@ -551,34 +555,42 @@ class CandidateSorter:
 class TinderRankingService:
     def __init__(self):
         self.user_scores: Dict[str, UserScore] = {}
+        self.lock = threading.RLock()
 
     def register_user(self, user_id: str) -> None:
-        self.user_scores[user_id] = UserScore(user_id, 1500.0, 350.0)
+        with self.lock:
+            self.user_scores[user_id] = UserScore(user_id, 1500.0, 350.0)
 
     def record_swipe(self, swiper_id: str, swipee_id: str, result: SwipeResult) -> None:
-        swiper = self.user_scores.get(swiper_id)
-        swipee = self.user_scores.get(swipee_id)
-        if not swiper or not swipee:
-            return
+        with self.lock:
+            swiper = self.user_scores.get(swiper_id)
+            swipee = self.user_scores.get(swipee_id)
+            if not swiper or not swipee:
+                return
 
-        ScoreDecay.decay_rating_deviation(swiper)
-        ScoreDecay.decay_rating_deviation(swipee)
-
-        EloUpdater.update_ratings(swiper, swipee, result)
+            first, second = (swiper, swipee) if swiper_id < swipee_id else (swipee, swiper)
+            with first.lock:
+                with second.lock:
+                    ScoreDecay.decay_rating_deviation(swiper)
+                    ScoreDecay.decay_rating_deviation(swipee)
+                    EloUpdater.update_ratings(swiper, swipee, result)
 
     def get_recommendations(self, swiper_id: str, candidate_ids: List[str]) -> List[UserScore]:
-        swiper = self.user_scores.get(swiper_id)
-        if not swiper:
-            return []
+        with self.lock:
+            swiper = self.user_scores.get(swiper_id)
+            if not swiper:
+                return []
 
-        candidates = []
-        for cid in candidate_ids:
-            score = self.user_scores.get(cid)
-            if score:
-                ScoreDecay.decay_rating_deviation(score)
-                candidates.append(score)
+            candidates = []
+            with swiper.lock:
+                for cid in candidate_ids:
+                    score = self.user_scores.get(cid)
+                    if score:
+                        with score.lock:
+                            ScoreDecay.decay_rating_deviation(score)
+                            candidates.append(score)
 
-        return CandidateSorter.rank_candidates(swiper, candidates)
+                return CandidateSorter.rank_candidates(swiper, candidates)
 
 if __name__ == "__main__":
     print("=== PYTHON TINDER ADVANCED SIMULATION ===")
@@ -640,7 +652,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Rating modifications, score decays, and candidate recommendations:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Swipe Event (swiperId, swipeeId, result: LIKE/PASS)
                        │
                        ▼
@@ -661,7 +673,7 @@ Recommendations (swiperId, list of candidateIds)
                                 ├── compatibility = max(0, 1000 - abs(diff))
                                 ├── explorationBoost = candidate.RD * 0.5
                                 └── return candidates sorted by (compatibility + boost) DESC`}
-          </pre>
+          />
           <ul>
             <li><strong>UserScore</strong>: Manages rating parameters (Elo, Glicko, and deviation metrics).</li>
             <li><strong>EloUpdater & GlickoUpdater</strong>: Modifies user scores after dynamic outcomes.</li>
@@ -734,7 +746,6 @@ Recommendations (swiperId, list of candidateIds)
           <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

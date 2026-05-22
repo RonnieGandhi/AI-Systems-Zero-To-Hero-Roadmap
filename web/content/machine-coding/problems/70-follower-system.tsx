@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Follower / Following System";
 export const summary = "Design a follower/following system supporting asymmetric relationships (follow without approval), mutual follow detection, follower/following counts, and efficient feed candidate lookup.";
@@ -506,7 +507,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Adjacency tables and mutual intersections mapped out:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Social Graph Structures:
 --------------------------------------------------------------
 [Following Adjacency Set]
@@ -529,7 +530,7 @@ Count Store Cache:
 --------------------------------------------------------------
 User A ──> Followers: 1 | Following: 2
 User B ──> Followers: 1 | Following: 1`}
-          </pre>
+          />
           <ul>
             <li><strong>FollowRelation</strong>: Records follower IDs, followee IDs, and timestamps.</li>
             <li><strong>FollowService</strong>: Drives relationships, graph indexing, mutual searches, and count caches.</li>
@@ -601,7 +602,6 @@ User B ──> Followers: 1 | Following: 1`}
           <p>Production reference implementations demonstrating asymmetric relationships, mutual follow intersections, and atomic count caching in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

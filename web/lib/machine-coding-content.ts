@@ -3,6 +3,7 @@ import path from "node:path";
 import { cache } from "react";
 import { getAllPatterns, getPattern } from "@/content/machine-coding/design-patterns/registry";
 import { getAllProblems, getProblem } from "@/content/machine-coding/problems/registry";
+import { problemsMetadata } from "@/content/machine-coding/problems/metadata";
 
 
 export type MachineCodingSheetKey = "maco30" | "maco60" | "macoAll";
@@ -48,14 +49,15 @@ const SHEET_META: Record<MachineCodingSheetKey, Omit<MachineCodingSheet, "itemId
 
 export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
   return getAllProblems().map((problem, index) => {
+    const meta = problemsMetadata[problem.slug];
     return {
       id: problem.slug,
       slug: problem.slug,
-      title: problem.title,
-      summary: problem.summary,
-      category: problem.category,
-      difficulty: problem.difficulty,
-      keyFocus: problem.keyFocus,
+      title: meta ? meta.title : (problem.title as any)?.toString() || "",
+      summary: meta ? meta.summary : (problem.summary as any)?.toString() || "",
+      category: meta ? meta.category : (problem.category as any)?.toString() || "",
+      difficulty: meta ? meta.difficulty : problem.difficulty,
+      keyFocus: meta ? meta.keyFocus : (problem.keyFocus as any)?.toString() || "",
       sourcePath: "",
       order: index + 1,
     };

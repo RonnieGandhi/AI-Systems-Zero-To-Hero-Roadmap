@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Airport Management System";
 export const summary = "Design an airport management system supporting flight scheduling, gate assignment, baggage belt allocation, and ground crew dispatch with conflict detection.";
@@ -523,13 +524,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class model detailing gate schedule interval booking collections:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Entities Diagram:
 --------------------------------------------------------------
 Flight (1) ── assigned to ──> (1) Gate
 Gate (1) ── owns ──> (Many) TimeIntervals
 GateAssignmentService ── manages ──> (Many) Gates`}
-          </pre>
+          />
           <ul>
             <li><strong>TimeInterval</strong>: Represents an absolute bound epoch millisecond range booked for a specific flight identifier.</li>
             <li><strong>Compatible Set</strong>: Fast constant-time lookup maps indicating gate structural compatibility against specific aircraft profiles.</li>
@@ -593,7 +594,6 @@ GateAssignmentService ── manages ──> (Many) Gates`}
           <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

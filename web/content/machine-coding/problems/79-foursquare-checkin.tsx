@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Foursquare Check-In System";
 export const summary = "Design a location check-in system supporting venue discovery, check-in recording, tip/review creation, badge awards, and mayor (most-recent-check-in leader) tracking.";
@@ -656,7 +657,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Venue indexing, check-in flows, and badge triggers:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`CheckInRequest (userId, venueId, message)
                        │
                        ▼
@@ -674,7 +675,7 @@ GeosearchRequest (centerPoint, radiusKm)
                        │
                        └───> Calculate Haversine distance for all Venues
                                 └── Filter <= radiusKm ──> Sort Ascending`}
-          </pre>
+          />
           <ul>
             <li><strong>Venue</strong>: Keeps track of venue positions, categories, total tallies, and user comments.</li>
             <li><strong>BadgeEngine</strong>: Evaluates user history against a set of unlock criteria.</li>
@@ -754,7 +755,6 @@ GeosearchRequest (centerPoint, radiusKm)
           <p>Production reference implementations demonstrating distance math, 60-day window rollups, and rule-based badge awards in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

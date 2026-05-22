@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Fraud Detection Rules Engine";
 export const summary = "Design a real-time fraud detection rules engine that evaluates incoming transactions against a configurable rule set, computes a risk score, and triggers actions (block, challenge, allow).";
@@ -559,14 +560,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure delineating the composition of rules inside the active RulesEngine:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Domain Structure Layout:
 --------------------------------------------------------------
 RulesEngine (1) ── references ──> (1) AtomicReference (List of RuleWeights)
 RuleWeight (1) ── holds ──> (1) Rule (Interface)
 RulesEngine ── yields ──> Decision
 Decision (1) ── owns ──> (Many) RuleEvaluationResults`}
-          </pre>
+          />
           <ul>
             <li><strong>Atomic rule references</strong>: Allows hot-swapping active rules rulesets without stopping current evaluations.</li>
             <li><strong>Contextual variables</strong>: Auxiliary historical datasets (velocity checks, location histories) are fed from high-speed cached stores.</li>
@@ -632,7 +633,6 @@ Decision (1) ── owns ──> (Many) RuleEvaluationResults`}
           <p>Clean reference designs demonstrating deterministic rules engine in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

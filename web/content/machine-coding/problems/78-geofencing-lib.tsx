@@ -1,6 +1,7 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Geofencing Library";
 export const summary = "Design a geofencing library supporting polygon zone creation, point-in-polygon containment tests, entry/exit event generation, and efficient spatial indexing for large numbers of zones.";
@@ -435,6 +436,8 @@ import time
 from enum import Enum
 from typing import List, Set, Dict, Optional
 
+import threading
+
 class Point:
     def __init__(self, lat: float, lng: float):
         self.lat = lat
@@ -504,15 +507,19 @@ class PointInPolygonTester:
 class SpatialIndex:
     def __init__(self):
         self.zones: List[GeoZone] = []
+        self.lock = threading.Lock()
 
     def add_zone(self, zone: GeoZone) -> None:
-        self.zones.append(zone)
+        with self.lock:
+            self.zones.append(zone)
 
     def remove_zone(self, zone_id: str) -> None:
-        self.zones = [z for z in self.zones if z.zone_id != zone_id]
+        with self.lock:
+            self.zones = [z for z in self.zones if z.zone_id != zone_id]
 
     def get_candidates(self, point: Point) -> List[GeoZone]:
-        return [z for z in self.zones if z.bounding_box.contains(point)]
+        with self.lock:
+            return [z for z in self.zones if z.bounding_box.contains(point)]
 
 class EventType(Enum):
     ENTER = "ENTER"
@@ -529,32 +536,34 @@ class GeofenceMonitor:
     def __init__(self, spatial_index: SpatialIndex):
         self.spatial_index = spatial_index
         self.user_active_zones_map: Dict[str, Set[str]] = {}
+        self.lock = threading.RLock()
 
     def update_location(self, user_id: str, point: Point) -> List[GeofenceEvent]:
-        events: List[GeofenceEvent] = []
-        candidates = self.spatial_index.get_candidates(point)
+        with self.lock:
+            events: List[GeofenceEvent] = []
+            candidates = self.spatial_index.get_candidates(point)
 
-        new_active_zones = set()
-        for candidate in candidates:
-            if PointInPolygonTester.contains(point, candidate):
-                new_active_zones.add(candidate.zone_id)
+            new_active_zones = set()
+            for candidate in candidates:
+                if PointInPolygonTester.contains(point, candidate):
+                    new_active_zones.add(candidate.zone_id)
 
-        previous_active_zones = self.user_active_zones_map.get(user_id, set())
+            previous_active_zones = self.user_active_zones_map.get(user_id, set())
 
-        for zone_id in new_active_zones:
-            if zone_id not in previous_active_zones:
-                events.append(GeofenceEvent(user_id, zone_id, EventType.ENTER))
+            for zone_id in new_active_zones:
+                if zone_id not in previous_active_zones:
+                    events.append(GeofenceEvent(user_id, zone_id, EventType.ENTER))
 
-        for zone_id in previous_active_zones:
-            if zone_id not in new_active_zones:
-                events.append(GeofenceEvent(user_id, zone_id, EventType.EXIT))
+            for zone_id in previous_active_zones:
+                if zone_id not in new_active_zones:
+                    events.append(GeofenceEvent(user_id, zone_id, EventType.EXIT))
 
-        if not new_active_zones:
-            self.user_active_zones_map.pop(user_id, None)
-        else:
-            self.user_active_zones_map[user_id] = new_active_zones
+            if not new_active_zones:
+                self.user_active_zones_map.pop(user_id, None)
+            else:
+                self.user_active_zones_map[user_id] = new_active_zones
 
-        return events;
+            return events
 
 # ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
 if __name__ == '__main__':
@@ -625,7 +634,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Geo-filtering processes, Ray-Casting checks, and transition workflows:</p>
-          <pre className="code-block language-text">
+          <AsciiDiagram diagram=
             {`Ingested User Location (Point)
                 │
                 ├── SpatialIndex.getCandidates(point) [Bounding Box Filter]
@@ -640,7 +649,7 @@ export const content: ProblemContent = {
                                   │     ├── New Zone inside but not Old ──> Emit ENTER Event
                                   │     └── Old Zone inside but not New ──> Emit EXIT Event
                                   └── Caches updated current zones map`}
-          </pre>
+          />
           <ul>
             <li><strong>GeoZone</strong>: Contains polygon vertices and a fast bounding box pre-filter coordinate window.</li>
             <li><strong>SpatialIndex</strong>: Maintains registered zones, returning candidate lists for location points.</li>
@@ -719,7 +728,6 @@ export const content: ProblemContent = {
           <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java, TypeScript, and Python:</p>
           <CodeTabs
             java={javaCode}
-            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>

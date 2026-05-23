@@ -108,10 +108,14 @@ class VendingMachine {
         }
     }
 
+    void dispenseInternal() {
+        currentState.dispense();
+    }
+
     public void dispense() {
         lock.lock();
         try {
-            currentState.dispense();
+            dispenseInternal();
         } finally {
             lock.unlock();
         }
@@ -198,7 +202,7 @@ class HasMoneyState implements State {
         machine.setSelectedProduct(code);
         machine.setState(machine.getDispensingState());
         System.out.println("Product " + p.getCode() + " selected. Transitioning to dispensing.");
-        machine.dispense(); // Auto-dispense upon valid selection
+        machine.dispenseInternal(); // Auto-dispense upon valid selection
     }
     public void dispense() { System.out.println("Select a product to initiate dispense."); }
     public void cancel() {
@@ -356,7 +360,8 @@ export class VendingMachine {
 
   public insertCoin(coin: Coin): void { this.currentState.insertCoin(coin); }
   public selectProduct(productCode: string): void { this.currentState.selectProduct(productCode); }
-  public dispense(): void { this.currentState.dispense(); }
+  public dispenseInternal(): void { this.currentState.dispense(); }
+  public dispense(): void { this.dispenseInternal(); }
   public cancel(): void { this.currentState.cancel(); }
 
   public returnChange(changeAmount: number): boolean {
@@ -424,7 +429,7 @@ class HasMoneyState implements State {
     this.machine.selectedProductCode = code;
     this.machine.setState(this.machine.dispensingState);
     console.log("Product selected: " + p.code + ". Dispensing...");
-    this.machine.dispense();
+    this.machine.dispenseInternal();
   }
   dispense(): void { console.log("Choose a product first."); }
   cancel(): void {
@@ -485,6 +490,8 @@ export function runDriver(): void {
   machine.selectProduct("Coke");
   machine.cancel();
 }
+
+
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -575,9 +582,12 @@ class VendingMachine:
         with self.lock:
             self.current_state.select_product(product_code)
 
+    def _dispense_internal(self):
+        self.current_state.dispense()
+
     def dispense(self):
         with self.lock:
-            self.current_state.dispense()
+            self._dispense_internal()
 
     def cancel(self):
         with self.lock:
@@ -646,7 +656,7 @@ class HasMoneyState(State):
         self.machine.selected_product_code = product_code
         self.machine.set_state(self.machine.dispensing_state)
         print(f"Selected product {p.code}. Dispensing...")
-        self.machine.dispense()
+        self.machine._dispense_internal()
 
     def dispense(self):
         print("Select a product to initiate dispense.")
@@ -754,13 +764,90 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of state entities and context classes:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-VendingMachine (1) ── possesses ──> (1) State [IdleState, HasMoneyState, DispensingState]
-VendingMachine (1) ── tracks ──> Map<String, Product>, Map<Coin, Integer> [Cash Box]
-State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    VendingMachine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - inventory: Map<String, Product>                    │
+  │ - coinInventory: Map<Coin, Integer>                  │
+  │ - currentBalance: double                             │
+  │ - currentState: State                                │
+  │ - selectedProductCode: String                        │
+  │ - lock: ReentrantLock                                │
+  │ - idleState: State                                   │
+  │ - hasMoneyState: State                               │
+  │ - dispensingState: State                             │
+  │ - outOfStockState: State                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) State
+   ├──► [has-a] 1 ── possesses ──► (1) HasMoneyState
+   ├──► [has-a] 1 ── possesses ──► (1) DispensingState
+   ├──► [has-a] 1 ── tracks ──► (1) Map
+   ├──► [has-a] 1 ── tracks ──► (1) Product
+   ├──► [has-a] 1 ── tracks ──► (1) Map
+   └──► [has-a] 1 ── tracks ──► (1) Integer
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Product                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - price: double                                      │
+  │ - quantity: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HasMoneyState                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      IdleState                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   OutOfStockState                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DispensingState                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        State                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, HasMoneyState, DispensingState, OutOfStockState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 VendingMachineDriver                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>State Context Pattern</strong>: <code>VendingMachine</code> holds the active State reference, delegating all operations to polymorphic state methods.</li>
             <li><strong>Decoupled Product Management</strong>: <code>Product</code> handles thread-safe quantites internally without leaking inventory state.</li>
@@ -828,7 +915,8 @@ State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
             Vending machines must act as single-user entry terminals. Concurrent coin insertion and product selection from parallel threads can corrupt states:
           </p>
           <ul>
-            <li><strong>Reentrant Lock Synchronization</strong>: Wrap all entry methods (insert coin, select product, cancel) inside exclusive reentrant lock blocks, guaranteeing consistent transactions.</li>
+            <li><strong>Exclusive Lock Synchronization</strong>: Wrap all outer entry methods (insert coin, select product, cancel) inside exclusive lock blocks, guaranteeing consistent transactions.</li>
+            <li><strong>Internal Helper Decoupling (Deadlock Prevention)</strong>: Avoid calling public lock-protected API methods (like <code>dispense()</code>) from within other locked methods (like <code>selectProduct()</code>). Use internal, non-locking helper functions (e.g., <code>_dispense_internal()</code>) to eliminate potential deadlock conditions on non-reentrant locks (such as Python's standard <code>Lock</code>).</li>
             <li><strong>Atomic Stock Modification</strong>: Thread-safe inventory collections and localized locking on product entries protect against double-allocation on empty slots.</li>
           </ul>
         </div>
@@ -840,7 +928,7 @@ State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing transactional state transitions and inventory updates in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs showing transactional state transitions and inventory updates in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -760,16 +760,71 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of active states and banknote registers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ATMMachine (1) ── maintains ──> (1) ATMState (Interface)
-ATMState <|-- IdleState, CardInsertedState, PinVerifiedState, DispensingState
-ATMMachine (1) ── uses ──> (1) CashDispenser
-CashDispenser (1) ── runs ──> (Many) CashDispenseChain
-CashDispenseChain <|-- NoteDispenser
-ATMMachine (1) ── accesses ──> (Many) Accounts`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ATMMachine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - state: ATMState                                    │
+  │ - activeAccount: Account                             │
+  │ - dispenser: CashDispenser                           │
+  │ - accounts: Map<String, Account>                     │
+  │ - atmLock: ReentrantLock                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (1) ATMState
+   ├──► [has-a] 1 ── uses ──► (1) CashDispenser
+   └──► [has-a] 1 ── accesses ──► (Many) Accounts
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CashDispenser                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - noteInventory: Map<Integer, Integer>               │
+  │ - chain: CashDispenseChain                           │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── runs ──► (Many) CashDispenseChain
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Account                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - accountNumber: String                              │
+  │ - pin: String                                        │
+  │ - balance: double                                    │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    NoteDispenser                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - denomination: int                                  │
+  │ - next: CashDispenseChain                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CashDispenseChain
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  CashDispenseChain                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: NoteDispenser
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       ATMState                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, CardInsertedState, PinVerifiedState, DispensingState
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Context state</strong>: <code>ATMState</code> tracks step sequences, shielding core account debit operations from direct out-of-order execution attempts.</li>
             <li><strong>Decoupled note Dispenser</strong>: <code>CashDispenser</code> houses banknote configurations isolated from bank accounts.</li>
@@ -843,7 +898,7 @@ ATMMachine (1) ── accesses ──> (Many) Accounts`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing ATM state control and transaction safety in Java, TypeScript, and Python:</p>
+          <p>Practical reference designs showing ATM state control and transaction safety in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -666,17 +666,99 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between service handlers, routers, token limiters, and message decorators:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-NotificationService (1) ── uses ──> (1) TokenBucketRateLimiter
-NotificationService (1) ── uses ──> (1) RoutingStrategy (Interface)
-NotificationService (1) ── uses ──> (1) ChannelFactory
-ChannelFactory (1) ── resolves ──> (Many) NotificationChannel (Interface)
-SendableNotification (Interface) <|-- SimpleNotification
-SendableNotification (Interface) <|-- NotificationDecorator
-NotificationDecorator <|-- EncryptedNotificationDecorator, TrackingNotificationDecorator`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 NotificationService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - queue: PriorityBlockingQueue<SendableNotificat...  │
+  │ - idempotencyStore: Set<String>                      │
+  │ - deadLetterQueue: List<SendableNotification>        │
+  │ - rateLimiter: TokenBucketRateLimiter                │
+  │ - routingStrategy: RoutingStrategy                   │
+  │ - executor: ExecutorService                          │
+  │ - running: boolean                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) TokenBucketRateLimiter
+   ├──► [has-a] 1 ── uses ──► (1) RoutingStrategy
+   └──► [has-a] 1 ── uses ──► (1) ChannelFactory
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ChannelFactory                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - channels: final Map<ChannelType, NotificationC...  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── resolves ──► (Many) NotificationChannel
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  SimpleNotification                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - recipient: String                                  │
+  │ - content: String                                    │
+  │ - channel: ChannelType                               │
+  │ - priority: Priority                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SendableNotification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                TokenBucketRateLimiter                │
+  ├──────────────────────────────────────────────────────┤
+  │ - capacity: int                                      │
+  │ - refillRateMs: long                                 │
+  │ - tokens: int                                        │
+  │ - lastRefillTime: long                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │            TrackingNotificationDecorator             │
+  ├──────────────────────────────────────────────────────┤
+  │ - trackerId: String                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends NotificationDecorator
+
+  ┌──────────────────────────────────────────────────────┐
+  │                NotificationDecorator                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - decorated: SendableNotification                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements SendableNotification
+   └──► [is-a] inherited by: EncryptedNotificationDecorator, TrackingNotificationDecorator
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   RoutingStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: CostEffectiveRouting, PushPreferredRouting
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SendableNotification                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SimpleNotification, NotificationDecorator
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 NotificationChannel                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SMSChannel, EmailChannel, PushChannel
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Delivery Channels</strong>: SMS, Email, and Push channels inherit a shared <code>NotificationChannel</code> structure.</li>
             <li><strong>Strategy Pattern for Routing</strong>: The routing strategy selects optimal channels dynamically based on Priority or Cost constraints.</li>
@@ -754,7 +836,7 @@ NotificationDecorator <|-- EncryptedNotificationDecorator, TrackingNotificationD
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe priority messaging blueprints in Java, TypeScript, and Python:</p>
+          <p>Thread-safe priority messaging blueprints in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

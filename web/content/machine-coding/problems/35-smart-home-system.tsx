@@ -508,7 +508,10 @@ class SmartLight(SmartDevice):
     def _notify_observers(self):
         status = self.get_status()
         for obs in self.observers:
-            obs.on_device_state_changed(self.name, status)
+            if hasattr(obs, 'on_device_state_changed'):
+                obs.on_device_state_changed(self.name, status)
+            elif callable(obs):
+                obs(self.name, status)
 
     def get_name(self) -> str: return self.name
     def get_status(self) -> str:
@@ -539,7 +542,10 @@ class SmartLock(SmartDevice):
     def _notify_observers(self):
         status = self.get_status()
         for obs in self.observers:
-            obs.on_device_state_changed(self.name, status)
+            if hasattr(obs, 'on_device_state_changed'):
+                obs.on_device_state_changed(self.name, status)
+            elif callable(obs):
+                obs(self.name, status)
 
     def get_name(self) -> str: return self.name
     def get_status(self) -> str:
@@ -631,6 +637,31 @@ class RemoteControl:
             if self.history:
                 cmd = self.history.pop()
                 cmd.undo()
+if __name__ == "__main__":
+    print("=== Advanced Smart Home System ===")
+    def logger(dev, state):
+        print(f"[Telemetry] {dev} -> {state}")
+
+    living_room_light = SmartLight("Living Room Light")
+    front_door_lock = SmartLock("Front Door Lock")
+
+    living_room_light.add_observer(logger)
+    front_door_lock.add_observer(logger)
+
+    remote = RemoteControl()
+
+    print("\\n--- Execute Single Command ---")
+    remote.execute_command(LightOnCommand(living_room_light))
+
+    print("\\n--- Execute Scene Macro ---")
+    good_night_ops = [
+        LightOffCommand(living_room_light),
+        LockCommand(front_door_lock)
+    ]
+    remote.execute_command(MacroCommand(good_night_ops))
+
+    print("\\n--- Undo Last Scene Macro ---")
+    remote.undo_last_command()
 `;
 
 export const content: ProblemContent = {
@@ -670,15 +701,114 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relations showing remote slots, scene commands, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RemoteControl (1) ── retains ──> (Many) Commands (History Stack)
-Command (Interface) <|-- LightOnCommand, MacroCommand, LockCommand
-MacroCommand (1) ── composes ──> (Many) Commands
-SmartDevice (Interface) <|-- SmartLight, SmartLock
-SmartDevice (1) ── notifies ──> (Many) DeviceObservers (Interface)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    RemoteControl                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - history: Deque<Command>                            │
+  │ - maxHistorySize: int                                │
+  │ - historyLock: ReentrantLock                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── retains ──► (Many) Commands
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     MacroCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - commands: List<Command>                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements Command
+   └──► [has-a] 1 ── composes ──► (Many) Commands
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SmartDevice                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: SmartLight, SmartLock
+   └──► [has-a] 1 ── notifies ──► (Many) DeviceObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SmartLight                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - isOn: boolean                                      │
+  │ - brightness: int                                    │
+  │ - lock: ReentrantLock                                │
+  │ - observers: List<DeviceObserver>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SmartDevice
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SmartLock                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - isLocked: boolean                                  │
+  │ - lock: ReentrantLock                                │
+  │ - observers: List<DeviceObserver>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SmartDevice
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     LockCommand                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - smartLock: SmartLock                               │
+  │ - wasLocked: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LightOnCommand                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - light: SmartLight                                  │
+  │ - prevBrightness: int                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    UnlockCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - smartLock: SmartLock                               │
+  │ - wasLocked: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   LightOffCommand                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - light: SmartLight                                  │
+  │ - wasOn: boolean                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Command                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: LightOnCommand, LightOffCommand, LockCommand, UnlockCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DeviceObserver                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },
@@ -738,7 +868,7 @@ SmartDevice (1) ── notifies ──> (Many) DeviceObservers (Interface)`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Command patterns in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating Command patterns in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

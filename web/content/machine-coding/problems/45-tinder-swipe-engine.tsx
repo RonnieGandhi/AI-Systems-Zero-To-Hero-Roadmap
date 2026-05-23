@@ -550,6 +550,53 @@ class SwipeEngine:
                 swiper.update_elo(swipee.elo_score, SwipeDirection.PASS)
 
             return True
+if __name__ == "__main__":
+    import concurrent.futures
+    engine = SwipeEngine()
+
+    # Register default Match Listener
+    def match_listener(match, profile_a, profile_b):
+        print("[ALERT] Match Event Triggered!")
+        print(f"        Mutual Match! {profile_a.name} (ELO: {profile_a.elo_score}) <==> {profile_b.name} (ELO: {profile_b.elo_score})")
+
+    engine.register_match_listener(match_listener)
+
+    # Set up test users
+    user1 = UserProfile("u1", "Alice", "Female", 25, 37.7749, -122.4194, 1000)
+    user2 = UserProfile("u2", "Bob", "Male", 26, 37.7849, -122.4094, 1020)
+    user3 = UserProfile("u3", "Charlie", "Male", 28, 37.3382, -121.8863, 1500)
+    user4 = UserProfile("u4", "Diana", "Female", 24, 37.7760, -122.4180, 990)
+
+    engine.register_profile(user1)
+    engine.register_profile(user2)
+    engine.register_profile(user3)
+    engine.register_profile(user4)
+
+    print("=== 1. GEOGRAPHIC PROXIMITY CANDIDATES FOR ALICE (MAX 5KM) ===")
+    candidates = engine.get_candidates("u1", 5.0)
+    for candidate in candidates:
+        distance = GeoUtils.distance(user1.latitude, user1.longitude, candidate.latitude, candidate.longitude)
+        print(f"  - {candidate.name} | Distance: {distance:.2f} km | ELO: {candidate.elo_score}")
+
+    print("\\n=== 2. SWIPE AND REAL-TIME MATCH DETECTION ===")
+    engine.record_swipe("u1", "u2", SwipeDirection.LIKE)
+    engine.record_swipe("u2", "u1", SwipeDirection.LIKE)
+
+    print("\\n=== 3. CONCURRENT SWIPE ATTACKS ===")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        f1 = executor.submit(lambda: engine.record_swipe("u4", "u2", SwipeDirection.LIKE))
+        f2 = executor.submit(lambda: engine.record_swipe("u2", "u4", SwipeDirection.LIKE))
+        concurrent.futures.wait([f1, f2])
+
+    print("\\n=== 4. TESTING SWIPE CAP LIMITS ===")
+    user_limit = UserProfile("uLimit", "LimitGuy", "Male", 29, 37.7749, -122.4194, 1000)
+    engine.register_profile(user_limit)
+    
+    for i in range(105):
+        status = engine.record_swipe("uLimit", "u1", SwipeDirection.PASS)
+        if not status:
+            print(f"Blocked on swipe attempt number: {i + 1}")
+            break
 `;
 
 export const content: ProblemContent = {
@@ -589,14 +636,64 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between profile indexes, swipe logs, and match services:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-SwipeEngine (1) ── delegates ──> (1) MatchService
-SwipeEngine (1) ── records ──> (Many) Swipes
-MatchService (1) ── creates ──> (Many) Matches
-MatchListener (1) ── listens ──> Match Events`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SwipeEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - profiles: Map<String, UserProfile>                 │
+  │ - swipedProfiles: Map<String, Set<String>>           │
+  │ - likesReceived: Map<String, Set<String>>            │
+  │ - dailySwipeCaps: Map<String, Map<String, Atomic...  │
+  │ - activeMatches: Map<String, Match>                  │
+  │ - listeners: List<MatchListener>                     │
+  │ - matchLock: ReentrantLock                           │
+  │ - DAILY_FREE_SWIPE_LIMIT: final int                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── delegates ──► (1) MatchService
+   └──► [has-a] 1 ── records ──► (Many) Swipes
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    MatchListener                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── listens ──► (1) Match
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserProfile                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - gender: String                                     │
+  │ - latitude: double                                   │
+  │ - longitude: double                                  │
+  │ - age: int                                           │
+  │ - eloScore: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Match                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userA: String                                      │
+  │ - userB: String                                      │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoUtils                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - EARTH_RADIUS_KM: final double                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Recommendation Ranks</strong>: <code>UserProfile</code> stores geographic coordinates, active preferences, and Elo score ratings.</li>
             <li><strong>Swipe Ledger Records</strong>: <code>SwipeRecord</code> captures swipers, swipees, swipe directions, and timestamps.</li>
@@ -670,7 +767,7 @@ MatchListener (1) ── listens ──> Match Events`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating matchmaking engines in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating matchmaking engines in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

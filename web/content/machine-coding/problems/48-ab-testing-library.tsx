@@ -426,6 +426,46 @@ class ABTestingEngine:
                     self.logger.log_exposure(user_id, experiment_id, variant.name)
                     return variant
             return None
+if __name__ == "__main__":
+    print("=== INITIALIZING A/B TESTING ENGINE ===")
+    logger = ExposureLogger()
+    engine = ABTestingEngine(MD5HashStrategy(), logger)
+
+    # 1. Set up an experiment
+    checkout_exp = Experiment("exp_checkout_button", "New Checkout Button Colors")
+    checkout_exp.add_variant(Variant("Control", 50, {"color": "#CCCCCC"}))
+    checkout_exp.add_variant(Variant("Treatment_Red", 25, {"color": "#FF0000"}))
+    checkout_exp.add_variant(Variant("Treatment_Blue", 25, {"color": "#0000FF"}))
+
+    # Set QA forced overrides
+    checkout_exp.add_override("qa_user_1", "Treatment_Blue")
+    checkout_exp.add_override("qa_user_2", "Treatment_Red")
+
+    engine.register_experiment(checkout_exp)
+    checkout_exp.start()
+
+    print("\\n=== 2. QA OVERRIDE TESTS ===")
+    qa1 = engine.evaluate("qa_user_1", "exp_checkout_button")
+    print(f"QA User 1 Variant: {qa1.name}")
+
+    print("\\n=== 3. DEDUPLICATION PROOF (Lookup again) ===")
+    qa1_second_time = engine.evaluate("qa_user_1", "exp_checkout_button")
+    print(f"QA User 1 Second Lookup: {qa1_second_time.name}")
+
+    print("\\n=== 4. MASS POPULATION WEIGHT BALANCING SIMULATION ===")
+    variant_distribution = {}
+    simulation_count = 10000
+
+    for i in range(simulation_count):
+        user_id = f"user_{i}"
+        assigned = engine.evaluate(user_id, "exp_checkout_button")
+        if assigned:
+            variant_distribution[assigned.name] = variant_distribution.get(assigned.name, 0) + 1
+
+    print(f"\\nSimulation completed for {simulation_count} users.")
+    for name, count in variant_distribution.items():
+        percent = (count / simulation_count) * 100
+        print(f"  - Variant: {name:<15} | Assigned: {count:<4} | Ratio: {percent:.2f}%")
 `;
 
 export const content: ProblemContent = {
@@ -465,14 +505,58 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between experiments, variants, bucketing utilities, and logging endpoints:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ABTestingEngine (1) ── uses ──> (1) HashStrategy (Interface)
-ABTestingEngine (1) ── resolves ──> (Many) Experiments
-Experiment (1) ── holds ──> (Many) Variants & Overrides
-ABTestingEngine (1) ── reports ──> (1) ExposureLogger`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ABTestingEngine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - hashStrategy: HashStrategy                         │
+  │ - experiments: Map<String, Experiment>               │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) HashStrategy
+   ├──► [has-a] 1 ── resolves ──► (Many) Experiments
+   └──► [has-a] 1 ── reports ──► (1) ExposureLogger
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Experiment                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - variants: List<Variant>                            │
+  │ - overrides: Map<String, String>                     │
+  │ - status: ExperimentStatus                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (Many) Variants
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Variant                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - weight: int                                        │
+  │ - variables: Map<String, Object>                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ExposureLogger                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - exposureLogs: Set<String>                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     HashStrategy                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MD5HashStrategy
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Variants</strong>: <code>Variant</code> maps experimental configurations and traffic percentages.</li>
             <li><strong>Audit Logs</strong>: <code>ExposureLogger</code> captures deduplicated exposure events to track user traffic.</li>
@@ -542,7 +626,7 @@ ABTestingEngine (1) ── reports ──> (1) ExposureLogger`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic bucketing in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating deterministic bucketing in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

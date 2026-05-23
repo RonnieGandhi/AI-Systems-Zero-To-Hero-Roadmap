@@ -1014,14 +1014,81 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between transactions, inputs, outputs, and the unspent transaction set:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Wallet (1) ── owns ──> (Many) KeyPairs & Addresses
-Transaction (1) ── consumes ──> (Many) TransactionInput (points to UTXO)
-Transaction (1) ── creates ──> (Many) TransactionOutput (recipient address + amount)
-BlockchainLedger (1) ── validates & maintains ──> UTXOPool (UTXOs)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - inputs: List<TransactionInput>                     │
+  │ - outputs: List<TransactionOutput>                   │
+  │ - fee: double                                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── consumes ──► (Many) TransactionInput
+   └──► [has-a] 1 ── creates ──► (Many) TransactionOutput
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   BlockchainLedger                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - chain: List<Block>                                 │
+  │ - utxoPool: Map<String, UTXO>                        │
+  │ - addressKeys: Map<String, PublicKey>                │
+  │ - lock: ReentrantReadWriteLock                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── validates & maintains ──► (1) UTXOPool
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Wallet                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - keys: Map<String, KeyPair>                         │
+  │ - ledger: BlockchainLedger                           │
+  │ - pubBytes: key as readable address
+        byte[]   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) KeyPairs
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Block                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - hash: String                                       │
+  │ - previousHash: String                               │
+  │ - transactions: List<Transaction>                    │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         UTXO                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - txId: String                                       │
+  │ - outputIndex: int                                   │
+  │ - amount: double                                     │
+  │ - ownerAddress: String                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   TransactionInput                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - txId: String                                       │
+  │ - outputIndex: int                                   │
+  │ - signature: byte[]                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  TransactionOutput                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - recipientAddress: String                           │
+  │ - amount: double                                     │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Transactions</strong>: <code>Transaction</code> links consumed inputs to newly created outputs.</li>
             <li><strong>Immutable Inputs</strong>: <code>UTXO</code> maps unspent transaction amounts to their specific owner addresses.</li>
@@ -1091,7 +1158,7 @@ BlockchainLedger (1) ── validates & maintains ──> UTXOPool (UTXOs)`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating UTXO-based balance calculations in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating UTXO-based balance calculations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

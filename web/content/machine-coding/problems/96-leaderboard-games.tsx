@@ -482,23 +482,39 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity relationships and hierarchical skip list indexing models:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌──────────────────────┐
-                  │  LeaderboardService  │
-                  └──────────┬───────────┘
-                             │
-            ┌────────────────┴────────────────┐
-            ▼                                 ▼
-   [PlayerMap (HashMap)]            [SkipListIndex (Sorted)]
-   ├── playerId -> PlayerScore      ├── Layer 3: Head ───► Node (Score: 900)
-   └── Quick O(1) existence checks  ├── Layer 2: Head ───► Node (Score: 900) ───► Node (Score: 750)
-                                    ├── Layer 1: Head ───► Node (Score: 900) ───► Node (Score: 750) ───► Node (Score: 500)
-                                    └── Layer 0: Head ───► All nodes linked sequentially
-            │                                 │
-            └───────────────┬─────────────────┘
-                            ▼
-      Composite Key: (Score DESC, Timestamp ASC)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PlayerScore                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - playerId: String                                   │
+  │ - score: double                                      │
+  │ - timestamp: long                                    │
+  │ - score: double                                      │
+  │ - timestamp: long                                    │
+  │ - playerId: String                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   LeaderboardEntry                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - playerId: String                                   │
+  │ - score: double                                      │
+  │ - rank: int                                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                ConcurrentLeaderboard                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - playerMap: ConcurrentHashMap<String, PlayerScore>  │
+  │ - sortedScores: ConcurrentSkipListSet<ScoreKey>      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

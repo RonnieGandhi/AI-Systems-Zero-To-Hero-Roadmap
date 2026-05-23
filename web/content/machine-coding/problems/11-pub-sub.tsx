@@ -422,14 +422,63 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between brokers, partitions, and consumers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-PubSubBroker (1) ── maps ──> (Many) Topics
-PubSubBroker (1) ── maps ──> (Many) ConsumerGroups
-Topic (1) ── contains ──> (Many) Partitions
-Partition (1) ── possesses ──> (Many) Messages`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PubSubBroker                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - topics: Map<String, Topic>                         │
+  │ - groups: Map<String, ConsumerGroup>                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Topics
+   └──► [has-a] 1 ── maps ──► (Many) ConsumerGroups
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Partition                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: int                                            │
+  │ - messages: List<Message>                            │
+  │ - offsetGenerator: AtomicInteger                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (Many) Messages
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Topic                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - partitions: List<Partition>                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Partitions
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Message                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - payload: String                                    │
+  │ - offset: long                                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ConsumerGroup                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - partitionOffsets: Map<Integer, Long>               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PubSubDriver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Decoupled Offset Managers</strong>: <code>ConsumerGroup</code> houses distinct offset maps mapping partition IDs to read indices, preventing cross-group interference.</li>
             <li><strong>Thread-Safe Partition Logs</strong>: <code>Partition</code> wraps structural message append pipelines under synchronized mutex guards.</li>
@@ -504,7 +553,7 @@ Partition (1) ── possesses ──> (Many) Messages`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly scalable production blueprints in Java, TypeScript, and Python:</p>
+          <p>Highly scalable production blueprints in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

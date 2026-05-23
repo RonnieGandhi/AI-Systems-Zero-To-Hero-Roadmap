@@ -575,25 +575,43 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Soft delete indicator triggers, view counts, and follower matrix mapping:</p>
-          <AsciiDiagram diagram=
-            {`Social Story Topology:
---------------------------------------------------------------
-[Follow Matrix]
-  User A  ── follows ──> Set { User B, User C }
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-[Story DB Table]
-  Story 1 (User B, active)  ── expires in 12h ──> Visible in A's Feed
-  Story 2 (User C, expired) ── expired 2h ago ──> Soft Deleted (Archived)
+  ┌──────────────────────────────────────────────────────┐
+  │                        Story                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - creatorId: String                                  │
+  │ - mediaUrl: String                                   │
+  │ - createdAtMs: long                                  │
+  │ - expiresAtMs: long                                  │
+  │ - isExpired: boolean                                 │
+  │ - viewerIds: Set<String>                             │
+  │ - lock: ReentrantReadWriteLock                       │
+  └──────────────────────────────────────────────────────┘
 
-Feed Lookup Sequence:
---------------------------------------------------------------
-User A requests Feed:
-  1. Fetch followed users list: {User B, User C}
-  2. Query database for stories by B & C
-  3. Filter out Story 2 (isExpired = true)
-  4. Display active Story 1
-  5. User B views own list: both active and expired are returned`}
-          />
+  ┌──────────────────────────────────────────────────────┐
+  │                EphemeralStoryService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - stories: ConcurrentHashMap<String, Story>          │
+  │ - followMatrix: ConcurrentHashMap<String, Set<St...  │
+  │ - viewLog: ConcurrentLinkedQueue<ViewRecord>         │
+  │ - sweeperExecutor: ScheduledExecutorService          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ViewRecord                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - storyId: String                                    │
+  │ - viewedAtMs: long                                   │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Story Model</strong>: Holds creator IDs, absolute expirations, a soft-delete boolean, and unique viewer sets.</li>
             <li><strong>Follower Registry</strong>: Maps followers to targets to drive feed generation.</li>
@@ -664,7 +682,7 @@ User A requests Feed:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -623,14 +623,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout mapping vital measurements, rules, and aggregator dependencies:</p>
-          <AsciiDiagram diagram=
-            {`Health Tracker Domain Model:
---------------------------------------------------------------
-HealthTrackerService (1) ── owns ──> (Many) Measurement Records
-HealthTrackerService (1) ── evaluates ──> (Many) AlertRules
-AlertCallback (1) <── triggers notification on ── HealthTrackerService
-AggregatedStats <── produced by query on ── HealthTrackerService`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 HealthTrackerService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - userTrackers: ConcurrentHashMap<String, UserTr...  │
+  │ - alertCallback: AlertCallback                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── owns ──► (Many) Measurement
+   └──► [has-a] 1 ── evaluates ──► (Many) AlertRules
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Measurement                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - measurementId: String                              │
+  │ - userId: String                                     │
+  │ - type: VitalType                                    │
+  │ - value: double                                      │
+  │ - timestamp: long                                    │
+  │ - deviceId: String                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      AlertRule                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - ruleId: String                                     │
+  │ - userId: String                                     │
+  │ - type: VitalType                                    │
+  │ - threshold: double                                  │
+  │ - operator: String                                   │
+  │ - alertMessage: String                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AggregatedStats                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - min: double                                        │
+  │ - max: double                                        │
+  │ - average: double                                    │
+  │ - sum: double                                        │
+  │ - count: int                                         │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserTracker                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - timeSeries: Map<VitalType, List<Measurement>>      │
+  │ - alertRules: List<AlertRule>                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    AlertCallback                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Measurement Class</strong>: Models the primary vital payload, keeping type, device identifier, and raw value context.</li>
             <li><strong>AlertRule Strategy</strong>: Evaluates operator comparisons in real-time, executing lightweight validation immediately on ingestion.</li>
@@ -700,7 +756,7 @@ AggregatedStats <── produced by query on ── HealthTrackerService`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java, TypeScript, and Python:</p>
+          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

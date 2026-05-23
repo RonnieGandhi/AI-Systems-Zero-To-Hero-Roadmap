@@ -335,13 +335,23 @@ export function runDriver(): void {
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import time
 import threading
+from enum import Enum
+
+class OrderType(Enum):
+    MARKET = 1
+    LIMIT = 2
+
+class OrderSide(Enum):
+    BUY = 1
+    SELL = 2
 
 class Order:
-    def __init__(self, order_id: str, user_id: str, symbol: str, side: str, quantity: int, limit_price: float):
+    def __init__(self, order_id: str, user_id: str, symbol: str, order_type: OrderType, side: OrderSide, quantity: int, limit_price: float):
         self.id = order_id
         self.user_id = user_id
         self.symbol = symbol
-        self.side = side.upper()
+        self.type = order_type
+        self.side = side
         self.quantity = quantity
         self.limit_price = limit_price
         self.timestamp = time.time_ns()
@@ -388,7 +398,7 @@ class OrderBook:
 
     def add_order(self, order: Order):
         with self._lock:
-            if order.side == "BUY":
+            if order.side == OrderSide.BUY:
                 self.bids.append(order)
                 self.bids.sort(key=lambda o: (-o.limit_price, o.timestamp))
             else:
@@ -440,6 +450,20 @@ class BrokerageSystem:
         book = self.order_books.get(symbol)
         if book:
             book.cancel_order(order_id)
+if __name__ == "__main__":
+    print("=== Stock Brokerage Matching Engine ===")
+    system = BrokerageSystem()
+
+    # Placing matching limit orders
+    print("\\n--- Client places Limit Bid ---")
+    buy_order = Order("ORD-1", "User-A", "AAPL", OrderType.LIMIT, OrderSide.BUY, 50, 150.00)
+    cmd1 = PlaceOrderCommand(system, buy_order)
+    cmd1.execute()
+
+    print("\\n--- Client places overlapping Limit Ask (Causes Match) ---")
+    sell_order = Order("ORD-2", "User-B", "AAPL", OrderType.LIMIT, OrderSide.SELL, 30, 149.50)
+    cmd2 = PlaceOrderCommand(system, sell_order)
+    cmd2.execute()
 `;
 
 export const content: ProblemContent = {
@@ -479,16 +503,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between order commands, books, matching engines, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-BrokerageSystem (1) ── maps ──> (Many) OrderBooks
-OrderBook (1) ── possesses ──> (Many) TradeObservers (Interface)
-OrderBook (1) ── contains ──> (2) PriorityQueues (Bids & Asks)
-OrderBook ── matches ──> Orders
-OrderCommand <|-- PlaceOrderCommand
-TradeObserver <|-- TransactionLogger`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OrderBook                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - symbol: String                                     │
+  │ - bids: PriorityQueue<Order>                         │
+  │ - asks: PriorityQueue<Order>                         │
+  │ - bookLock: ReentrantLock                            │
+  │ - observers: List<TradeObserver>                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (Many) TradeObservers
+   ├──► [has-a] 1 ── contains ──► (2) PriorityQueues
+   └──► [has-a] 1 ── matches ──► (1) Orders
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   BrokerageSystem                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderBooks: Map<String, OrderBook>                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (Many) OrderBooks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Order                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - symbol: String                                     │
+  │ - type: OrderType                                    │
+  │ - side: OrderSide                                    │
+  │ - quantity: int                                      │
+  │ - limitPrice: double                                 │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  PlaceOrderCommand                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - system: BrokerageSystem                            │
+  │ - order: Order                                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements OrderCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PlaceOrderCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    TradeObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: TransactionLogger
+
+`
+          } />
           <ul>
             <li><strong>Atomic Share Orders</strong>: <code>Order</code> keeps track of purchase side (BUY/SELL), price constraints, and timestamps.</li>
             <li><strong>Command Pattern Actions</strong>: <code>PlaceOrderCommand</code> handles audit executions uniformly.</li>
@@ -562,7 +643,7 @@ TradeObserver <|-- TransactionLogger`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating order-matching engines in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating order-matching engines in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

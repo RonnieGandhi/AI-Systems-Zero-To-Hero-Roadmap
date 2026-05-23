@@ -441,6 +441,24 @@ class CoffeeMachine:
     def select_beverage(self, bev: Beverage): self.state.select_beverage(self, bev)
     def insert_coin(self, amount: float): self.state.insert_coin(self, amount)
     def brew(self): self.state.brew(self)
+if __name__ == "__main__":
+    print("=== Advanced Coffee Machine ===")
+    machine = CoffeeMachine()
+
+    # Customer wants Espresso + Milk + Sugar
+    print("--- Order 1: Custom Espresso ---")
+    double_sweet_espresso = SugarDecorator(MilkDecorator(Espresso()))
+    machine.select_beverage(double_sweet_espresso)
+    machine.insert_coin(1.00)
+    machine.insert_coin(2.00)
+    machine.brew()
+
+    # Customer wants Americano + Caramel Syrup
+    print("--- Order 2: Americano with Caramel ---")
+    caramel_americano = SyrupDecorator(Americano())
+    machine.select_beverage(caramel_americano)
+    machine.insert_coin(3.10)
+    machine.brew()
 `;
 
 export const content: ProblemContent = {
@@ -480,16 +498,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between base items, decorators, and operations states:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CoffeeMachine (1) ── possesses ──> (1) CoffeeMachineState (Interface)
-CoffeeMachineState <|-- IdleState, PaymentPendingState, BrewingState
-Beverage (Interface) <|-- Espresso, Americano
-Beverage (Interface) <|-- BeverageDecorator (Abstract)
-BeverageDecorator (1) ── wraps ──> (1) Beverage
-BeverageDecorator <|-- MilkDecorator, SugarDecorator, SyrupDecorator`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CoffeeMachine                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - state: CoffeeMachineState                          │
+  │ - selectedBeverage: Beverage                         │
+  │ - insertedCash: double                               │
+  │ - coffeeBeans: int                                   │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (1) CoffeeMachineState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BeverageDecorator                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - wrappedBeverage: Beverage                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements Beverage
+   ├──► [is-a] inherited by: MilkDecorator, SugarDecorator, SyrupDecorator
+   └──► [has-a] 1 ── wraps ──► (1) Beverage
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  CoffeeMachineState                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, PaymentPendingState, BrewingState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Beverage                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: Espresso, Americano, BeverageDecorator
+
+`
+          } />
           <ul>
             <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
             <li><strong>Condiment Customizations</strong>: Decoupled decorators stack recursively around target baseline beverages.</li>
@@ -561,7 +614,7 @@ BeverageDecorator <|-- MilkDecorator, SugarDecorator, SyrupDecorator`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Beverage Decorators in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating Beverage Decorators in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

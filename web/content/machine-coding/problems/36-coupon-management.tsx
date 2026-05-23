@@ -679,6 +679,51 @@ class CouponManager:
 
         print(f"Order {context.order_id} successfully applied: {codes}")
         return True
+if __name__ == "__main__":
+    import concurrent.futures
+    manager = CouponManager()
+
+    # 1. Register diverse coupons with complex Specifications
+    spec_coupon1 = Coupon("SAVE20", DiscountType.PERCENTAGE, 20.0,
+        AndSpecification(
+            MinAmountSpecification(100.0),
+            UserSegmentSpecification("VIP")
+        ), 5) # Max usage 5
+
+    spec_coupon2 = Coupon("FLAT15", DiscountType.FLAT, 15.0,
+        CategorySpecification("Electronics"), 10)
+
+    spec_coupon3 = Coupon("EXCLUSIVE50", DiscountType.PERCENTAGE, 50.0,
+        MinAmountSpecification(200.0), 1)
+
+    manager.add_coupon(spec_coupon1)
+    manager.add_coupon(spec_coupon2)
+    manager.add_coupon(spec_coupon3)
+
+    # 2. Validate Order Applicability
+    context1 = OrderContext("O-100", "U-VIP", 150.0, "Electronics", "VIP")
+    print(f"Is SAVE20 applicable for VIP purchasing Electronics ($150)? {spec_coupon1.is_applicable(context1)}")
+    print(f"Is FLAT15 applicable for VIP purchasing Electronics ($150)? {spec_coupon2.is_applicable(context1)}")
+
+    # 3. Stacking Policy Application
+    current_applied = [spec_coupon1, spec_coupon2]
+    additive = AdditiveStackingStrategy()
+    discount_val = additive.calculate_final_discount(current_applied, context1)
+    print(f"Combined Additive discount (SAVE20 + FLAT15): \${discount_val}")
+
+    # 4. Concurrent Redemption Test simulation
+    print("\\n--- Simulating 4 concurrent checkouts for a single limit exclusive coupon (EXCLUSIVE50) ---")
+    
+    def run_checkout(user_idx):
+        order = OrderContext(f"O-CONC-{user_idx}", f"U-{user_idx}", 300.0, "Electronics", "Regular")
+        status = manager.redeem_coupons(["EXCLUSIVE50"], order, ExclusiveStackingStrategy())
+        print(f"Checkout {user_idx} success: {status}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [executor.submit(run_checkout, i) for i in range(4)]
+        concurrent.futures.wait(futures)
+
+    print(f"Final EXCLUSIVE50 remaining usage count: {spec_coupon3.remaining_usage}")
 `;
 
 export const content: ProblemContent = {
@@ -718,15 +763,94 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between cart contexts, rule engines, and usage caps:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RedemptionService (1) ── uses ──> (1) CouponManager
-CouponManager (1) ── evaluates ──> (Many) Coupon
-Coupon (1) ── uses ──> (1) CouponSpecification
-Coupon (1) ── uses ──> (1) StackingStrategy
-Coupon (1) ── tests ──> (1) OrderContext`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Coupon                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - discountType: DiscountType                         │
+  │ - discountValue: double                              │
+  │ - specification: CouponSpecification                 │
+  │ - remainingUsage: AtomicInteger                      │
+  │ - maxUsage: int                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) CouponSpecification
+   ├──► [has-a] 1 ── uses ──► (1) StackingStrategy
+   └──► [has-a] 1 ── tests ──► (1) OrderContext
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CouponManager                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - couponRegistry: Map<String, Coupon>                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── evaluates ──► (Many) Coupon
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderContext                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderId: String                                    │
+  │ - userId: String                                     │
+  │ - totalAmount: double                                │
+  │ - category: String                                   │
+  │ - userSegment: String                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                CategorySpecification                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - allowedCategory: String                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AndSpecification                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - specs: List<CouponSpecification>                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │               UserSegmentSpecification               │
+  ├──────────────────────────────────────────────────────┤
+  │ - requiredSegment: String                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                MinAmountSpecification                │
+  ├──────────────────────────────────────────────────────┤
+  │ - minAmount: double                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   StackingStrategy                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ExclusiveStackingStrategy, AdditiveStackingStrategy, BestOnlyStackingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CouponSpecification                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MinAmountSpecification, CategorySpecification, UserSegmentSpecification, AndSpecification
+
+`
+          } />
           <ul>
             <li><strong>Predicate Rule Chains</strong>: <code>Coupon</code> wraps configuration rules alongside thread-safe atomic limit counters.</li>
             <li><strong>Cart Context Values</strong>: <code>OrderContext</code> represents purchase totals, category flags, and user segments.</li>
@@ -800,7 +924,7 @@ Coupon (1) ── tests ──> (1) OrderContext`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating atomic discount checkouts in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating atomic discount checkouts in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

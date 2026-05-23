@@ -634,22 +634,66 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Geo-filtering processes, Ray-Casting checks, and transition workflows:</p>
-          <AsciiDiagram diagram=
-            {`Ingested User Location (Point)
-                │
-                ├── SpatialIndex.getCandidates(point) [Bounding Box Filter]
-                │     └── Returns Candidate GeoZones (overlapped bounding boxes)
-                │
-                └── For each Candidate -> PointInPolygonTester.contains(point, zone)
-                      └── Executes Ray-Casting edge-crossing calculations
-                            └── True/False inside zone membership
-                                  │
-                          [GeofenceMonitor]
-                                  ├── Compares vs Previous Active Zone Set
-                                  │     ├── New Zone inside but not Old ──> Emit ENTER Event
-                                  │     └── Old Zone inside but not New ──> Emit EXIT Event
-                                  └── Caches updated current zones map`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GeofenceEvent                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - zoneId: String                                     │
+  │ - type: EventType                                    │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     BoundingBox                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - minLat: double                                     │
+  │ - maxLat: double                                     │
+  │ - minLng: double                                     │
+  │ - maxLng: double                                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoZone                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - name: String                                       │
+  │ - polygon: List<Point>                               │
+  │ - boundingBox: BoundingBox                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Point                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   GeofenceMonitor                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - spatialIndex: SpatialIndex                         │
+  │ - userActiveZonesMap: ConcurrentHashMap<String, ...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SpatialIndex                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - zones: List<GeoZone>                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 PointInPolygonTester                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>GeoZone</strong>: Contains polygon vertices and a fast bounding box pre-filter coordinate window.</li>
             <li><strong>SpatialIndex</strong>: Maintains registered zones, returning candidate lists for location points.</li>
@@ -725,7 +769,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

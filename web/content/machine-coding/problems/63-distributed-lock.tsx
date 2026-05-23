@@ -662,14 +662,52 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint tracking CAS operations, fencing tokens, and cycle detectors:</p>
-          <AsciiDiagram diagram=
-            {`Distributed Lock Domain Map:
---------------------------------------------------------------
-DistributedLockManager ── manages ──> (Many) DistributedLocks
-DistributedLock ── updates ──> Monotonic Fencing Token counter
-FencingTokenValidator ── asserts writes ──> Last Token registry
-DeadlockDetector ── constructs wait-for relationships ──> Dependency Graph`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DistributedLock                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - lockId: String                                     │
+  │ - internalLock: ReentrantLock                        │
+  │ - holderClientId: String                             │
+  │ - leaseExpiryTime: long                              │
+  │ - reentrancyCount: int                               │
+  │ - fencingTokenCounter: AtomicLong                    │
+  │ - activeFencingToken: long                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── updates ──► (1) Monotonic
+
+  ┌──────────────────────────────────────────────────────┐
+  │                DistributedLockManager                │
+  ├──────────────────────────────────────────────────────┤
+  │ - lockStore: ConcurrentHashMap<String, Distribut...  │
+  │ - deadlockDetector: DeadlockDetector                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── manages ──► (Many) DistributedLocks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DeadlockDetector                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - waitForGraph: Map<String, Set<String>>             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── constructs wait-for relationships ──► (1) Dependency
+
+  ┌──────────────────────────────────────────────────────┐
+  │                FencingTokenValidator                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - resourceTokens: ConcurrentHashMap<String, Long>    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── asserts writes ──► (1) Last
+
+`
+          } />
           <ul>
             <li><strong>DistributedLock Instance</strong>: Maintains client owner strings, lease timestamps, and thread-safe lock fields.</li>
             <li><strong>FencingTokenValidator Class</strong>: Keeps track of monotonic write values for individual data nodes.</li>
@@ -739,7 +777,7 @@ DeadlockDetector ── constructs wait-for relationships ──> Dependency Gra
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

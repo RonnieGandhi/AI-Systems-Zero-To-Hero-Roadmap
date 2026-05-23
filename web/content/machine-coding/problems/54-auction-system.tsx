@@ -791,14 +791,62 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure highlighting CAS-compatible bidding data structures and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-Auction (1) ── contains ──> (1) currentHighestBid: Bid
-Auction (1) ── holds ──> (0..1) activeProxyBid: ProxyBid
-BidProcessor ── notifies ──> (Many) BidObserver
-BidProcessor ── coordinates ──> (Many) Auctions`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Auction                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - itemName: String                                   │
+  │ - reservePrice: double                               │
+  │ - startPrice: double                                 │
+  │ - antiSnipingWindowMillis: long                      │
+  │ - bidIncrement: double                               │
+  │ - lock: ReentrantLock                                │
+  │ - endTime: long                                      │
+  │ - currentHighestBid: Bid                             │
+  │ - activeProxyBid: ProxyBid                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── contains ──► (1) currentHighestBid
+   └──► [has-a] 1 ── holds ──► (0..1) activeProxyBid
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     BidProcessor                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - observers: List<BidObserver>                       │
+  │ - auctions: Map<String, Auction>                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── notifies ──► (Many) BidObserver
+   └──► [has-a] 1 ── coordinates ──► (Many) Auctions
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Bid                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - bidder: String                                     │
+  │ - amount: double                                     │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       ProxyBid                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - bidder: String                                     │
+  │ - maxAmount: double                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     BidObserver                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Auction</strong>: Container of current state, start/end dates, increments, reserve values, and active locks.</li>
             <li><strong>ProxyBid</strong>: Keeps a bidder's secret maximum limit, triggered to bid automatically against competitor actions.</li>
@@ -865,7 +913,7 @@ BidProcessor ── coordinates ──> (Many) Auctions`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java, TypeScript, and Python:</p>
+          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -517,6 +517,34 @@ class PokerHand:
 
     def __repr__(self):
         return f"{self.hand_rank.name} [{', '.join(repr(c) for c in self.cards)}]"
+if __name__ == "__main__":
+    deck = Deck()
+    deck.shuffle()
+
+    player1_cards = [
+        Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.HEARTS),
+        Card(Rank.QUEEN, Suit.HEARTS), Card(Rank.JACK, Suit.HEARTS),
+        Card(Rank.TEN, Suit.HEARTS)
+    ]
+
+    player2_cards = [
+        Card(Rank.ACE, Suit.SPADES), Card(Rank.ACE, Suit.CLUBS),
+        Card(Rank.KING, Suit.DIAMONDS), Card(Rank.KING, Suit.SPADES),
+        Card(Rank.TEN, Suit.CLUBS)
+    ]
+
+    hand1 = PokerHand(player1_cards)
+    hand2 = PokerHand(player2_cards)
+
+    print(f"Player 1 Hand: {hand1}")
+    print(f"Player 2 Hand: {hand2}")
+
+    if hand2 < hand1:
+        print("Player 1 Wins!")
+    elif hand1 < hand2:
+        print("Player 2 Wins!")
+    else:
+        print("Split Pot (Tie)!")
 `;
 
 export const content: ProblemContent = {
@@ -556,14 +584,24 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization showing Deck, Card, and Hand evaluation:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Deck (1) ── contains ──> (52) Cards
-Card (1) ── possesses ──> (1) Rank & (1) Suit
-PokerHand (1) ── encapsulates ──> (5) Cards
-PokerHand (1) ── calculates ──> (1) HandRank (Enum)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Deck                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - cards: List<Card>                                  │
+  │ - cards: List<Card>                                  │
+  │ - handRank: HandRank                                 │
+  │ - tieBreakers: List<Integer>                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (52) Cards
+
+`
+          } />
         </div>
       ),
     },
@@ -628,7 +666,7 @@ PokerHand (1) ── calculates ──> (1) HandRank (Enum)`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating modular shufflers in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating modular shufflers in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

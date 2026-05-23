@@ -756,23 +756,79 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Adjacency lists, Dijkstra priorities, and deviation monitoring loops:</p>
-          <AsciiDiagram diagram=
-            {`GPS Coordinates (GeoPoint)
-             │
-             ▼
-     [RouteMonitor] ──> check distance to nearest Node in Route
-             │
-             ├── <= 50m: Continue path (Reset deviation timer)
-             │
-             └── > 50m for 10s: Trigger Re-routing
-                       │
-                       ▼
-               [ETAEngine.Dijkstra]
-                       ├── Reads RoadGraph (Nodes & Edges)
-                       ├── Applies TransportMode filters & speeds
-                       ├── Applies TrafficLayer multipliers
-                       └── Returns fresh shortest time Route`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RouteMonitor                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - graph: RoadGraph                                   │
+  │ - etaEngine: ETAEngine                               │
+  │ - userId: String                                     │
+  │ - activeRoute: Route                                 │
+  │ - activeMode: TransportMode                          │
+  │ - targetNodeId: String                               │
+  │ - deviationStartMs: long                             │
+  │ - maxAllowedDeviationMeters: double                  │
+  │ - deviationThresholdMs: long                         │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       RoadEdge                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - edgeId: String                                     │
+  │ - sourceId: String                                   │
+  │ - targetId: String                                   │
+  │ - baseTravelTimeSeconds: double                      │
+  │ - allowedModes: Set<TransportMode>                   │
+  │ - liveMultiplier: double                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      RoadGraph                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - nodes: ConcurrentHashMap<String, RoadNode>         │
+  │ - adjacencyList: ConcurrentHashMap<String, List<...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       RoadNode                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - nodeId: String                                     │
+  │ - location: GeoPoint                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoPoint                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      NodeState                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - nodeId: String                                     │
+  │ - timeAccumulated: double                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Route                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - nodeIds: List<String>                              │
+  │ - totalTimeSeconds: double                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ETAEngine                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - graph: RoadGraph                                   │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>RoadNode & RoadEdge</strong>: Build the core spatial adjacency maps.</li>
             <li><strong>ETAEngine</strong>: Computes routes using Dijkstra's shortest-path algorithm.</li>
@@ -844,7 +900,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

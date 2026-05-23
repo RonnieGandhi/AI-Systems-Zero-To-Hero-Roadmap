@@ -652,28 +652,65 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Rating modifications, score decays, and candidate recommendations:</p>
-          <AsciiDiagram diagram=
-            {`Swipe Event (swiperId, swipeeId, result: LIKE/PASS)
-                       │
-                       ▼
-            [TinderRankingService]
-                       ├── Decay checks (ScoreDecay.decayRatingDeviation)
-                       │     └── Widen RD uncertainty if lastActive >= 7 days
-                       │
-                       └───> Trigger EloUpdater.updateRatings()
-                                ├── expected = 1 / (1 + 10^((Rb - Ra)/400))
-                                ├── Swiper K-factor adjustment (higher K if RD > 150)
-                                └── Apply new Elo ratings to both accounts
-                                
-Recommendations (swiperId, list of candidateIds)
-                       │
-                       ├───> Apply ScoreDecay checks to all candidates
-                       │
-                       └───> CandidateSorter.rankCandidates()
-                                ├── compatibility = max(0, 1000 - abs(diff))
-                                ├── explorationBoost = candidate.RD * 0.5
-                                └── return candidates sorted by (compatibility + boost) DESC`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      UserScore                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - eloRating: double                                  │
+  │ - glickoRating: double                               │
+  │ - ratingDeviation: double                            │
+  │ - lastActiveAt: long                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SwipeOutcome                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - swiperId: String                                   │
+  │ - swipeeId: String                                   │
+  │ - result: SwipeResult                                │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      EloUpdater                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - DEFAULT_K: final double                            │
+  │ - NEW_USER_K: final double                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ScoreDecay                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - DECAY_CONSTANT_C: final double                     │
+  │ - MAX_RD: final double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GlickoUpdater                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - Q: final double                                    │
+  │ - PI_SQR: final double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 TinderRankingService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - userScores: ConcurrentHashMap<String, UserScore>   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   CandidateSorter                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>UserScore</strong>: Manages rating parameters (Elo, Glicko, and deviation metrics).</li>
             <li><strong>EloUpdater & GlickoUpdater</strong>: Modifies user scores after dynamic outcomes.</li>
@@ -743,7 +780,7 @@ Recommendations (swiperId, list of candidateIds)
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

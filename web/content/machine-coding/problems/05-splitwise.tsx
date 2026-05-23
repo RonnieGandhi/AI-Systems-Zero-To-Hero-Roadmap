@@ -922,14 +922,78 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured layout showcasing decoupling of split styles and central service operations:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-SplitwiseService (1) ── tracks ──> (1) BalanceSheet (Map)
-Expense (1) ── aggregates ──> (Many) Splits
-Split (1) ── holds ──> (1) User, (1) Amount
-Split <|-- EqualSplit, ExactSplit, PercentageSplit`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Split                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - user: User                                         │
+  │ - amount: double                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: EqualSplit, ExactSplit, PercentSplit
+   ├──► [has-a] 1 ── holds ──► (1) User
+   └──► [has-a] 1 ── holds ──► (1) Amount
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Expense                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - description: String                                │
+  │ - amount: double                                     │
+  │ - paidBy: User                                       │
+  │ - splits: List<Split>                                │
+  │ - splitType: SplitType                               │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── aggregates ──► (Many) Splits
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SplitwiseService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - users: Map<String, User>                           │
+  │ - balanceSheet: Map<String, Map<String, Double>>     │
+  │ - expenses: List<Expense>                            │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── tracks ──► (1) BalanceSheet
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - email: String                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PercentSplit                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - percent: double                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Split
+
+  ┌──────────────────────────────────────────────────────┐
+  │             ExpenseSplitStrategyFactory              │
+  ├──────────────────────────────────────────────────────┤
+  │ - strategies: final Map<SplitType, ExpenseSplitS...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 ExpenseSplitStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: EqualSplitStrategy, ExactSplitStrategy, PercentSplitStrategy
+
+`
+          } />
           <ul>
             <li><strong>Strategy Inheritance</strong>: <code>Split</code> acts as a polymorphic abstract base, enabling split type behaviors (Equal vs Percentage) to extend dynamically.</li>
             <li><strong>Graph Balance Sheet</strong>: <code>BalanceSheet</code> stores a consolidated directed graph representation (<code>Map&lt;User, Map&lt;User, Double&gt;&gt;</code>) of net values.</li>
@@ -1012,7 +1076,7 @@ Split <|-- EqualSplit, ExactSplit, PercentageSplit`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations showing robust split allocations and graph settlement algorithms in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations showing robust split allocations and graph settlement algorithms in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

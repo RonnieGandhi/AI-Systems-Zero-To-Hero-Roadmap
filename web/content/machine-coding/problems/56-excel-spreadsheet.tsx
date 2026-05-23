@@ -1132,13 +1132,35 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Spreadsheet internal DAG relationships mapping Cell references:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-Spreadsheet ── owns ──> (Many) Cells
-Cell (1) ── references (dependencies) ──> (Many) Cells
-Cell (1) ── propagates to (dependents) ──> (Many) Cells`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Cell                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - rawInput: String                                   │
+  │ - computedValue: Object                              │
+  │ - dependencies: Set<String>                          │
+  │ - dependents: Set<String>                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── references (dependencies) ──► (Many) Cells
+   └──► [has-a] 1 ── propagates to (dependents) ──► (Many) Cells
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Spreadsheet                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - cells: Map<String, Cell>                           │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) Cells
+
+`
+          } />
           <ul>
             <li><strong>Cell</strong>: Represents a coordinate container holding raw input inputs, resolved computed double or error string, and topological graph vectors.</li>
             <li><strong>Spreadsheet</strong>: Map container managing active coordinates, building topological orderings, and orchestrating evaluations.</li>
@@ -1200,7 +1222,7 @@ Cell (1) ── propagates to (dependents) ──> (Many) Cells`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

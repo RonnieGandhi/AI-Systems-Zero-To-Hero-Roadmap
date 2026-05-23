@@ -612,23 +612,69 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure of normalizers, matchers, and indexed stores:</p>
-          <AsciiDiagram diagram=
-            {`   [Retailer Feed Ingest]
-               │
-               ▼ (rawTitle, price, barcode)
-         [Normalizer] ───► Clean text, Extract brand & model
-               │
-               ▼ NormalizedProduct
-        [EntityMatcher] ◄─── (Scans Canonical Catalog)
-        ├── Exact Barcode match?
-        └── Fallback Fuzzy Title Jaccard sim > 65%
-               │
-               ▼ matched / created
-         [PriceIndex] ───► Update RetailerPrice entry
-               │
-               ▼ query
-       [BestPriceService] ──► Filter out stale entries & sort ASC`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   RetailerProduct                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - retailerId: String                                 │
+  │ - rawTitle: String                                   │
+  │ - price: double                                      │
+  │ - currency: String                                   │
+  │ - barcode: String                                    │
+  │ - url: String                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  NormalizedProduct                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - canonicalId: String                                │
+  │ - cleanedTitle: String                               │
+  │ - brand: String                                      │
+  │ - model: String                                      │
+  │ - barcode: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    RetailerPrice                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - retailerId: String                                 │
+  │ - price: double                                      │
+  │ - currency: String                                   │
+  │ - url: String                                        │
+  │ - lastUpdated: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   BestPriceService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - priceIndex: PriceIndex                             │
+  │ - maxAgeMs: long                                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      PriceIndex                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - prices: Map<String, List<RetailerPrice>>           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    EntityMatcher                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Normalizer                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>RetailerProduct</strong>: Raw ingestion model containing retailer-specific strings and pricing.</li>
             <li><strong>NormalizedProduct</strong>: Cleaned model mapping brand, model, and barcode.</li>

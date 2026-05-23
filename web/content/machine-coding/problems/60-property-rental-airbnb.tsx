@@ -881,14 +881,76 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint linking calendar blocks, geo-searches, and public/private reviews:</p>
-          <AsciiDiagram diagram=
-            {`Airbnb Property Service Entity Map:
---------------------------------------------------------------
-Listing (1) ── maps to ──> (Many) Booking records
-Booking (1) ── controls check-in / check-out ──> Date Range
-PropertyRentalService ── calculates geo distance ──> Listing Geocoords
-PropertyRentalService ── releases ──> Double Blind Reviews`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                PropertyRentalService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - listings: ConcurrentHashMap<String, Listing>       │
+  │ - listingBookings: ConcurrentHashMap<String, Lis...  │
+  │ - listingLocks: ConcurrentHashMap<String, Reentr...  │
+  │ - blindReviews: ConcurrentHashMap<String, Concur...  │
+  │ - activeReviews: ConcurrentHashMap<String, CopyO...  │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── calculates geo distance ──► (1) Listing
+   └──► [has-a] 1 ── releases ──► (1) Double
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Listing                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - hostId: String                                     │
+  │ - title: String                                      │
+  │ - latitude: double                                   │
+  │ - longitude: double                                  │
+  │ - basePricePerNight: double                          │
+  │ - capacity: int                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps to ──► (Many) Booking
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Booking                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - listingId: String                                  │
+  │ - guestId: String                                    │
+  │ - dateRange: DateRange                               │
+  │ - totalAmount: double                                │
+  │ - status: BookingStatus                              │
+  │ - paymentHoldId: String                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── controls check-in / check-out ──► (1) Date
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Review                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - authorId: String                                   │
+  │ - targetId: String                                   │
+  │ - rating: int                                        │
+  │ - comment: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      DateRange                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - checkIn: LocalDate                                 │
+  │ - checkOut: LocalDate                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 DynamicPricingEngine                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Listing Entity</strong>: Stores basic specs including coordinates, overnight pricing, and head-count capacity limit rules.</li>
             <li><strong>Booking Node</strong>: Preserves date metrics, current status flags, and payment hold references safely.</li>
@@ -958,7 +1020,7 @@ PropertyRentalService ── releases ──> Double Blind Reviews`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

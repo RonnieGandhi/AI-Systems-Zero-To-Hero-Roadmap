@@ -418,24 +418,35 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Ingestion pathways, circular queues, and sequence engines:</p>
-          <AsciiDiagram diagram=
-            {`Live Comment Aggregator:
---------------------------------------------------------------
-[Viewer Comment] ── Ingest ──> [ModerationFilter]
-                                      │
-                             1. Validate content text
-                                      │
-                                      v
-[SequenceGenerator] <───── [Assign Sequence Number]
-                                      │
-                             2. Hydrate Comment record
-                                      │
-                                      ├──> [VOD Store] (Append to list)
-                                      └──> [CatchUp Buffer] (Evict oldest if > 50)
-                                                │
-                                                v
-                                         [Broadcaster] ──> Fan-out`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Comment                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - streamId: String                                   │
+  │ - authorId: String                                   │
+  │ - text: String                                       │
+  │ - timestampMs: long                                  │
+  │ - sequenceNumber: long                               │
+  │ - status: ModerationStatus                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 LiveCommentsService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - commentsStore: ConcurrentHashMap<String, Concu...  │
+  │ - catchUpBuffers: ConcurrentHashMap<String, Conc...  │
+  │ - sequenceGenerators: ConcurrentHashMap<String, ...  │
+  │ - moderationBlacklist: Set<String>                   │
+  │ - catchUpBufferSize: int                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Comment Entity</strong>: Preserves text data, author metadata, sequence counters, and moderation status.</li>
             <li><strong>CatchUp Buffer</strong>: Implements a circular deque storing recent comments for new stream joiners.</li>
@@ -506,7 +517,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -757,14 +757,54 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure linking train seats, quotas, and waitlist systems:</p>
-          <AsciiDiagram diagram=
-            {`Railway Reservation Entity Model:
---------------------------------------------------------------
-Train (1) ── owns inventory ──> (Many) Seats
-QuotaManager ── handles allocations ──> QuotaType distributions
-PNR (1) ── maps passengers ➔ Seat assignments
-WaitlistQueue ── stores blocked PNRs ➔ Auto-promotion links`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         PNR                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - pnrNumber: String                                  │
+  │ - trainId: String                                    │
+  │ - travelDate: String                                 │
+  │ - passengers: List<Passenger>                        │
+  │ - assignedSeats: List<Seat>                          │
+  │ - status: PNRStatus                                  │
+  │ - farePaid: double                                   │
+  │ - bookedUnderQuota: QuotaType                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 RailwayBookingSystem                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - segmentLocks: ConcurrentHashMap<String, Reentr...  │
+  │ - quotaInventory: ConcurrentHashMap<String, Conc...  │
+  │ - availableSeatsMap: ConcurrentHashMap<String, C...  │
+  │ - waitlistQueues: ConcurrentHashMap<String, Conc...  │
+  │ - activeBookings: ConcurrentHashMap<String, PNR>     │
+  │ - baseFare: double                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Seat                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - seatId: String                                     │
+  │ - coachNumber: String                                │
+  │ - seatNumber: int                                    │
+  │ - berthType: String                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Passenger                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - age: int                                           │
+  │ - gender: String                                     │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>PNR Object</strong>: Tracks complete details including passengers, specific seat rows, current status, and total ticket cost.</li>
             <li><strong>Seat Record</strong>: Keeps specific layout data (Coach reference, row, seat type upper/lower).</li>
@@ -834,7 +874,7 @@ WaitlistQueue ── stores blocked PNRs ➔ Auto-promotion links`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

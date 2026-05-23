@@ -423,6 +423,37 @@ class JobScheduler:
     def shutdown(self):
         self.running = False
         self.entry_added.set()
+if __name__ == "__main__":
+    print("=== Job Scheduler Simulation ===")
+    scheduler = JobScheduler()
+    
+    class SimpleObserver(JobObserver):
+        def on_job_submitted(self, job_id: str):
+            print(f"[Observer] Job {job_id} submitted.")
+        def on_job_completed(self, job_id: str):
+            print(f"[Observer] Job {job_id} completed successfully.")
+        def on_job_failed(self, job_id: str, attempt: int, error_msg: str):
+            print(f"[Observer] Job {job_id} failed on attempt {attempt}: {error_msg}")
+        def on_job_retried(self, job_id: str, attempt: int, next_fire_ms: float):
+            print(f"[Observer] Job {job_id} scheduled for retry (Attempt {attempt}).")
+
+    scheduler.add_observer(SimpleObserver())
+
+    # Success job
+    job1 = Job("Job-Success", lambda: print("Executing Job-Success..."), priority=1, max_retries=2)
+    
+    # Failing job with retries
+    def fail_task():
+        print("Executing Job-Fail...")
+        raise ValueError("Simulated Execution Failure")
+        
+    job2 = Job("Job-Fail", fail_task, priority=3, max_retries=2)
+
+    scheduler.schedule(job1, 100)
+    scheduler.schedule(job2, 200)
+
+    time.sleep(1.5)
+    scheduler.shutdown()
 `;
 
 export const content: ProblemContent = {
@@ -462,14 +493,49 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relationships showing task scheduling, queue sorting, and execution monitoring:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-JobScheduler (1) ── owns ──> (1) PriorityQueue (ScheduledJobs)
-JobScheduler (1) ── dispatches ──> (Many) Threads (Worker Pool)
-JobScheduler (1) ── notifies ──> (Many) JobObservers (Interface)
-ScheduledJob (1) ── wraps ──> (1) Job`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JobScheduler                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - queue: PriorityQueue<ScheduledJob>                 │
+  │ - lock: ReentrantLock                                │
+  │ - entryAdded: Condition                              │
+  │ - workerPool: ThreadPoolExecutor                     │
+  │ - observers: List<JobObserver>                       │
+  │ - cancelledJobs: Set<String>                         │
+  │ - dispatcherThread: Thread                           │
+  │ - running: boolean                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── owns ──► (1) PriorityQueue
+   ├──► [has-a] 1 ── dispatches ──► (Many) Threads
+   └──► [has-a] 1 ── notifies ──► (Many) JobObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Job                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - task: Runnable                                     │
+  │ - priority: int                                      │
+  │ - maxRetries: int                                    │
+  │ - intervalMs: long                                   │
+  │ - job: Job                                           │
+  │ - nextFireTime: long                                 │
+  │ - retryCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JobObserver                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },
@@ -537,7 +603,7 @@ ScheduledJob (1) ── wraps ──> (1) Job`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating prioritized dispatch loops in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating prioritized dispatch loops in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

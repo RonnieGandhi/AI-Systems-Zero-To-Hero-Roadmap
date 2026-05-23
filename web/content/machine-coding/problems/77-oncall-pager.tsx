@@ -698,21 +698,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured alert flow and escalation scheduler chains:</p>
-          <AsciiDiagram diagram=
-            {`Raw Alert Ingestion ──> Deduplicator Check (recent firing index?)
-                                     │
-                             [New Alert Created]
-                                     │
-                            [Escalation Policy] ──> Resolves Escalation Levels
-                                     │
-                             [OnCallSchedule] ──> Resolves Active Engineer
-                                     │
-                             [Dispatcher] ──> Sends Mock Notification Page
-                                     │
-                              [Scheduled Timer] ──> wait N sec ──> Acknowledged?
-                                                                        ├── YES ──> Cancel Timer
-                                                                        └── NO  ──> Trigger Level N+1`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Alert                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - alertId: String                                    │
+  │ - serviceId: String                                  │
+  │ - signature: String                                  │
+  │ - title: String                                      │
+  │ - createdAt: long                                    │
+  │ - status: AtomicReference<AlertStatus>               │
+  │ - currentLevelIndex: int                             │
+  │ - acknowledgedBy: String                             │
+  │ - acknowledgedAt: long                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  EscalationManager                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeAlerts: ConcurrentHashMap<String, Alert>     │
+  │ - policies: ConcurrentHashMap<String, Escalation...  │
+  │ - schedules: ConcurrentHashMap<String, OnCallSch...  │
+  │ - pendingTasks: ConcurrentHashMap<String, Schedu...  │
+  │ - lastAlertTimeMap: ConcurrentHashMap<String, Long>  │
+  │ - scheduler: ScheduledExecutorService                │
+  │ - dispatcher: NotificationDispatcher                 │
+  │ - deduplicationWindowMs: long                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    OnCallSchedule                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - scheduleId: String                                 │
+  │ - engineers: List<String>                            │
+  │ - shiftDurationMs: long                              │
+  │ - epochStartMs: long                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   EscalationPolicy                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - policyId: String                                   │
+  │ - serviceId: String                                  │
+  │ - levels: List<EscalationLevel>                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   EscalationLevel                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - level: int                                         │
+  │ - targetRoleOrTeam: String                           │
+  │ - timeoutSeconds: int                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                NotificationDispatcher                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ConsoleNotificationDispatcher
+
+`
+          } />
           <ul>
             <li><strong>Alert</strong>: Preserves lifecycle metadata (firing index, tier tracking, status, and responder logs).</li>
             <li><strong>EscalationPolicy</strong>: Defines ordered target levels and timeouts per service.</li>
@@ -788,7 +840,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

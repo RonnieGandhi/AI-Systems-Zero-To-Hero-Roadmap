@@ -598,18 +598,31 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship mapping of Accounts, Journal entries, Invariant trial balances, and Idempotency key stores:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌───────────────────────────────┐
-                  │      BankingLedgerSystem      │
-                  └──────────────┬────────────────┘
-                                 │
-         ┌───────────────────────┼────────────────────────┐
-         ▼                       ▼                        ▼
-  [Account Schema]      [Journal Entry List]     [Idempotency Checker]
-  ├── Account Type      ├── Debit Account        └── Reference ID set
-  ├── Currency          ├── Credit Account       
-  └── Net Balance calc  └── Integer Cents        `}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JournalEntry                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Account                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 BankingLedgerSystem                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

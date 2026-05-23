@@ -589,16 +589,72 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between riders, drivers, pricing models, and active trips:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CabSharingService (1) ── uses ──> (1) PricingStrategy (Interface)
-CabSharingService (1) ── maps ──> (Many) Drivers
-Trip (1) ── contains ──> (1) Driver
-Trip (1) ── notifies ──> (Many) TripObservers (Interface)
-PricingStrategy <|-- StandardPricingStrategy, SurgePricingStrategy
-TripObserver <|-- RiderNotifier, DriverNotifier`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Trip                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - riderId: String                                    │
+  │ - driver: Driver                                     │
+  │ - pickup: Location                                   │
+  │ - drop: Location                                     │
+  │ - fare: double                                       │
+  │ - status: TripStatus                                 │
+  │ - observers: List<TripObserver>                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── contains ──► (1) Driver
+   └──► [has-a] 1 ── notifies ──► (Many) TripObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  CabSharingService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - drivers: List<Driver>                              │
+  │ - activeTrips: Map<String, Trip>                     │
+  │ - pricingStrategy: PricingStrategy                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) PricingStrategy
+   └──► [has-a] 1 ── maps ──► (Many) Drivers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Driver                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - status: AtomicReference<DriverStatus>              │
+  │ - location: Location                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Location                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lon: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PricingStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: StandardPricingStrategy, SurgePricingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     TripObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: RiderNotifier, DriverNotifier
+
+`
+          } />
           <ul>
             <li><strong>Strategy Pricing Polymorphism</strong>: <code>PricingStrategy</code> enables modular surge and dynamic base rate definitions.</li>
             <li><strong>Trip Observer Pipelines</strong>: Enforces decoupled notification flows to keep interfaces independent.</li>
@@ -669,7 +725,7 @@ TripObserver <|-- RiderNotifier, DriverNotifier`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs detailing dynamic pricing and trip observers in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs detailing dynamic pricing and trip observers in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

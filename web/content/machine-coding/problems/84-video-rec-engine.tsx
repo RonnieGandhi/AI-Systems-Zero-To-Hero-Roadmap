@@ -838,24 +838,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Two-stage retrieval and ranking pipeline structure:</p>
-          <AsciiDiagram diagram=
-            {` User Watch Events (liked: bool, completionPercentage)
-                  │
-                  ▼
-         [RecommendationService]
-                  │
-                  ├── Feedbacks (Shift user embedding towards video vector)
-                  │     └── UserEmbedding = UserEmbedding + alpha * (VideoEmbedding - UserEmbedding)
-                  │
-                  ├── Stage 1: CandidateGenerator.generateCandidates()
-                  │     └── Filter watched, sort by cosine similarity pool (top-K)
-                  │
-                  ├── Stage 2: RankingModel.calculateRankScore()
-                  │     └── wSimilarity * sim + wEngagement * rate + wFreshness * fresh
-                  │
-                  └── Stage 3: DiversityFilter.applyDiversity()
-                        └── Penalty filters / maximum caps of category & creator`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     VideoFeature                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - videoId: String                                    │
+  │ - title: String                                      │
+  │ - category: String                                   │
+  │ - creatorId: String                                  │
+  │ - embedding: double[]                                │
+  │ - views: int                                         │
+  │ - likes: int                                         │
+  │ - createdAt: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserFeature                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - watchHistory: List<String>                         │
+  │ - categoryPreferences: Map<String, Integer>          │
+  │ - embedding: double[]                                │
+  │ - lastUpdated: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RankingModel                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - wSimilarity: double                                │
+  │ - wEngagement: double                                │
+  │ - wFreshness: double                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                RecommendationService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - candidateGenerator: CandidateGenerator             │
+  │ - rankingModel: RankingModel                         │
+  │ - userFeatureStore: ConcurrentHashMap<String, Us...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  CandidateGenerator                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - videoCatalog: ConcurrentHashMap<String, VideoF...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DiversityFilter                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    EmbeddingMath                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>VideoFeature & UserFeature</strong>: Hold engagement weights, interaction metrics, and normalized vector coordinates.</li>
             <li><strong>RankingModel</strong>: Weighs contextual factors (semantic matching, popularity, and half-life timestamp decay).</li>
@@ -926,7 +972,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

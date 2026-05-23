@@ -566,25 +566,49 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class model illustrating recurrence patterns, organizer status, and conflict checkers:</p>
-          <AsciiDiagram diagram=
-            {`                      ┌────────────────────────┐
-                      │  SharedCalendarService │
-                      └───────────┬────────────┘
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
-   [CalendarEvent]                              [InviteFlow]
-   ├── id: String                               ├── eventId: String
-   ├── startTime: ZonedDateTime                 ├── email: String
-   ├── duration: Duration                       └── status: ACCEPT/DECLINE
-   └── recurrenceRule: RecurrenceRule
-            │
-            ▼
-   [RecurrenceRule]
-   ├── frequency: DAILY | WEEKLY
-   ├── interval: Integer
-   └── exceptionDates: Set<LocalDate>`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CalendarEvent                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - organizer: String                                  │
+  │ - attendees: Set<String>                             │
+  │ - startTime: ZonedDateTime                           │
+  │ - duration: Duration                                 │
+  │ - recurrenceRule: RecurrenceRule                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    RecurrenceRule                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - frequency: Frequency                               │
+  │ - interval: int                                      │
+  │ - until: LocalDate                                   │
+  │ - exceptionDates: Set<LocalDate>                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   EventOccurrence                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - event: CalendarEvent                               │
+  │ - start: ZonedDateTime                               │
+  │ - end: ZonedDateTime                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                SharedCalendarService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - events: List<CalendarEvent>                        │
+  │ - inviteResponses: ConcurrentHashMap<String, Map...  │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

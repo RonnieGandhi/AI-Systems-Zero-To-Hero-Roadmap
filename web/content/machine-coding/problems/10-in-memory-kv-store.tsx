@@ -544,15 +544,68 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean isolation of transaction contexts, command logs, and memory stores:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-InMemoryKVStore (1) ── possesses ──> (1) GlobalStore (Map)
-InMemoryKVStore (1) ── controls ──> (Many) Transactions (Stack)
-Transaction (1) ── maintains ──> (1) LocalBuffer (Map), (1) Parent
-Transaction (1) ── records ──> (Many) DatabaseCommand [Interface]
-DatabaseCommand <|-- PutCommand, DeleteCommand`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - localBuffer: Map<String, String>                   │
+  │ - deletedKeys: Set<String>                           │
+  │ - commandHistory: List<DatabaseCommand>              │
+  │ - parent: Transaction                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (1) LocalBuffer
+   ├──► [has-a] 1 ── maintains ──► (1) Parent
+   └──► [has-a] 1 ── records ──► (Many) DatabaseCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   InMemoryKVStore                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - globalStore: Map<String, String>                   │
+  │ - transactionStack: ThreadLocal<Stack<Transaction>>  │
+  │ - globalLock: ReentrantReadWriteLock                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) GlobalStore
+   └──► [has-a] 1 ── controls ──► (Many) Transactions
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      PutCommand                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - key: String                                        │
+  │ - value: String                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements DatabaseCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DeleteCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - key: String                                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements DatabaseCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                InMemoryKVStoreDriver                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DatabaseCommand                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PutCommand, DeleteCommand
+
+`
+          } />
           <ul>
             <li><strong>Thread-Local Stack Configuration</strong>: <code>InMemoryKVStore</code> tracks active transaction paths using safe stacks, isolating operations cleanly.</li>
             <li><strong>Polymorphic Savepoint Pointers</strong>: Each <code>Transaction</code> keeps reference to its parent savepoint, forming a clean singly-linked hierarchical list.</li>
@@ -644,7 +697,7 @@ DatabaseCommand <|-- PutCommand, DeleteCommand`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe reference implementations in Java, TypeScript, and Python:</p>
+          <p>Thread-safe reference implementations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

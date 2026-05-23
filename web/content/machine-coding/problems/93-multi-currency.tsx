@@ -540,18 +540,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Relationship blueprint for FX services, locked quotes, and atomic transfers:</p>
-          <AsciiDiagram diagram=
-            {`    [CurrencyBalance] ◄──── holds multiple balance records
-            ▲
-            │ updates balances atomically
-    [CrossCurrencyTransfer] ◄──── coordinates conversion & debit/credit
-            │
-      ┌─────┴───────────────┐
-      ▼                     ▼
-[FXRateService]     [ConversionService]
-├── Spread calculation └── Precise decimal rounding
-└── Quotes with TTLs        (Bankers' half-even)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       FXQuote                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - quoteId: String                                    │
+  │ - from: CurrencyCode                                 │
+  │ - to: CurrencyCode                                   │
+  │ - rate: BigDecimal                                   │
+  │ - fee: BigDecimal                                    │
+  │ - expiresAt: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                CrossCurrencyTransfer                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - fxRateService: FXRateService                       │
+  │ - conversionService: ConversionService               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    FXRateService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - exchangeRates: Map<String, BigDecimal>             │
+  │ - spreadMarkup: double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   CurrencyBalance                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - walletId: String                                   │
+  │ - balances: Map<CurrencyCode, BigDecimal>            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ConversionService                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

@@ -303,6 +303,28 @@ class SnowflakeIdStrategy(IdGenerationStrategy):
         while timestamp <= last_timestamp:
             timestamp = self.clock_provider.current_time_millis()
         return timestamp
+if __name__ == "__main__":
+    import concurrent.futures
+    print("=== Distributed ID Generator ===")
+    clock = SystemClockProvider()
+    snowflake = SnowflakeIdStrategy(1, clock)
+
+    generated_ids = set()
+    lock = threading.Lock()
+
+    def generate_task():
+        try:
+            val = snowflake.next_id()
+            with lock:
+                generated_ids.add(val)
+        except Exception:
+            pass
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [executor.submit(generate_task) for _ in range(100)]
+        concurrent.futures.wait(futures)
+
+    print(f"Generated unique IDs: {len(generated_ids)} / 100")
 `;
 
 export const content: ProblemContent = {
@@ -342,13 +364,47 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing generator strategies, mockable clock providers, and layouts:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-IdGenerationStrategy (Interface) <|-- SnowflakeIdStrategy, UUIDGenerationStrategy
-SnowflakeIdStrategy (1) ── uses ──> (1) ClockProvider (Interface)
-ClockProvider <|-- SystemClockProvider`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SnowflakeIdStrategy                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - machineId: long                                    │
+  │ - clockProvider: ClockProvider                       │
+  │ - epoch: long                                        │
+  │ - machineIdBits: long                                │
+  │ - maxMachineId: long                                 │
+  │ - sequenceBits: long                                 │
+  │ - machineIdShift: long                               │
+  │ - timestampLeftShift: long                           │
+  │ - sequenceMask: long                                 │
+  │ - lastTimestamp: long                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements IdGenerationStrategy
+   └──► [has-a] 1 ── uses ──► (1) ClockProvider
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 IdGenerationStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: UUIDGenerationStrategy, SnowflakeIdStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ClockProvider                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SystemClockProvider
+
+`
+          } />
           <ul>
             <li><strong>Bit Layout Shifts</strong>: <code>SnowflakeIdStrategy</code> houses constant bit lengths and shifts to build compound ID integers.</li>
             <li><strong>Clock Decoupling</strong>: <code>ClockProvider</code> abstracts system timers for testability.</li>
@@ -426,7 +482,7 @@ ClockProvider <|-- SystemClockProvider`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Snowflake generators in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating Snowflake generators in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

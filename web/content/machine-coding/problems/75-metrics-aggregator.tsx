@@ -727,21 +727,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Pyramidal aggregation tree showing raw sample routing to bucket buckets:</p>
-          <AsciiDiagram diagram=
-            {`Raw Metrics Stream -> MetricSample (value, timestamp, tags)
-                              │
-                    [Raw In-Memory Stores]
-                              │ (1-minute window rollup)
-                              ▼
-                       RollupBucket (1m) -> min/max/sum/count + Histogram
-                              │
-                    [Pyramidal Consolidation]
-                              ├── Merges 5x 1m Buckets ──> RollupBucket (5m)
-                              └── Merges 12x 5m Buckets ──> RollupBucket (1h)
-                              │
-                    [Percentile Calculator]
-                              └── Linear Interpolation -> p50, p95, p99`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RollupBucket                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - startTimeMs: long                                  │
+  │ - endTimeMs: long                                    │
+  │ - min: double                                        │
+  │ - max: double                                        │
+  │ - sum: double                                        │
+  │ - count: long                                        │
+  │ - bucketBoundaries: double[]                         │
+  │ - histogramCounts: long[]                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  MetricsAggregator                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - rawStores: ConcurrentHashMap<String, Queue<Met...  │
+  │ - rollups1m: ConcurrentHashMap<String, List<Roll...  │
+  │ - rollups5m: ConcurrentHashMap<String, List<Roll...  │
+  │ - rollups1h: ConcurrentHashMap<String, List<Roll...  │
+  │ - bucketBoundaries: double[]                         │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     MetricSample                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - metricName: String                                 │
+  │ - value: double                                      │
+  │ - timestampMs: long                                  │
+  │ - tags: Map<String, String>                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 PercentileCalculator                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>MetricSample</strong>: Encapsulates value, time, and tag metadata.</li>
             <li><strong>RollupBucket</strong>: Maintains basic aggregations (min, max, sum, count) and histogram bucket distributions.</li>
@@ -818,7 +848,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

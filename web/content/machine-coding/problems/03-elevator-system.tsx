@@ -485,14 +485,52 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Model layout showcasing state representation and strategy abstraction:</p>
-          <AsciiDiagram diagram=
-            {`Domain Object Blueprint:
---------------------------------------------------------------
-ElevatorController (1) ── controls ──> (Many) Elevators
-ElevatorController (1) ── delegates ──> (1) DispatchStrategy
-Elevator (1) ── maintains ──> (Many) CabinRequests
-Request (1) ── represents ──> (1) HallCall / CabinCall`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ElevatorController                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - elevators: List<Elevator>                          │
+  │ - strategy: DispatchStrategy                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── controls ──► (Many) Elevators
+   └──► [has-a] 1 ── delegates ──► (1) DispatchStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Elevator                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: int                                            │
+  │ - currentFloor: int                                  │
+  │ - direction: Direction                               │
+  │ - upRequests: TreeSet<Integer>                       │
+  │ - downRequests: TreeSet<Integer>                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maintains ──► (Many) CabinRequests
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Request                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - targetFloor: int                                   │
+  │ - direction: Direction                               │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── represents ──► (1) HallCall
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DispatchStrategy                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: OptimalDispatchStrategy
+
+`
+          } />
           <ul>
             <li><strong>Encapsulated State Machine</strong>: Each <code>Elevator</code> cabin encapsulates its internal state (IDLE, MOVING_UP, MOVING_DOWN) and private request sorting collections.</li>
             <li><strong>Strategy Separation</strong>: The <code>DispatchStrategy</code> interface is isolated, letting the controller swap dispatch algorithms at runtime.</li>
@@ -564,7 +602,7 @@ Request (1) ── represents ──> (1) HallCall / CabinCall`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showcasing operational patterns and thread-safety in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs showcasing operational patterns and thread-safety in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

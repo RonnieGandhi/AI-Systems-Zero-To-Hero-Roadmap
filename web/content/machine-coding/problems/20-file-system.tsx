@@ -576,13 +576,52 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between composite elements in the hierarchical tree:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-FileSystem (1) ── controls ──> (1) Directory (Root Node)
-FileSystemNode <|-- File, Directory
-Directory (1) ── aggregates ──> (Many) FileSystemNode (Composite children)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Directory                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - children: Map<String, FileSystemNode>              │
+  │ - rwLock: ReadWriteLock                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] extends FileSystemNode
+   └──► [has-a] 1 ── aggregates ──► (Many) FileSystemNode
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      FileSystem                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - root: Directory                                    │
+  │ - globalLock: ReadWriteLock                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── controls ──► (1) Directory
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    FileSystemNode                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - parent: Directory                                  │
+  │ - creationTime: long                                 │
+  │ - lastModifiedTime: long                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: File, Directory
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         File                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - content: String                                    │
+  │ - rwLock: ReadWriteLock                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends FileSystemNode
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Composite Entities</strong>: <code>FileSystemNode</code> exposes parent paths, creation timestamps, and abstract directory checking.</li>
             <li><strong>Directory Component</strong>: Aggregates multiple polymorphic nodes, computing the total dynamic space usage on demand.</li>
@@ -650,7 +689,7 @@ Directory (1) ── aggregates ──> (Many) FileSystemNode (Composite childre
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing Unix-like file hierarchies in Java, TypeScript, and Python:</p>
+          <p>Practical reference designs showing Unix-like file hierarchies in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

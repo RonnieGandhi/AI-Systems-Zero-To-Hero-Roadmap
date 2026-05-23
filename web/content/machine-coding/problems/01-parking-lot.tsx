@@ -779,15 +779,100 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The structured domain model below shows the hierarchy of a robust Object-Oriented Parking Lot implementation:</p>
-          <AsciiDiagram diagram=
-            {`Domain Structure & Mappings:
---------------------------------------------------------------
-ParkingLot (1) ── owns ──> (Many) ParkingFloor
-ParkingFloor (1) ── owns ──> (Many) ParkingSpot
-ParkingSpot (1) ── holds ──> (0..1) Vehicle
-Ticket (1) ── references ──> (1) Vehicle, (1) ParkingSpot
-PaymentController (1) ── resolves ──> (1) PricingStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Ticket                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - counter: final AtomicInteger                       │
+  │ - ticketId: String                                   │
+  │ - vehicle: Vehicle                                   │
+  │ - spot: ParkingSpot                                  │
+  │ - entryTime: long                                    │
+  │ - exitTime: long                                     │
+  │ - fee: double                                        │
+  │ - isPaid: boolean                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── references ──► (1) Vehicle
+   └──► [has-a] 1 ── references ──► (1) ParkingSpot
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ParkingLot                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - floors: List<ParkingFloor>                         │
+  │ - activeTickets: ConcurrentHashMap<String, Ticket>   │
+  │ - pricingStrategy: PricingStrategy                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) ParkingFloor
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ParkingSpot                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - type: SpotType                                     │
+  │ - currentVehicle: Vehicle                            │
+  │ - isFree: boolean                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (0..1) Vehicle
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ParkingFloor                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - spots: List<ParkingSpot>                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) ParkingSpot
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Payment                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - transactionId: String                              │
+  │ - amount: double                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: CashPayment, CardPayment, UPIPayment
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Vehicle                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - licensePlate: String                               │
+  │ - type: VehicleType                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: Motorcycle, Car, Truck
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HourlyPricing                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - hourlyRate: double                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements PricingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PricingStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: HourlyPricing
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    PaymentFactory                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Composition Pattern</strong>: <code>ParkingLot</code> acts as a composite anchor containing <code>ParkingFloor</code> arrays which themselves compose <code>ParkingSpot</code> objects.</li>
             <li><strong>Polymorphic Spot Matching</strong>: Type compatibility is managed using enums (<code>VehicleType</code> and <code>SpotType</code>), mapped at runtime.</li>
@@ -869,7 +954,7 @@ PaymentController (1) ── resolves ──> (1) PricingStrategy`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java, TypeScript, and Python:</p>
+          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

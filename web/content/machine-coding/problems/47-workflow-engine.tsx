@@ -611,6 +611,47 @@ class DAGScheduler:
                 self.workflow_failed = True
                 self.step_status[step_id] = StepStatus.FAILED
                 print(f"[FAILED] Step {step_id} failed permanently.")
+if __name__ == "__main__":
+    print("--- Scenario 1: Successful DAG execution ---")
+    success_scheduler = DAGScheduler()
+    
+    order = OrderStep("order", 1)
+    payment = PaymentStep("payment", 2, False)
+    inventory = InventoryStep("inventory", 1, False)
+    shipment = ShipmentStep("shipment", 1)
+
+    success_scheduler.add_step(order)
+    success_scheduler.add_step(payment)
+    success_scheduler.add_step(inventory)
+    success_scheduler.add_step(shipment)
+
+    # Define Dependency Graph
+    success_scheduler.add_dependency("order", "payment")
+    success_scheduler.add_dependency("order", "inventory")
+    success_scheduler.add_dependency("payment", "shipment")
+    success_scheduler.add_dependency("inventory", "shipment")
+
+    success_scheduler.execute_workflow()
+
+    print("\\n--- Scenario 2: Failed DAG execution with Saga compensation rollback ---")
+    failure_scheduler = DAGScheduler()
+    
+    order_fail = OrderStep("order", 1)
+    payment_fail = PaymentStep("payment", 2, False)
+    inventory_fail = InventoryStep("inventory", 2, True) 
+    shipment_fail = ShipmentStep("shipment", 1)
+
+    failure_scheduler.add_step(order_fail)
+    failure_scheduler.add_step(payment_fail)
+    failure_scheduler.add_step(inventory_fail)
+    failure_scheduler.add_step(shipment_fail)
+
+    failure_scheduler.add_dependency("order", "payment")
+    failure_scheduler.add_dependency("order", "inventory")
+    failure_scheduler.add_dependency("payment", "shipment")
+    failure_scheduler.add_dependency("inventory", "shipment")
+
+    failure_scheduler.execute_workflow()
 `;
 
 export const content: ProblemContent = {
@@ -650,13 +691,56 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between DAG schedulers, context maps, and workflow definitions:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-DAGScheduler (1) ── maintains ──> (Many) Steps
-DAGScheduler (1) ── executes ──> (Many) Execution Threads
-Step (1) ── modifies ──> (1) Shared Context Map`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     DAGScheduler                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - steps: Map<String, Step>                           │
+  │ - adjList: Map<String, List<String>>                 │
+  │ - reverseAdjList: Map<String, List<String>>          │
+  │ - inDegree: Map<String, AtomicInteger>               │
+  │ - completedSteps: List<String>                       │
+  │ - stepStatus: Map<String, StepStatus>                │
+  │ - executor: ExecutorService                          │
+  │ - schedulerLock: ReentrantLock                       │
+  │ - workflowFailed: boolean                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (Many) Steps
+   └──► [has-a] 1 ── executes ──► (Many) Execution
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Step                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - maxRetries: int                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: PaymentStep, InventoryStep, OrderStep, ShipmentStep
+   └──► [has-a] 1 ── modifies ──► (1) Shared
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PaymentStep                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - shouldFail: boolean                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Step
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    InventoryStep                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - shouldFail: boolean                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Step
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Step Actions</strong>: <code>Step</code> defines execution logic, retry settings, and compensation behaviors.</li>
             <li><strong>Context Ledger</strong>: <code>ExecutionContext</code> manages a thread-safe map of step outputs for downstream steps to read.</li>
@@ -725,7 +809,7 @@ Step (1) ── modifies ──> (1) Shared Context Map`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating topological scheduling in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating topological scheduling in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

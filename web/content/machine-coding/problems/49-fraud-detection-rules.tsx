@@ -521,6 +521,45 @@ class RulesEngine:
             action = FraudAction.CHALLENGE
 
         return Decision(txn.id, bounded_score, action, explanations)
+if __name__ == "__main__":
+    print("=== INITIALIZING FRAUD ENGINE ===")
+    engine = RulesEngine()
+
+    initial_rules = [
+        RuleWeight(HighAmountRule(5000.0), 3.0),
+        RuleWeight(LocationAnomalyRule(), 2.0),
+        RuleWeight(VelocityAnomalyRule(3, 10000), 4.0)
+    ]
+    engine.update_rules(initial_rules)
+
+    now_ms = int(time.time() * 1000)
+    customer_context = {
+        "last_location": "US",
+        "transaction_timestamps": [now_ms - 8000, now_ms - 5000, now_ms - 2000]
+    }
+
+    print("\\n=== 1. EVALUATING SUSPICIOUS HIGH-VELOCITY TRANSACTION ===")
+    txn1 = Transaction("tx-101", "u-99", 250.0, "US", "d-88", now_ms)
+    d1 = engine.evaluate_transaction(txn1, customer_context)
+    
+    print(f"Decision Result: {d1.action.name} | Final Risk Score: {d1.final_risk_score:.2f}")
+    for exp in d1.explanations:
+        print(f"  - Rule: {exp.rule_name} | Raw Score: {exp.raw_score} | Contribution: {exp.weighted_contribution}")
+
+    print("\\n=== 2. EVALUATING MASSIVE AMOUNT & LOCATION ANOMALY TRANSACTION ===")
+    customer_context["last_location"] = "FR"
+    txn2 = Transaction("tx-102", "u-99", 7500.0, "US", "d-88", now_ms)
+    d2 = engine.evaluate_transaction(txn2, customer_context)
+    print(f"Decision Result: {d2.action.name} | Final Risk Score: {d2.final_risk_score:.2f}")
+
+    print("\\n=== 3. HOT-SWAP TO LOOSER RISK TOLERANCE AND RE-EVALUATE ===")
+    looser_rules = [
+        RuleWeight(LocationAnomalyRule(), 2.0)
+    ]
+    engine.update_rules(looser_rules)
+
+    d2_swapped = engine.evaluate_transaction(txn2, customer_context)
+    print(f"Post hot-swap Decision Result: {d2_swapped.action.name} | Final Risk: {d2_swapped.final_risk_score:.2f}")
 `;
 
 export const content: ProblemContent = {
@@ -560,14 +599,89 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure delineating the composition of rules inside the active RulesEngine:</p>
-          <AsciiDiagram diagram=
-            {`Domain Structure Layout:
---------------------------------------------------------------
-RulesEngine (1) ── references ──> (1) AtomicReference (List of RuleWeights)
-RuleWeight (1) ── holds ──> (1) Rule (Interface)
-RulesEngine ── yields ──> Decision
-Decision (1) ── owns ──> (Many) RuleEvaluationResults`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RulesEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeRules: AtomicReference<List<RuleWeight>>     │
+  │ - challengeThreshold: double                         │
+  │ - blockThreshold: double                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── references ──► (1) AtomicReference
+   └──► [has-a] 1 ── yields ──► (1) Decision
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Decision                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - transactionId: String                              │
+  │ - finalRiskScore: double                             │
+  │ - action: FraudAction                                │
+  │ - explanations: List<RuleEvaluationResult>           │
+  │ - evaluatedAt: long                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) RuleEvaluationResults
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      RuleWeight                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - rule: Rule                                         │
+  │ - weight: double                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (1) Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - amount: double                                     │
+  │ - location: String                                   │
+  │ - deviceId: String                                   │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 RuleEvaluationResult                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - ruleName: String                                   │
+  │ - rawScore: double                                   │
+  │ - weightedContribution: double                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 VelocityAnomalyRule                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - maxCount: int                                      │
+  │ - timeWindowMs: long                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HighAmountRule                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - limit: double                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Rule                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: HighAmountRule, LocationAnomalyRule, VelocityAnomalyRule
+
+`
+          } />
           <ul>
             <li><strong>Atomic rule references</strong>: Allows hot-swapping active rules rulesets without stopping current evaluations.</li>
             <li><strong>Contextual variables</strong>: Auxiliary historical datasets (velocity checks, location histories) are fed from high-speed cached stores.</li>
@@ -630,7 +744,7 @@ Decision (1) ── owns ──> (Many) RuleEvaluationResults`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic rules engine in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating deterministic rules engine in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -524,13 +524,54 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class model detailing gate schedule interval booking collections:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-Flight (1) ── assigned to ──> (1) Gate
-Gate (1) ── owns ──> (Many) TimeIntervals
-GateAssignmentService ── manages ──> (Many) Gates`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Flight                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - flightNumber: String                               │
+  │ - aircraftType: AircraftType                         │
+  │ - scheduledTime: long                                │
+  │ - duration: long                                     │
+  │ - delay: long                                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── assigned to ──► (1) Gate
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Gate                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - compatibleTypes: Set<AircraftType>                 │
+  │ - schedule: List<TimeInterval>                       │
+  │ - lock: ReentrantReadWriteLock                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) TimeIntervals
+
+  ┌──────────────────────────────────────────────────────┐
+  │                GateAssignmentService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - gates: List<Gate>                                  │
+  │ - flightToGateMap: Map<String, Gate>                 │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── manages ──► (Many) Gates
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     TimeInterval                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - start: long                                        │
+  │ - end: long                                          │
+  │ - flightNumber: String                               │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>TimeInterval</strong>: Represents an absolute bound epoch millisecond range booked for a specific flight identifier.</li>
             <li><strong>Compatible Set</strong>: Fast constant-time lookup maps indicating gate structural compatibility against specific aircraft profiles.</li>
@@ -591,7 +632,7 @@ GateAssignmentService ── manages ──> (Many) Gates`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

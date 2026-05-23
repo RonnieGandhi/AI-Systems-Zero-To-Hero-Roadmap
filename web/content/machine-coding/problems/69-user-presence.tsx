@@ -487,23 +487,33 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the heartbeat listener, subscription maps, and sweep threads:</p>
-          <AsciiDiagram diagram=
-            {`Heartbeat & Presence Topology:
---------------------------------------------------------------
-[User Device 1] ── heartbeat() ──> [HeartbeatReceiver]
-[User Device 2] ── heartbeat() ──>        │
-                                          v
-[PresenceState Store] <─────────── [PresenceStore]
-                                          │
-                                1. Evaluate State Change
-                                2. Sweep Idle (Sweeper Job)
-                                          │
-                                          v
-[SubscriptionManager] ── notify ──> [PresenceBroadcaster]
-                                          │
-                                          v
-                                   Queue Push to Logs`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    PresenceSystem                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - presenceStore: ConcurrentHashMap<String, UserP...  │
+  │ - subscriberMap: ConcurrentHashMap<String, Set<S...  │
+  │ - broadcastLog: ConcurrentLinkedQueue<String>        │
+  │ - sweeperExecutor: ScheduledExecutorService          │
+  │ - awayThresholdMs: long                              │
+  │ - offlineThresholdMs: long                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserPresence                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - status: PresenceStatus                             │
+  │ - lastHeartbeatMs: long                              │
+  │ - activeDevices: Set<String>                         │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>UserPresence Entity</strong>: Tracks user status, timestamp registers, and active devices.</li>
             <li><strong>SubscriptionManager Map</strong>: Maps users to active subscriber channels.</li>
@@ -574,7 +584,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

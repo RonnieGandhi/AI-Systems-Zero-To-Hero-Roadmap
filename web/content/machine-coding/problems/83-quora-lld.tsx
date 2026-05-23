@@ -917,29 +917,85 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The entity model mapping questions, recursive taxonomy levels, and personalized scores:</p>
-          <AsciiDiagram diagram=
-            {`
-  ┌──────────────┐             ┌──────────────┐
-  │     User     │             │    Topic     │◄─────────┐ (Parent)
-  └──────┬───────┘             └──────┬───────┘          │
-         │                            │                  │
-         │ writes                     │ categorizes      │
-         ▼                            ▼                  │
-  ┌──────────────┐             ┌──────────────┐          │
-  │    Answer    ├────────────►│   Question   ├──────────┘
-  │--------------│ answers     │--------------│
-  │ - upvotes    │             │ - views      │
-  │ - downvotes  │             │ - followers  │
-  └──────────────┘             └──────────────┘
-         ▲                            ▲
-         │ derived from               │ evaluated by
-         │                            │
-  ┌──────┴──────────────┐      ┌──────┴──────────────┐
-  │  ExpertiseService   │      │     FeedService     │
-  │---------------------│      │---------------------│
-  │ - calculateRecursive│      │ - rankByExpertise   │
-  │ - trickleUpDecay    │      │ - scoreUrgencyDecay │
-  └─────────────────────┘      └─────────────────────┘`} />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Question                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - questionId: String                                 │
+  │ - title: String                                      │
+  │ - body: String                                       │
+  │ - authorId: String                                   │
+  │ - topicIds: List<String>                             │
+  │ - views: int                                         │
+  │ - followerCount: int                                 │
+  │ - answers: List<Answer>                              │
+  │ - createdAt: long                                    │
+  │ - duplicateOfId: String                              │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Answer                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - answerId: String                                   │
+  │ - questionId: String                                 │
+  │ - authorId: String                                   │
+  │ - content: String                                    │
+  │ - upvotes: int                                       │
+  │ - downvotes: int                                     │
+  │ - status: AnswerStatus                               │
+  │ - createdAt: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ExpertiseService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - taxonomy: TopicTaxonomy                            │
+  │ - userAnswersByTopic: Map<String, Map<String, Li...  │
+  │ - DECAY_FACTOR: final double                         │
+  │ - SMOOTHING: final double                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Topic                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - topicId: String                                    │
+  │ - name: String                                       │
+  │ - parentTopicId: String                              │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - name: String                                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     FeedService                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - questions: List<Question>                          │
+  │ - expertiseService: ExpertiseService                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    TopicTaxonomy                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - topics: Map<String, Topic>                         │
+  │ - childTopics: Map<String, List<String>>             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │              DuplicateQuestionDetector               │
+  ├──────────────────────────────────────────────────────┤
+  │ - SIMILARITY_THRESHOLD: final double                 │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>TopicTaxonomy</strong>: Holds hierarchical trees. Children cascade child activity metrics up to parents with a 50% decay modifier.</li>
             <li><strong>ExpertiseService</strong>: Aggregates direct and recursive upvote counts divided by answers plus smoothing factor.</li>
@@ -1012,7 +1068,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating topic hierarchy structures, trickled expertise scores, duplicate detection, and feed ranks in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating topic hierarchy structures, trickled expertise scores, duplicate detection, and feed ranks in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

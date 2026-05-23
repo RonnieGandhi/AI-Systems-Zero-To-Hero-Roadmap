@@ -470,6 +470,20 @@ class InMemoryCache:
                         self.stats.evictions += 1
                 self.store[key] = CacheEntry(value, ttl_ms)
                 self.eviction_strategy.on_put(key)
+
+    def get_stats(self) -> CacheStats:
+        return self.stats
+if __name__ == "__main__":
+    print("=== In-Memory Cache (LRU Strategy) ===")
+    lru_cache = InMemoryCache(2, LRUEvictionStrategy())
+    lru_cache.put("A", "Apple", 0)
+    lru_cache.put("B", "Banana", 0)
+    lru_cache.get("A")
+    lru_cache.put("C", "Cherry", 0) # Evicts B
+
+    print(f"Hits: {lru_cache.get_stats().hits}")
+    print(f"Misses: {lru_cache.get_stats().misses}")
+    print(f"Evictions: {lru_cache.get_stats().evictions}")
 `;
 
 export const content: ProblemContent = {
@@ -509,15 +523,26 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Strategy Pattern layout representing interchangeable eviction algorithms:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-InMemoryCache (1) ── possesses ──> (1) EvictionStrategy (Interface)
-EvictionStrategy <|-- LRUEvictionStrategy
-EvictionStrategy <|-- LFUEvictionStrategy
-InMemoryCache (1) ── stores ──> (Many) CacheEntry
-InMemoryCache (1) ── records ──> (1) CacheStats`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      CacheStats                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - hits: LongAdder                                    │
+  │ - misses: LongAdder                                  │
+  │ - evictions: LongAdder                               │
+  │ - capacity: int                                      │
+  │ - store: Map<K, CacheEntry<V>>                       │
+  │ - evictionStrategy: EvictionStrategy<K>              │
+  │ - stats: CacheStats                                  │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },
@@ -580,7 +605,7 @@ InMemoryCache (1) ── records ──> (1) CacheStats`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating interchangeable eviction caches in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating interchangeable eviction caches in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -754,14 +754,81 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing entities and reservation states:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Show (1) ── maps ──> (Many) Seats [Silver, Gold, VIP]
-Seat (1) ── possesses ──> ReentrantLock, SeatStatus [AVAILABLE, RESERVED, BOOKED]
-Booking (1) ── links ──> (Many) Seats, BookingState [PENDING, CONFIRMED, EXPIRED]
-BookingService (1) ── utilizes ──> PricingStrategy [DynamicPricingStrategy]`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Booking                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - show: Show                                         │
+  │ - seats: List<Seat>                                  │
+  │ - amount: double                                     │
+  │ - state: BookingState                                │
+  │ - createdAt: long                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── links ──► (Many) Seats
+   ├──► [has-a] 1 ── links ──► (1) BookingState
+   ├──► [has-a] 1 ── links ──► (1) CONFIRMED
+   └──► [has-a] 1 ── links ──► (1) EXPIRED
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Seat                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - category: SeatCategory                             │
+  │ - status: SeatStatus                                 │
+  │ - reservationTime: long                              │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) ReentrantLock
+   ├──► [has-a] 1 ── possesses ──► (1) SeatStatus
+   ├──► [has-a] 1 ── possesses ──► (1) RESERVED
+   └──► [has-a] 1 ── possesses ──► (1) BOOKED
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Show                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - movie: String                                      │
+  │ - isWeekend: boolean                                 │
+  │ - seats: Map<String, Seat>                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Seats
+   ├──► [has-a] 1 ── maps ──► (1) Gold
+   └──► [has-a] 1 ── maps ──► (1) VIP
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BookingService                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - bookings: Map<String, Booking>                     │
+  │ - pricingStrategy: PricingStrategy                   │
+  │ - ttlMs: long                                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── utilizes ──► (1) PricingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      BMSDriver                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PricingStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: DynamicPricingStrategy
+
+`
+          } />
           <ul>
             <li><strong>Fine-Grained Concurrency Lock</strong>: Each <code>Seat</code> contains a dedicated mutex lock, allowing localized concurrency checks without locking the entire theater or show.</li>
             <li><strong>Strategy Encapsulation</strong>: decoupled pricing strategy processes amounts based on seat categories and dates.</li>
@@ -835,7 +902,7 @@ BookingService (1) ── utilizes ──> PricingStrategy [DynamicPricingStrate
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing transactional booking mechanics and thread-safety in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs showing transactional booking mechanics and thread-safety in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

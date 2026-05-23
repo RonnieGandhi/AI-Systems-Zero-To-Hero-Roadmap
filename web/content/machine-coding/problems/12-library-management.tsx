@@ -586,15 +586,86 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing models and lending associations:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-LibraryService (1) ── maps ──> (Many) Books
-LibraryService (1) ── maps ──> (Many) Members
-Member (1) ── possesses ──> (Many) Loans
-LibraryService (1) ── delegates ──> (1) PenaltyStrategy [Interface]
-PenaltyStrategy <|-- StandardPenaltyStrategy, PremiumPenaltyStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LibraryService                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - books: Map<String, Book>                           │
+  │ - members: Map<String, Member>                       │
+  │ - penaltyStrategy: PenaltyStrategy                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Books
+   ├──► [has-a] 1 ── maps ──► (Many) Members
+   └──► [has-a] 1 ── delegates ──► (1) PenaltyStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Member                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - activeLoans: List<Loan>                            │
+  │ - unpaidFines: double                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (Many) Loans
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Book                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - isbn: String                                       │
+  │ - title: String                                      │
+  │ - author: String                                     │
+  │ - status: BookStatus                                 │
+  │ - reservationQueue: Queue<String>                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Loan                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - bookIsbn: String                                   │
+  │ - memberId: String                                   │
+  │ - issueDate: long                                    │
+  │ - dueDate: long                                      │
+  │ - returnDate: long                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                PremiumPenaltyStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │ - dailyRate: double                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements PenaltyStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │               StandardPenaltyStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │ - dailyRate: double                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements PenaltyStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PenaltyStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: StandardPenaltyStrategy, PremiumPenaltyStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LibraryDriver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Book Statuses</strong>: <code>BookStatus</code> tracks active book states (AVAILABLE, LOANED, RESERVED) to streamline checkout checks.</li>
             <li><strong>Self-Contained Loans</strong>: <code>Loan</code> encapsulates borrow parameters (issue date, due date, fine rates) to prevent logical pollution of member files.</li>
@@ -665,7 +736,7 @@ PenaltyStrategy <|-- StandardPenaltyStrategy, PremiumPenaltyStrategy`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly robust reference designs in Java, TypeScript, and Python:</p>
+          <p>Highly robust reference designs in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

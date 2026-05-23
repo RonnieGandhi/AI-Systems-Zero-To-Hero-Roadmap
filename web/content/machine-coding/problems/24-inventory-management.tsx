@@ -443,6 +443,30 @@ class InventoryService:
 
     def shutdown(self):
         self.running = False
+if __name__ == "__main__":
+    print("=== Inventory Management Simulation ===")
+    service = InventoryService()
+    alert_system = RestockAlertSystem()
+
+    laptop = Product("PROD-01", "MacBook Pro", 6, 2)
+    laptop.add_observer(alert_system)
+    service.add_product(laptop)
+
+    # Reserve Stock - Success
+    r1 = service.reserve_stock("RES-101", "PROD-01", 3, 200) # 200ms expiry
+    print(f"Reservation RES-101: {'SUCCESS' if r1 else 'FAILED'}")
+
+    # Reserve Stock - Triggers Low Stock Alert
+    r2 = service.reserve_stock("RES-102", "PROD-01", 2, 1000)
+    print(f"Reservation RES-102: {'SUCCESS' if r2 else 'FAILED'}")
+
+    # Let RES-101 expire (TTL)
+    time.sleep(0.3)
+
+    # Confirm RES-102 Purchase
+    service.confirm_purchase("RES-102")
+
+    service.shutdown()
 `;
 
 export const content: ProblemContent = {
@@ -482,15 +506,57 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between products, reservations, and inventory events:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-InventoryService (1) ── controls ──> (Many) Products
-InventoryService (1) ── tracks ──> (Many) Reservations
-Product (1) ── possesses ──> (Many) InventoryObservers (Interface)
-Reservation (1) ── references ──> (1) Product
-InventoryObserver <|-- RestockAlertSystem`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   InventoryService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - products: Map<String, Product>                     │
+  │ - reservations: Map<String, Reservation>             │
+  │ - scheduler: ScheduledExecutorService                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── controls ──► (Many) Products
+   └──► [has-a] 1 ── tracks ──► (Many) Reservations
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Product                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - availableQty: int                                  │
+  │ - reservedQty: int                                   │
+  │ - lowStockThreshold: int                             │
+  │ - observers: List<InventoryObserver>                 │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (Many) InventoryObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Reservation                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - productId: String                                  │
+  │ - quantity: int                                      │
+  │ - expiryTime: long                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── references ──► (1) Product
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  InventoryObserver                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: RestockAlertSystem
+
+`
+          } />
           <ul>
             <li><strong>Atomic Product Items</strong>: <code>Product</code> handles counts for available vs reserved items behind thread-safe structures.</li>
             <li><strong>Observer updates</strong>: Stock level warnings are dispatched cleanly using decouple interfaces.</li>
@@ -566,7 +632,7 @@ InventoryObserver <|-- RestockAlertSystem`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference implementations showing transactional inventory checkouts in Java, TypeScript, and Python:</p>
+          <p>Practical reference implementations showing transactional inventory checkouts in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

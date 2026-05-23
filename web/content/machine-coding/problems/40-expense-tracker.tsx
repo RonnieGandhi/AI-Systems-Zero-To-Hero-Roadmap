@@ -437,6 +437,24 @@ class ExpenseService:
             for tx in self.transactions:
                 summaries[tx.category] = summaries.get(tx.category, 0.0) + tx.amount
         return summaries
+if __name__ == "__main__":
+    service = ExpenseService()
+    service.register_observer(UserAlertNotificationService())
+
+    # Set monthly budgets
+    service.set_budget(Category.FOOD, 100.0)
+    service.set_budget(Category.TRAVEL, 150.0)
+
+    print("--- Registering Transactions ---")
+    service.add_transaction(12.50, "Starbucks Coffee")
+    service.add_transaction(45.00, "Uber Premium")
+    service.add_transaction(75.00, "Mcdonalds Family Meal") # Total food = 87.50 (warning expected)
+    service.add_transaction(20.00, "Starbucks Snack")       # Total food = 107.50 (critical expected)
+
+    print("\\n--- Expense Summary breakdown ---")
+    summary = service.get_category_summaries()
+    for cat, total in summary.items():
+        print(f"{cat.name}: \${total:.2f}")
 `;
 
 export const content: ProblemContent = {
@@ -476,14 +494,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between transactions, category budgets, and service modules:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ExpenseService (1) ── tracks ──> (Many) Transaction
-ExpenseService (1) ── enforces ──> (Many) Budget
-ExpenseService (1) ── notifies ──> (Many) BudgetObserver
-ExpenseService (1) ── delegates ──> (1) CategorizationStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ExpenseService                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - transactions: List<Transaction>                    │
+  │ - budgets: Map<Category, Budget>                     │
+  │ - observers: List<BudgetObserver>                    │
+  │ - categorizationStrategy: CategorizationStrategy     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── tracks ──► (Many) Transaction
+   ├──► [has-a] 1 ── enforces ──► (Many) Budget
+   ├──► [has-a] 1 ── notifies ──► (Many) BudgetObserver
+   └──► [has-a] 1 ── delegates ──► (1) CategorizationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - amount: double                                     │
+  │ - date: Date                                         │
+  │ - merchant: String                                   │
+  │ - category: Category                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Budget                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - category: Category                                 │
+  │ - limit: double                                      │
+  │ - spent: double                                      │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │               MerchantKeywordStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │ - keywords: Map<String, Category>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CategorizationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BudgetObserver                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: UserAlertNotificationService
+
+  ┌──────────────────────────────────────────────────────┐
+  │                CategorizationStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MerchantKeywordStrategy
+
+`
+          } />
           <ul>
             <li><strong>Transactional Logs</strong>: <code>Transaction</code> stores basic payment data alongside assigned category tags.</li>
             <li><strong>Budget Monitors</strong>: <code>Budget</code> pairs category limits with volatile rolling spent counts.</li>
@@ -551,7 +625,7 @@ ExpenseService (1) ── delegates ──> (1) CategorizationStrategy`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating budget alarms in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating budget alarms in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

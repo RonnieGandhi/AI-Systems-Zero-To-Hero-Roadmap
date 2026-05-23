@@ -494,15 +494,59 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between match scorecard elements, projection strategies, and score update observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-MatchScorecard (1) ── maintains ──> (Many) Deliveries
-MatchScorecard (1) ── uses ────────> (1) ProjectionStrategy (Interface)
-MatchScorecard (1) ── notifies ───> (Many) ScoreObserver (Interface)
-ScoreObserver <|-- WebDashboardObserver, FantasySportsObserver
-ProjectionStrategy <|-- CurrentRunRateProjector, DefensiveMatchProjector`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    MatchScorecard                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - matchId: String                                    │
+  │ - totalBalls: int                                    │
+  │ - totalRuns: int                                     │
+  │ - wickets: int                                       │
+  │ - ballsBowled: int                                   │
+  │ - deliveries: List<Delivery>                         │
+  │ - observers: List<ScoreObserver>                     │
+  │ - projectionStrategy: ProjectionStrategy             │
+  │ - lock: ReadWriteLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (Many) Deliveries
+   ├──► [has-a] 1 ── uses ────── ──► (1) ProjectionStrategy
+   └──► [has-a] 1 ── notifies ─ ──► (Many) ScoreObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Delivery                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - over: int                                          │
+  │ - ball: int                                          │
+  │ - bowler: String                                     │
+  │ - batsman: String                                    │
+  │ - runs: int                                          │
+  │ - type: OutcomeType                                  │
+  │ - commentary: String                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ScoreObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: WebDashboardObserver, FantasySportsObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ProjectionStrategy                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: CurrentRunRateProjector, DefensiveMatchProjector
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Observers</strong>: Dashboards and external alert systems register via a unified <code>ScoreObserver</code> contract, letting notifications run smoothly.</li>
             <li><strong>Strategy Pattern for Projections</strong>: The scorecard calculates projected final scores dynamically using pluggable projection algorithms.</li>
@@ -574,7 +618,7 @@ ProjectionStrategy <|-- CurrentRunRateProjector, DefensiveMatchProjector`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe real-time scoring blueprints in Java, TypeScript, and Python:</p>
+          <p>Thread-safe real-time scoring blueprints in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

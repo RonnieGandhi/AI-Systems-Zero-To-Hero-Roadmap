@@ -607,6 +607,51 @@ class CircuitBreaker:
             self.state.record_failure(self)
             print(f"[CB Exec] Call raised error: {str(e)}. Running fallback.")
             return fallback()
+
+if __name__ == "__main__":
+    config = CircuitBreakerConfig(
+        failure_rate_threshold=50.0,  # 50%
+        wait_duration_ms=1000,        # 1s cooldown
+        min_calls_for_evaluation=4,
+        half_open_max_successes=2,
+        sliding_window_size=6
+    )
+
+    cb = CircuitBreaker(config)
+
+    success_call = lambda: "Successful response"
+    
+    def failed_call():
+        raise RuntimeError("Connection Timeout")
+
+    fallback = lambda: "Fallback value"
+
+    # 1. Send normal successful traffic
+    print("--- Starting Normal Operations (CLOSED) ---")
+    for _ in range(3):
+        print(f"Result: {cb.execute(success_call, fallback)}")
+
+    # 2. Trigger failures to trip the circuit
+    print("\\n--- Sending Failures to Trip Circuit ---")
+    for _ in range(4):
+        print(f"Result: {cb.execute(failed_call, fallback)}")
+
+    # 3. Verify requests are immediately short-circuited (OPEN state)
+    print("\\n--- Verifying short-circuiting while OPEN ---")
+    print(f"Result: {cb.execute(success_call, fallback)}")
+    print(f"Current State: {cb.get_state_name().name}")
+
+    # 4. Cooldown and check probe auto-recovery
+    print("\\n--- Cooldown wait... ---")
+    time.sleep(1.1)
+
+    print(f"State: {cb.get_state_name().name} - Attempting probe 1")
+    print(f"Result: {cb.execute(success_call, fallback)}") # Probe 1 success
+
+    print(f"State: {cb.get_state_name().name} - Attempting probe 2")
+    print(f"Result: {cb.execute(success_call, fallback)}") # Probe 2 success
+
+    print(f"Final Circuit State: {cb.get_state_name().name}")
 `;
 
 export const content: ProblemContent = {
@@ -646,13 +691,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the circuit state, configuration, and sliding window monitors:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CircuitBreaker (1) ── retains ──> (1) CircuitBreakerConfig
-CircuitBreaker (1) ── updates ──> (1) SlidingWindowCounter
-CircuitBreaker (1) ── transitions ──> (1) CircuitBreakerState (Polymorphic)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CircuitBreaker                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - config: CircuitBreakerConfig                       │
+  │ - lock: ReentrantLock                                │
+  │ - state: CircuitBreakerState                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── retains ──► (1) CircuitBreakerConfig
+   ├──► [has-a] 1 ── updates ──► (1) SlidingWindowCounter
+   └──► [has-a] 1 ── transitions ──► (1) CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SlidingWindowCounter                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - windowSize: int                                    │
+  │ - outcomes: Deque<CallOutcome>                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ClosedState                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - counter: SlidingWindowCounter                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HalfOpenState                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - successes: AtomicInteger                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OpenState                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - openTimeMs: long                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CircuitBreakerConfig                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CircuitBreakerState                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ClosedState, OpenState, HalfOpenState
+
+`
+          } />
           <ul>
             <li><strong>Thread-Safe States</strong>: <code>CircuitBreaker</code> encapsulates success/failure atomic registers alongside transition logs.</li>
             <li><strong>Resilience Rules</strong>: <code>CircuitBreakerConfig</code> defines failure thresholds, wait periods, and probe call counts.</li>
@@ -731,7 +833,7 @@ CircuitBreaker (1) ── transitions ──> (1) CircuitBreakerState (Polymorph
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating state transitions in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating state transitions in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

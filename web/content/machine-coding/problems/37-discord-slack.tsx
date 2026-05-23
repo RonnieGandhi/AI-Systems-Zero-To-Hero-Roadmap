@@ -636,6 +636,42 @@ class MessagingService:
         message = Message(msg_id, sender_id, ch_id, text)
         ch.publish(message)
         self.read_receipt_tracker.mark_as_read(sender_id, ch_id, msg_id)
+if __name__ == "__main__":
+    service = MessagingService()
+
+    # 1. Create Workspace & Channels
+    ws = Workspace("W-TECH", "TechCorp")
+    dev_channel = Channel("C-DEV", "development")
+    random_channel = Channel("C-RANDOM", "random")
+    ws.add_channel(dev_channel)
+    ws.add_channel(random_channel)
+
+    ws.add_member("U-Alice")
+    ws.add_member("U-Bob")
+    service.register_workspace(ws)
+
+    # 2. Setup Presence Monitoring
+    service.presence_manager.watch_presence("U-Alice", "U-Bob")
+
+    # 3. User Login & Auto Subscriptions
+    print("--- Users logging in ---")
+    service.user_login("U-Alice", "S-ALICE-101")
+    service.user_login("U-Bob", "S-BOB-202")
+
+    # 4. Send Message & Verify Fanout
+    print("\\n--- Sending channel message ---")
+    service.post_message("W-TECH", "C-DEV", "U-Alice", "Hey Bob, did you review the PR?")
+
+    # 5. Check Presence Changes
+    print("\\n--- Simulating status update ---")
+    service.presence_manager.set_presence("U-Bob", UserPresence.AWAY)
+
+    # 6. User logout and verify unsubscribe
+    print("\\n--- Bob logging out ---")
+    service.user_logout("U-Bob")
+
+    print("\\n--- Alice posting after Bob logged out ---")
+    service.post_message("W-TECH", "C-DEV", "U-Alice", "I'll merge it then!")
 `;
 
 export const content: ProblemContent = {
@@ -675,13 +711,92 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between messaging workspaces, channels, sessions, and pub-sub topics:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Workspace (1) ── contains ──> (Many) Channels
-Channel (1) ── publishes ──> (Many) Messages
-Channel (1) ── has ──> (Many) Subscribers (Active Sessions)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Channel                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - channelId: String                                  │
+  │ - name: String                                       │
+  │ - history: List<Message>                             │
+  │ - activeSubscribers: Set<MessageSubscriber>          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── publishes ──► (Many) Messages
+   └──► [has-a] 1 ── has ──► (Many) Subscribers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Workspace                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - channels: Map<String, Channel>                     │
+  │ - members: Set<String>                               │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Channels
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Message                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - senderId: String                                   │
+  │ - channelId: String                                  │
+  │ - content: String                                    │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   MessagingService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - workspaceRegistry: Map<String, Workspace>          │
+  │ - activeSessions: Map<String, UserSession>           │
+  │ - presenceManager: PresenceManager                   │
+  │ - readReceiptTracker: ReadReceiptTracker             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - username: String                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserSession                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - sessionId: String                                  │
+  │ - userId: String                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements MessageSubscriber
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PresenceManager                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - presenceMap: Map<String, UserPresence>             │
+  │ - presenceWatchers: Map<String, Set<String>>         │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ReadReceiptTracker                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - readReceipts: Map<String, Map<String, String>>     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  MessageSubscriber                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: UserSession
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Channels</strong>: <code>Channel</code> manages message history logs and active subscriber connections.</li>
             <li><strong>Active Session Handlers</strong>: <code>Session</code> links socket endpoints to specific user profiles to push incoming payloads.</li>
@@ -750,7 +865,7 @@ Channel (1) ── has ──> (Many) Subscribers (Active Sessions)`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pub-sub channels in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating pub-sub channels in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

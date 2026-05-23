@@ -702,24 +702,62 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>UML architecture depicting the components of a multi-warehouse reservation loop:</p>
-          <AsciiDiagram diagram=
-            {`  [Client Order Request]
-              │
-              ▼ (sku, qty, destinationLocation)
-     [InventoryManager] ─── (Global Settings: Buffer%, AlertThreshold)
-              │
-              ├── Step 1: Filter Operational Warehouses
-              ├── Step 2: Sort by Distance to Destination
-              ├── Step 3: Phase 1 Lock Attempt
-              │    ├── Query warehouse.inventory[sku].getEffectiveAvailable()
-              │    └── Call reserve() -> atomicity lock
-              │
-              ▼
-     [Allocation Engine] ─── (Failure? Rollback Phase 2)
-              │
-              ├─► Success: Return AllocationResult [Segments: {whId, qty}]
-              └─► Alerts: Trigger LowStock callbacks`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Warehouse                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - location: String                                   │
+  │ - isOperational: boolean                             │
+  │ - inventory: Map<String, SKUStock>                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       SKUStock                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - sku: String                                        │
+  │ - physicalQty: AtomicInteger                         │
+  │ - reservedQty: AtomicInteger                         │
+  │ - damagedQty: AtomicInteger                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   InventoryManager                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - warehouses: List<Warehouse>                        │
+  │ - stockThresholds: Map<String, Integer>              │
+  │ - listeners: List<StockAlertListener>                │
+  │ - globalOverbookingBufferPercent: double             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AllocationResult                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - success: boolean                                   │
+  │ - segments: List<AllocationSegment>                  │
+  │ - message: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  AllocationSegment                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - warehouseId: String                                │
+  │ - allocatedQty: int                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  StockAlertListener                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>SKUStock</strong>: Thread-safe atomics protecting item levels (physical, reserved, damaged).</li>
             <li><strong>Warehouse</strong>: Logical node representing a local shipping hub and its operational availability toggle.</li>

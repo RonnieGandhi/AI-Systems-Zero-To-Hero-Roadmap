@@ -486,25 +486,36 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the parsers, indexing registries, and notification systems:</p>
-          <AsciiDiagram diagram=
-            {`Text Parsing and Alarm Flow:
---------------------------------------------------------------
-[User Publish] ── content text ──> [MentionsTaggingService]
-                                         │
-                             1. Parse Mentions (@user)
-                             2. Parse Hashtags (#tag)
-                                         │
-                                         v
-[User Registry] <───────────── [Resolve username to ID]
-                                         │
-                                3. Save Post with Sets
-                                         │
-                                         ├──> [HashtagIndex] (Update tags)
-                                         └──> [NotificationQueue] (Send alerts)
-                                                   │
-                                                   v
-                                             Deduplicated push`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                MentionsTaggingService                │
+  ├──────────────────────────────────────────────────────┤
+  │ - posts: ConcurrentHashMap<String, Post>             │
+  │ - userRegistry: ConcurrentHashMap<String, String>    │
+  │ - hashtagIndex: ConcurrentHashMap<String, Concur...  │
+  │ - notificationLog: ConcurrentLinkedQueue<String>     │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - MENTION_PATTERN: final Pattern                     │
+  │ - HASHTAG_PATTERN: final Pattern                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Post                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - authorId: String                                   │
+  │ - content: String                                    │
+  │ - createdAtMs: long                                  │
+  │ - mentionedUserIds: Set<String>                      │
+  │ - hashtags: Set<String>                              │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Post Entity</strong>: Holds author IDs, text content, resolved mentioned user ID sets, and extracted hashtag lists.</li>
             <li><strong>HashtagIndex</strong>: Links tags to posts, serving as the data source for trend calculations.</li>
@@ -575,7 +586,7 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

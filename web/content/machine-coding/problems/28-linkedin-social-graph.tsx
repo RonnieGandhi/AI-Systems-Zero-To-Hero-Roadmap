@@ -445,6 +445,36 @@ class DegreeOfSeparationService:
                     self_visited[neighbor] = curr_dist + 1
                     queue.append(neighbor)
         return -1
+if __name__ == "__main__":
+    print("=== LinkedIn Social Graph ===")
+    graph = ConnectionGraph()
+    graph.add_observer(NetworkNotifier())
+
+    u1 = User("1", "Alice")
+    u2 = User("2", "Bob")
+    u3 = User("3", "Charlie")
+    u4 = User("4", "David")
+
+    graph.add_user(u1)
+    graph.add_user(u2)
+    graph.add_user(u3)
+    graph.add_user(u4)
+
+    # Connections: Alice - Bob - Charlie - David
+    graph.add_undirected_connection("1", "2")
+    graph.add_undirected_connection("2", "3")
+    graph.add_undirected_connection("3", "4")
+
+    # Degree of separation
+    degree_service = DegreeOfSeparationService(graph)
+    degree = degree_service.get_degree("1", "4")
+    print(f"Degree of Separation (Alice to David): {degree}")
+
+    # Mutual Connection Recommendations
+    rec_strategy = MutualConnectionsRecommendationStrategy()
+    recommendations = rec_strategy.recommend("1", graph)
+    rec_names = [u.name for u in recommendations]
+    print(f"Recommendations for Alice: {' '.join(rec_names)}")
 `;
 
 export const content: ProblemContent = {
@@ -484,15 +514,57 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing social graphs, bidirectional traversals, and dynamic recommendation engines:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ConnectionGraph (1) ── maps ──> (Many) Users
-ConnectionGraph (1) ── notifies ──> (Many) GraphObservers (Interface)
-DegreeOfSeparationService (1) ── traverses ──> (1) ConnectionGraph
-RecommendationStrategy <|-- MutualConnectionsRecommendationStrategy
-GraphObserver <|-- NetworkNotifier`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ConnectionGraph                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - users: Map<String, User>                           │
+  │ - observers: List<GraphObserver>                     │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Users
+   └──► [has-a] 1 ── notifies ──► (Many) GraphObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │              DegreeOfSeparationService               │
+  ├──────────────────────────────────────────────────────┤
+  │ - graph: ConnectionGraph                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── traverses ──► (1) ConnectionGraph
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - connectionIds: Set<String>                         │
+  │ - skills: Set<String>                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                RecommendationStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MutualConnectionsRecommendationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GraphObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: NetworkNotifier
+
+`
+          } />
           <ul>
             <li><strong>Optimized Adjacency Sets</strong>: <code>User</code> maintains isolated thread-safe connection ID arrays to query graph links simply.</li>
             <li><strong>Bi-Directional BFS Resolvers</strong>: <code>DegreeOfSeparationService</code> computes shortest separations between nodes starting concurrently from both boundaries.</li>
@@ -563,7 +635,7 @@ GraphObserver <|-- NetworkNotifier`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java, TS, and Python:</p>
+          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

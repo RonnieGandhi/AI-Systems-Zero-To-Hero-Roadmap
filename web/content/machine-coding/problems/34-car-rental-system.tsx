@@ -491,6 +491,40 @@ class CarRentalService:
         if count < 2:
             for obs in self.observers:
                 obs.on_low_availability_alert(vehicle_type, count)
+if __name__ == "__main__":
+    print("=== Car Rental System Simulation ===")
+    
+    class TelemetryLogger(FleetObserver):
+        def on_vehicle_status_changed(self, vehicle_id: str, old_status: VehicleStatus, new_status: VehicleStatus):
+            print(f"[Telemetry] Vehicle {vehicle_id} status changed from {old_status.name} to {new_status.name}")
+        def on_low_availability_alert(self, vehicle_type: VehicleType, count: int):
+            print(f"[Alert] Low availability for type {vehicle_type.name}! Count: {count}")
+
+    service = CarRentalService()
+    service.register_observer(TelemetryLogger())
+
+    v1 = Vehicle("CAR-01", VehicleType.SEDAN, "PLATE-1", SedanPricingStrategy())
+    v2 = Vehicle("CAR-02", VehicleType.SEDAN, "PLATE-2", SedanPricingStrategy())
+    v3 = Vehicle("CAR-03", VehicleType.SUV, "PLATE-3", SUVPricingStrategy())
+
+    service.add_vehicle(v1)
+    service.add_vehicle(v2)
+    service.add_vehicle(v3)
+
+    # Reserve SUV
+    print("\\n--- Reserving SUV ---")
+    res1 = service.reserve_vehicle("User-A", VehicleType.SUV, planned_days=3)
+    if res1:
+        print(f"Reservation successful: {res1.id}")
+        
+    # Pickup Vehicle
+    print("\\n--- Picking up SUV ---")
+    service.pickup_vehicle(res1.id)
+
+    # Return SUV
+    print("\\n--- Returning SUV ---")
+    invoice = service.return_vehicle(res1.id, actual_days=3, late_hours=2, extra_miles=50.0, damage_fee=150.0)
+    print(invoice)
 `;
 
 export const content: ProblemContent = {
@@ -530,15 +564,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization demonstrating modular pricing strategies, state transitions, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CarRentalService (1) ── possesses ──> (Many) Vehicles
-CarRentalService (1) ── retains ──> (Many) Reservations
-Vehicle (1) ── features ──> (1) RentalPricingStrategy (Interface)
-RentalPricingStrategy <|-- SedanPricingStrategy, SUVPricingStrategy
-CarRentalService (1) ── triggers ──> (Many) FleetObservers (Interface)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   CarRentalService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - fleet: Map<String, Vehicle>                        │
+  │ - reservations: Map<String, Reservation>             │
+  │ - observers: List<FleetObserver>                     │
+  │ - systemLock: ReentrantLock                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (Many) Vehicles
+   ├──► [has-a] 1 ── retains ──► (Many) Reservations
+   └──► [has-a] 1 ── triggers ──► (Many) FleetObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Vehicle                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - type: VehicleType                                  │
+  │ - licensePlate: String                               │
+  │ - pricingStrategy: RentalPricingStrategy             │
+  │ - status: AtomicReference<VehicleStatus>             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── features ──► (1) RentalPricingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Invoice                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - reservationId: String                              │
+  │ - baseCost: double                                   │
+  │ - lateFee: double                                    │
+  │ - mileageFee: double                                 │
+  │ - damageFee: double                                  │
+  │ - totalCost: double                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Reservation                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - vehicle: Vehicle                                   │
+  │ - plannedDays: int                                   │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    FleetObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                RentalPricingStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SedanPricingStrategy, SUVPricingStrategy
+
+`
+          } />
         </div>
       ),
     },
@@ -603,7 +695,7 @@ CarRentalService (1) ── triggers ──> (Many) FleetObservers (Interface)`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating stateful fleet rentals in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating stateful fleet rentals in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

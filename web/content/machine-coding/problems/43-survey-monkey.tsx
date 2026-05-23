@@ -754,14 +754,93 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between surveys, polymorphic question types, and skip rules:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Survey (1) ── owns ──> (Many) Question (Abstract)
-Survey (1) ── maps ──> (Many) SkipRule
-QuestionVisitor ── visits ──> ChoiceQuestion, ScaleQuestion, TextQuestion
-SurveyResponseValidator ── verifies ──> SurveyResponse`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   QuestionVisitor                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: AnalyticsAggregator
+   ├──► [has-a] 1 ── visits ──► (1) ChoiceQuestion
+   ├──► [has-a] 1 ── visits ──► (1) ScaleQuestion
+   └──► [has-a] 1 ── visits ──► (1) TextQuestion
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Survey                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - questions: List<Question>                          │
+  │ - skipRules: Map<String, List<SkipRule>>             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── owns ──► (Many) Question
+   └──► [has-a] 1 ── maps ──► (Many) SkipRule
+
+  ┌──────────────────────────────────────────────────────┐
+  │               SurveyResponseValidator                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── verifies ──► (1) SurveyResponse
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Question                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - text: String                                       │
+  │ - type: QuestionType                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ChoiceQuestion, ScaleQuestion, TextQuestion
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    SurveyResponse                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - responseId: String                                 │
+  │ - surveyId: String                                   │
+  │ - answers: Map<String, Object>                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       SkipRule                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - expectedAnswer: String                             │
+  │ - jumpToQuestionId: String                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ScaleQuestion                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - minVal: int                                        │
+  │ - maxVal: int                                        │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Question
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ChoiceQuestion                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - options: List<String>                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Question
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 AnalyticsAggregator                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - responses: List<SurveyResponse>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements QuestionVisitor
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Question Node</strong>: <code>Question</code> abstracts dynamic layouts and validates answers according to schema parameters.</li>
             <li><strong>Conditional Rules</strong>: <code>SkipRule</code> stores condition checks and target question jumps.</li>
@@ -829,7 +908,7 @@ SurveyResponseValidator ── verifies ──> SurveyResponse`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating dynamic skip logic in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating dynamic skip logic in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

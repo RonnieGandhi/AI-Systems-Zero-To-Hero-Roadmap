@@ -65,7 +65,7 @@ class Reservation {
     private final long checkIn;
     private final long checkOut;
     private final double cost;
-    private boolean cancelled = false;
+    private volatile boolean cancelled = false;
 
     public Reservation(String id, String guest, Room room, long in, long out, double cost) {
         this.id = id;
@@ -148,9 +148,13 @@ class HotelBookingService {
 
     public double cancelReservation(String reservationId, long cancelTime) {
         for (Reservation res : reservations) {
-            if (res.getId().equals(reservationId) && !res.isCancelled()) {
+            if (res.getId().equals(reservationId)) {
                 res.getRoom().getLock().lock();
                 try {
+                    if (res.isCancelled()) {
+                        System.out.println("[Cancellation Error] Reservation already cancelled.");
+                        return 0.0;
+                    }
                     res.cancel();
                     double refund = cancellationStrategy.calculateRefund(res.getCost(), res.getCheckIn(), cancelTime);
                     System.out.println("[Cancellation Success] Refund processed: $" + refund + " for reservation " + reservationId);
@@ -160,7 +164,7 @@ class HotelBookingService {
                 }
             }
         }
-        System.out.println("[Cancellation Error] Reservation not found or already cancelled.");
+        System.out.println("[Cancellation Error] Reservation not found.");
         return 0.0;
     }
 }
@@ -281,13 +285,18 @@ export class HotelBookingService {
   }
 
   public cancelReservation(reservationId: string, cancelTime: number): number {
-    const res = this.reservations.find((r) => r.id === reservationId && !r.isCancelled());
+    const res = this.reservations.find((r) => r.id === reservationId);
     if (res) {
+      if (res.isCancelled()) {
+        console.log(\`[Cancel Error] Reservation \${reservationId} already cancelled.\`);
+        return 0;
+      }
       res.cancel();
       const refund = this.cancellationStrategy.calculateRefund(res.cost, res.checkIn, cancelTime);
-      console.log(\`[Cancel Success] Refund processed: $\${refund} for reservation \${reservationId}\`);
+      console.log(\`[Cancel Success] Refund processed: \${refund} for reservation \${reservationId}\`);
       return refund;
     }
+    console.log(\`[Cancel Error] Reservation \${reservationId} not found.\`);
     return 0;
   }
 }
@@ -387,13 +396,17 @@ class HotelBookingService:
             return res
 
     def cancel_reservation(self, res_id: str, cancel_time: int) -> float:
-        res = next((r for r in self.reservations if r.id == res_id and not r.cancelled), None)
+        res = next((r for r in self.reservations if r.id == res_id), None)
         if res:
             with res.room._lock:
+                if res.cancelled:
+                    print(f"[Cancellation Error] Reservation {res_id} already cancelled.")
+                    return 0.0
                 res.cancelled = True
                 refund = self.cancellation_strategy.calculate_refund(res.cost, res.check_in, cancel_time)
                 print(f"[Cancellation Success] Ejected reservation {res_id}. Refund: \${refund}")
                 return refund
+        print(f"[Cancellation Error] Reservation {res_id} not found.")
         return 0.0
 
 if __name__ == "__main__":
@@ -450,15 +463,56 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between hotel rooms and bookings:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-HotelBookingService (1) ── maps ──> (Many) Rooms
-HotelBookingService (1) ── maps ──> (Many) Reservations
-Reservation (1) ── references ──> (1) Room
-HotelBookingService (1) ── delegates ──> (1) CancellationStrategy [Interface]
-CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellationStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 HotelBookingService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - rooms: Map<String, Room>                           │
+  │ - reservations: List<Reservation>                    │
+  │ - cancellationStrategy: CancellationStrategy         │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Rooms
+   ├──► [has-a] 1 ── maps ──► (Many) Reservations
+   └──► [has-a] 1 ── delegates ──► (1) CancellationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Reservation                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - guestName: String                                  │
+  │ - room: Room                                         │
+  │ - checkIn: long                                      │
+  │ - checkOut: long                                     │
+  │ - cost: double                                       │
+  │ - cancelled: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── references ──► (1) Room
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Room                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - type: RoomType                                     │
+  │ - basePrice: double                                  │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CancellationStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: FlexibleCancellationStrategy, NonRefundableCancellationStrategy
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Room Profiles</strong>: <code>Room</code> registers individual types and prices.</li>
             <li><strong>Overlapping Reservations</strong>: <code>Reservation</code> houses guest profiles, check-in indices, and overlap calculations.</li>
@@ -512,11 +566,12 @@ CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellatio
       content: (
         <div className="stack-md">
           <p>
-            When two guests try to book the final available suite for the exact same weekend simultaneously, race conditions can cause double-booking:
+            When two guests try to book the final available suite for the exact same weekend simultaneously, race conditions can cause double-booking or double-refund cancellation vulnerabilities:
           </p>
           <ul>
             <li><strong>Fine-Grained Room Locks</strong>: Acquire locks dedicated per room instead of system-wide global block monitors, which maximizes multi-core throughput and avoids performance bottlenecks.</li>
-            <li><strong>Atomic Thread Operations</strong>: Wrap booking interval validations and reservation array appending within exclusive transaction blocks.</li>
+            <li><strong>Double-Checked Lock Guard for Cancellations</strong>: Wrap cancellation validations and check-in refund processing inside active locking blocks to prevent concurrent thread double-refunding races.</li>
+            <li><strong>Thread-Safe Visibility (Volatile)</strong>: Declare properties like <code>cancelled</code> as <code>volatile</code> in Java to guarantee instant memory visibility across thread caches.</li>
           </ul>
         </div>
       ),
@@ -527,7 +582,7 @@ CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellatio
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing booking security in Java, TypeScript, and Python:</p>
+          <p>Practical reference designs showing booking security in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

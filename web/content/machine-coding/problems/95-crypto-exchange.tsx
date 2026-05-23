@@ -617,20 +617,59 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Exchange entity layouts, blockchain watchers, and audit checkpoints:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌──────────────────────┐
-                  │ ExchangeWalletSystem │
-                  └──────────┬───────────┘
-                             │
-            ┌────────────────┴────────────────┐
-            ▼                                 ▼
-   [DepositMonitor]                  [WithdrawalService]
-   ├── block incrementer (CAS)       ├── Auto (Hot Pool <= 1.0 BTC)
-   └── N confirmations checker       └── Manual (Cold Pool > 1.0 BTC)
-            │
-            ▼ (Triggers dynamic triggers)
-   [Cold/Hot Sweeper Pool]`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  DepositTransaction                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - amount: double                                     │
+  │ - txHash: String                                     │
+  │ - confirmations: int                                 │
+  │ - status: TransactionStatus                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  WithdrawalRequest                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - amount: double                                     │
+  │ - targetAddress: String                              │
+  │ - status: TransactionStatus                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DepositMonitor                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeDeposits: List<DepositTransaction>           │
+  │ - userBalances: Map<String, Double>                  │
+  │ - TARGET_CONFIRMATIONS: final int                    │
+  │ - walletSystem: ExchangeWalletSystem                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 ExchangeWalletSystem                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - hotWalletBalance: double                           │
+  │ - coldWalletBalance: double                          │
+  │ - HOT_WALLETS_CAP: final double                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  WithdrawalService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - walletSystem: ExchangeWalletSystem                 │
+  │ - userBalances: Map<String, Double>                  │
+  │ - requests: List<WithdrawalRequest>                  │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

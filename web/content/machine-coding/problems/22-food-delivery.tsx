@@ -610,16 +610,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between restaurant orders, delivery strategies, and drivers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-FoodDeliveryService (1) ── uses ──> (1) DeliveryAssignmentStrategy (Interface)
-FoodDeliveryService (1) ── aggregates ──> (Many) Drivers
-FoodDeliveryService (1) ── registers ──> (Many) Orders
-Order (1) ── possesses ──> (Many) OrderObservers (Interface)
-DeliveryAssignmentStrategy <|-- NearestDriverStrategy, HighestRatedDriverStrategy
-OrderObserver <|-- CustomerNotifier, RestaurantNotifier`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 FoodDeliveryService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - drivers: List<Driver>                              │
+  │ - orders: Map<String, Order>                         │
+  │ - assignmentStrategy: DeliveryAssignmentStrategy     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) DeliveryAssignmentStrategy
+   ├──► [has-a] 1 ── aggregates ──► (Many) Drivers
+   └──► [has-a] 1 ── registers ──► (Many) Orders
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Order                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - restaurantId: String                               │
+  │ - restaurantLocation: Location                       │
+  │ - status: OrderStatus                                │
+  │ - assignedDriver: Driver                             │
+  │ - observers: List<OrderObserver>                     │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (Many) OrderObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Driver                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - rating: double                                     │
+  │ - location: Location                                 │
+  │ - isAvailable: boolean                               │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Location                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lon: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │              DeliveryAssignmentStrategy              │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: NearestDriverStrategy, HighestRatedDriverStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    OrderObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: CustomerNotifier, RestaurantNotifier
+
+`
+          } />
           <ul>
             <li><strong>Strategy Encapsulation</strong>: <code>DeliveryAssignmentStrategy</code> isolates vehicle matching logic from the core order operations.</li>
             <li><strong>Observer updates</strong>: Status changes broadcast notifications immediately to registered customer and restaurant dashboard list subscribers.</li>
@@ -692,7 +749,7 @@ OrderObserver <|-- CustomerNotifier, RestaurantNotifier`}
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing delivery matching flows in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs showing delivery matching flows in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

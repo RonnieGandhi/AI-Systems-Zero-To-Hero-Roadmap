@@ -878,31 +878,85 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>IoT triggers, trip states, geofence zones, and billing structures:</p>
-          <AsciiDiagram diagram=
-            {`Booking Request (userId, bikeId)
-              │
-              ▼
-      [BikeSharingService]
-              ├── check BikeStatus == AVAILABLE (CAS update to IN_USE)
-              ├── check User has no active trips
-              │
-              ├───> LockController.sendUnlockSignal(bikeId) [IoT Signal]
-              │
-              └───> Instantiates Trip (ACTIVE) -> starts timer
-              
-End Trip Request (userId, returnLocation)
-              │
-              ▼
-      [LockController.sendLockSignal(bikeId)] [IoT Signal Confirm]
-              │
-              ├───> [ParkingZoneValidator]
-              │        ├── Check Dock proximity and available slot (within 15m)
-              │        └── Check Geofenced ParkingZone containing(returnLocation)
-              │
-              └───> [BillingEngine]
-                       ├── calculate duration & apply base + per-minute rate
-                       └── complete Trip -> reset BikeStatus to AVAILABLE`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Trip                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - tripId: String                                     │
+  │ - userId: String                                     │
+  │ - bikeId: String                                     │
+  │ - startTimeMs: long                                  │
+  │ - startLocation: Point                               │
+  │ - endTimeMs: long                                    │
+  │ - endLocation: Point                                 │
+  │ - fare: double                                       │
+  │ - status: TripStatus                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BikeSharingService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - bikes: ConcurrentHashMap<String, Bike>             │
+  │ - docks: ConcurrentHashMap<String, Dock>             │
+  │ - geofences: ConcurrentHashMap<String, ParkingZone>  │
+  │ - activeTrips: ConcurrentHashMap<String, Trip>       │
+  │ - userHistory: ConcurrentHashMap<String, List<Tr...  │
+  │ - lockController: LockController                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Bike                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - bikeId: String                                     │
+  │ - status: AtomicReference<BikeStatus>                │
+  │ - location: Point                                    │
+  │ - currentDockId: String                              │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Dock                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - dockId: String                                     │
+  │ - location: Point                                    │
+  │ - capacity: int                                      │
+  │ - occupiedSlots: int                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ParkingZone                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - center: Point                                      │
+  │ - radiusMeters: double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BillingEngine                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - BASE_FEE: final double                             │
+  │ - RATE_PER_MINUTE: final double                      │
+  │ - DAILY_MAX_CAP: final double                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Point                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LockController                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Bike & Dock</strong>: Tracks location arrays and physical slots.</li>
             <li><strong>Trip</strong>: Logs coordinates, timestamps, and fees.</li>
@@ -973,7 +1027,7 @@ End Trip Request (userId, returnLocation)
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

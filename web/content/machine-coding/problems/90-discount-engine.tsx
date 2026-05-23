@@ -912,19 +912,74 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Object model mapping strategies, stacking guards, and concurrency limits:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌──────────────────────┐
-                  │   DiscountEngine     │
-                  └──────────┬───────────┘
-                             │
-            ┌────────────────┼────────────────┐
-            ▼                ▼                ▼
-   [DiscountStrategy]  [StackingPolicy]  [UsageGuard]
-   ├── Percentage      ├── EXCLUSIVE     ├── User Trackers
-   ├── Flat Off        ├── ADDITIVE      └── Atomic Counters (CAS)
-   ├── Free Shipping   └── BEST_DEAL
-   └── BOGO Category`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Promotion                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - code: String                                       │
+  │ - type: PromotionType                                │
+  │ - value: double                                      │
+  │ - targetCategory: String                             │
+  │ - minSpendRequirement: double                        │
+  │ - stackingGroup: StackingGroup                       │
+  │ - isExclusive: boolean                               │
+  │ - globalUsageLimit: AtomicInteger                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderContext                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderId: String                                    │
+  │ - userId: String                                     │
+  │ - items: List<OrderItem>                             │
+  │ - shippingCost: double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OrderItem                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - itemId: String                                     │
+  │ - category: String                                   │
+  │ - unitPrice: double                                  │
+  │ - quantity: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DiscountResult                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - promotion: Promotion                               │
+  │ - discountAmount: double                             │
+  │ - description: String                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DiscountEngine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - strategies: Map<PromotionType, DiscountStrategy>   │
+  │ - usageGuard: UsageGuard                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      UsageGuard                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userPromoRedemptions: Map<String, Set<String>>     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DiscountStrategy                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PercentageDiscountStrategy, FlatDiscountStrategy, FreeShippingStrategy, BogoStrategy
+
+`
+          } />
           <ul>
             <li><strong>DiscountStrategy</strong>: Interface encapsulating target category checks and value computations.</li>
             <li><strong>UsageGuard</strong>: Atomic double-check-and-decrement layer to lock campaign capacities securely.</li>

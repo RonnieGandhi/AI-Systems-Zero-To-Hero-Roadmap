@@ -399,8 +399,6 @@ export async function runDriver(): Promise<void> {
   ]);
   console.log("--- Booking Simulation Completed (TypeScript) ---");
 }
-// Design Pattern: State
-// Design Pattern: State
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -533,7 +531,7 @@ if __name__ == "__main__":
         t.join()
 
     print("--- Booking Simulation Completed (Python) ---")
-# Design Pattern: State
+
 `;
 export const content: ProblemContent = {
   slug: "04-meeting-scheduler",

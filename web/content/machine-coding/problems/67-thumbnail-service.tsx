@@ -462,8 +462,8 @@ async function runDemo() {
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
-// Design Pattern: Strategy
-// Design Pattern: Strategy
+
+
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -641,7 +641,6 @@ if __name__ == '__main__':
 
     service.shutdown()
     print("=== END OF PYTHON DEMO ===")
-# Design Pattern: Strategy
 `;
 
 export const content: ProblemContent = {

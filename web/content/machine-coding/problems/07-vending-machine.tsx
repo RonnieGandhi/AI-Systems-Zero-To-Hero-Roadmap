@@ -490,8 +490,8 @@ export function runDriver(): void {
   machine.selectProduct("Coke");
   machine.cancel();
 }
-// Design Pattern: Strategy
-// Design Pattern: Strategy
+
+
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -725,7 +725,6 @@ if __name__ == "__main__":
     print("\\n--- Refunding check ---")
     vm.insert_coin(Coin.QUARTER)
     vm.cancel()
-# Design Pattern: Strategy
 `;
 
 export const content: ProblemContent = {

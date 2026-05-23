@@ -94,15 +94,15 @@ GLOBAL WINDOW (no time boundary):
   Use case: "Emit result after every 100 events" (count-based trigger)`;
 
 const eventTimeVsProcessing = `PROCESSING TIME: wall clock of the machine processing the event
-  âœ… Simple, no watermarks needed
-  âŒ Non-deterministic: reprocessing gives different results
-  âŒ Out-of-order events → wrong window assignment
+  ✅ Simple, no watermarks needed
+  ❌ Non-deterministic: reprocessing gives different results
+  ❌ Out-of-order events → wrong window assignment
 
 EVENT TIME: timestamp embedded in the event by the producer
-  âœ… Deterministic: reprocessing gives SAME results
-  âœ… Handles out-of-order events correctly
-  âŒ Requires watermarks (complexity)
-  âŒ Needs to handle late data
+  ✅ Deterministic: reprocessing gives SAME results
+  ✅ Handles out-of-order events correctly
+  ❌ Requires watermarks (complexity)
+  ❌ Needs to handle late data
 
 INGESTION TIME: timestamp assigned when event enters Flink
   Middle ground: deterministic within Flink, but not across replays
@@ -161,15 +161,15 @@ Example: Count events per user in last 1 hour
 STATE BACKENDS:
 
   HashMapStateBackend (in-memory):
-    âœ… Fastest (HashMap in JVM heap)
-    âŒ Limited by heap size (typically ≤ 10 GB)
-    âŒ Full checkpoint (serialize entire HashMap to S3)
+    ✅ Fastest (HashMap in JVM heap)
+    ❌ Limited by heap size (typically ≤ 10 GB)
+    ❌ Full checkpoint (serialize entire HashMap to S3)
     Use for: small state, low-latency requirements
 
   EmbeddedRocksDBStateBackend (on-disk):
-    âœ… Supports TB-scale state (spills to local SSD)
-    âœ… Incremental checkpoints (only changed SST files to S3)
-    âŒ ~10× slower per-access than HashMap (disk I/O + serialization)
+    ✅ Supports TB-scale state (spills to local SSD)
+    ✅ Incremental checkpoints (only changed SST files to S3)
+    ❌ ~10× slower per-access than HashMap (disk I/O + serialization)
     Use for: large state (counters for millions of keys, ML features)
 
   Production recommendation: ALWAYS use RocksDB
@@ -209,8 +209,8 @@ Barrier alignment (exactly-once):
 Unaligned checkpoints (Flink 1.11+):
   DON'T pause/buffer when barriers are skewed
   Instead: include in-flight data (buffered events) in the snapshot
-  âœ… No processing pause → better latency under backpressure
-  âŒ Larger checkpoint size (includes buffered data)
+  ✅ No processing pause → better latency under backpressure
+  ❌ Larger checkpoint size (includes buffered data)
 
 Checkpoint vs Savepoint:
   Checkpoint: automatic, periodic, for failure recovery, may not be portable
@@ -276,7 +276,7 @@ Solution depends on sink type:
   Elasticsearch Sink: Use document ID = deterministic hash of key + window`;
 
 const flinkSparkKstreams = `Aspect                  Flink                   Spark Structured Streaming    Kafka Streams
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+────────────────────────────────────────────────────────────────────────────────────────────────
 Processing model        True streaming          Micro-batch (100ms+)          True streaming
                         (event-at-a-time)                                    (event-at-a-time)
 Latency                 < 100ms                 > 100ms (batch interval)     < 10ms
@@ -379,40 +379,12 @@ const antiPatterns = `1. Using processing time when event time is available
    → "Job is running fine" but sink is 100% busy → latency is minutes, not seconds
    → Always check Flink Web UI backpressure tab`;
 
-const flinkSparkKstreamsTable = `Dimension          Apache Flink            Kafka Streams           Spark Structured Streaming
-â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-Deployment         Separate cluster        Embedded in app         Separate cluster
-                   (JobManager/TaskManager) (library, no cluster)   (Driver + Executors)
 
-State management   Native RocksDB state    RocksDB state stores    In-memory + checkpoints
-                   backend, large state    per partition            (less suited for huge state)
-                   (TB scale)
-
-Event-time         First-class (watermarks, Limited (wall clock      Event-time via watermarks
-processing         out-of-order handling)   timestamps mainly)      (added in Spark 2.1)
-
-Exactly-once       âœ… Native (Chandy-Lamport âœ… Via Kafka txns        âœ… Via write-ahead log
-                   checkpoints)
-
-Latency            Milliseconds            Milliseconds             Seconds (micro-batch)
-                   (true streaming)        (true streaming)         (default 1s trigger)
-
-Operational        High (separate cluster  Low (just a library,     Medium (Spark cluster)
-complexity         to manage)              no infra)                but familiar to batch teams
-
-Best for:
-  Flink:         Complex CEP, large stateful joins, millisecond latency SLAs
-  Kafka Streams: Simple per-event enrichment, filter, transform within Kafka ecosystem
-  Spark:         Teams already using Spark; mix of batch + streaming (Lambda arch)
-
-Decision: If latency > 1 second is acceptable and team knows Spark → use Spark Structured.
-          If latency must be < 100ms and complex stateful logic needed → use Flink.
-          If processing is simple and you want no new cluster → use Kafka Streams.`;
 
 const windowTypes = `Window type determines how events are grouped for aggregation:
 
 Tumbling Window (non-overlapping, fixed size):
-  |â”€â”€â”€â”€ 1min â”€â”€â”€â”€|â”€â”€â”€â”€ 1min â”€â”€â”€â”€|â”€â”€â”€â”€ 1min â”€â”€â”€â”€|
+  |──── 1min ────|──── 1min ────|──── 1min ────|
   Events in window [0-60s] → aggregated and emitted at T=60s
   
   Use case: "Revenue per minute", "Error count per 5 minutes"
@@ -422,9 +394,9 @@ Tumbling Window (non-overlapping, fixed size):
     - No double-counting
 
 Sliding Window (overlapping):
-  |â”€â”€â”€â”€ 5min â”€â”€â”€â”€|
-       |â”€â”€â”€â”€ 5min â”€â”€â”€â”€|
-            |â”€â”€â”€â”€ 5min â”€â”€â”€â”€|
+  |──── 5min ────|
+       |──── 5min ────|
+            |──── 5min ────|
   Window size=5min, slide=1min → every minute emits last 5 minutes
   
   Use case: "Moving average CPU over last 5 minutes"
@@ -478,7 +450,7 @@ End-to-end exactly-once requirements:
     NOT idempotent: sending emails, triggering webhooks, incrementing counters
 
 When to NOT pay for exactly-once:
-  - Metrics/dashboards: Â±0.1% error is acceptable
+  - Metrics/dashboards: ±0.1% error is acceptable
   - Log analytics: duplicate log line = minor annoyance
   - ML feature computation: small drift in training data is okay
 
@@ -541,12 +513,12 @@ GET  /taskmanagers                      → List TaskManagers + resources`;
 const rocksdbStructure = `Per TaskManager, per keyed operator:
 
 /tmp/flink-state/job-abc123/op-window-agg/
-  â”œâ”€â”€ 000042.sst    (Sorted String Table — immutable, sorted key-value pairs)
-  â”œâ”€â”€ 000043.sst
-  â”œâ”€â”€ 000044.sst
-  â”œâ”€â”€ MANIFEST      (tracks which SST files are current)
-  â”œâ”€â”€ WAL           (write-ahead log for crash recovery)
-  â””â”€â”€ OPTIONS       (RocksDB configuration)
+  ├── 000042.sst    (Sorted String Table — immutable, sorted key-value pairs)
+  ├── 000043.sst
+  ├── 000044.sst
+  ├── MANIFEST      (tracks which SST files are current)
+  ├── WAL           (write-ahead log for crash recovery)
+  └── OPTIONS       (RocksDB configuration)
 
 Key format:   [key_group (2 bytes)] [key_namespace] [user_key]
 Value format: [serialized state value]
@@ -839,7 +811,63 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Flink vs Kafka Streams vs Spark Structured Streaming</h3>
-            <CodeBlock language="text" code={flinkSparkKstreamsTable} />
+            <ContentTable
+              headers={["Dimension", "Apache Flink", "Kafka Streams", "Spark Structured Streaming"]}
+              rows={[
+                {
+                  Dimension: "Deployment",
+                  "Apache Flink": "Separate cluster (JobManager/TaskManager)",
+                  "Kafka Streams": "Embedded in app (library, no cluster)",
+                  "Spark Structured Streaming": "Separate cluster (Driver + Executors)"
+                },
+                {
+                  Dimension: "State management",
+                  "Apache Flink": "Native RocksDB state backend, large state (TB scale)",
+                  "Kafka Streams": "RocksDB state stores per partition",
+                  "Spark Structured Streaming": "In-memory + checkpoints (less suited for huge state)"
+                },
+                {
+                  Dimension: "Event-time processing",
+                  "Apache Flink": "First-class (watermarks, out-of-order handling)",
+                  "Kafka Streams": "Limited (wall clock timestamps mainly)",
+                  "Spark Structured Streaming": "Event-time via watermarks (added in Spark 2.1)"
+                },
+                {
+                  Dimension: "Exactly-once",
+                  "Apache Flink": "✅ Native (Chandy-Lamport checkpoints)",
+                  "Kafka Streams": "✅ Via Kafka txns",
+                  "Spark Structured Streaming": "✅ Via write-ahead log"
+                },
+                {
+                  Dimension: "Latency",
+                  "Apache Flink": "Milliseconds (true streaming)",
+                  "Kafka Streams": "Milliseconds (true streaming)",
+                  "Spark Structured Streaming": "Seconds (micro-batch) (default 1s trigger)"
+                },
+                {
+                  Dimension: "Operational complexity",
+                  "Apache Flink": "High (separate cluster to manage)",
+                  "Kafka Streams": "Low (just a library, no infra)",
+                  "Spark Structured Streaming": "Medium (Spark cluster) but familiar to batch teams"
+                }
+              ]}
+            />
+
+            <div className="stack-sm" style={{ marginTop: "1.5rem" }}>
+              <h4>Best for:</h4>
+              <ul>
+                <li><strong>Apache Flink</strong>: Complex CEP, large stateful joins, millisecond latency SLAs</li>
+                <li><strong>Kafka Streams</strong>: Simple per-event enrichment, filter, transform within Kafka ecosystem</li>
+                <li><strong>Spark Structured Streaming</strong>: Teams already using Spark; mix of batch + streaming (Lambda architecture)</li>
+              </ul>
+
+              <h4>Decision Framework:</h4>
+              <ul>
+                <li>If latency <strong>&gt; 1 second</strong> is acceptable and team knows Spark → use <strong>Spark Structured</strong>.</li>
+                <li>If latency must be <strong>&lt; 100ms</strong> and complex stateful logic is needed → use <strong>Flink</strong>.</li>
+                <li>If processing is simple and you want <strong>no new cluster</strong> to manage → use <strong>Kafka Streams</strong>.</li>
+              </ul>
+            </div>
           </section>
 
           <section>

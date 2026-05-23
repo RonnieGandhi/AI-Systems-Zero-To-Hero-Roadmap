@@ -6,6 +6,7 @@ import { getAllSlugs, getContent } from "@/content/registry";
 import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
 import { parseMarkdownBold } from "@/lib/react-parser";
+import { enrichContentItems } from "./content-meta";
 
 
 export type CoreConcept = {
@@ -15,6 +16,9 @@ export type CoreConcept = {
   summary: string;
   sourcePath: string;
   order: number;
+  creationDate?: string;
+  author?: string;
+  readTime?: number;
 };
 
 const CATEGORY_LABELS: Record<CategoryKey, string> = {
@@ -597,7 +601,7 @@ const loadProblemData = cache(() => {
 
   const sheetMembership = computeSheets(withScore);
 
-  const problems = withScore
+  const baseEnrichedProblems = withScore
     .map((problem) => {
       const sheets = (Object.keys(sheetMembership) as SheetKey[]).filter((sheet) =>
         sheetMembership[sheet].includes(problem.id)
@@ -610,6 +614,8 @@ const loadProblemData = cache(() => {
     })
     .sort((a, b) => a.order - b.order);
 
+  const problems = enrichContentItems(baseEnrichedProblems, "hld-problem");
+
   const sheets: Sheet[] = (Object.keys(SHEET_META) as SheetKey[]).map((key) => ({
     ...SHEET_META[key],
     problemIds: sheetMembership[key],
@@ -619,7 +625,7 @@ const loadProblemData = cache(() => {
 });
 
 const loadCoreConcepts = cache(() => {
-  return getAllConcepts()
+  const rawConcepts = getAllConcepts()
     .map((concept) => {
       const order = Number(concept.slug.match(/^(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
       return {
@@ -632,6 +638,7 @@ const loadCoreConcepts = cache(() => {
       };
     })
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  return enrichContentItems(rawConcepts, "core-concept");
 });
 
 export function getAllProblems(): Problem[] {

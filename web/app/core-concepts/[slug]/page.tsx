@@ -4,6 +4,7 @@ import { SiteShell } from "@/components/site-shell";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 
 type Props = {
@@ -66,6 +67,11 @@ export default async function CoreConceptDetailPage({ params }: Props) {
           <p className="eyebrow">Core Concept</p>
           <h1>{concept.title}</h1>
           <p className="muted">{concept.summary}</p>
+          <ContentMetaHeader
+            author={concept.author}
+            creationDate={concept.creationDate}
+            readTime={concept.readTime}
+          />
         </div>
 
         <article>

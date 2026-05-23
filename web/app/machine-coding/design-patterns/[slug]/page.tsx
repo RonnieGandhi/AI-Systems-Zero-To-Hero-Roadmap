@@ -4,6 +4,7 @@ import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
+import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getPattern } from "@/content/machine-coding/design-patterns/registry";
 import {
   getAllMachineCodingDesignPatterns,
@@ -72,6 +73,11 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
           <p className="eyebrow">Design Pattern</p>
           <h1>{item.title}</h1>
           <p className="muted">Clean Java-only production-ready implementation.</p>
+          <ContentMetaHeader
+            author={item.author}
+            creationDate={item.creationDate}
+            readTime={item.readTime}
+          />
         </div>
 
         <article>

@@ -4,6 +4,7 @@ import { cache } from "react";
 import { getAllPatterns, getPattern } from "@/content/machine-coding/design-patterns/registry";
 import { getAllProblems, getProblem } from "@/content/machine-coding/problems/registry";
 import { problemsMetadata } from "@/content/machine-coding/problems/metadata";
+import { enrichContentItems } from "./content-meta";
 
 
 export type MachineCodingSheetKey = "maco30" | "maco60" | "macoAll";
@@ -18,6 +19,11 @@ export type MachineCodingItem = {
   keyFocus: string;
   sourcePath: string;
   order: number;
+  creationDate?: string;
+  author?: string;
+  readTime?: number;
+  sheets?: MachineCodingSheetKey[];
+  tags?: string[];
 };
 
 export type MachineCodingSheet = {
@@ -48,20 +54,47 @@ const SHEET_META: Record<MachineCodingSheetKey, Omit<MachineCodingSheet, "itemId
 
 
 export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
-  return getAllProblems().map((problem, index) => {
+  const rawProblems = getAllProblems().map((problem, index) => {
     const meta = problemsMetadata[problem.slug];
+    const category = meta ? meta.category : (problem.category as any)?.toString() || "";
+    const keyFocus = meta ? meta.keyFocus : (problem.keyFocus as any)?.toString() || "";
+    
+    // Generate tags based on category and keyFocus
+    const tags = [category.toLowerCase().replace(/\s+/g, "-")];
+    if (keyFocus) {
+      keyFocus.split(",").forEach((t: string) => {
+        const clean = t.trim().toLowerCase().replace(/\s+/g, "-");
+        if (clean && !tags.includes(clean)) {
+          tags.push(clean);
+        }
+      });
+    }
+
+    // Determine sheets based on index
+    const sheets: MachineCodingSheetKey[] = [];
+    if (index < 30) {
+      sheets.push("maco30", "maco60", "macoAll");
+    } else if (index < 60) {
+      sheets.push("maco60", "macoAll");
+    } else {
+      sheets.push("macoAll");
+    }
+
     return {
       id: problem.slug,
       slug: problem.slug,
       title: meta ? meta.title : (problem.title as any)?.toString() || "",
       summary: meta ? meta.summary : (problem.summary as any)?.toString() || "",
-      category: meta ? meta.category : (problem.category as any)?.toString() || "",
+      category,
       difficulty: meta ? meta.difficulty : problem.difficulty,
-      keyFocus: meta ? meta.keyFocus : (problem.keyFocus as any)?.toString() || "",
+      keyFocus,
       sourcePath: "",
       order: index + 1,
+      sheets,
+      tags,
     };
   });
+  return enrichContentItems(rawProblems, "machine-coding-problem");
 });
 
 function inferPatternCategory(baseName: string): string {
@@ -103,7 +136,7 @@ function inferPatternCategory(baseName: string): string {
 }
 
 export const getAllMachineCodingDesignPatterns = cache((): MachineCodingItem[] => {
-  return getAllPatterns().map((pattern, index) => {
+  const rawPatterns = getAllPatterns().map((pattern, index) => {
     return {
       id: pattern.slug,
       slug: pattern.slug,
@@ -116,6 +149,7 @@ export const getAllMachineCodingDesignPatterns = cache((): MachineCodingItem[] =
       order: index + 1,
     };
   });
+  return enrichContentItems(rawPatterns, "design-pattern");
 });
 
 export const getMachineCodingProblemBySlug = cache((slug: string): MachineCodingItem | undefined => {

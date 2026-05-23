@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { ContentMetaHeader } from "@/components/content-meta-header";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -22,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = getMachineCodingProblemBySlug(slug);
   if (!item) return {};
-  const pageTitle = `${item.title} – LLD / Machine Coding walkthrough`;
+  const pageTitle = `${item.title} – LLD / Machine Coding Walkthrough`;
   const pageDesc = item.summary || `${item.title} machine coding deep dive — Object-Oriented OOP design, class diagram, design pattern application, API interface, and clean runnable code implementation.`;
   const pageUrl = `https://thedesignround.com/machine-coding/problems/${slug}`;
   return {
@@ -69,8 +71,27 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
         <div className="stack-sm">
           <p className="eyebrow">Machine Coding Problem</p>
           <h1>{item.title}</h1>
-          <p className="muted">Practice-focused standalone content.</p>
+          <ContentMetaHeader
+            author={item.author}
+            creationDate={item.creationDate}
+            readTime={item.readTime}
+          />
+          {item.sheets && item.tags && (
+            <div className="chip-row" style={{ marginTop: "0.85rem" }}>
+              {item.sheets.map((sheet) => (
+                <Link key={sheet} href={`/machine-coding/sheets/${sheet}`} className="chip">
+                  {sheet}
+                </Link>
+              ))}
+              {item.tags.map((tag) => (
+                <span key={tag} className="chip select-none cursor-default">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
+        <hr />
 
         <article>
           {isTsx ? (

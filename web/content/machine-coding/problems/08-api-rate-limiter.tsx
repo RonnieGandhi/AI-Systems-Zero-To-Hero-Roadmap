@@ -561,7 +561,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing thread-safe token bucket and sliding window log limits in java and Python:</p>
+          <p>Clean reference designs showing thread-safe token bucket and sliding window log limits in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

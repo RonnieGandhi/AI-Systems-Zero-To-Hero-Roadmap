@@ -666,7 +666,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating modular shufflers in java and Python:</p>
+          <p>Clean reference designs demonstrating modular shufflers in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -972,7 +972,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in java and Python:</p>
+          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

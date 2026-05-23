@@ -697,7 +697,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe reference implementations in java and Python:</p>
+          <p>Thread-safe reference implementations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

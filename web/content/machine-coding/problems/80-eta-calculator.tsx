@@ -900,7 +900,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in java and Python:</p>
+          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

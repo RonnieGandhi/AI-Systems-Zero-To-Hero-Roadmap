@@ -1020,7 +1020,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in java and Python:</p>
+          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

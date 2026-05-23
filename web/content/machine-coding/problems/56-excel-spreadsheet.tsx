@@ -1222,7 +1222,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in java and Python:</p>
+          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

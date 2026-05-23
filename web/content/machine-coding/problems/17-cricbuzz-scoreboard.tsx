@@ -618,7 +618,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe real-time scoring blueprints in java and Python:</p>
+          <p>Thread-safe real-time scoring blueprints in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

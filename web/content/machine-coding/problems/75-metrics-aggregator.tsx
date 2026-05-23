@@ -848,7 +848,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in java and Python:</p>
+          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

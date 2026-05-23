@@ -584,7 +584,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in java and Python:</p>
+          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

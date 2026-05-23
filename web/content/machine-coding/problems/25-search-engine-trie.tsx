@@ -653,7 +653,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Robust reference designs demonstrating Trie prefixes and TF-IDF posting in java and Python:</p>
+          <p>Robust reference designs demonstrating Trie prefixes and TF-IDF posting in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

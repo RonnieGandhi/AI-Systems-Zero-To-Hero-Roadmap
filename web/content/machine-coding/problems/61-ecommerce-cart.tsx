@@ -965,7 +965,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in java and Python:</p>
+          <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

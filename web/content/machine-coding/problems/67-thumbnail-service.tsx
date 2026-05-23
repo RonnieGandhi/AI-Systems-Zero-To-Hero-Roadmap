@@ -791,7 +791,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in java and Python:</p>
+          <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

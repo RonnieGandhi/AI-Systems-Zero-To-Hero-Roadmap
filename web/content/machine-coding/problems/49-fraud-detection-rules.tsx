@@ -744,7 +744,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic rules engine in java and Python:</p>
+          <p>Clean reference designs demonstrating deterministic rules engine in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

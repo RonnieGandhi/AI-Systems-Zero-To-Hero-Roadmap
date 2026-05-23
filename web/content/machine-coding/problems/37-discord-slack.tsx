@@ -865,7 +865,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pub-sub channels in java and Python:</p>
+          <p>Clean reference designs demonstrating pub-sub channels in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

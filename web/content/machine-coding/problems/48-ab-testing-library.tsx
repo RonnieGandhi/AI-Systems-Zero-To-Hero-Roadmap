@@ -626,7 +626,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic bucketing in java and Python:</p>
+          <p>Clean reference designs demonstrating deterministic bucketing in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

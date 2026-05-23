@@ -689,7 +689,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing Unix-like file hierarchies in java and Python:</p>
+          <p>Practical reference designs showing Unix-like file hierarchies in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

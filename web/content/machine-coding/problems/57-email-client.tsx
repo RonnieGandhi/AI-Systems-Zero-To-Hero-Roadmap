@@ -852,7 +852,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating search token index and routing rules in java and Python:</p>
+          <p>Clean reference designs demonstrating search token index and routing rules in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

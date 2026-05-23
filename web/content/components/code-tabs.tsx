@@ -3,18 +3,33 @@
 import { useState } from "react";
 import { CodeBlock } from "./code-block";
 
+type Tab = {
+  key: string;
+  label: string;
+  code: string;
+  language: string;
+};
+
 type Props = {
   java?: string;
   typescript?: string;
   python?: string;
+  tabs?: Array<{ label: string; code: string; language: string }>;
 };
 
-export function CodeTabs({ java, typescript, python }: Props) {
-  const tabs = [
-    { key: "java", label: "Java", code: java },
-    { key: "typescript", label: "TypeScript", code: typescript },
-    { key: "python", label: "Python", code: python },
-  ].filter((t) => t.code !== undefined) as Array<{ key: string; label: string; code: string }>;
+export function CodeTabs({ java, typescript, python, tabs: customTabs }: Props) {
+  const tabs: Tab[] = customTabs
+    ? customTabs.map((t, idx) => ({
+        key: `tab-${idx}`,
+        label: t.label,
+        code: t.code,
+        language: t.language,
+      }))
+    : ([
+        { key: "java", label: "Java", code: java, language: "java" },
+        { key: "typescript", label: "TypeScript", code: typescript, language: "typescript" },
+        { key: "python", label: "Python", code: python, language: "python" },
+      ].filter((t) => t.code !== undefined) as Tab[]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -106,7 +121,7 @@ export function CodeTabs({ java, typescript, python }: Props) {
       {/* Code panel */}
       <div className="code-block-content">
         <CodeBlock
-          language={activeTab.key}
+          language={activeTab.language}
           code={activeTab.code}
           hideHeader={true}
         />

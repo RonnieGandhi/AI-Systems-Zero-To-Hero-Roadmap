@@ -11,32 +11,60 @@ export function parseMarkdownBold(node: ReactNode): ReactNode {
 
   // Handle plain text strings
   if (typeof node === "string") {
-    if (!node.includes("**")) {
+    if (!node.includes("**") && !node.includes("`")) {
       return node;
     }
 
-    const parts = node.split("**");
+    const boldParts = node.split("**");
     const elements: ReactNode[] = [];
 
-    for (let i = 0; i < parts.length; i++) {
-      if (i % 2 === 1) {
-        // Odd indices are bolded
-        if (parts[i]) {
+    for (let i = 0; i < boldParts.length; i++) {
+      const boldPart = boldParts[i];
+      const isBold = i % 2 === 1;
+
+      // Inside this part, parse inline code (`)
+      if (boldPart.includes("`")) {
+        const codeParts = boldPart.split("`");
+        const codeElements: ReactNode[] = [];
+        for (let j = 0; j < codeParts.length; j++) {
+          const codePart = codeParts[j];
+          const isCode = j % 2 === 1;
+          if (isCode) {
+            codeElements.push(<code key={`${i}-${j}`}>{codePart}</code>);
+          } else {
+            if (codePart) {
+              codeElements.push(codePart);
+            }
+          }
+        }
+        
+        if (isBold) {
           elements.push(
             <strong key={i} className="font-bold">
-              {parts[i]}
+              {codeElements}
             </strong>
           );
+        } else {
+          elements.push(...codeElements);
         }
       } else {
-        // Even indices are plain text
-        if (parts[i]) {
-          elements.push(parts[i]);
+        if (isBold) {
+          if (boldPart) {
+            elements.push(
+              <strong key={i} className="font-bold">
+                {boldPart}
+              </strong>
+            );
+          }
+        } else {
+          if (boldPart) {
+            elements.push(boldPart);
+          }
         }
       }
     }
 
-    return elements;
+    return elements.length === 1 ? elements[0] : elements;
   }
 
   // Handle React elements

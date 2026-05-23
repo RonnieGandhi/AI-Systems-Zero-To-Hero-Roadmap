@@ -1027,7 +1027,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

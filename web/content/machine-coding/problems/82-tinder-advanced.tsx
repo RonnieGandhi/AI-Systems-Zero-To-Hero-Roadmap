@@ -780,7 +780,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

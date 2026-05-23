@@ -1076,7 +1076,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations showing robust split allocations and graph settlement algorithms in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations showing robust split allocations and graph settlement algorithms in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

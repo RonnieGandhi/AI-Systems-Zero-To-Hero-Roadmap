@@ -517,7 +517,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

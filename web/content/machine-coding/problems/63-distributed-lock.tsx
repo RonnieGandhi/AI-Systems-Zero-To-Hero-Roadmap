@@ -777,7 +777,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

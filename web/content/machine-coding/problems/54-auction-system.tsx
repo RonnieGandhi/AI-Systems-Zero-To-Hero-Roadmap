@@ -913,7 +913,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java, TypeScript, and Python:</p>
+          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

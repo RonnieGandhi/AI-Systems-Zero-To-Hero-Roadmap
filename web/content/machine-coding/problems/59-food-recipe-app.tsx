@@ -661,7 +661,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ingredient density translations and recipe scaling in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating ingredient density translations and recipe scaling in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

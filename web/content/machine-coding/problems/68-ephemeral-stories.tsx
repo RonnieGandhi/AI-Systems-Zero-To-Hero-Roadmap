@@ -682,7 +682,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

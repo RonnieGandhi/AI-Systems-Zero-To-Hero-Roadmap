@@ -840,7 +840,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

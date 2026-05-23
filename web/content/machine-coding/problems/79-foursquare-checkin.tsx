@@ -792,7 +792,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating distance math, 60-day window rollups, and rule-based badge awards in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating distance math, 60-day window rollups, and rule-based badge awards in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -902,7 +902,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing transactional booking mechanics and thread-safety in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs showing transactional booking mechanics and thread-safety in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

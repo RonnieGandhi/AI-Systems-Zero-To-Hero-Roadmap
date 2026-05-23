@@ -756,7 +756,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java, TypeScript, and Python:</p>
+          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

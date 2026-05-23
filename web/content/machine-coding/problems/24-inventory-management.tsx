@@ -608,7 +608,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference implementations showing transactional inventory checkouts in Java, TypeScript, and Python:</p>
+          <p>Practical reference implementations showing transactional inventory checkouts in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -769,7 +769,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

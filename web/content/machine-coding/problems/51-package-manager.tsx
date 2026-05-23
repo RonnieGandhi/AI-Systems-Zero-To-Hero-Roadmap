@@ -645,7 +645,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic dependency graph resolution in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating deterministic dependency graph resolution in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

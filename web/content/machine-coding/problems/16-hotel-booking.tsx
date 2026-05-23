@@ -582,7 +582,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing booking security in Java, TypeScript, and Python:</p>
+          <p>Practical reference designs showing booking security in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

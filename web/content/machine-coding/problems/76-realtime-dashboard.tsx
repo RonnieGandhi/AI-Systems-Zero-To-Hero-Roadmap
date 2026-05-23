@@ -707,7 +707,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating real-time WebSocket pushes, materialized cache views, and adaptive throttle loops in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating real-time WebSocket pushes, materialized cache views, and adaptive throttle loops in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

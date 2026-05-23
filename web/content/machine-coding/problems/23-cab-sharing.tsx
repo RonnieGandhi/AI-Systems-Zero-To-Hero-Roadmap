@@ -725,7 +725,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs detailing dynamic pricing and trip observers in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs detailing dynamic pricing and trip observers in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

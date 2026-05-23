@@ -553,7 +553,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly scalable production blueprints in Java, TypeScript, and Python:</p>
+          <p>Highly scalable production blueprints in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

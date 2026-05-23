@@ -606,7 +606,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe async logging setups in Java, TypeScript, and Python:</p>
+          <p>Thread-safe async logging setups in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

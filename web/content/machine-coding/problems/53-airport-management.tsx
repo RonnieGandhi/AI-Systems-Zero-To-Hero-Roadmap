@@ -632,7 +632,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating interval-scheduling gate assignments in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

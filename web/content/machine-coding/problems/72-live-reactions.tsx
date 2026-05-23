@@ -598,7 +598,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

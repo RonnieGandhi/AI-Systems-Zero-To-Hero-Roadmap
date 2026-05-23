@@ -596,7 +596,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Beverage Decorators in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating Beverage Decorators in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

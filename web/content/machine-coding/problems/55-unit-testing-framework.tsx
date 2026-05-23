@@ -773,7 +773,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating dynamic metadata scanning and lifecycle runners in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating dynamic metadata scanning and lifecycle runners in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

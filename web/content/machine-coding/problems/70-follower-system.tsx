@@ -600,7 +600,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating asymmetric relationships, mutual follow intersections, and atomic count caching in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating asymmetric relationships, mutual follow intersections, and atomic count caching in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

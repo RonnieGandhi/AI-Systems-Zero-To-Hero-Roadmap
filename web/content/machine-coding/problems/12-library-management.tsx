@@ -736,7 +736,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly robust reference designs in Java, TypeScript, and Python:</p>
+          <p>Highly robust reference designs in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

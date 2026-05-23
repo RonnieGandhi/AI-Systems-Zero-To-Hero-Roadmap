@@ -898,7 +898,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing ATM state control and transaction safety in Java, TypeScript, and Python:</p>
+          <p>Practical reference designs showing ATM state control and transaction safety in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

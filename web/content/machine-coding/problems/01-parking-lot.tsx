@@ -954,7 +954,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java, TypeScript, and Python:</p>
+          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

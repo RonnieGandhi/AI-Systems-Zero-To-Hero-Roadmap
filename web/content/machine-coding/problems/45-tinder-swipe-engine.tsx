@@ -720,7 +720,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating matchmaking engines in Java, TypeScript, and Python:</p>
+          <p>Clean reference designs demonstrating matchmaking engines in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

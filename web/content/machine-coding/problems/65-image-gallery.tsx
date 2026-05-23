@@ -888,7 +888,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating nested folders, O(1) multi-tag queries, and stateless HMAC links in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating nested folders, O(1) multi-tag queries, and stateless HMAC links in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

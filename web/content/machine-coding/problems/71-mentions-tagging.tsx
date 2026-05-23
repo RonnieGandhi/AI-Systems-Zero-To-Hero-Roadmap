@@ -586,7 +586,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java, TypeScript, and Python:</p>
+          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

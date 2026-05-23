@@ -2358,7 +2358,7 @@ p {
   border-radius: 10px;
   overflow: hidden;
   margin: 1.5rem 0;
-  background: #1e1e1e;
+  background: var(--bg-panel);
   position: relative;
   transition: all 0.3s ease;
   width: 100%;
@@ -2367,14 +2367,14 @@ p {
 /* Native fullscreen — browser handles the viewport takeover */
 .code-viewer:-webkit-full-screen {
   border-radius: 0;
-  background: #1e1e1e;
+  background: var(--bg-panel);
   width: 100vw;
   height: 100vh;
 }
 
 .code-viewer:fullscreen {
   border-radius: 0;
-  background: #1e1e1e;
+  background: var(--bg-panel);
   width: 100vw;
   height: 100vh;
   display: flex;
@@ -2393,7 +2393,7 @@ p {
   gap: 0.75rem;
   padding: 0.6rem 1.25rem;
   border-bottom: 1px solid var(--line);
-  background: #252526;
+  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 91%);
   height: 56px;
 }
 
@@ -2405,26 +2405,26 @@ p {
   height: 40px;
   background: transparent;
   border: 1px solid transparent;
-  color: #9ca3af;
+  color: var(--muted);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .code-viewer-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--accent-2), transparent 90%);
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent-2), transparent 80%);
   transform: translateY(-1px);
 }
 
 .code-viewer-btn:active {
   transform: translateY(0) scale(0.95);
-  background: rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--accent-2), transparent 82%);
 }
 
 .code-viewer-editor-wrap {
-  background: #1e1e1e;
+  background: var(--bg-panel);
 }
 
 .text-green-400 {

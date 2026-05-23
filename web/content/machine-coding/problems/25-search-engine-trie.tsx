@@ -415,6 +415,18 @@ class TFIDFRankingStrategy(RankingStrategy):
         results.sort(key=lambda r: r.score, reverse=True)
         return results
 
+class SimpleFrequencyRankingStrategy(RankingStrategy):
+    def rank(self, terms: list, index: dict, total_docs: int) -> list:
+        scores = {}
+        for term in terms:
+            postings = index.get(term.lower(), [])
+            for p in postings:
+                scores[p.doc_id] = scores.get(p.doc_id, 0) + p.term_frequency
+        
+        results = [SearchResult(doc_id, score) for doc_id, score in scores.items()]
+        results.sort(key=lambda r: r.score, reverse=True)
+        return results
+
 class SearchEngine:
     def __init__(self, strategy: RankingStrategy):
         self.autocomplete_trie = Trie()
@@ -422,6 +434,10 @@ class SearchEngine:
         self.registered_docs = set()
         self._lock = Lock()
         self.strategy = strategy
+
+    def set_ranking_strategy(self, strategy: RankingStrategy):
+        with self._lock:
+            self.strategy = strategy
 
     def index_document(self, doc_id: str, content: str):
         with self._lock:
@@ -446,6 +462,28 @@ class SearchEngine:
         terms = re.findall(r'\\w+', query.lower())
         with self._lock:
             return self.strategy.rank(terms, self.inverted_index, len(self.registered_docs))
+if __name__ == "__main__":
+    print("=== Search Engine with Trie ===")
+    engine = SearchEngine(TFIDFRankingStrategy())
+
+    engine.index_document("DOC-1", "Concurrency in Java is highly complex and beautiful.")
+    engine.index_document("DOC-2", "Java offers thread-safe collections and safe locks.")
+    engine.index_document("DOC-3", "Trie autocomplete supports real-time fast suggestions.")
+
+    # Autocomplete
+    print(f"Autocomplete for 'con': {engine.autocomplete('con')}")
+    print(f"Autocomplete for 'ja': {engine.autocomplete('ja')}")
+
+    # Search with TF-IDF Strategy
+    print("--- Search Results for 'Java' (TF-IDF) ---")
+    for res in engine.search("Java"):
+        print(f"Doc ID: {res.doc_id}, Score: {res.score:.4f}")
+
+    # Change Strategy to simple frequency
+    engine.set_ranking_strategy(SimpleFrequencyRankingStrategy())
+    print("--- Search Results for 'Java' (Simple Frequency) ---")
+    for res in engine.search("Java"):
+        print(f"Doc ID: {res.doc_id}, Score: {res.score:.4f}")
 `;
 
 export const content: ProblemContent = {

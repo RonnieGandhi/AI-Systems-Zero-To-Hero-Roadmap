@@ -470,6 +470,20 @@ class InMemoryCache:
                         self.stats.evictions += 1
                 self.store[key] = CacheEntry(value, ttl_ms)
                 self.eviction_strategy.on_put(key)
+
+    def get_stats(self) -> CacheStats:
+        return self.stats
+if __name__ == "__main__":
+    print("=== In-Memory Cache (LRU Strategy) ===")
+    lru_cache = InMemoryCache(2, LRUEvictionStrategy())
+    lru_cache.put("A", "Apple", 0)
+    lru_cache.put("B", "Banana", 0)
+    lru_cache.get("A")
+    lru_cache.put("C", "Cherry", 0) # Evicts B
+
+    print(f"Hits: {lru_cache.get_stats().hits}")
+    print(f"Misses: {lru_cache.get_stats().misses}")
+    print(f"Evictions: {lru_cache.get_stats().evictions}")
 `;
 
 export const content: ProblemContent = {

@@ -512,7 +512,7 @@ class SegmentBasedFareSplitStrategy(FareSplittingStrategy):
         stops = route.get_stops()
         final_fares = {}
         if len(stops) < 2:
-            return finalFares
+            return final_fares
 
         active_riders = set()
         current_pos = stops[0].location
@@ -626,6 +626,51 @@ class PooledRoute:
         for i in range(len(route_stops) - 1):
             distance += route_stops[i].location.distance_to(route_stops[i+1].location)
         return distance
+
+class RideMatchingManager:
+    def __init__(self):
+        self.active_routes = []
+        self._lock = threading.Lock()
+
+    def add_route(self, route: PooledRoute):
+        with self._lock:
+            self.active_routes.append(route)
+
+    def match_rider(self, request: RideRequest) -> bool:
+        with self._lock:
+            for route in self.active_routes:
+                if route.try_insert_rider(request):
+                    print(f"Matched Rider {request.rider_id} to Driver {route.driver_id}")
+                    return True
+            return False
+
+    def get_active_routes(self) -> List[PooledRoute]:
+        with self._lock:
+            return list(self.active_routes)
+if __name__ == "__main__":
+    manager = RideMatchingManager()
+
+    # 1. Create a route representing a driver from origin (0, 0)
+    route = PooledRoute("D-101", 3, Location(0.0, 0.0))
+    manager.add_route(route)
+
+    # 2. Submit concurrent or sequential ride requests
+    print("--- Submitting ride request 1 (R-1) ---")
+    req1 = RideRequest("R-1", Location(1.0, 1.0), Location(5.0, 5.0), 1.5)
+    success1 = manager.match_rider(req1)
+    print(f"Match success: {success1}")
+
+    print("\\n--- Submitting ride request 2 (R-2) with close overlap ---")
+    req2 = RideRequest("R-2", Location(2.0, 1.5), Location(4.5, 4.0), 1.4)
+    success2 = manager.match_rider(req2)
+    print(f"Match success: {success2}")
+
+    # 3. Compute final segment splits
+    print("\\n--- Calculating Fair splits for overlapping segments ---")
+    split_strategy = SegmentBasedFareSplitStrategy()
+    splits = split_strategy.calculate_fare_splits(route, 2.5) # $2.5 per unit distance
+    for rider_id, fare in splits.items():
+        print(f"Rider {rider_id} Fare: \${fare:.2f}")
 `;
 
 export const content: ProblemContent = {

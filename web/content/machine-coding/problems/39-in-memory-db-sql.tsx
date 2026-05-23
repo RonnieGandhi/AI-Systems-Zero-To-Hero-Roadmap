@@ -555,8 +555,8 @@ class Table:
             matched = [r for r in self.rows if predicate is None or predicate(r)]
 
             if order_comparator:
-                # Basic python sort wrapper
-                matched.sort(key=order_comparator)
+                import functools
+                matched.sort(key=functools.cmp_to_key(order_comparator))
 
             if limit is not None and limit > 0:
                 matched = matched[:limit]
@@ -647,6 +647,47 @@ class Database:
     def get_table_names(self) -> Set[str]:
         with self._lock:
             return set(self.tables.keys())
+if __name__ == "__main__":
+    db = Database()
+
+    # 1. Create table and define schema
+    db.create_table("Users")
+    users = db.get_table("Users")
+    users.add_column("id", ColumnType.INTEGER, True)
+    users.add_column("name", ColumnType.STRING, False)
+    users.add_column("age", ColumnType.INTEGER, False)
+
+    # 2. Perform safe insertions
+    users.insert({"id": 1, "name": "Alice", "age": 25})
+    users.insert({"id": 2, "name": "Bob", "age": 30})
+    users.insert({"id": 3, "name": "Charlie", "age": 22})
+
+    # 3. Select with filter and order
+    print("--- Querying Users: age >= 24 ---")
+    result = users.select(
+        ["id", "name", "age"],
+        lambda row: row.get("age", 0) >= 24,
+        lambda row_a, row_b: (row_b.get("age", 0) > row_a.get("age", 0)) - (row_b.get("age", 0) < row_a.get("age", 0)),
+        10
+    )
+
+    for row in result:
+        print(row)
+
+    # 4. Transaction simulation with ROLLBACK
+    tx = Transaction(db)
+    tx.begin()
+
+    try:
+        users.insert({"id": 4, "name": "David", "age": 28})
+        print("Inserted row inside transaction.")
+        print(f"Current count: {len(users.get_raw_rows())}")
+        raise RuntimeError("Simulating checkout cancellation")
+    except Exception as e:
+        print(f"Encountered exception: {str(e)}. Performing rollback.")
+        tx.rollback()
+
+    print(f"Count after rollback: {len(users.get_raw_rows())}")
 `;
 
 export const content: ProblemContent = {

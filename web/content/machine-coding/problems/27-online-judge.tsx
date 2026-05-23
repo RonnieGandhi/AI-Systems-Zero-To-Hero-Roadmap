@@ -443,6 +443,20 @@ class LeaderboardUpdater(SubmissionObserver):
                 self.points[submission.user_id] = self.points.get(submission.user_id, 0) + 10
             print(f"[Leaderboard] User {submission.user_id} solved problem! Points: {self.points[submission.user_id]}")
 
+class UserStatManager(SubmissionObserver):
+    def __init__(self):
+        self.solved = {}
+        self._lock = threading.Lock()
+
+    def on_submission_judged(self, submission: Submission):
+        if submission.result == JudgeResult.AC:
+            with self._lock:
+                if submission.user_id not in self.solved:
+                    self.solved[submission.user_id] = set()
+                problem_id = submission.problem_id if hasattr(submission, "problem_id") else submission.problemId
+                self.solved[submission.user_id].add(problem_id)
+            print(f"[Stats] User {submission.user_id} has now solved {len(self.solved[submission.user_id])} unique problem(s).")
+
 class JudgeEngine:
     def __init__(self):
         self.problems = {}
@@ -488,6 +502,98 @@ class JudgeEngine:
     def _notify(self, submission: Submission):
         for obs in self.observers:
             obs.on_submission_judged(submission)
+
+    def shutdown(self):
+        pass
+if __name__ == "__main__":
+    print("=" * 70)
+    print("           ONLINE JUDGE SYSTEM SIMULATION STARTED")
+    print("=" * 70)
+
+    print("\\n[Boot] Initializing Judge Engine...")
+    engine = JudgeEngine()
+
+    print("[Boot] Registering Observers...")
+    leaderboard = LeaderboardUpdater()
+    stats = UserStatManager()
+
+    engine.add_observer(leaderboard)
+    engine.add_observer(stats)
+
+    print("[Boot] Creating Problem Catalog...")
+
+    test_cases = [
+        TestCase("2 3", "5"),
+        TestCase("10 20", "30")
+    ]
+
+    sum_problem = Problem(
+        "PROB-1",
+        "Sum of Two Numbers",
+        test_cases,
+        1000
+    )
+
+    engine.add_problem(sum_problem)
+
+    print(f"[Problem Added] {sum_problem.id} -> {sum_problem.title}")
+    print(f"[Problem Metadata] TestCases={len(test_cases)}, TimeLimit={sum_problem.time_limit_ms}ms")
+
+    print("\\n" + "-" * 70)
+    print("               ACCEPTED SUBMISSION TEST")
+    print("-" * 70)
+
+    sub1 = Submission(
+        "SUB-101",
+        "User-A",
+        "PROB-1",
+        "def sum(a,b): return a+b",
+        "python"
+    )
+
+    print(f"[Submission Created] ID={sub1.id}")
+    print(f"[User] {sub1.user_id}")
+    print(f"[Problem] {sub1.problem_id}")
+    print(f"[Language] {sub1.language}")
+
+    engine.submit(sub1)
+
+    print("\\n" + "-" * 70)
+    print("               TIME LIMIT EXCEEDED TEST")
+    print("-" * 70)
+
+    sub2 = Submission(
+        "SUB-102",
+        "User-A",
+        "PROB-1",
+        "while True: pass # infinite_loop",
+        "python"
+    )
+
+    print(f"[Submission Created] ID={sub2.id}")
+    print(f"[User] {sub2.user_id}")
+    print(f"[Problem] {sub2.problem_id}")
+    print(f"[Language] {sub2.language}")
+
+    engine.submit(sub2)
+
+    print("\\n[System] Waiting for async judge workers to finish...")
+    time.sleep(1.0)
+
+    print("\\n" + "=" * 70)
+    print("                    FINAL SYSTEM STATE")
+    print("=" * 70)
+
+    print(f"\\n[Leaderboard Snapshot]")
+    print(leaderboard.points)
+
+    print(f"\\n[User Stats Snapshot]")
+    print(stats.solved)
+
+    engine.shutdown()
+
+    print("\\n[Shutdown] Judge Engine stopped successfully.")
+    print("=" * 70)
 `;
 
 export const content: ProblemContent = {

@@ -552,22 +552,149 @@ class AdServingEngine:
                 continue
             eligible_campaigns.append(campaign)
 
-        if not eligible_campaigns:
-            return "creative_fallback.jpg"
+        while eligible_campaigns:
+            result = self.auction_strategy.run_auction(eligible_campaigns)
+            if not result:
+                break
 
-        result = self.auction_strategy.run_auction(eligible_campaigns)
-        if not result:
-            return "creative_fallback.jpg"
+            winner = result.winner
+            cost = result.cost
 
-        winner = result.winner
-        cost = result.cost
+            if winner.try_deduct_budget(cost):
+                self.frequency_capper.record_impression(context.user_id, winner.id)
+                print(f"Served Ad: {winner.id} to {context.user_id}. Bid: \${winner.bid_amount:.2f}. Price Paid: \${cost:.2f}")
+                return winner.creative_url
+            else:
+                print(f"Winner {winner.id} failed budget check due to concurrent checkout. Retrying...")
+                eligible_campaigns.remove(winner)
 
-        if winner.try_deduct_budget(cost):
-            self.frequency_capper.record_impression(context.user_id, winner.id)
-            print(f"Served Ad: {winner.id} to {context.user_id}. Bid: \${winner.bid_amount:.2f}. Price Paid: \${cost:.2f}")
-            return winner.creative_url
-        else:
-            return self.serve_ad(context)
+        return "creative_fallback.jpg"
+if __name__ == "__main__":
+    print("=" * 80)
+    print("               REAL-TIME AD SERVING ENGINE SIMULATION")
+    print("=" * 80)
+
+    print("\\n[Boot] Initializing Ad Serving Engine...")
+    engine = AdServingEngine(
+        SecondPriceVickreyAuction(),
+        daily_cap_limit=2
+    )
+
+    print("[Boot] Auction Strategy Loaded -> Second Price Vickrey Auction")
+    print("[Boot] Daily Frequency Cap -> 2 impressions/user/campaign")
+
+    print("\\n" + "-" * 80)
+    print("                    REGISTERING CAMPAIGNS")
+    print("-" * 80)
+
+    # NIKE
+    c1 = AdCampaign("C-NIKE", 2.50, 10.00, "nike_shoes.jpg")
+    c1.add_specification(GeoTargetingSpecification("US", "CA"))
+    c1.add_specification(DeviceTargetingSpecification(DeviceType.MOBILE))
+
+    print(f"[Campaign Registered] {c1.id}")
+    print(f"  Bid Amount       : \${c1.bid_amount}")
+    print(f"  Remaining Budget : \${c1.get_remaining_budget():.2f}")
+    print(f"  Targeting        : GEO(US, CA), DEVICE(MOBILE)")
+
+    # ADIDAS
+    c2 = AdCampaign("C-ADIDAS", 1.80, 15.00, "adidas_boost.jpg")
+    c2.add_specification(GeoTargetingSpecification("US"))
+
+    print(f"\n[Campaign Registered] {c2.id}")
+    print(f"  Bid Amount       : \${c2.bid_amount}")
+    print(f"  Remaining Budget : \${c2.get_remaining_budget():.2f}")
+    print(f"  Targeting        : GEO(US)")
+
+    # PUMA
+    c3 = AdCampaign("C-PUMA", 3.00, 3.00, "puma_wild.jpg")
+    c3.add_specification(GeoTargetingSpecification("US"))
+
+    print(f"\\n[Campaign Registered] {c3.id}")
+    print(f"  Bid Amount       : \${c3.bid_amount}")
+    print(f"  Remaining Budget : \${c3.get_remaining_budget():.2f}")
+    print(f"  Targeting        : GEO(US)")
+    print(f"  Note             : High bidder with tight budget")
+
+    engine.register_campaign(c1)
+    engine.register_campaign(c2)
+    engine.register_campaign(c3)
+
+    print("\\n" + "-" * 80)
+    print("                         USER CONTEXT")
+    print("-" * 80)
+
+    user = UserContext(
+        "U-Mark",
+        "US",
+        DeviceType.MOBILE,
+        ["sports", "running"]
+    )
+
+    print(f"User ID     : {user.user_id}")
+    print(f"Geo         : {user.geo}")
+    print(f"Device      : {user.device_type.name}")
+    print(f"Interests   : {list(user.interests)}")
+
+    print("\\n" + "=" * 80)
+    print("                      LIVE AUCTION TRAFFIC")
+    print("=" * 80)
+
+    # Request 1
+    print("\\n--- Ad Request 1 ---")
+    print("[Auction] Eligible Campaigns:")
+    print("  - C-PUMA   ($3.00)")
+    print("  - C-NIKE   ($2.50)")
+    print("  - C-ADIDAS ($1.80)")
+    print("[Expected] PUMA should win and pay second-price: $2.51")
+
+    engine.serve_ad(user)
+
+    print("\\n[Budget Snapshot]")
+    print(f"  C-PUMA   -> \${c3.get_remaining_budget():.2f}")
+    print(f"  C-NIKE   -> \${c1.get_remaining_budget():.2f}")
+    print(f"  C-ADIDAS -> \${c2.get_remaining_budget():.2f}")
+
+    # Request 2
+    print("\\n--- Ad Request 2 ---")
+    print("[Expected] PUMA should now fail budget check.")
+    print("[Expected] NIKE should win and pay ADIDAS bid + 0.01")
+
+    engine.serve_ad(user)
+
+    print("\\n[Budget Snapshot]")
+    print(f"  C-PUMA   -> \${c3.get_remaining_budget():.2f}")
+    print(f"  C-NIKE   -> \${c1.get_remaining_budget():.2f}")
+    print(f"  C-ADIDAS -> \${c2.get_remaining_budget():.2f}")
+
+    # Request 3
+    print("\\n--- Ad Request 3 ---")
+    print("[Expected] NIKE should serve again.")
+    print("[Expected] Frequency count for NIKE becomes 2.")
+
+    engine.serve_ad(user)
+
+    # Request 4
+    print("\\n--- Ad Request 4 (Frequency Cap Verification) ---")
+    print("[Expected] NIKE should now be blocked by frequency cap.")
+    print("[Expected] ADIDAS should serve.")
+
+    engine.serve_ad(user)
+
+    print("\\n" + "=" * 80)
+    print("                        FINAL SYSTEM STATE")
+    print("=" * 80)
+
+    print("\\n[Final Campaign Budgets]")
+    print(f"  C-PUMA   -> \${c3.get_remaining_budget():.2f}")
+    print(f"  C-NIKE   -> \${c1.get_remaining_budget():.2f}")
+    print(f"  C-ADIDAS -> \${c2.get_remaining_budget():.2f}")
+
+    print("\\n[Frequency Cap State]")
+    print(engine.frequency_capper.user_impressions)
+
+    print("\\n[Simulation Completed Successfully]")
+    print("=" * 80)
 `;
 
 export const content: ProblemContent = {

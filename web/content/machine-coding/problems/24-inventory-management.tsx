@@ -443,6 +443,30 @@ class InventoryService:
 
     def shutdown(self):
         self.running = False
+if __name__ == "__main__":
+    print("=== Inventory Management Simulation ===")
+    service = InventoryService()
+    alert_system = RestockAlertSystem()
+
+    laptop = Product("PROD-01", "MacBook Pro", 6, 2)
+    laptop.add_observer(alert_system)
+    service.add_product(laptop)
+
+    # Reserve Stock - Success
+    r1 = service.reserve_stock("RES-101", "PROD-01", 3, 200) # 200ms expiry
+    print(f"Reservation RES-101: {'SUCCESS' if r1 else 'FAILED'}")
+
+    # Reserve Stock - Triggers Low Stock Alert
+    r2 = service.reserve_stock("RES-102", "PROD-01", 2, 1000)
+    print(f"Reservation RES-102: {'SUCCESS' if r2 else 'FAILED'}")
+
+    # Let RES-101 expire (TTL)
+    time.sleep(0.3)
+
+    # Confirm RES-102 Purchase
+    service.confirm_purchase("RES-102")
+
+    service.shutdown()
 `;
 
 export const content: ProblemContent = {

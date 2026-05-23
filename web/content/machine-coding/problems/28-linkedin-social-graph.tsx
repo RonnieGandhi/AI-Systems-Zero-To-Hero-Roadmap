@@ -445,6 +445,36 @@ class DegreeOfSeparationService:
                     self_visited[neighbor] = curr_dist + 1
                     queue.append(neighbor)
         return -1
+if __name__ == "__main__":
+    print("=== LinkedIn Social Graph ===")
+    graph = ConnectionGraph()
+    graph.add_observer(NetworkNotifier())
+
+    u1 = User("1", "Alice")
+    u2 = User("2", "Bob")
+    u3 = User("3", "Charlie")
+    u4 = User("4", "David")
+
+    graph.add_user(u1)
+    graph.add_user(u2)
+    graph.add_user(u3)
+    graph.add_user(u4)
+
+    # Connections: Alice - Bob - Charlie - David
+    graph.add_undirected_connection("1", "2")
+    graph.add_undirected_connection("2", "3")
+    graph.add_undirected_connection("3", "4")
+
+    # Degree of separation
+    degree_service = DegreeOfSeparationService(graph)
+    degree = degree_service.get_degree("1", "4")
+    print(f"Degree of Separation (Alice to David): {degree}")
+
+    # Mutual Connection Recommendations
+    rec_strategy = MutualConnectionsRecommendationStrategy()
+    recommendations = rec_strategy.recommend("1", graph)
+    rec_names = [u.name for u in recommendations]
+    print(f"Recommendations for Alice: {' '.join(rec_names)}")
 `;
 
 export const content: ProblemContent = {
@@ -605,7 +635,7 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java, TS, and Python:</p>
+          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}

@@ -508,7 +508,10 @@ class SmartLight(SmartDevice):
     def _notify_observers(self):
         status = self.get_status()
         for obs in self.observers:
-            obs.on_device_state_changed(self.name, status)
+            if hasattr(obs, 'on_device_state_changed'):
+                obs.on_device_state_changed(self.name, status)
+            elif callable(obs):
+                obs(self.name, status)
 
     def get_name(self) -> str: return self.name
     def get_status(self) -> str:
@@ -539,7 +542,10 @@ class SmartLock(SmartDevice):
     def _notify_observers(self):
         status = self.get_status()
         for obs in self.observers:
-            obs.on_device_state_changed(self.name, status)
+            if hasattr(obs, 'on_device_state_changed'):
+                obs.on_device_state_changed(self.name, status)
+            elif callable(obs):
+                obs(self.name, status)
 
     def get_name(self) -> str: return self.name
     def get_status(self) -> str:
@@ -631,6 +637,31 @@ class RemoteControl:
             if self.history:
                 cmd = self.history.pop()
                 cmd.undo()
+if __name__ == "__main__":
+    print("=== Advanced Smart Home System ===")
+    def logger(dev, state):
+        print(f"[Telemetry] {dev} -> {state}")
+
+    living_room_light = SmartLight("Living Room Light")
+    front_door_lock = SmartLock("Front Door Lock")
+
+    living_room_light.add_observer(logger)
+    front_door_lock.add_observer(logger)
+
+    remote = RemoteControl()
+
+    print("\\n--- Execute Single Command ---")
+    remote.execute_command(LightOnCommand(living_room_light))
+
+    print("\\n--- Execute Scene Macro ---")
+    good_night_ops = [
+        LightOffCommand(living_room_light),
+        LockCommand(front_door_lock)
+    ]
+    remote.execute_command(MacroCommand(good_night_ops))
+
+    print("\\n--- Undo Last Scene Macro ---")
+    remote.undo_last_command()
 `;
 
 export const content: ProblemContent = {

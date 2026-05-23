@@ -437,6 +437,24 @@ class ExpenseService:
             for tx in self.transactions:
                 summaries[tx.category] = summaries.get(tx.category, 0.0) + tx.amount
         return summaries
+if __name__ == "__main__":
+    service = ExpenseService()
+    service.register_observer(UserAlertNotificationService())
+
+    # Set monthly budgets
+    service.set_budget(Category.FOOD, 100.0)
+    service.set_budget(Category.TRAVEL, 150.0)
+
+    print("--- Registering Transactions ---")
+    service.add_transaction(12.50, "Starbucks Coffee")
+    service.add_transaction(45.00, "Uber Premium")
+    service.add_transaction(75.00, "Mcdonalds Family Meal") # Total food = 87.50 (warning expected)
+    service.add_transaction(20.00, "Starbucks Snack")       # Total food = 107.50 (critical expected)
+
+    print("\\n--- Expense Summary breakdown ---")
+    summary = service.get_category_summaries()
+    for cat, total in summary.items():
+        print(f"{cat.name}: \${total:.2f}")
 `;
 
 export const content: ProblemContent = {

@@ -441,6 +441,24 @@ class CoffeeMachine:
     def select_beverage(self, bev: Beverage): self.state.select_beverage(self, bev)
     def insert_coin(self, amount: float): self.state.insert_coin(self, amount)
     def brew(self): self.state.brew(self)
+if __name__ == "__main__":
+    print("=== Advanced Coffee Machine ===")
+    machine = CoffeeMachine()
+
+    # Customer wants Espresso + Milk + Sugar
+    print("--- Order 1: Custom Espresso ---")
+    double_sweet_espresso = SugarDecorator(MilkDecorator(Espresso()))
+    machine.select_beverage(double_sweet_espresso)
+    machine.insert_coin(1.00)
+    machine.insert_coin(2.00)
+    machine.brew()
+
+    # Customer wants Americano + Caramel Syrup
+    print("--- Order 2: Americano with Caramel ---")
+    caramel_americano = SyrupDecorator(Americano())
+    machine.select_beverage(caramel_americano)
+    machine.insert_coin(3.10)
+    machine.brew()
 `;
 
 export const content: ProblemContent = {

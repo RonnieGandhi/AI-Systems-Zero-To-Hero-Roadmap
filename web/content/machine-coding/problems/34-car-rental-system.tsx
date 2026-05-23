@@ -491,6 +491,40 @@ class CarRentalService:
         if count < 2:
             for obs in self.observers:
                 obs.on_low_availability_alert(vehicle_type, count)
+if __name__ == "__main__":
+    print("=== Car Rental System Simulation ===")
+    
+    class TelemetryLogger(FleetObserver):
+        def on_vehicle_status_changed(self, vehicle_id: str, old_status: VehicleStatus, new_status: VehicleStatus):
+            print(f"[Telemetry] Vehicle {vehicle_id} status changed from {old_status.name} to {new_status.name}")
+        def on_low_availability_alert(self, vehicle_type: VehicleType, count: int):
+            print(f"[Alert] Low availability for type {vehicle_type.name}! Count: {count}")
+
+    service = CarRentalService()
+    service.register_observer(TelemetryLogger())
+
+    v1 = Vehicle("CAR-01", VehicleType.SEDAN, "PLATE-1", SedanPricingStrategy())
+    v2 = Vehicle("CAR-02", VehicleType.SEDAN, "PLATE-2", SedanPricingStrategy())
+    v3 = Vehicle("CAR-03", VehicleType.SUV, "PLATE-3", SUVPricingStrategy())
+
+    service.add_vehicle(v1)
+    service.add_vehicle(v2)
+    service.add_vehicle(v3)
+
+    # Reserve SUV
+    print("\\n--- Reserving SUV ---")
+    res1 = service.reserve_vehicle("User-A", VehicleType.SUV, planned_days=3)
+    if res1:
+        print(f"Reservation successful: {res1.id}")
+        
+    # Pickup Vehicle
+    print("\\n--- Picking up SUV ---")
+    service.pickup_vehicle(res1.id)
+
+    # Return SUV
+    print("\\n--- Returning SUV ---")
+    invoice = service.return_vehicle(res1.id, actual_days=3, late_hours=2, extra_miles=50.0, damage_fee=150.0)
+    print(invoice)
 `;
 
 export const content: ProblemContent = {

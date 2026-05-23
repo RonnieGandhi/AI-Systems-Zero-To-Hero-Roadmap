@@ -611,6 +611,47 @@ class DAGScheduler:
                 self.workflow_failed = True
                 self.step_status[step_id] = StepStatus.FAILED
                 print(f"[FAILED] Step {step_id} failed permanently.")
+if __name__ == "__main__":
+    print("--- Scenario 1: Successful DAG execution ---")
+    success_scheduler = DAGScheduler()
+    
+    order = OrderStep("order", 1)
+    payment = PaymentStep("payment", 2, False)
+    inventory = InventoryStep("inventory", 1, False)
+    shipment = ShipmentStep("shipment", 1)
+
+    success_scheduler.add_step(order)
+    success_scheduler.add_step(payment)
+    success_scheduler.add_step(inventory)
+    success_scheduler.add_step(shipment)
+
+    # Define Dependency Graph
+    success_scheduler.add_dependency("order", "payment")
+    success_scheduler.add_dependency("order", "inventory")
+    success_scheduler.add_dependency("payment", "shipment")
+    success_scheduler.add_dependency("inventory", "shipment")
+
+    success_scheduler.execute_workflow()
+
+    print("\\n--- Scenario 2: Failed DAG execution with Saga compensation rollback ---")
+    failure_scheduler = DAGScheduler()
+    
+    order_fail = OrderStep("order", 1)
+    payment_fail = PaymentStep("payment", 2, False)
+    inventory_fail = InventoryStep("inventory", 2, True) 
+    shipment_fail = ShipmentStep("shipment", 1)
+
+    failure_scheduler.add_step(order_fail)
+    failure_scheduler.add_step(payment_fail)
+    failure_scheduler.add_step(inventory_fail)
+    failure_scheduler.add_step(shipment_fail)
+
+    failure_scheduler.add_dependency("order", "payment")
+    failure_scheduler.add_dependency("order", "inventory")
+    failure_scheduler.add_dependency("payment", "shipment")
+    failure_scheduler.add_dependency("inventory", "shipment")
+
+    failure_scheduler.execute_workflow()
 `;
 
 export const content: ProblemContent = {

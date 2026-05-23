@@ -478,6 +478,7 @@ const pythonCode = `# ─── PYTHON BLUEPRINT ──────────�
 import time
 from enum import Enum
 from threading import RLock
+from typing import Optional
 
 class PlayerState(Enum):
     IDLE = 1
@@ -531,6 +532,10 @@ class PlaybackProgress:
             if pos / duration_sec >= 0.90:
                 self.completed = True
 
+    def is_completed(self) -> bool:
+        with self.lock:
+            return self.completed
+
 class PlayerStateController:
     def play(self, player, ep: Episode, pos: int):
         pass
@@ -576,7 +581,26 @@ class PausedState(PlayerStateController):
         player.current_position_sec = new_pos
         print(f"[PLAYER] Seeked (paused) to {new_pos}s")
 
-class Player:
+class DownloadManager:
+    def __init__(self):
+        import concurrent.futures
+        self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+
+    def download_episode(self, episode: Episode):
+        episode.set_download_status(DownloadStatus.DOWNLOADING)
+        print(f"[DOWNLOAD] Starting background download: {episode.title}")
+        
+        def run_download():
+            time.sleep(1.0)
+            episode.set_download_status(DownloadStatus.DOWNLOADED)
+            print(f"[DOWNLOAD] Successfully downloaded episode offline: {episode.title}")
+
+        self.executor.submit(run_download)
+
+    def shutdown(self):
+        self.executor.shutdown(wait=True)
+
+class PlayerContext:
     def __init__(self):
         self.state = IdleState()
         self.current_episode = None
@@ -616,6 +640,55 @@ class Player:
         with self.lock:
             self.playback_speed = speed
             print(f"[PLAYER] Playback speed set to {speed}x")
+
+    def get_progress(self, ep_id: str) -> Optional[PlaybackProgress]:
+        with self.lock:
+            return self.listen_history.get(ep_id)
+if __name__ == "__main__":
+    print("=== INITIALIZING PODCAST APP ===")
+    download_manager = DownloadManager()
+    player = PlayerContext()
+
+    # Seed Podcast and Episode Data
+    tech_podcast = Podcast("p1", "System Design Talk", "Alex")
+    ep1 = Episode("e1", "Introduction to Microservices", "http://audio.com/ep1.mp3", 600)
+    ep2 = Episode("e2", "Understanding Kafka Shards", "http://audio.com/ep2.mp3", 900)
+    tech_podcast.add_episode(ep1)
+    tech_podcast.add_episode(ep2)
+
+    print("\\n=== 1. OFFLINE DOWNLOAD SIMULATION ===")
+    download_manager.download_episode(ep1)
+    
+    # Wait for background download completion
+    time.sleep(1.5)
+    print(f"Episode 1 Download Status: {ep1.get_download_status().name}")
+
+    print("\\n=== 2. PLAYBACK & STATE MACHINE SIMULATION ===")
+    # Start play ep1
+    player.play(ep1)
+    
+    # Seek to 150 seconds
+    player.seek(150)
+    
+    # Set speed
+    player.set_playback_speed(1.5)
+    
+    # Pause playback
+    player.pause()
+    
+    print("\\n=== 3. RESUMPTION & PROGRESS CHECKS ===")
+    # Re-play ep1 to ensure it resumes from 150s
+    player.play(ep1)
+    
+    # Advance and complete (mark finished above 90% threshold)
+    player.seek(560)
+    player.pause()
+
+    progress = player.get_progress("e1")
+    print(f"Episode 1 Played Progress Location: {progress.last_position_sec}s")
+    print(f"Episode 1 Completed? {progress.is_completed()}")
+
+    download_manager.shutdown()
 `;
 
 export const content: ProblemContent = {

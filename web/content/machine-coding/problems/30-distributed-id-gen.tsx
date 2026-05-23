@@ -303,6 +303,28 @@ class SnowflakeIdStrategy(IdGenerationStrategy):
         while timestamp <= last_timestamp:
             timestamp = self.clock_provider.current_time_millis()
         return timestamp
+if __name__ == "__main__":
+    import concurrent.futures
+    print("=== Distributed ID Generator ===")
+    clock = SystemClockProvider()
+    snowflake = SnowflakeIdStrategy(1, clock)
+
+    generated_ids = set()
+    lock = threading.Lock()
+
+    def generate_task():
+        try:
+            val = snowflake.next_id()
+            with lock:
+                generated_ids.add(val)
+        except Exception:
+            pass
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [executor.submit(generate_task) for _ in range(100)]
+        concurrent.futures.wait(futures)
+
+    print(f"Generated unique IDs: {len(generated_ids)} / 100")
 `;
 
 export const content: ProblemContent = {

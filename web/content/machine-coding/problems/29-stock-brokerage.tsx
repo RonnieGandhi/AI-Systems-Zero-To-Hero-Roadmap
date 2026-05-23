@@ -335,13 +335,23 @@ export function runDriver(): void {
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import time
 import threading
+from enum import Enum
+
+class OrderType(Enum):
+    MARKET = 1
+    LIMIT = 2
+
+class OrderSide(Enum):
+    BUY = 1
+    SELL = 2
 
 class Order:
-    def __init__(self, order_id: str, user_id: str, symbol: str, side: str, quantity: int, limit_price: float):
+    def __init__(self, order_id: str, user_id: str, symbol: str, order_type: OrderType, side: OrderSide, quantity: int, limit_price: float):
         self.id = order_id
         self.user_id = user_id
         self.symbol = symbol
-        self.side = side.upper()
+        self.type = order_type
+        self.side = side
         self.quantity = quantity
         self.limit_price = limit_price
         self.timestamp = time.time_ns()
@@ -388,7 +398,7 @@ class OrderBook:
 
     def add_order(self, order: Order):
         with self._lock:
-            if order.side == "BUY":
+            if order.side == OrderSide.BUY:
                 self.bids.append(order)
                 self.bids.sort(key=lambda o: (-o.limit_price, o.timestamp))
             else:
@@ -440,6 +450,20 @@ class BrokerageSystem:
         book = self.order_books.get(symbol)
         if book:
             book.cancel_order(order_id)
+if __name__ == "__main__":
+    print("=== Stock Brokerage Matching Engine ===")
+    system = BrokerageSystem()
+
+    # Placing matching limit orders
+    print("\\n--- Client places Limit Bid ---")
+    buy_order = Order("ORD-1", "User-A", "AAPL", OrderType.LIMIT, OrderSide.BUY, 50, 150.00)
+    cmd1 = PlaceOrderCommand(system, buy_order)
+    cmd1.execute()
+
+    print("\\n--- Client places overlapping Limit Ask (Causes Match) ---")
+    sell_order = Order("ORD-2", "User-B", "AAPL", OrderType.LIMIT, OrderSide.SELL, 30, 149.50)
+    cmd2 = PlaceOrderCommand(system, sell_order)
+    cmd2.execute()
 `;
 
 export const content: ProblemContent = {

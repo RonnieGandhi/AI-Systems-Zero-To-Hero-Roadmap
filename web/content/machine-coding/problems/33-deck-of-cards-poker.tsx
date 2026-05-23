@@ -517,6 +517,34 @@ class PokerHand:
 
     def __repr__(self):
         return f"{self.hand_rank.name} [{', '.join(repr(c) for c in self.cards)}]"
+if __name__ == "__main__":
+    deck = Deck()
+    deck.shuffle()
+
+    player1_cards = [
+        Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.HEARTS),
+        Card(Rank.QUEEN, Suit.HEARTS), Card(Rank.JACK, Suit.HEARTS),
+        Card(Rank.TEN, Suit.HEARTS)
+    ]
+
+    player2_cards = [
+        Card(Rank.ACE, Suit.SPADES), Card(Rank.ACE, Suit.CLUBS),
+        Card(Rank.KING, Suit.DIAMONDS), Card(Rank.KING, Suit.SPADES),
+        Card(Rank.TEN, Suit.CLUBS)
+    ]
+
+    hand1 = PokerHand(player1_cards)
+    hand2 = PokerHand(player2_cards)
+
+    print(f"Player 1 Hand: {hand1}")
+    print(f"Player 2 Hand: {hand2}")
+
+    if hand2 < hand1:
+        print("Player 1 Wins!")
+    elif hand1 < hand2:
+        print("Player 2 Wins!")
+    else:
+        print("Split Pot (Tie)!")
 `;
 
 export const content: ProblemContent = {

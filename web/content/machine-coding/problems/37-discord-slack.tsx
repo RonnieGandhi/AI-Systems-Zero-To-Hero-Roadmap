@@ -636,6 +636,42 @@ class MessagingService:
         message = Message(msg_id, sender_id, ch_id, text)
         ch.publish(message)
         self.read_receipt_tracker.mark_as_read(sender_id, ch_id, msg_id)
+if __name__ == "__main__":
+    service = MessagingService()
+
+    # 1. Create Workspace & Channels
+    ws = Workspace("W-TECH", "TechCorp")
+    dev_channel = Channel("C-DEV", "development")
+    random_channel = Channel("C-RANDOM", "random")
+    ws.add_channel(dev_channel)
+    ws.add_channel(random_channel)
+
+    ws.add_member("U-Alice")
+    ws.add_member("U-Bob")
+    service.register_workspace(ws)
+
+    # 2. Setup Presence Monitoring
+    service.presence_manager.watch_presence("U-Alice", "U-Bob")
+
+    # 3. User Login & Auto Subscriptions
+    print("--- Users logging in ---")
+    service.user_login("U-Alice", "S-ALICE-101")
+    service.user_login("U-Bob", "S-BOB-202")
+
+    # 4. Send Message & Verify Fanout
+    print("\\n--- Sending channel message ---")
+    service.post_message("W-TECH", "C-DEV", "U-Alice", "Hey Bob, did you review the PR?")
+
+    # 5. Check Presence Changes
+    print("\\n--- Simulating status update ---")
+    service.presence_manager.set_presence("U-Bob", UserPresence.AWAY)
+
+    # 6. User logout and verify unsubscribe
+    print("\\n--- Bob logging out ---")
+    service.user_logout("U-Bob")
+
+    print("\\n--- Alice posting after Bob logged out ---")
+    service.post_message("W-TECH", "C-DEV", "U-Alice", "I'll merge it then!")
 `;
 
 export const content: ProblemContent = {

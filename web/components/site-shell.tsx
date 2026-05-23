@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CircularProgressTracker } from "@/components/circular-progress-tracker";
+import { SearchModal } from "@/components/search-modal";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -114,6 +115,7 @@ export function SiteShell({
   const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSigninOpen, setIsSigninOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const signinRef = useRef<HTMLDivElement>(null);
 
@@ -236,6 +238,18 @@ export function SiteShell({
   const currentPath = pathname ?? "";
   const systemActive = isSystemDesignPath(currentPath);
   const machineCodingActive = currentPath === "/machine-coding" || currentPath.startsWith("/machine-coding/");
+  
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        event.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
   const machineCodingDesignPatternsActive =
     currentPath === "/machine-coding/design-patterns" || currentPath.startsWith("/machine-coding/design-patterns/");
   const machineCodingSheetActive = machineCodingActive && !machineCodingDesignPatternsActive;
@@ -279,6 +293,29 @@ export function SiteShell({
           <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             Machine Coding
           </Link>
+          {mounted && (
+            <button
+              type="button"
+              className="nav-search-btn"
+              onClick={() => setIsSearchOpen(true)}
+              title="Search Prep Content (Ctrl+K)"
+              aria-label="Search Prep Content"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </button>
+          )}
         </nav>
 
         <div className="header-actions">
@@ -388,6 +425,7 @@ export function SiteShell({
       </footer>
 
       <CircularProgressTracker />
+      <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );
 }

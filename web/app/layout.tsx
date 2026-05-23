@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://thedesignround.com"),
   title: {
     default: "The Design Round – System Design & Machine Coding Prep",
-    template: "%s | TDR",
+    template: "%s | The Design Round",
   },
   description:
     "The Design Round (TDR) is a structured interview prep platform for system design and machine coding rounds. Practice with Arch30, Arch70, MaCo30, and more curated problem sheets.",

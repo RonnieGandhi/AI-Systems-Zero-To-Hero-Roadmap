@@ -283,15 +283,17 @@ export function SiteShell({
       <header className="site-header">
         <Link href="/" className="brand" aria-label="The Design Round home">
           <Image src="/logo.png" alt="TDR" width={48} height={48} priority />
-          <span className="brand-name">The Design Round</span>
+          <span className="brand-name hidden md:inline">The Design Round</span>
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">
           <Link href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            System Design
+            <span className="hidden md:inline">System Design</span>
+            <span className="inline md:hidden">HLD</span>
           </Link>
           <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            Machine Coding
+            <span className="hidden md:inline">Machine Coding</span>
+            <span className="inline md:hidden">LLD</span>
           </Link>
           {mounted && (
             <button

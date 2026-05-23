@@ -131,7 +131,7 @@ export const getMachineCodingProblemMarkdown = cache((item: MachineCodingItem): 
 });
 
 export const getMachineCodingDesignPatternMarkdown = cache((item: MachineCodingItem): string => {
-  return getPattern(item.slug)?.content ?? "";
+  return "";
 });
 
 export function getAllMachineCodingSheets(): MachineCodingSheet[] {

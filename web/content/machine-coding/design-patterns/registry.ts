@@ -29,8 +29,9 @@ import * as pattern_state from "./state";
 import * as pattern_strategy from "./strategy";
 import * as pattern_templatemethod from "./templatemethod";
 import * as pattern_visitor from "./visitor";
+import type { ProblemContent } from "@/content/content-types";
 
-const registry = new Map<string, { title: string, summary: string, content: string }>();
+const registry = new Map<string, { title: string, summary: string, content: ProblemContent }>();
 
 registry.set("abstractfactory", pattern_abstractfactory);
 registry.set("adapter", pattern_adapter);

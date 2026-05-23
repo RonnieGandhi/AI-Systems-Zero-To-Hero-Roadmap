@@ -58,15 +58,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">The progressive architectural roadmap to expand a software system from a single server container to a distributed microservice network.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Preventing resource exhaustion, server downtime, and write/read chokepoints under scaling workloads.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Scaffolding high-level design structures, justifying scalability, and proving architecture maturity.</p>
             </div>
           </div>
@@ -82,15 +82,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📦 Separate App & DB</span>
+              <p className="text-xs font-bold mt-1">📦 Separate App & DB</p>
               <p className="text-xs mt-1">First step of scaling: move the database off the application server to its own dedicated node with optimized disk I/O.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧱 Go Stateless First</span>
+              <p className="text-xs font-bold mt-1">🧱 Go Stateless First</p>
               <p className="text-xs mt-1">Store user sessions inside Redis rather than server memory. This lets you boot up/kill application nodes dynamically behind a load balancer.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔪 Shard the Writes</span>
+              <p className="text-xs font-bold mt-1">🔪 Shard the Writes</p>
               <p className="text-xs mt-1">Caches and read replicas scale reads indefinitely, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
             </div>
           </div>
@@ -105,15 +105,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Evaluators evaluate your capability to design evolutionary systems, rather than jumping straight to complex, over-engineered architectures.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Premature optimization, wasting operational budgets on unused clusters, and system collapses due to unshielded database hotspots.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Operational budget economy, infrastructure simplicity, developer velocity, and system resilience.</p>
             </div>
           </div>

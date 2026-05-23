@@ -4,6 +4,7 @@ import { SiteShell } from "@/components/site-shell";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 
 type Props = {
@@ -62,13 +63,17 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
   return (
     <SiteShell>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
-        <div className="problem-hero">
-          <div className="problem-hero-meta">
-            <span className="problem-hero-category">Core Concept</span>
-          </div>
-          <h1 className="problem-hero-title">{concept.title}</h1>
-          <p className="muted" style={{ marginTop: "0.25rem", fontSize: "0.95rem" }}>{concept.summary}</p>
+        <div className="stack-sm">
+          <p className="eyebrow">Core Concept</p>
+          <h1>{concept.title}</h1>
+          <p className="muted">{concept.summary}</p>
+          <ContentMetaHeader
+            author={concept.author}
+            creationDate={concept.creationDate}
+            readTime={concept.readTime}
+          />
         </div>
+        <hr />
 
         <article>
           {tsxContent ? (

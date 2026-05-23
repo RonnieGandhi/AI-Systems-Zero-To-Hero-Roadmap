@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Intermediary network proxy servers that intercept client-server packets to execute security, caching, routing, or identity masking policies.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Decoupling client applications from exact physical backend servers, enforcing centralized routing policies, and audit trails.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">API Gateways, corporate firewalls, reverse proxy caches, and TLS encrypt/decrypt terminators.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Forward Client Shield</span>
+              <p className="text-xs font-bold mt-1">🛡️ Forward Client Shield</p>
               <p className="text-xs mt-1">Forward Proxy sits between clients and the open internet, controlling outbound packets and caching resources locally.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧱 Reverse Server Shield</span>
+              <p className="text-xs font-bold mt-1">🧱 Reverse Server Shield</p>
               <p className="text-xs mt-1">Reverse Proxy sits between clients and backend microservices, masking server identities and managing path-based API routes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔒 SSL Terminator</span>
+              <p className="text-xs font-bold mt-1">🔒 SSL Terminator</p>
               <p className="text-xs mt-1">Offload security by decrypting SSL handshakes at the edge reverse proxy, routing plain HTTP back to private application nodes.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing microservices mesh ingress boundaries, enforcing API gateway security, or monitoring corporate internet outbound ports.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Exposing internal server IP addresses to public attacks, duplicate SSL encryption handshakes, and uncoordinated path APIs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">System edge security, payload routing speed, SSL handshake CPU offloading, and transaction logging.</p>
             </div>
           </div>

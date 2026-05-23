@@ -70,15 +70,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">A high-performance, single-threaded in-memory key-value data store providing advanced data structures (Sorted Sets, Hashes, HyperLogLogs).</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Achieving low-latency state coordination, rate limiting, and analytics lookups under extreme query scales.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Distributed locking, sliding-window rate limiters, session caches, and leaderboards.</p>
             </div>
           </div>
@@ -94,15 +94,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧵 Single-Threaded Speed</span>
+              <p className="text-xs font-bold mt-1">🧵 Single-Threaded Speed</p>
               <p className="text-xs mt-1">Executes all commands sequentially in a single main thread, entirely eliminating multi-threaded race conditions.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📊 Rich Data Structures</span>
+              <p className="text-xs font-bold mt-1">📊 Rich Data Structures</p>
               <p className="text-xs mt-1">Never treat Redis as a basic text-string bucket. Match sorted sets, bitmaps, or streams to specific computational requirements.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔒 Atomic Lock Guards</span>
+              <p className="text-xs font-bold mt-1">🔒 Atomic Lock Guards</p>
               <p className="text-xs mt-1">Leverage atomic primitives like `SET NX` or Lua scripts to safely coordinate transactions across multiple application workers.</p>
             </div>
           </div>
@@ -117,15 +117,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">You require atomic increment counters, rate limiters, real-time leaderboards, or session trackers.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Relational database lock contentions, expensive database lookups for transient states, and slow multi-threaded sync blocks.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Write concurrency, microsecond point lookups, transaction atomicity, and memory density.</p>
             </div>
           </div>

@@ -73,6 +73,7 @@ export default async function CoreConceptDetailPage({ params }: Props) {
             readTime={concept.readTime}
           />
         </div>
+        <hr />
 
         <article>
           {tsxContent ? (

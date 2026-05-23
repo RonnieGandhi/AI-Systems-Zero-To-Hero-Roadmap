@@ -67,15 +67,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Consistent hashing is a specialized hashing topology where resizing the server partition array only requires remapping 1/N of the keys on average.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Preventing massive data rebalancing cascades and cache invalidation storms when nodes scale up or down.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Distributed caches, DynamoDB-style databases, and stateful reverse proxies.</p>
             </div>
           </div>
@@ -91,15 +91,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⭕ The Shared Ring Space</span>
+              <p className="text-xs font-bold mt-1">⭕ The Shared Ring Space</p>
               <p className="text-xs mt-1">Map both physical servers and keys onto the exact same circular hash ring (from 0 to 2^64 - 1).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧭 Clockwise Ownership</span>
+              <p className="text-xs font-bold mt-1">🧭 Clockwise Ownership</p>
               <p className="text-xs mt-1">A key is assigned to the first server encountered moving clockwise. Removing a node only shifts its immediate segment.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🎭 Virtual Node Spans</span>
+              <p className="text-xs font-bold mt-1">🎭 Virtual Node Spans</p>
               <p className="text-xs mt-1">Deploy 100-200 virtual points per physical machine to distribute keys uniformly across the ring.</p>
             </div>
           </div>
@@ -114,15 +114,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Node membership changes frequently due to auto-scaling, spots, rolling deploys, or hardware crashes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Naive modulo rebalancing (hash(key) % N) which remaps almost 100% of keys whenever N changes, crashing downstream DBs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Minimal network rebalance blast radius, elastic scaling velocity, and predictable routing latencies.</p>
             </div>
           </div>

@@ -65,15 +65,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Systematic heuristic calculations to approximate system requirements (QPS, database size, memory volumes, network bandwidth).</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Grounding high-level design choices (such as adding caches, CDNs, or shards) in concrete scale constraints.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Sizing cache storage fleets, database capacity planning, and network links sizing.</p>
             </div>
           </div>
@@ -89,15 +89,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⏱️ The 86,400 Anchor</span>
+              <p className="text-xs font-bold mt-1">⏱️ The 86,400 Anchor</p>
               <p className="text-xs mt-1">Burn 86,400 seconds/day into memory. 100M requests per day = ~1,157 average QPS. Always state your average and peak load (usually 3x-10x avg).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🗄️ Storage Durability (3x)</span>
+              <p className="text-xs font-bold mt-1">🗄️ Storage Durability (3x)</p>
               <p className="text-xs mt-1">Never estimate bare storage. Always multiply raw data volume by a 3x replication factor to account for durability replication overhead.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📈 Headroom Safety Buffer</span>
+              <p className="text-xs font-bold mt-1">📈 Headroom Safety Buffer</p>
               <p className="text-xs mt-1">Always add a 30-50% headroom buffer to sizing estimates to safely withstand unexpected scaling spikes in production.</p>
             </div>
           </div>
@@ -112,15 +112,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Evaluators ask: 'How many database instances do we need?' or 'How large should the Redis cluster be?'</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Whiteboard designs detached from physical reality, over-provisioning hardware budgets, and sudden scaling failures.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Engineering precision, balanced infrastructure budget allocations, and quantitative architecture justifications.</p>
             </div>
           </div>

@@ -58,15 +58,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">CDN (Content Delivery Network) is a globally distributed system of proxy servers and caching caches.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Serving static and semi-dynamic data with sub-millisecond latency by shifting storage closer to users.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Static asset delivery (JS, CSS, images), video segment streaming, API acceleration, and DDoS protection.</p>
             </div>
           </div>
@@ -82,15 +82,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🚀 Push Content Closer</span>
+              <p className="text-xs font-bold mt-1">🚀 Push Content Closer</p>
               <p className="text-xs mt-1">Physically reduce the distance packets travel to minimize physical round-trip times (RTT).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">💾 Trade Storage for Latency</span>
+              <p className="text-xs font-bold mt-1">💾 Trade Storage for Latency</p>
               <p className="text-xs mt-1">Replicate storage capacity globally across hundreds of edge locations to bypass origin lookup times.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Reduce Origin Pressure</span>
+              <p className="text-xs font-bold mt-1">🛡️ Reduce Origin Pressure</p>
               <p className="text-xs mt-1">Serve as a defensive shield that absorbs 99%+ of read traffic, preserving central API servers and databases.</p>
             </div>
           </div>
@@ -105,15 +105,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Users are distributed globally, media files are large (video/images), or you face sudden traffic spikes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Centralized network bottlenecks, expensive cross-region database lookups, and origin server CPU exhaust.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Read latency (Time to First Byte - TTFB), bandwidth/egress costs, and central database availability.</p>
             </div>
           </div>

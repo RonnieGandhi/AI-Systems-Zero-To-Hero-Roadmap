@@ -79,6 +79,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
             readTime={item.readTime}
           />
         </div>
+        <hr />
 
         <article>
           {isTsx ? (

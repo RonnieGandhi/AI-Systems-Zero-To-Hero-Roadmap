@@ -57,15 +57,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">A highly space-efficient, probabilistic data structure consisting of a bit array initialized to 0, coupled with multiple independent hash functions.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Filtering out non-existent keys at the memory layer, preventing expensive database and disk I/O seek operations.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">LSM-Tree SSTable seek optimizations, web crawler URL deduplication, and database query DDoS shields.</p>
             </div>
           </div>
@@ -81,15 +81,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🎯 Absolute Definite No</span>
+              <p className="text-xs font-bold mt-1">🎯 Absolute Definite No</p>
               <p className="text-xs mt-1">If any hash index bit evaluates to 0, the element is **definitively not** in the set. Zero false negatives guaranteed.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🎲 Probabilistic Maybe Yes</span>
+              <p className="text-xs font-bold mt-1">🎲 Probabilistic Maybe Yes</p>
               <p className="text-xs mt-1">If all checked bits are 1, the element **might** be in the set. A slight chance of false positives exists due to hash index collisions.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧹 Zero Bit Deletes</span>
+              <p className="text-xs font-bold mt-1">🧹 Zero Bit Deletes</p>
               <p className="text-xs mt-1">Because multiple elements share overlapping bits, you cannot 'delete' an item by setting its bits back to 0.</p>
             </div>
           </div>
@@ -104,15 +104,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing storage engines (LSM-trees), shielding API databases from random key 404 scans, or managing massive deduplication lists in RAM.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Catastrophic disk I/O seek storms for non-existent records, database connection pool exhaustion, and memory exhaustion.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Disk read conservation, RAM storage density boundaries, API endpoint latency distribution, and network resource capacity.</p>
             </div>
           </div>

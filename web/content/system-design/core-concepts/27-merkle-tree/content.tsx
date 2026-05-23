@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">A cryptographic binary tree where every leaf node is the hash of a data block, and every parent node is the hash of its children concatenated.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Efficiently verifying integrity and validating differences between large datasets distributed across multiple servers.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Cassandra anti-entropy replica sync, BitTorrent block verification, Git commit tracking, and Blockchain ledger structures.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">👑 Root Hash Identity</span>
+              <p className="text-xs font-bold mt-1">👑 Root Hash Identity</p>
               <p className="text-xs mt-1">The Root Hash represents the absolute cryptographic fingerprint of the entire dataset. If a single byte changes, the Root Hash changes completely.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🌳 Logarithmic Synchronization</span>
+              <p className="text-xs font-bold mt-1">🌳 Logarithmic Synchronization</p>
               <p className="text-xs mt-1">Compare trees from top to bottom. Sibling branches that match are skipped instantly. Traverse only differing paths to pinpoint out-of-sync blocks.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Lightweight Verification</span>
+              <p className="text-xs font-bold mt-1">🛡️ Lightweight Verification</p>
               <p className="text-xs mt-1">Prove block membership (Merkle Proof) to a client by sending only $O(\log N)$ sibling hashes along the path to the root, saving bandwidth.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing distributed datastores with peer-to-peer data syncing, or building file backup engines matching delta blocks changes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Wasting massive network bandwidth on full-dataset transfers, database synchronization stalls, and silent block corruptions.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Synchronization speed, network payload size, data integrity guarantees, and peer verification times.</p>
             </div>
           </div>

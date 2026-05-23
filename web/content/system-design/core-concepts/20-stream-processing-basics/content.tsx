@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Real-time processing engines (Apache Flink, Spark Streaming) that aggregate and transform infinite message streams continuously.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Extracting analytical insights, metric counters, or fraud signals from event logs instantly as they occur.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Real-time GPS coordinate ETAs, live payment fraud alerts, and sliding-window system health trackers.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🕰️ Event vs Processing Time</span>
+              <p className="text-xs font-bold mt-1">🕰️ Event vs Processing Time</p>
               <p className="text-xs mt-1">Event Time is when the update occurred on the client. Processing Time is when it reaches the server. Always process using Event Time.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🌊 Watermark advancement</span>
+              <p className="text-xs font-bold mt-1">🌊 Watermark advancement</p>
               <p className="text-xs mt-1">A temporal anchor signal: 'We assume all events with Event Time &lt; T have arrived.' Advance watermarks to close windows and emit states.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🗄️ Stateful RocksDB Cache</span>
+              <p className="text-xs font-bold mt-1">🗄️ Stateful RocksDB Cache</p>
               <p className="text-xs mt-1">Store running aggregate counters (e.g. click counts) inside local RocksDB key-value stores to enable micro-second local state updates.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing real-time analytical systems where batch jobs (e.g. Spark/Hadoop running nightly) are too slow to drive immediate decisions.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Stale analytical dashboards, database locks from continuous aggregate writing, and lost telemetry insights.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Insight delivery speed, state consistency metrics, network resource conservation, and local storage utilization.</p>
             </div>
           </div>

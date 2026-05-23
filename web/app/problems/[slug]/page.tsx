@@ -65,13 +65,9 @@ export default async function ProblemDetailPage({ params }: Props) {
   return (
     <SiteShell showSectionSwitcher={false}>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
-        <div className="problem-hero">
-          <div className="problem-hero-meta">
-            <Link href={`/categories/${problem.category}`} className="problem-hero-category">
-              {problem.category.replace(/-/g, " ")}
-            </Link>
-          </div>
-          <h1 className="problem-hero-title">{problem.title}</h1>
+        <div className="stack-sm">
+          <p className="eyebrow">System Design Problem</p>
+          <h1>{problem.title}</h1>
           <ContentMetaHeader
             author={problem.author}
             creationDate={problem.creationDate}
@@ -90,6 +86,7 @@ export default async function ProblemDetailPage({ params }: Props) {
             ))}
           </div>
         </div>
+        <hr />
 
         <article>
           {tsxContent ? (

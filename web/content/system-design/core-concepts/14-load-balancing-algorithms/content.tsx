@@ -67,15 +67,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Load balancers act as central gateways, routing incoming traffic streams across a fleet of backend servers to prevent hotspots and ensure high availability.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Preventing single-server exhaustion, providing failover routing, and maximizing overall system QPS capacity.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Stateless web server pools, API gateways, reverse proxies, and microservices internal meshes.</p>
             </div>
           </div>
@@ -91,15 +91,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔗 Layer 4 Transport</span>
+              <p className="text-xs font-bold mt-1">🔗 Layer 4 Transport</p>
               <p className="text-xs mt-1">Low overhead routing. Looks only at IP addresses and TCP port numbers, forwarding raw packets to servers without opening them.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧠 Layer 7 Smart Routing</span>
+              <p className="text-xs font-bold mt-1">🧠 Layer 7 Smart Routing</p>
               <p className="text-xs mt-1">High intelligence. Decrypts HTTP/TLS traffic to steer requests dynamically based on URL paths (`/feed`), cookies, or headers.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🏥 Active Health Checks</span>
+              <p className="text-xs font-bold mt-1">🏥 Active Health Checks</p>
               <p className="text-xs mt-1">Continuously ping downstream nodes. Automatically eject crashed servers from the active routing pool within seconds.</p>
             </div>
           </div>
@@ -114,15 +114,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Your system scales beyond a single server instance, requiring horizontal pools of web hosts to handle QPS demand.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Single-point-of-failure outages, server CPU overloads, uneven user requests distribution, and network congestion.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Request latency distributions, horizontal system scale boundaries, cluster resiliency, and network resource utilizations.</p>
             </div>
           </div>

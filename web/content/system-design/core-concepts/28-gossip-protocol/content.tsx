@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">A decentralized peer-to-peer communication protocol where nodes periodically share membership and state details with randomly selected neighbors.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Managing cluster member directories, broadcasting system metadata, and detecting node hardware crashes without a single-point controller.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Cassandra cluster token ring sync, Consul service mesh discoverability, and distributed key-value store configurations.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🦠 Epidemic Dissemination</span>
+              <p className="text-xs font-bold mt-1">🦠 Epidemic Dissemination</p>
               <p className="text-xs mt-1">Like a virus spreading in a crowd. If Node A learns about a new server, it gossips to B and C. They gossip to D and E, spreading the news to the whole cluster in logarithmic time.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📊 Phi Accrual Suspicion</span>
+              <p className="text-xs font-bold mt-1">📊 Phi Accrual Suspicion</p>
               <p className="text-xs mt-1">Avoid binary alive/dead assumptions. Calculate a continuous probability score based on heartbeats history to separate network lag from real node crashes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔄 Anti-Entropy Sync</span>
+              <p className="text-xs font-bold mt-1">🔄 Anti-Entropy Sync</p>
               <p className="text-xs mt-1">Reconcile divergent states. Nodes periodically select a random neighbor to compare full datasets, resolving inconsistencies via Merkle Trees.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing massive, highly-available distributed databases (AP systems) that scale to hundreds of nodes without a single coordinator bottleneck.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Single-point-of-failure outages, network congestions from centralized master heartbeats, and cluster split-brain partition errors.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Cluster scaling boundaries, node failure detection speeds, network routing efficiencies, and system availability SLAs.</p>
             </div>
           </div>

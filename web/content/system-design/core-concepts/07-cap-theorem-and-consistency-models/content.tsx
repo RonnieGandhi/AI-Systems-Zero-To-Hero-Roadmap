@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">The CAP Theorem states that in a distributed system, during a network partition, you can guarantee Consistency (CP) OR Availability (AP), but not both.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Guiding trade-offs around database scaling, distributed locking, and partition resilience during network splits.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Designing microservices state stores, selecting distributed datastores, and defining consistency SLAs.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚡ PACELC Extension</span>
+              <p className="text-xs font-bold mt-1">⚡ PACELC Extension</p>
               <p className="text-xs mt-1">CAP only applies when there is a partition (P). Else (E), you must balance Latency (L) against Consistency (C).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🤝 Quorum overlap</span>
+              <p className="text-xs font-bold mt-1">🤝 Quorum overlap</p>
               <p className="text-xs mt-1">Tune consistency dynamically: if your read node pool overlaps your write pool (R + W &gt; N), you read the latest value.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🕰️ Vector Clock Timestamps</span>
+              <p className="text-xs font-bold mt-1">🕰️ Vector Clock Timestamps</p>
               <p className="text-xs mt-1">In eventual AP networks, use logical vector clocks to trace dependencies and resolve concurrent write conflicts.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Whiteboarding stateful multi-datacenter clusters, distributed locks, or high-throughput shopping databases.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Double-spend bank records, microservices sync deadlocks, and stale data propagation in critical payment paths.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Partition fault survivability, predictable read latencies, write performance throughput, and data convergence safety.</p>
             </div>
           </div>

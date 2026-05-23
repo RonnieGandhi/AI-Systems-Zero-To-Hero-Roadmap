@@ -5,6 +5,7 @@ import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const problem = getProblemBySlug(slug);
   if (!problem) return {};
-  const pageTitle = `${problem.title} – System Design Interview walkthrough`;
+  const pageTitle = `${problem.title} – System Design Walkthrough`;
   const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
   const pageUrl = `https://thedesignround.com/problems/${slug}`;
   return {
@@ -71,7 +72,12 @@ export default async function ProblemDetailPage({ params }: Props) {
             </Link>
           </div>
           <h1 className="problem-hero-title">{problem.title}</h1>
-          <div className="chip-row">
+          <ContentMetaHeader
+            author={problem.author}
+            creationDate={problem.creationDate}
+            readTime={problem.readTime}
+          />
+          <div className="chip-row" style={{ marginTop: "0.85rem" }}>
             {problem.sheets.map((sheet) => (
               <Link key={sheet} href={`/sheets/${sheet}`} className="chip">
                 {sheet}

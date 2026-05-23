@@ -74,24 +74,45 @@ class Folder {
     public Set<String> getEmailIds() { return emailIds; }
 }
 
+interface FilterStrategy {
+    boolean matches(Email email);
+}
+
+class SenderFilterStrategy implements FilterStrategy {
+    private final String pattern;
+    public SenderFilterStrategy(String pattern) { this.pattern = pattern; }
+    @Override public boolean matches(Email email) { return email.getSender().contains(pattern); }
+}
+
+class SubjectFilterStrategy implements FilterStrategy {
+    private final String keyword;
+    public SubjectFilterStrategy(String keyword) { this.keyword = keyword; }
+    @Override public boolean matches(Email email) { return email.getSubject().toLowerCase().contains(keyword.toLowerCase()); }
+}
+
 class FilterRule {
-    private final String senderPattern;
-    private final String subjectKeyword;
+    private final FilterStrategy strategy;
     private final String targetFolderId;
 
-    public FilterRule(String senderPattern, String subjectKeyword, String targetFolderId) {
-        this.senderPattern = senderPattern;
-        this.subjectKeyword = subjectKeyword;
+    public FilterRule(FilterStrategy strategy, String targetFolderId) {
+        this.strategy = strategy;
         this.targetFolderId = targetFolderId;
     }
 
     public boolean matches(Email email) {
-        if (senderPattern != null && !email.getSender().contains(senderPattern)) return false;
-        if (subjectKeyword != null && !email.getSubject().toLowerCase().contains(subjectKeyword.toLowerCase())) return false;
-        return true;
+        return strategy.matches(email);
     }
 
     public String getTargetFolderId() { return targetFolderId; }
+}
+
+class FilterStrategyFactory {
+    public static FilterStrategy createSenderFilter(String pattern) {
+        return new SenderFilterStrategy(pattern);
+    }
+    public static FilterStrategy createSubjectFilter(String keyword) {
+        return new SubjectFilterStrategy(keyword);
+    }
 }
 
 class SearchIndex {
@@ -240,9 +261,9 @@ public class Main {
         client.createFolder("PROMOTION", "Marketing Deals", null);
 
         // Filter: Sender contains "boss" -> WORK folder
-        client.addFilterRule(new FilterRule("boss", null, "WORK"));
+        client.addFilterRule(new FilterRule(FilterStrategyFactory.createSenderFilter("boss"), "WORK"));
         // Filter: Subject contains "discount" -> PROMOTION folder
-        client.addFilterRule(new FilterRule(null, "discount", "PROMOTION"));
+        client.addFilterRule(new FilterRule(FilterStrategyFactory.createSubjectFilter("discount"), "PROMOTION"));
 
         // 2. Receive diverse emails
         System.out.println("Receiving incoming emails...");
@@ -314,17 +335,41 @@ export class Folder {
   ) {}
 }
 
+export interface FilterStrategy {
+  matches(email: Email): boolean;
+}
+
+export class SenderFilterStrategy implements FilterStrategy {
+  constructor(private readonly pattern: string) {}
+  public matches(email: Email): boolean {
+    return email.sender.indexOf(this.pattern) !== -1;
+  }
+}
+
+export class SubjectFilterStrategy implements FilterStrategy {
+  constructor(private readonly keyword: string) {}
+  public matches(email: Email): boolean {
+    return email.subject.toLowerCase().indexOf(this.keyword.toLowerCase()) !== -1;
+  }
+}
+
 export class FilterRule {
   constructor(
-    public readonly senderPattern?: string,
-    public readonly subjectKeyword?: string,
+    public readonly strategy: FilterStrategy,
     public readonly targetFolderId: string
   ) {}
 
   public matches(email: Email): boolean {
-    if (this.senderPattern && email.sender.indexOf(this.senderPattern) === -1) return false;
-    if (this.subjectKeyword && email.subject.toLowerCase().indexOf(this.subjectKeyword.toLowerCase()) === -1) return false;
-    return true;
+    return this.strategy.matches(email);
+  }
+}
+
+export class FilterStrategyFactory {
+  public static createSenderFilter(pattern: string): FilterStrategy {
+    return new SenderFilterStrategy(pattern);
+  }
+  public static createSubjectFilter(keyword: string): FilterStrategy {
+    return new SubjectFilterStrategy(keyword);
   }
 }
 
@@ -464,7 +509,7 @@ export class EmailClient {
 export function runDemoSimulation() {
   console.log("=== TS EMAIL CLIENT SIMULATION ===");
   const client = new EmailClient();
-  client.addFilterRule(new FilterRule("boss", undefined, "WORK"));
+  client.addFilterRule(new FilterRule(FilterStrategyFactory.createSenderFilter("boss"), "WORK"));
 
   const workEmail = new Email("work-1", "boss@corp.com", ["me@me.com"], "Review code", "Please verify client updates", "mId-101");
   client.receiveEmail(workEmail);
@@ -501,18 +546,41 @@ class Folder:
         self.parent_id = parent_id
         self.email_ids = set()
 
+from abc import ABC, abstractmethod
+
+class FilterStrategy(ABC):
+    @abstractmethod
+    def matches(self, email: Email) -> bool:
+        pass
+
+class SenderFilterStrategy(FilterStrategy):
+    def __init__(self, pattern: str):
+        self.pattern = pattern
+    def matches(self, email: Email) -> bool:
+        return self.pattern in email.sender
+
+class SubjectFilterStrategy(FilterStrategy):
+    def __init__(self, keyword: str):
+        self.keyword = keyword
+    def matches(self, email: Email) -> bool:
+        return self.keyword.lower() in email.subject.lower()
+
 class FilterRule:
-    def __init__(self, sender_pattern: str = None, subject_keyword: str = None, target_folder_id: str = None):
-        self.sender_pattern = sender_pattern
-        self.subject_keyword = subject_keyword
+    def __init__(self, strategy: FilterStrategy, target_folder_id: str):
+        self.strategy = strategy
         self.target_folder_id = target_folder_id
 
     def matches(self, email: Email) -> bool:
-        if self.sender_pattern and self.sender_pattern not in email.sender:
-            return False
-        if self.subject_keyword and self.subject_keyword.lower() not in email.subject.lower():
-            return False
-        return True
+        return self.strategy.matches(email)
+
+class FilterStrategyFactory:
+    @staticmethod
+    def create_sender_filter(pattern: str) -> FilterStrategy:
+        return SenderFilterStrategy(pattern)
+
+    @staticmethod
+    def create_subject_filter(keyword: str) -> FilterStrategy:
+        return SubjectFilterStrategy(keyword)
 
 class SearchIndex:
     def __init__(self):
@@ -614,7 +682,7 @@ class EmailClient:
 if __name__ == "__main__":
     print("=== STARTING PYTHON EMAIL SIMULATION ===")
     client = EmailClient()
-    client.add_filter_rule(FilterRule(sender_pattern="security", target_folder_id="ALERTS"))
+    client.add_filter_rule(FilterRule(FilterStrategyFactory.create_sender_filter("security"), "ALERTS"))
 
     alert_mail = Email("m-100", "security-alert@service.com", ["me@me.com"], "Intrusion detected", "Critical system alert occurred.", [], "msgId-100")
     client.receive_email(alert_mail)

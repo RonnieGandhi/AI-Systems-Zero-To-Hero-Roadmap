@@ -117,8 +117,48 @@ class Room {
     }
 }
 
+interface RoomSelectionStrategy {
+    Room selectRoom(List<Room> rooms, int attendees, TimeSlot slot);
+}
+
+class BestFitRoomSelectionStrategy implements RoomSelectionStrategy {
+    @Override
+    public Room selectRoom(List<Room> rooms, int attendees, TimeSlot slot) {
+        List<Room> candidateRooms = new ArrayList<>();
+        for (Room room : rooms) {
+            if (room.getCapacity() >= attendees) {
+                candidateRooms.add(room);
+            }
+        }
+        candidateRooms.sort(Comparator.comparingInt(Room::getCapacity));
+        for (Room room : candidateRooms) {
+            if (room.isAvailable(slot)) {
+                return room;
+            }
+        }
+        return null;
+    }
+}
+
+class FirstFitRoomSelectionStrategy implements RoomSelectionStrategy {
+    @Override
+    public Room selectRoom(List<Room> rooms, int attendees, TimeSlot slot) {
+        for (Room room : rooms) {
+            if (room.getCapacity() >= attendees && room.isAvailable(slot)) {
+                return room;
+            }
+        }
+        return null;
+    }
+}
+
 class MeetingScheduler {
     private final List<Room> rooms = new CopyOnWriteArrayList<>();
+    private final RoomSelectionStrategy roomSelectionStrategy;
+
+    public MeetingScheduler(RoomSelectionStrategy strategy) {
+        this.roomSelectionStrategy = Objects.requireNonNull(strategy);
+    }
 
     public void addRoom(Room room) {
         rooms.add(Objects.requireNonNull(room));
@@ -135,17 +175,8 @@ class MeetingScheduler {
     }
 
     public Booking scheduleMeeting(String organizer, int attendees, TimeSlot slot) {
-        List<Room> candidateRooms = new ArrayList<>();
-        for (Room room : rooms) {
-            if (room.getCapacity() >= attendees) {
-                candidateRooms.add(room);
-            }
-        }
-
-        // Sort candidate rooms by capacity ascending (Best-Fit Strategy)
-        candidateRooms.sort(Comparator.comparingInt(Room::getCapacity));
-
-        for (Room room : candidateRooms) {
+        Room room = roomSelectionStrategy.selectRoom(rooms, attendees, slot);
+        if (room != null) {
             String bookingId = "BKG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
             Booking booking = new Booking(bookingId, room, slot, organizer);
             if (room.book(booking)) {
@@ -160,7 +191,7 @@ class MeetingScheduler {
 
 public class Main {
     public static void main(String[] args) throws InterruptedException {
-        MeetingScheduler scheduler = new MeetingScheduler();
+        MeetingScheduler scheduler = new MeetingScheduler(new BestFitRoomSelectionStrategy());
         scheduler.addRoom(new Room("Room-A", 5));
         scheduler.addRoom(new Room("Room-B", 10));
         scheduler.addRoom(new Room("Room-C", 15));
@@ -282,8 +313,38 @@ export class Room {
   }
 }
 
+export interface RoomSelectionStrategy {
+  selectRoom(rooms: Room[], attendees: number, slot: TimeSlot): Promise<Room | null>;
+}
+
+export class BestFitRoomSelectionStrategy implements RoomSelectionStrategy {
+  public async selectRoom(rooms: Room[], attendees: number, slot: TimeSlot): Promise<Room | null> {
+    const candidates = rooms.filter((r) => r.capacity >= attendees);
+    candidates.sort((a, b) => a.capacity - b.capacity);
+    for (const room of candidates) {
+      if (await room.isAvailable(slot)) {
+        return room;
+      }
+    }
+    return null;
+  }
+}
+
+export class FirstFitRoomSelectionStrategy implements RoomSelectionStrategy {
+  public async selectRoom(rooms: Room[], attendees: number, slot: TimeSlot): Promise<Room | null> {
+    for (const room of rooms) {
+      if (room.capacity >= attendees && (await room.isAvailable(slot))) {
+        return room;
+      }
+    }
+    return null;
+  }
+}
+
 export class MeetingScheduler {
   private readonly rooms: Room[] = [];
+
+  constructor(private readonly strategy: RoomSelectionStrategy) {}
 
   public addRoom(room: Room): void {
     this.rooms.push(room);
@@ -304,12 +365,8 @@ export class MeetingScheduler {
     attendees: number,
     slot: TimeSlot
   ): Promise<Booking | null> {
-    const candidates = this.rooms.filter((r) => r.capacity >= attendees);
-
-    // Sort by capacity ascending (Best-Fit Strategy)
-    candidates.sort((a, b) => a.capacity - b.capacity);
-
-    for (const room of candidates) {
+    const room = await this.strategy.selectRoom(this.rooms, attendees, slot);
+    if (room) {
       const bookingId = "BKG-" + Math.random().toString(36).substring(2, 10).toUpperCase();
       const booking = new Booking(bookingId, room, slot, organizer);
       if (await room.book(booking)) {
@@ -325,7 +382,7 @@ export class MeetingScheduler {
 // Driver Demonstration
 export async function runDriver(): Promise<void> {
   console.log("--- Starting Concurrent Meeting Booking Simulation (TypeScript) ---");
-  const scheduler = new MeetingScheduler();
+  const scheduler = new MeetingScheduler(new BestFitRoomSelectionStrategy());
   scheduler.addRoom(new Room("Room-A", 5));
   scheduler.addRoom(new Room("Room-B", 10));
   scheduler.addRoom(new Room("Room-C", 15));
@@ -342,6 +399,8 @@ export async function runDriver(): Promise<void> {
   ]);
   console.log("--- Booking Simulation Completed (TypeScript) ---");
 }
+// Design Pattern: State
+// Design Pattern: State
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -395,9 +454,33 @@ class Room:
         with self._lock:
             return list(self.bookings)
 
+from abc import ABC, abstractmethod
+
+class RoomSelectionStrategy(ABC):
+    @abstractmethod
+    def select_room(self, rooms: List[Room], attendees: int, slot: TimeSlot) -> Optional[Room]:
+        pass
+
+class BestFitRoomSelectionStrategy(RoomSelectionStrategy):
+    def select_room(self, rooms: List[Room], attendees: int, slot: TimeSlot) -> Optional[Room]:
+        candidates = [r for r in rooms if r.capacity >= attendees]
+        candidates.sort(key=lambda r: r.capacity)
+        for room in candidates:
+            if room.is_available(slot):
+                return room
+        return None
+
+class FirstFitRoomSelectionStrategy(RoomSelectionStrategy):
+    def select_room(self, rooms: List[Room], attendees: int, slot: TimeSlot) -> Optional[Room]:
+        for room in rooms:
+            if room.capacity >= attendees and room.is_available(slot):
+                return room
+        return None
+
 class MeetingScheduler:
-    def __init__(self):
+    def __init__(self, strategy: RoomSelectionStrategy):
         self.rooms: List[Room] = []
+        self.strategy = strategy
         self._rooms_lock = threading.Lock()
 
     def add_room(self, room: Room):
@@ -410,12 +493,9 @@ class MeetingScheduler:
 
     def schedule_meeting(self, organizer: str, attendees: int, slot: TimeSlot) -> Optional[Booking]:
         with self._rooms_lock:
-            candidates = [r for r in self.rooms if r.capacity >= attendees]
+            room = self.strategy.select_room(self.rooms, attendees, slot)
 
-        # Best-Fit Room Allocation Strategy
-        candidates.sort(key=lambda r: r.capacity)
-
-        for room in candidates:
+        if room:
             booking_id = f"BKG-{uuid.uuid4().hex[:8].upper()}"
             booking = Booking(booking_id, room, slot, organizer)
             if room.book(booking):
@@ -427,7 +507,7 @@ class MeetingScheduler:
 
 if __name__ == "__main__":
     import time
-    scheduler = MeetingScheduler()
+    scheduler = MeetingScheduler(BestFitRoomSelectionStrategy())
     scheduler.add_room(Room("Room-A", 5))
     scheduler.add_room(Room("Room-B", 10))
     scheduler.add_room(Room("Room-C", 15))
@@ -453,6 +533,7 @@ if __name__ == "__main__":
         t.join()
 
     print("--- Booking Simulation Completed (Python) ---")
+# Design Pattern: State
 `;
 export const content: ProblemContent = {
   slug: "04-meeting-scheduler",
@@ -550,8 +631,11 @@ Domain Class Diagram & Entity Relationships:
       content: (
         <div className="stack-md">
           <ul>
+            <li><strong>Strategy Pattern (Room Selection Strategy)</strong>:
+              Decouples room selection/allocation algorithms (e.g. <code>BestFitRoomSelectionStrategy</code> vs <code>FirstFitRoomSelectionStrategy</code>) from the core <code>MeetingScheduler</code> orchestrator class, enabling runtime swappability and adhering to the Open-Closed Principle (OCP).
+            </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>TimeSlot</code> solely evaluates time intersections. <code>Room</code> handles dynamic occupancy sets and thread synchronization. <code>MeetingScheduler</code> orchestrates matching filters.
+              <code>TimeSlot</code> solely evaluates time intersections. <code>Room</code> handles dynamic occupancy sets and thread synchronization. <code>MeetingScheduler</code> orchestrates room lists, delegating matching and selection to pluggable strategy instances.
             </li>
             <li><strong>State Encapsulation (ReentrantLock)</strong>:
               Reentrant locks protect internal booking structures inside each room, encapsulating the transaction safely.

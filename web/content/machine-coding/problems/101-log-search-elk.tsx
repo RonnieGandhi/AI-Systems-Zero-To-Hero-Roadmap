@@ -476,19 +476,42 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout detailing segment directories, index maps, and rotation triggers:</p>
-          <AsciiDiagram diagram=
-            {`                      ┌────────────────────────┐
-                      │     LogSearchEngine    │
-                      └───────────┬────────────┘
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
-   [IndexSegment]                               [TierManager]
-   ├── id: String                               ├── evaluateAges()
-   ├── tier: HOT | WARM | COLD                  └── SSD -> HDD -> S3 Purge
-   ├── invertedIndex: Map<String, List<Log>>
-   └── logs: List<LogEvent>`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     IndexSegment                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - startTime: long                                    │
+  │ - endTime: long                                      │
+  │ - tier: StorageTier                                  │
+  │ - logs: List<LogEvent>                               │
+  │ - invertedIndex: ConcurrentHashMap<String, List<...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       LogEvent                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - timestamp: long                                    │
+  │ - level: String                                      │
+  │ - message: String                                    │
+  │ - service: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   LogSearchEngine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - segments: List<IndexSegment>                       │
+  │ - currentHotSegment: IndexSegment                    │
+  │ - rotationIntervalMs: long                           │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

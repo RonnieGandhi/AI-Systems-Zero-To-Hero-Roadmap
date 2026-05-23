@@ -650,13 +650,56 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between DAG schedulers, context maps, and workflow definitions:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-DAGScheduler (1) ── maintains ──> (Many) Steps
-DAGScheduler (1) ── executes ──> (Many) Execution Threads
-Step (1) ── modifies ──> (1) Shared Context Map`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     DAGScheduler                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - steps: Map<String, Step>                           │
+  │ - adjList: Map<String, List<String>>                 │
+  │ - reverseAdjList: Map<String, List<String>>          │
+  │ - inDegree: Map<String, AtomicInteger>               │
+  │ - completedSteps: List<String>                       │
+  │ - stepStatus: Map<String, StepStatus>                │
+  │ - executor: ExecutorService                          │
+  │ - schedulerLock: ReentrantLock                       │
+  │ - workflowFailed: boolean                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (Many) Steps
+   └──► [has-a] 1 ── executes ──► (Many) Execution
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Step                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - maxRetries: int                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: PaymentStep, InventoryStep, OrderStep, ShipmentStep
+   └──► [has-a] 1 ── modifies ──► (1) Shared
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PaymentStep                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - shouldFail: boolean                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Step
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    InventoryStep                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - shouldFail: boolean                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] extends Step
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Step Actions</strong>: <code>Step</code> defines execution logic, retry settings, and compensation behaviors.</li>
             <li><strong>Context Ledger</strong>: <code>ExecutionContext</code> manages a thread-safe map of step outputs for downstream steps to read.</li>

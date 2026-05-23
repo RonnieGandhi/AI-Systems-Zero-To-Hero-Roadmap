@@ -655,14 +655,69 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between players, state machines, and listen histories:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Player (1) ── controls ──> (1) PlayerStateController (State Pattern)
-Player (1) ── plays ──> (1) Episode
-Podcast (1) ── contains ──> (Many) Episodes
-Player (1) ── records progress ──> (Many) PlaybackProgress`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Podcast                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - author: String                                     │
+  │ - episodes: List<Episode>                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Episodes
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    PlayerContext                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - state: PlayerStateController                       │
+  │ - currentEpisode: Episode                            │
+  │ - currentPositionSec: int                            │
+  │ - playbackSpeed: double                              │
+  │ - listenHistory: Map<String, PlaybackProgress>       │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Episode                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - audioUrl: String                                   │
+  │ - durationSec: int                                   │
+  │ - downloadStatus: DownloadStatus                     │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PlaybackProgress                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - episodeId: String                                  │
+  │ - lastPositionSec: int                               │
+  │ - completed: boolean                                 │
+  │ - lastUpdated: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DownloadManager                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - executor: ExecutorService                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                PlayerStateController                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, PlayingState, PausedState
+
+`
+          } />
           <ul>
             <li><strong>State Trackers</strong>: <code>Player</code> manages current playback states, media speeds, and timestamps.</li>
             <li><strong>Episode Metadata</strong>: <code>Episode</code> keeps track of download statuses, durations, and audio URLs.</li>

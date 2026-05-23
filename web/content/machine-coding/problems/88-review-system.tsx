@@ -787,23 +787,82 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Architectural breakdown of submission hooks, spam shields, and aggregate caches:</p>
-          <AsciiDiagram diagram=
-            {`     [Review Submission Request]
-                 │
-                 ▼
-          [SpamFilter Pipeline]
-          ├── ContentDuplicationFilter (Jaccard similarity > 80%)
-          └── VelocityAbuseFilter (Limits clicks to once every 5 seconds)
-                 │
-                 ▼ Validated Review
-          [Review Database]
-                 │
-          ┌──────┴──────────────────────┐
-          ▼                             ▼
-   [ReviewRanker]               [RatingAggregator]
-   ├── Filter active reviews    ├── Simple Average
-   └── Sort by helpful ratios   └── Weighted Average (1.5x Verified)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Review                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - reviewId: String                                   │
+  │ - userId: String                                     │
+  │ - productId: String                                  │
+  │ - rating: int                                        │
+  │ - reviewText: String                                 │
+  │ - isVerified: boolean                                │
+  │ - status: ReviewStatus                               │
+  │ - createdAt: long                                    │
+  │ - upvotes: AtomicInteger                             │
+  │ - downvotes: AtomicInteger                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ReviewManager                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - productReviews: Map<String, List<Review>>          │
+  │ - spamFilters: List<SpamFilter>                      │
+  │ - aggregator: RatingAggregator                       │
+  │ - ranker: ReviewRanker                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  RatingAggregation                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - weightedAverage: double                            │
+  │ - simpleAverage: double                              │
+  │ - totalCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 VelocityAbuseFilter                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - userLastSubmitTime: Map<String, Long>              │
+  │ - COOLDOWN_MS: final long                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SpamFilter
+
+  ┌──────────────────────────────────────────────────────┐
+  │               ContentDuplicationFilter               │
+  ├──────────────────────────────────────────────────────┤
+  │ - userReviewTexts: Map<String, List<String>>         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SpamFilter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   RatingAggregator                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SpamFilter                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ContentDuplicationFilter, VelocityAbuseFilter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ReviewRanker                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Review</strong>: Core entity mapping user comments, star rankings, and upvote states.</li>
             <li><strong>SpamFilter</strong>: Extensible interface validating user activities prior to persistence.</li>

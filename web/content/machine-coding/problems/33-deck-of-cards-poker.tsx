@@ -556,14 +556,24 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization showing Deck, Card, and Hand evaluation:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Deck (1) ── contains ──> (52) Cards
-Card (1) ── possesses ──> (1) Rank & (1) Suit
-PokerHand (1) ── encapsulates ──> (5) Cards
-PokerHand (1) ── calculates ──> (1) HandRank (Enum)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Deck                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - cards: List<Card>                                  │
+  │ - cards: List<Card>                                  │
+  │ - handRank: HandRank                                 │
+  │ - tieBreakers: List<Integer>                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (52) Cards
+
+`
+          } />
         </div>
       ),
     },

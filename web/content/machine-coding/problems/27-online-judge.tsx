@@ -527,16 +527,95 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between runners, test cases, evaluation engines, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-JudgeEngine (1) ── uses ──> (1) CodeRunner (Interface)
-JudgeEngine (1) ── possesses ──> (Many) Problems
-JudgeEngine (1) ── notifies ──> (Many) SubmissionObservers (Interface)
-CodeRunner <|-- PythonRunner, JavaRunner
-SubmissionObserver <|-- LeaderboardUpdater, UserStatManager
-Problem (1) ── contains ──> (Many) TestCases`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JudgeEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - problems: Map<String, Problem>                     │
+  │ - runners: Map<String, CodeRunner>                   │
+  │ - observers: List<SubmissionObserver>                │
+  │ - evaluationExecutor: ExecutorService                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) CodeRunner
+   ├──► [has-a] 1 ── possesses ──► (Many) Problems
+   └──► [has-a] 1 ── notifies ──► (Many) SubmissionObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Problem                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - testCases: List<TestCase>                          │
+  │ - timeLimitMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) TestCases
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Submission                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - problemId: String                                  │
+  │ - code: String                                       │
+  │ - language: String                                   │
+  │ - result: JudgeResult                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ExecutionResult                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - output: String                                     │
+  │ - isSuccess: boolean                                 │
+  │ - timeUsedMs: long                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       TestCase                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - input: String                                      │
+  │ - expectedOutput: String                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   UserStatManager                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - userSolvedProblems: Map<String, Set<String>>       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SubmissionObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  LeaderboardUpdater                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - userPoints: Map<String, Integer>                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SubmissionObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  SubmissionObserver                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: LeaderboardUpdater, UserStatManager
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      CodeRunner                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PythonRunner, JavaRunner
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Code Runners</strong>: <code>CodeRunner</code> abstracts sandbox executions away from submission managers.</li>
             <li><strong>Test Case Validators</strong>: <code>TestCase</code> pairs input matrices with exact target expected outputs.</li>

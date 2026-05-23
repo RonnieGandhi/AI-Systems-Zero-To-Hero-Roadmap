@@ -635,27 +635,45 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Worker-pool thread allocations, non-blocking queues, and job states:</p>
-          <AsciiDiagram diagram=
-            {`Asynchronous Dispatch Flow:
---------------------------------------------------------------
-[Client API] ── submit() ──> [ThumbnailService]
-                                  │
-                       1. Create & Verify Idempotency
-                                  │
-                                  v
-[Jobs Store] <─────────── [Idempotency Key Lookup]
-                                  │
-                       2. Enqueue Job Id
-                                  │
-                                  v
-[BlockingQueue] <─────────────────┘
-      │
-      ├── Dequeue by Worker Thread 1 (CPU Resizer)
-      └── Dequeue by Worker Thread 2 (CPU Resizer)
-            │
-            v
-      [StorageClient] (Persist resolutions) ──> Webhook Callback`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ThumbnailJob                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - originalImageId: String                            │
+  │ - resolutions: List<Resolution>                      │
+  │ - status: JobStatus                                  │
+  │ - retries: int                                       │
+  │ - maxRetries: int                                    │
+  │ - generatedPaths: Map<String, String>                │
+  │ - errorMessage: String                               │
+  │ - createdAtMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ThumbnailService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - jobs: ConcurrentHashMap<String, ThumbnailJob>      │
+  │ - jobQueue: BlockingQueue<String>                    │
+  │ - callbacks: ConcurrentHashMap<String, List<Stri...  │
+  │ - workerPool: ExecutorService                        │
+  │ - retryScheduler: ScheduledExecutorService           │
+  │ - defaultMaxRetries: int                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Resolution                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - width: int                                         │
+  │ - height: int                                        │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>ThumbnailJob Entity</strong>: Tracks execution variables, back-off counts, resolution sets, and destination paths.</li>
             <li><strong>BlockingQueue Pool</strong>: Decouples high-volume API requests from active thumbnail generation threads.</li>

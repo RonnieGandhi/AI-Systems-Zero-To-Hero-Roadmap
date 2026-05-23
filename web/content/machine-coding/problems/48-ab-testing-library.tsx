@@ -465,14 +465,58 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between experiments, variants, bucketing utilities, and logging endpoints:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ABTestingEngine (1) ── uses ──> (1) HashStrategy (Interface)
-ABTestingEngine (1) ── resolves ──> (Many) Experiments
-Experiment (1) ── holds ──> (Many) Variants & Overrides
-ABTestingEngine (1) ── reports ──> (1) ExposureLogger`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ABTestingEngine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - hashStrategy: HashStrategy                         │
+  │ - experiments: Map<String, Experiment>               │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) HashStrategy
+   ├──► [has-a] 1 ── resolves ──► (Many) Experiments
+   └──► [has-a] 1 ── reports ──► (1) ExposureLogger
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Experiment                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - variants: List<Variant>                            │
+  │ - overrides: Map<String, String>                     │
+  │ - status: ExperimentStatus                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (Many) Variants
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Variant                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - weight: int                                        │
+  │ - variables: Map<String, Object>                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ExposureLogger                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - exposureLogs: Set<String>                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     HashStrategy                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MD5HashStrategy
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Variants</strong>: <code>Variant</code> maps experimental configurations and traffic percentages.</li>
             <li><strong>Audit Logs</strong>: <code>ExposureLogger</code> captures deduplicated exposure events to track user traffic.</li>

@@ -767,22 +767,57 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Composite folder organization hierarchy and inverted tag lookup structures:</p>
-          <AsciiDiagram diagram=
-            {`Composite Tree structure:
---------------------------------------------------------------
-[Folder: Root]
-  ├── [Folder: SubFolderA]
-  │     ├── [Image 1] (Tags: ["Nature", "Hills"])
-  │     └── [Image 2] (Tags: ["Nature", "Water"])
-  └── [Folder: SubFolderB]
-        └── [Image 3] (Tags: ["Travel", "City"])
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-Tag Index Table:
---------------------------------------------------------------
-"nature" ──> Set { Image 1, Image 2 }
-"hills"  ──> Set { Image 1 }
-"travel" ──> Set { Image 3 }`}
-          />
+  ┌──────────────────────────────────────────────────────┐
+  │                        Image                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - filename: String                                   │
+  │ - filePath: String                                   │
+  │ - uploadTimeMs: long                                 │
+  │ - tags: Set<String>                                  │
+  │ - exifMetadata: ExifMetadata                         │
+  │ - folderId: String                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GalleryService                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - folders: Map<String, Folder>                       │
+  │ - images: Map<String, Image>                         │
+  │ - tagIndex: Map<String, Set<String>>                 │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - secretKey: String                                  │
+  │ - ROOT_FOLDER_ID: final String                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ExifMetadata                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - fileSizeBytes: long                                │
+  │ - widthPixels: int                                   │
+  │ - heightPixels: int                                  │
+  │ - cameraModel: String                                │
+  │ - gpsLatitude: double                                │
+  │ - gpsLongitude: double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Folder                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - parentId: String                                   │
+  │ - subfolderIds: List<String>                         │
+  │ - imageIds: List<String>                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Folder Entity</strong>: Retains list links referencing subfolders and raw image nodes (Composite Pattern base).</li>
             <li><strong>ExifMetadata Entity</strong>: Implements value-object properties detailing file metrics.</li>

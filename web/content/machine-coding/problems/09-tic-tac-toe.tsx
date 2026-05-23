@@ -622,14 +622,78 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of active game orchestrators, stateful boards, and win check strategies:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-TicTacToeGame (1) ── controls ──> (1) Board
-TicTacToeGame (1) ── keeps ──> (Many) Players
-TicTacToeGame (1) ── delegates ──> (1) WinStrategy [Interface]
-WinStrategy <|-- StandardWinStrategy (O(1)), FourCornersWinStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    TicTacToeGame                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - board: Board                                       │
+  │ - players: List<Player>                              │
+  │ - winStrategy: WinStrategy                           │
+  │ - gameLock: ReentrantLock                            │
+  │ - currentPlayerIndex: int                            │
+  │ - isGameOver: boolean                                │
+  │ - winner: Player                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── controls ──► (1) Board
+   ├──► [has-a] 1 ── keeps ──► (Many) Players
+   └──► [has-a] 1 ── delegates ──► (1) WinStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 StandardWinStrategy                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - size: int                                          │
+  │ - rowCounts: Map<Character, int[]>                   │
+  │ - colCounts: Map<Character, int[]>                   │
+  │ - diagCounts: Map<Character, Integer>                │
+  │ - antiDiagCounts: Map<Character, Integer>            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements WinStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Board                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - size: int                                          │
+  │ - grid: char[][]                                     │
+  │ - movesCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Player                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - symbol: char                                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                FourCornersWinStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │ - size: int                                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements WinStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     WinStrategy                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: StandardWinStrategy, FourCornersWinStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   TicTacToeDriver                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Stateful Board</strong>: <code>Board</code> houses the atomic move placements, coordinates grid queries, and encapsulates moves count.</li>
             <li><strong>Decoupled Win strategies</strong>: <code>WinStrategy</code> abstracts different winning configurations, separating state tracking from grid representation.</li>

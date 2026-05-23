@@ -485,16 +485,66 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between Trie paths, posting registers, and indexes:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-SearchEngine (1) ── uses ──> (1) RankingStrategy (Interface)
-SearchEngine (1) ── possesses ──> (1) Trie
-SearchEngine (1) ── registers ──> (Many) Postings
-RankingStrategy <|-- TFIDFRankingStrategy, SimpleFrequencyRankingStrategy
-Trie (1) ── controls ──> (1) TrieNode (Root)
-TrieNode (1) ── nests ──> (Many) TrieNodes (Children)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SearchEngine                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - autocompleteTrie: Trie                             │
+  │ - invertedIndex: Map<String, List<Posting>>          │
+  │ - registeredDocIds: Set<String>                      │
+  │ - rankingStrategy: RankingStrategy                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) RankingStrategy
+   ├──► [has-a] 1 ── possesses ──► (1) Trie
+   └──► [has-a] 1 ── registers ──► (Many) Postings
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       TrieNode                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - children: Map<Character, TrieNode>                 │
+  │ - suggestions: List<String>                          │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── nests ──► (Many) TrieNodes
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Trie                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - root: TrieNode                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── controls ──► (1) TrieNode
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SearchResult                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - docId: String                                      │
+  │ - score: double                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Posting                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - docId: String                                      │
+  │ - termFrequency: int                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   RankingStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: TFIDFRankingStrategy, SimpleFrequencyRankingStrategy
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Trie Branches</strong>: <code>TrieNode</code> encapsulates suggestions arrays and direct child pointers.</li>
             <li><strong>Frequency Postings</strong>: <code>Posting</code> stores document identifiers alongside term counts.</li>

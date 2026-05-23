@@ -686,15 +686,54 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between schemas, query builders, and row lists:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Database (1) ── contains ──> (Many) Table
-Table (1) ── maintains ──> (1) Schema (Column Map)
-Table (1) ── stores ──> (Many) Column
-Table (1) ── retains ──> (Many) Index Map
-Transaction (1) ── operates ──> (1) Database`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Table                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - schema: Map<String, Column>                        │
+  │ - rows: List<Map<String, Object>>                    │
+  │ - indexes: Map<String, Map<Object, List<Map<Stri...  │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - primaryKeyColumn: String                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (1) Schema
+   ├──► [has-a] 1 ── stores ──► (Many) Column
+   └──► [has-a] 1 ── retains ──► (Many) Index
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - db: Database                                       │
+  │ - snapshots: Map<String, List<Map<String, Object>>>  │
+  │ - active: boolean                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── operates ──► (1) Database
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Database                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - tables: Map<String, Table>                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Table
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Column                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - type: ColumnType                                   │
+  │ - isPrimaryKey: boolean                              │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Schemas</strong>: <code>Table</code> stores row records and maps column definitions.</li>
             <li><strong>Row Documents</strong>: Rows are stored as fast primitive maps matching column names to values.</li>

@@ -461,14 +461,45 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout modeling scoring extractors and generation pipelines:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-User (1) ── follows ──> (Many) Users
-User (1) ── author of ──> (Many) Posts
-FeedService ── queries ──> SignalExtractor
-FeedService ── ranks candidates to ──> Feed`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     FeedService                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - authorPosts: Map<String, List<Post>>               │
+  │ - userFollows: Map<String, Set<String>>              │
+  │ - userAffinities: Map<String, Map<String, Double>>   │
+  │ - lock: ReentrantReadWriteLock                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── queries ──► (1) SignalExtractor
+   └──► [has-a] 1 ── ranks candidates to ──► (1) Feed
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Post                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - authorId: String                                   │
+  │ - content: String                                    │
+  │ - timestamp: long                                    │
+  │ - likes: int                                         │
+  │ - comments: int                                      │
+  │ - shares: int                                        │
+  │ - post: Post                                         │
+  │ - score: double                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SignalExtractor                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>FeedCandidate Wrapper</strong>: Attaches temporary evaluation scores to a base \`Post\` entity for clean, mutable sorting.</li>
             <li><strong>Affinity Affinity Edge Map</strong>: Tracks bidirectional closeness metrics between users to boost close friends.</li>

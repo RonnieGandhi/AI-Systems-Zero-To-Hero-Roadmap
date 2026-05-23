@@ -620,13 +620,46 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showcasing block linking and transaction storage:</p>
-          <AsciiDiagram diagram=
-            {`Chain Model Structure:
---------------------------------------------------------------
-Blockchain (1) ── contains ──> (Many) Blocks
-Block (1) ── holds ──> (Many) Transactions
-MiningService ── resolves hash for ──> Block`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Block                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - index: int                                         │
+  │ - timestamp: long                                    │
+  │ - transactions: List<Transaction>                    │
+  │ - previousHash: String                               │
+  │ - hash: String                                       │
+  │ - nonce: int                                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (Many) Transactions
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Blockchain                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - chain: List<Block>                                 │
+  │ - difficulty: int                                    │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Blocks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - sender: String                                     │
+  │ - recipient: String                                  │
+  │ - amount: double                                     │
+  │ - signature: String                                  │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Genesis block</strong>: Formulates the zero-index root of the trust hierarchy with a custom hardcoded previous hash.</li>
             <li><strong>Previous Hash Pointer</strong>: Binds block sequence; any single bit modification invalidates all forward linkages.</li>

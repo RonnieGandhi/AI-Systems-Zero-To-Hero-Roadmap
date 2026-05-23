@@ -476,23 +476,71 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure linking document indexes, feature extractors, score models, and quality evaluators:</p>
-          <AsciiDiagram diagram=
-            {`                      ┌────────────────────────┐
-                      │    SearchRankingService│
-                      └───────────┬────────────┘
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
-   [BM25Extractor]                            [NDCGEvaluator]
-   ├── K1 = 1.2, B = 0.75                     ├── DCG@K evaluation sums
-   └── Term Frequency matching                └── IDCG ideal rankings
-            │
-            ▼
-   [FeatureVector]
-   ├── bm25, pageRank
-   ├── clickThroughRate (CTR)
-   └── recencyScore`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    SearchDocument                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - content: String                                    │
+  │ - pageRank: double                                   │
+  │ - clickThroughRate: double                           │
+  │ - publishTimeMs: long                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    FeatureVector                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - bm25: double                                       │
+  │ - pageRank: double                                   │
+  │ - ctr: double                                        │
+  │ - recency: double                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  LinearRankingModel                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - wBm25: double                                      │
+  │ - wPageRank: double                                  │
+  │ - wCtr: double                                       │
+  │ - wRecency: double                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements RankingModel
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BM25Extractor                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - K1: final double                                   │
+  │ - B: final double                                    │
+  │ - AVG_DOC_LENGTH: final double                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    NDCGEvaluator                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ScoredDoc                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RankingModel                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: LinearRankingModel
+
+`
+          } />
         </div>
       ),
     },

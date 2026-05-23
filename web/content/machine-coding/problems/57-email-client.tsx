@@ -662,14 +662,68 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Email client and data catalog hierarchy models:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-Folder (1) ── contains ──> (Many) Email IDs
-EmailClient ── manages ──> (Many) Folders
-EmailClient ── holds ──> (Many) Emails
-SearchIndex ── indexes ──> (Many) Emails`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     EmailClient                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - emails: Map<String, Email>                         │
+  │ - folders: Map<String, Folder>                       │
+  │ - searchIndex: SearchIndex                           │
+  │ - filterRules: List<FilterRule>                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── manages ──► (Many) Folders
+   └──► [has-a] 1 ── holds ──► (Many) Emails
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Folder                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - parentId: String                                   │
+  │ - emailIds: Set<String>                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Email
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SearchIndex                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - subjectIndex: Map<String, Map<String, Integer>>    │
+  │ - bodyIndex: Map<String, Map<String, Integer>>       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── indexes ──► (Many) Emails
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Email                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - sender: String                                     │
+  │ - recipients: List<String>                           │
+  │ - subject: String                                    │
+  │ - body: String                                       │
+  │ - attachments: List<String>                          │
+  │ - read: boolean                                      │
+  │ - messageId: String                                  │
+  │ - inReplyTo: String                                  │
+  │ - threadId: String                                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      FilterRule                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - senderPattern: String                              │
+  │ - subjectKeyword: String                             │
+  │ - targetFolderId: String                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Email</strong>: Immutable record indicating message identities, threading reference headers, bodies, read states, and labels.</li>
             <li><strong>FilterRule</strong>: Configuration parameters indicating match regex patterns and exclusive destination folder IDs.</li>

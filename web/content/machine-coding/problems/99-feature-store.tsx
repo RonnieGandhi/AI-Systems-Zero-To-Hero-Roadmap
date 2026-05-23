@@ -406,22 +406,36 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showcasing online serving caches, offline columnar registries, and pipelines:</p>
-          <AsciiDiagram diagram=
-            {`                      ┌────────────────────────┐
-                      │      FeatureStore      │
-                      └───────────┬────────────┘
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
-   [OnlineStore (Redis)]                      [OfflineStore (Parquet)]
-   ├── Map<Entity, Map<Name, Value>>          ├── Map<Entity, Map<Name, TreeMap>>
-   └── O(1) < 10ms quick serving              └── Time-series records for joins
-            │                                           │
-            └───────────────┬───────────────────────────┘
-                            ▼
-                  [PointInTimeJoiner]
-                  └── floorEntry(asOfTimestamp)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  FeatureDefinition                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - entityType: String                                 │
+  │ - description: String                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     FeatureStore                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - registry: ConcurrentHashMap<String, FeatureDef...  │
+  │ - onlineStore: ConcurrentHashMap<String, Concurr...  │
+  │ - offlineStore: ConcurrentHashMap<String, Concur...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     FeatureValue                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - value: Object                                      │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

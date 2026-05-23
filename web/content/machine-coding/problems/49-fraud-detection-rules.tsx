@@ -560,14 +560,89 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity structure delineating the composition of rules inside the active RulesEngine:</p>
-          <AsciiDiagram diagram=
-            {`Domain Structure Layout:
---------------------------------------------------------------
-RulesEngine (1) ── references ──> (1) AtomicReference (List of RuleWeights)
-RuleWeight (1) ── holds ──> (1) Rule (Interface)
-RulesEngine ── yields ──> Decision
-Decision (1) ── owns ──> (Many) RuleEvaluationResults`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RulesEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeRules: AtomicReference<List<RuleWeight>>     │
+  │ - challengeThreshold: double                         │
+  │ - blockThreshold: double                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── references ──► (1) AtomicReference
+   └──► [has-a] 1 ── yields ──► (1) Decision
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Decision                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - transactionId: String                              │
+  │ - finalRiskScore: double                             │
+  │ - action: FraudAction                                │
+  │ - explanations: List<RuleEvaluationResult>           │
+  │ - evaluatedAt: long                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (Many) RuleEvaluationResults
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      RuleWeight                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - rule: Rule                                         │
+  │ - weight: double                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── holds ──► (1) Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Transaction                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - amount: double                                     │
+  │ - location: String                                   │
+  │ - deviceId: String                                   │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 RuleEvaluationResult                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - ruleName: String                                   │
+  │ - rawScore: double                                   │
+  │ - weightedContribution: double                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 VelocityAnomalyRule                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - maxCount: int                                      │
+  │ - timeWindowMs: long                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HighAmountRule                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - limit: double                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Rule
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Rule                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: HighAmountRule, LocationAnomalyRule, VelocityAnomalyRule
+
+`
+          } />
           <ul>
             <li><strong>Atomic rule references</strong>: Allows hot-swapping active rules rulesets without stopping current evaluations.</li>
             <li><strong>Contextual variables</strong>: Auxiliary historical datasets (velocity checks, location histories) are fed from high-speed cached stores.</li>

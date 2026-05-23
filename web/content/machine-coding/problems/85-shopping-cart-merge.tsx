@@ -617,28 +617,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Entity blueprint mapping session carts, user records, and stock checkers:</p>
-          <AsciiDiagram diagram=
-            {`Anonymous Session (sessionId)           Authenticated (userId)
-              │                                      │
-              ▼                                      ▼
-       [Guest Cart Store]                    [User Cart Store]
-       - productId: CartItem                 - productId: CartItem
-              │                                      │
-              └───────────────┬──────────────────────┘
-                              │
-                              ▼ Log In
-                      [CartMergeService]
-                              │
-                              ├── Query InventoryService (availableStock)
-                              ├── Apply MergePolicy (e.g. SUM or PREFER_HIGHER)
-                              ├── Adjust Quantities to fit Stock Limit
-                              │
-                              ▼ Output
-                        [MergeResult]
-                        - Merged Cart Saved to User Cart
-                        - Guest Cart Deleted
-                        - List of Stock Warnings/Notifications`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       CartItem                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - productId: String                                  │
+  │ - quantity: int                                      │
+  │ - unitPrice: double                                  │
+  │ - addedAt: long                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   CartMergeService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - guestCarts: Map<String, Cart>                      │
+  │ - userCarts: Map<String, Cart>                       │
+  │ - inventoryService: InventoryService                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Cart                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - cartId: String                                     │
+  │ - items: Map<String, CartItem>                       │
+  │ - lastUpdated: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     MergeResult                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - mergedCart: Cart                                   │
+  │ - notifications: List<String>                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   InventoryService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - stockRegistry: Map<String, Integer>                │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Cart & CartItem</strong>: Models generic collection bins with quantity and unit cost fields.</li>
             <li><strong>InventoryService</strong>: Checks product counts before finalizing user balances.</li>

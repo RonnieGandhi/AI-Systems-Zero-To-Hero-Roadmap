@@ -665,15 +665,67 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between pooled routes, stop stops, and insertion builders:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RideMatchingManager (1) ── matches ──> (Many) PooledRoute
-PooledRoute (1) ── maintains ──> (Many) Stop (Ordered List)
-PooledRoute (1) ── maintains ──> (Many) RideRequest
-PooledRoute (1) ── evaluates ──> (1) Location
-PooledRoute (1) ── delegates ──> (1) FareSplittingStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PooledRoute                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - driverId: String                                   │
+  │ - capacity: int                                      │
+  │ - stops: List<Stop>                                  │
+  │ - riderRequests: Map<String, RideRequest>            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (Many) Stop
+   ├──► [has-a] 1 ── maintains ──► (Many) RideRequest
+   ├──► [has-a] 1 ── evaluates ──► (1) Location
+   └──► [has-a] 1 ── delegates ──► (1) FareSplittingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 RideMatchingManager                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeRoutes: List<PooledRoute>                    │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── matches ──► (Many) PooledRoute
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RideRequest                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - riderId: String                                    │
+  │ - pickup: Location                                   │
+  │ - dropoff: Location                                  │
+  │ - maxDetourFactor: double                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Stop                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - type: StopType                                     │
+  │ - riderId: String                                    │
+  │ - location: Location                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                FareSplittingStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SegmentBasedFareSplitStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Location                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Route Lists</strong>: <code>PooledRoute</code> holds lists of stops and tracks vehicle capacity limits.</li>
             <li><strong>Route Steps</strong>: <code>Stop</code> encapsulates stop types (PICKUP/DROPOFF), locations, and rider IDs.</li>

@@ -704,18 +704,84 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint mapping out state controls and Saga callbacks:</p>
-          <AsciiDiagram diagram=
-            {`      [AuditService] ◄────┐ transition log
-                           │
-  [Client] ──► [OrderManager] ──► [OrderStateMachine] (validates transition)
-                     │
-                     ├───► Emits [OrderEvent] to downstream listeners
-                     │
-                     └───► On Failure / Cancel
-                           └───► Triggers [CompensationService]
-                                 ├── Refund Credit Cards
-                                 └── Reset Stock Reserves`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    AuditLogEntry                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderId: String                                    │
+  │ - fromStatus: OrderStatus                            │
+  │ - toStatus: OrderStatus                              │
+  │ - actor: String                                      │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderManager                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderRepository: Map<String, Order>                │
+  │ - stateMachine: OrderStateMachine                    │
+  │ - eventPublisher: OrderEventPublisher                │
+  │ - auditService: AuditService                         │
+  │ - compensationService: CompensationService           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OrderEvent                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - eventId: String                                    │
+  │ - orderId: String                                    │
+  │ - fromStatus: OrderStatus                            │
+  │ - toStatus: OrderStatus                              │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Order                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderId: String                                    │
+  │ - items: List<OrderItem>                             │
+  │ - status: OrderStatus                                │
+  │ - totalAmount: double                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OrderItem                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - productId: String                                  │
+  │ - quantity: int                                      │
+  │ - unitPrice: double                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  OrderStateMachine                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - validTransitions: Map<OrderStatus, Set<OrderSt...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     AuditService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - logs: List<AuditLogEntry>                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CompensationService                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 OrderEventPublisher                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>OrderStateMachine</strong>: Core config mapping out valid transition routes.</li>
             <li><strong>CompensationService</strong>: Restores external entities if transaction errors occur.</li>

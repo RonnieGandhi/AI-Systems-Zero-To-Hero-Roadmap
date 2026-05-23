@@ -480,16 +480,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between base items, decorators, and operations states:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CoffeeMachine (1) ── possesses ──> (1) CoffeeMachineState (Interface)
-CoffeeMachineState <|-- IdleState, PaymentPendingState, BrewingState
-Beverage (Interface) <|-- Espresso, Americano
-Beverage (Interface) <|-- BeverageDecorator (Abstract)
-BeverageDecorator (1) ── wraps ──> (1) Beverage
-BeverageDecorator <|-- MilkDecorator, SugarDecorator, SyrupDecorator`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CoffeeMachine                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - state: CoffeeMachineState                          │
+  │ - selectedBeverage: Beverage                         │
+  │ - insertedCash: double                               │
+  │ - coffeeBeans: int                                   │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── possesses ──► (1) CoffeeMachineState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BeverageDecorator                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - wrappedBeverage: Beverage                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements Beverage
+   ├──► [is-a] inherited by: MilkDecorator, SugarDecorator, SyrupDecorator
+   └──► [has-a] 1 ── wraps ──► (1) Beverage
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  CoffeeMachineState                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, PaymentPendingState, BrewingState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Beverage                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: Espresso, Americano, BeverageDecorator
+
+`
+          } />
           <ul>
             <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
             <li><strong>Condiment Customizations</strong>: Decoupled decorators stack recursively around target baseline beverages.</li>

@@ -730,14 +730,45 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between paste metadata, Base62 encoders, and sweeper engines:</p>
-          <AsciiDiagram diagram=
-            {`Pastebin Service Component Map:
---------------------------------------------------------------
-PasteService ── manages storage ──> (Many) Paste entries
-PasteService ── relies on ──> Base62Encoder translator
-PasteService ── maintains content reference ──> SHA256 Hash mappings
-Expiry Sweeper ── monitors periodically ──> PasteStore`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PasteService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - pasteStore: Map<String, Paste>                     │
+  │ - contentHashToKey: Map<String, String>              │
+  │ - globalIdGenerator: AtomicLong                      │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - sweeperExecutor: ScheduledExecutorService          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── manages storage ──► (Many) Paste
+   ├──► [has-a] 1 ── relies on ──► (1) Base62Encoder
+   └──► [has-a] 1 ── maintains content reference ──► (1) SHA256
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Paste                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: long                                           │
+  │ - shortKey: String                                   │
+  │ - content: String                                    │
+  │ - creatorId: String                                  │
+  │ - expiryTimeMs: long                                 │
+  │ - visibility: Visibility                             │
+  │ - creationTimeMs: long                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    Base62Encoder                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - BASE62_CHARACTERS: final String                    │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Paste Object</strong>: Preserves text content, creator labels, absolute expiration time limits, and public accessibility tags.</li>
             <li><strong>Base62Encoder Module</strong>: Static translator converting keys safely using alphanumeric alphabets.</li>

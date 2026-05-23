@@ -539,14 +539,47 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Object structural map delineating registry data and traversal entities:</p>
-          <AsciiDiagram diagram=
-            {`Resolution Diagram Model:
---------------------------------------------------------------
-Registry (1) ── maps packages to ──> (Many) PackageMetadata
-PackageMetadata (1) ── owns dependencies ──> (Many) DependencyConstraints
-DependencyResolver ── queries ──> Registry
-DependencyResolver ── outputs ──> Resolved LockFile Map`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  DependencyResolver                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - registry: Registry                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── queries ──► (1) Registry
+   └──► [has-a] 1 ── outputs ──► (1) Resolved
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PackageMetadata                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - version: PackageVersion                            │
+  │ - dependencies: List<DependencyConstraint>           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns dependencies ──► (Many) DependencyConstraints
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Registry                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - packages: Map<String, List<PackageMetadata>>       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps packages to ──► (Many) PackageMetadata
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 DependencyConstraint                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - packageName: String                                │
+  │ - constraint: String                                 │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>PackageVersion comparison</strong>: Custom comparable objects executing ordered hierarchical major, minor, patch comparisons.</li>
             <li><strong>Constraint checks</strong>: Logical strategies checking boundaries recursively during DFS search phases.</li>

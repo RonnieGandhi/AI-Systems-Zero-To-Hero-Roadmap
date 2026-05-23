@@ -479,16 +479,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between order commands, books, matching engines, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-BrokerageSystem (1) ── maps ──> (Many) OrderBooks
-OrderBook (1) ── possesses ──> (Many) TradeObservers (Interface)
-OrderBook (1) ── contains ──> (2) PriorityQueues (Bids & Asks)
-OrderBook ── matches ──> Orders
-OrderCommand <|-- PlaceOrderCommand
-TradeObserver <|-- TransactionLogger`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OrderBook                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - symbol: String                                     │
+  │ - bids: PriorityQueue<Order>                         │
+  │ - asks: PriorityQueue<Order>                         │
+  │ - bookLock: ReentrantLock                            │
+  │ - observers: List<TradeObserver>                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (Many) TradeObservers
+   ├──► [has-a] 1 ── contains ──► (2) PriorityQueues
+   └──► [has-a] 1 ── matches ──► (1) Orders
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   BrokerageSystem                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderBooks: Map<String, OrderBook>                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (Many) OrderBooks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Order                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - symbol: String                                     │
+  │ - type: OrderType                                    │
+  │ - side: OrderSide                                    │
+  │ - quantity: int                                      │
+  │ - limitPrice: double                                 │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  PlaceOrderCommand                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - system: BrokerageSystem                            │
+  │ - order: Order                                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements OrderCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PlaceOrderCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    TradeObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: TransactionLogger
+
+`
+          } />
           <ul>
             <li><strong>Atomic Share Orders</strong>: <code>Order</code> keeps track of purchase side (BUY/SELL), price constraints, and timestamps.</li>
             <li><strong>Command Pattern Actions</strong>: <code>PlaceOrderCommand</code> handles audit executions uniformly.</li>

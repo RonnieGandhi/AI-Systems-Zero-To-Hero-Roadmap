@@ -462,14 +462,49 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relationships showing task scheduling, queue sorting, and execution monitoring:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-JobScheduler (1) ── owns ──> (1) PriorityQueue (ScheduledJobs)
-JobScheduler (1) ── dispatches ──> (Many) Threads (Worker Pool)
-JobScheduler (1) ── notifies ──> (Many) JobObservers (Interface)
-ScheduledJob (1) ── wraps ──> (1) Job`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JobScheduler                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - queue: PriorityQueue<ScheduledJob>                 │
+  │ - lock: ReentrantLock                                │
+  │ - entryAdded: Condition                              │
+  │ - workerPool: ThreadPoolExecutor                     │
+  │ - observers: List<JobObserver>                       │
+  │ - cancelledJobs: Set<String>                         │
+  │ - dispatcherThread: Thread                           │
+  │ - running: boolean                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── owns ──► (1) PriorityQueue
+   ├──► [has-a] 1 ── dispatches ──► (Many) Threads
+   └──► [has-a] 1 ── notifies ──► (Many) JobObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Job                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - task: Runnable                                     │
+  │ - priority: int                                      │
+  │ - maxRetries: int                                    │
+  │ - intervalMs: long                                   │
+  │ - job: Job                                           │
+  │ - nextFireTime: long                                 │
+  │ - retryCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     JobObserver                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

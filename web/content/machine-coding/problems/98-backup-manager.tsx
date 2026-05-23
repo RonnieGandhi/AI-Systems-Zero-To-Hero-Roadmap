@@ -485,25 +485,40 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout of manifests, file metadata tracking, and restore handlers:</p>
-          <AsciiDiagram diagram=
-            {`                      ┌────────────────────────┐
-                      │      BackupManager     │
-                      └───────────┬────────────┘
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
-   [BackupManifest]                             [RestoreService]
-   ├── id: String                               ├── resolveState(id)
-   ├── type: FULL | INCREMENTAL                 └── Assemble FULL + Chain
-   ├── parentBackupId: String (Nullable)
-   └── files: Map<String, FileMetadata>
-            │
-            ▼
-   [FileMetadata]
-   ├── path: String
-   ├── checksum: String
-   └── lastModified: Long`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BackupManifest                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - sourceId: String                                   │
+  │ - type: BackupType                                   │
+  │ - timestamp: long                                    │
+  │ - parentBackupId: String                             │
+  │ - files: Map<String, FileMetadata>                   │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BackupManager                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - backupRegistry: Map<String, BackupManifest>        │
+  │ - backupHistory: ConcurrentLinkedQueue<BackupMan...  │
+  │ - rpoThresholdMs: long                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     FileMetadata                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - path: String                                       │
+  │ - checksum: String                                   │
+  │ - lastModified: long                                 │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

@@ -634,14 +634,77 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class interactions illustrating how the Runner controls Class Instances and captures Results:</p>
-          <AsciiDiagram diagram=
-            {`Domain Entities Diagram:
---------------------------------------------------------------
-TestRunner ── scans ──> (1) TestClass
-TestRunner ── instantiates ──> (Many) TestInstances (1 per test)
-TestRunner ── generates ──> (Many) TestResults
-Assert ── throws ──> AssertionError (caught as FAIL, vs ERROR)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      TestRunner                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── scans ──► (1) TestClass
+   ├──► [has-a] 1 ── instantiates ──► (Many) TestInstances
+   └──► [has-a] 1 ── generates ──► (Many) TestResults
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Assert                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── throws ──► (1) AssertionError
+   └──► [has-a] 1 ── throws ──► (1) vs
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      TestResult                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - status: TestStatus                                 │
+  │ - failureReason: Throwable                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    MathTestSuite                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - globalCounter: int                                 │
+  │ - localState: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       AfterAll                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        After                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Before                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Test                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      BeforeAll                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>TestResult</strong>: Contains test method name, completion status (PASS, FAIL for assertion mismatches, or ERROR for unhandled exceptions), and failure traces.</li>
             <li><strong>AssertionError</strong>: Special semantic exception subclass used specifically to classify expected evaluation errors vs runtime environment crashes.</li>

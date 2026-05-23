@@ -509,15 +509,26 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Strategy Pattern layout representing interchangeable eviction algorithms:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-InMemoryCache (1) ── possesses ──> (1) EvictionStrategy (Interface)
-EvictionStrategy <|-- LRUEvictionStrategy
-EvictionStrategy <|-- LFUEvictionStrategy
-InMemoryCache (1) ── stores ──> (Many) CacheEntry
-InMemoryCache (1) ── records ──> (1) CacheStats`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      CacheStats                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - hits: LongAdder                                    │
+  │ - misses: LongAdder                                  │
+  │ - evictions: LongAdder                               │
+  │ - capacity: int                                      │
+  │ - store: Map<K, CacheEntry<V>>                       │
+  │ - evictionStrategy: EvictionStrategy<K>              │
+  │ - stats: CacheStats                                  │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

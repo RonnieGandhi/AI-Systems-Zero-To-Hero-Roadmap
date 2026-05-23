@@ -446,13 +446,59 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean encapsulation of state and simulation rules:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-GameManager (1) ── owns ──> (1) Board, (1) Dice
-GameManager (1) ── holds ──> (Many) Players (Queue)
-Board (1) ── maps ──> (Many) Head-to-Tail/Base-to-Top cells`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     GameManager                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - board: Board                                       │
+  │ - dice: DiceStrategy                                 │
+  │ - players: Queue<Player>                             │
+  │ - winner: Player                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── owns ──► (1) Board
+   ├──► [has-a] 1 ── owns ──► (1) Dice
+   └──► [has-a] 1 ── holds ──► (Many) Players
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Board                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - size: int                                          │
+  │ - specialCells: Map<Integer, Integer>                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (Many) Head
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Player                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - position: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     StandardDice                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - sides: int                                         │
+  │ - random: Random                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements DiceStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     DiceStrategy                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: StandardDice
+
+`
+          } />
           <ul>
             <li><strong>Encapsulated Game State</strong>: <code>Board</code> exposes cell traversal logic but holds no player state. It remains entirely immutable during execution.</li>
             <li><strong>Polymorphic Entities</strong>: Snakes and Ladders are simplified to key-value entries in a <code>specialCells</code> lookup map to minimize class proliferation.</li>

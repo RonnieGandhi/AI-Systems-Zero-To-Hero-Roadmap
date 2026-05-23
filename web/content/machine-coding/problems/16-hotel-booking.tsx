@@ -450,15 +450,56 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between hotel rooms and bookings:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-HotelBookingService (1) ── maps ──> (Many) Rooms
-HotelBookingService (1) ── maps ──> (Many) Reservations
-Reservation (1) ── references ──> (1) Room
-HotelBookingService (1) ── delegates ──> (1) CancellationStrategy [Interface]
-CancellationStrategy <|-- FlexibleCancellationStrategy, NonRefundableCancellationStrategy`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 HotelBookingService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - rooms: Map<String, Room>                           │
+  │ - reservations: List<Reservation>                    │
+  │ - cancellationStrategy: CancellationStrategy         │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Rooms
+   ├──► [has-a] 1 ── maps ──► (Many) Reservations
+   └──► [has-a] 1 ── delegates ──► (1) CancellationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Reservation                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - guestName: String                                  │
+  │ - room: Room                                         │
+  │ - checkIn: long                                      │
+  │ - checkOut: long                                     │
+  │ - cost: double                                       │
+  │ - cancelled: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── references ──► (1) Room
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Room                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - type: RoomType                                     │
+  │ - basePrice: double                                  │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CancellationStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: FlexibleCancellationStrategy, NonRefundableCancellationStrategy
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Room Profiles</strong>: <code>Room</code> registers individual types and prices.</li>
             <li><strong>Overlapping Reservations</strong>: <code>Reservation</code> houses guest profiles, check-in indices, and overlap calculations.</li>

@@ -998,18 +998,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between Users, OAuth clients, short-lived verification codes, and rotated token records:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌───────────────────────────────┐
-                  │          AuthService          │
-                  └──────────────┬────────────────┘
-                                 │
-         ┌───────────────────────┼────────────────────────┐
-         ▼                       ▼                        ▼
-  [User Database]        [OAuthClient Store]      [RefreshToken Registry]
-  ├── Credentials        ├── Redirect URIs        ├── Parent session link
-  ├── RBAC Role Set      ├── Cryptographic Secret ├── Rotation status flag
-  └── ABAC Attributes    └── Permitted Scopes     └── Revocation cascade`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  AuthorizationCode                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - clientId: String                                   │
+  │ - userId: String                                     │
+  │ - redirectUri: String                                │
+  │ - scopes: Set<String>                                │
+  │ - expiresAt: long                                    │
+  │ - codeChallenge: String                              │
+  │ - codeChallengeMethod: String                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     AuthService                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userDb: Map<String, User>                          │
+  │ - clientDb: Map<String, OAuthClient>                 │
+  │ - codeDb: Map<String, AuthorizationCode>             │
+  │ - refreshTokenDb: Map<String, RefreshTokenMetadata>  │
+  │ - rbacPolicy: Map<String, Set<String>>               │
+  │ - jwtSigningSecret: String                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - username: String                                   │
+  │ - passwordHash: String                               │
+  │ - roles: Set<String>                                 │
+  │ - attributes: Map<String, String>                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OAuthClient                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - clientId: String                                   │
+  │ - clientSecretHash: String                           │
+  │ - allowedScopes: Set<String>                         │
+  │ - redirectUris: Set<String>                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      TokenPair                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - accessToken: String                                │
+  │ - refreshToken: String                               │
+  │ - expiresAt: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 RefreshTokenMetadata                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

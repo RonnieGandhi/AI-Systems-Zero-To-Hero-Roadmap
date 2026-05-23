@@ -622,17 +622,56 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>System components map for balance mutators, fraud services, and reconciling engines:</p>
-          <AsciiDiagram diagram=
-            {`  ┌──────────────────┐
-  │  WalletService   │ ◄─── Transfers & CAS Retry Orchestrator
-  └────────┬─────────┘
-           │
-           ├───────────────┬────────────────┐
-           ▼               ▼                ▼
-     [Wallet Model]   [Ledger Database] [BalanceReconciler]
-     ├── version      ├── Debit records └── Checks: Sum(Credits) -
-     └── balance      └── Credit records     Sum(Debits) == Wallet`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Wallet                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - walletId: String                                   │
+  │ - ownerName: String                                  │
+  │ - currency: String                                   │
+  │ - balance: double                                    │
+  │ - heldAmount: double                                 │
+  │ - version: int                                       │
+  │ - status: WalletStatus                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     LedgerEntry                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - entryId: String                                    │
+  │ - debitWalletId: String                              │
+  │ - creditWalletId: String                             │
+  │ - amount: double                                     │
+  │ - referenceId: String                                │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    WalletService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - wallets: Map<String, Wallet>                       │
+  │ - ledger: List<LedgerEntry>                          │
+  │ - MAX_OCC_RETRIES: final int                         │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   FraudHoldService                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BalanceReconciler                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

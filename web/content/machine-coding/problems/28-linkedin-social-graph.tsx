@@ -484,15 +484,57 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing social graphs, bidirectional traversals, and dynamic recommendation engines:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ConnectionGraph (1) ── maps ──> (Many) Users
-ConnectionGraph (1) ── notifies ──> (Many) GraphObservers (Interface)
-DegreeOfSeparationService (1) ── traverses ──> (1) ConnectionGraph
-RecommendationStrategy <|-- MutualConnectionsRecommendationStrategy
-GraphObserver <|-- NetworkNotifier`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ConnectionGraph                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - users: Map<String, User>                           │
+  │ - observers: List<GraphObserver>                     │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maps ──► (Many) Users
+   └──► [has-a] 1 ── notifies ──► (Many) GraphObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │              DegreeOfSeparationService               │
+  ├──────────────────────────────────────────────────────┤
+  │ - graph: ConnectionGraph                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── traverses ──► (1) ConnectionGraph
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         User                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - connectionIds: Set<String>                         │
+  │ - skills: Set<String>                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                RecommendationStrategy                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MutualConnectionsRecommendationStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GraphObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: NetworkNotifier
+
+`
+          } />
           <ul>
             <li><strong>Optimized Adjacency Sets</strong>: <code>User</code> maintains isolated thread-safe connection ID arrays to query graph links simply.</li>
             <li><strong>Bi-Directional BFS Resolvers</strong>: <code>DegreeOfSeparationService</code> computes shortest separations between nodes starting concurrently from both boundaries.</li>

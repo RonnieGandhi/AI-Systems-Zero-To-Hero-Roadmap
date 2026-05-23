@@ -646,13 +646,70 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the circuit state, configuration, and sliding window monitors:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CircuitBreaker (1) ── retains ──> (1) CircuitBreakerConfig
-CircuitBreaker (1) ── updates ──> (1) SlidingWindowCounter
-CircuitBreaker (1) ── transitions ──> (1) CircuitBreakerState (Polymorphic)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CircuitBreaker                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - config: CircuitBreakerConfig                       │
+  │ - lock: ReentrantLock                                │
+  │ - state: CircuitBreakerState                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── retains ──► (1) CircuitBreakerConfig
+   ├──► [has-a] 1 ── updates ──► (1) SlidingWindowCounter
+   └──► [has-a] 1 ── transitions ──► (1) CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SlidingWindowCounter                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - windowSize: int                                    │
+  │ - outcomes: Deque<CallOutcome>                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ClosedState                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - counter: SlidingWindowCounter                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HalfOpenState                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - successes: AtomicInteger                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      OpenState                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - openTimeMs: long                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CircuitBreakerState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CircuitBreakerConfig                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CircuitBreakerState                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ClosedState, OpenState, HalfOpenState
+
+`
+          } />
           <ul>
             <li><strong>Thread-Safe States</strong>: <code>CircuitBreaker</code> encapsulates success/failure atomic registers alongside transition logs.</li>
             <li><strong>Resilience Rules</strong>: <code>CircuitBreakerConfig</code> defines failure thresholds, wait periods, and probe call counts.</li>

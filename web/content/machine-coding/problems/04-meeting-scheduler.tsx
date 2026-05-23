@@ -491,13 +491,51 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structured structural layout showing decoupled domain scheduling objects:</p>
-          <AsciiDiagram diagram=
-            {`Domain Object Blueprint:
---------------------------------------------------------------
-MeetingScheduler (1) ── maps ──> (Many) Rooms
-Room (1) ── aggregates ──> (Many) Bookings
-Booking (1) ── holds ──> (1) TimeSlot, (1) Organizer`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Booking                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - room: Room                                         │
+  │ - timeSlot: TimeSlot                                 │
+  │ - organizer: String                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── holds ──► (1) TimeSlot
+   └──► [has-a] 1 ── holds ──► (1) Organizer
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Room                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - capacity: int                                      │
+  │ - bookings: List<Booking>                            │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── aggregates ──► (Many) Bookings
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   MeetingScheduler                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - rooms: List<Room>                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (Many) Rooms
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       TimeSlot                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - start: long                                        │
+  │ - end: long                                          │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Value Object (TimeSlot)</strong>: <code>TimeSlot</code> acts as a pure value object encapsulating mathematical interval overlaps, preventing logic leaks into parent classes.</li>
             <li><strong>Decoupled Locks</strong>: Fine-grained locks live inside individual <code>Room</code> instances rather than global orchestrators, maximizing performance during concurrent non-colliding reservations.</li>

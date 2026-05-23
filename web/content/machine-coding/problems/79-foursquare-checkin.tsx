@@ -657,25 +657,65 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Venue indexing, check-in flows, and badge triggers:</p>
-          <AsciiDiagram diagram=
-            {`CheckInRequest (userId, venueId, message)
-                       │
-                       ▼
-              [CheckInService]
-                       ├── Updates Venue check-in tally
-                       ├── Appends to UserHistory & VenueHistory Maps
-                       │
-                       ├───> Trigger BadgeEngine.evaluateBadges(history)
-                       │        └── Returns unlocked milestone Badges
-                       │
-                       └───> Trigger MayorTracker (Sliding 60-day window count)
-                                └── Max count is crowned Venue Mayor
-                                
-GeosearchRequest (centerPoint, radiusKm)
-                       │
-                       └───> Calculate Haversine distance for all Venues
-                                └── Filter <= radiusKm ──> Sort Ascending`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Venue                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - venueId: String                                    │
+  │ - name: String                                       │
+  │ - category: String                                   │
+  │ - location: Point                                    │
+  │ - tips: List<String>                                 │
+  │ - checkInCount: int                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       CheckIn                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - checkInId: String                                  │
+  │ - userId: String                                     │
+  │ - venueId: String                                    │
+  │ - timestampMs: long                                  │
+  │ - message: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CheckInService                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - venues: ConcurrentHashMap<String, Venue>           │
+  │ - userHistory: ConcurrentHashMap<String, List<Ch...  │
+  │ - venueHistory: ConcurrentHashMap<String, List<C...  │
+  │ - userUnlockedBadges: ConcurrentHashMap<String, ...  │
+  │ - SIXTY_DAYS_MS: final long                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Badge                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - badgeId: String                                    │
+  │ - name: String                                       │
+  │ - description: String                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Point                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     BadgeEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Venue</strong>: Keeps track of venue positions, categories, total tallies, and user comments.</li>
             <li><strong>BadgeEngine</strong>: Evaluates user history against a set of unlock criteria.</li>

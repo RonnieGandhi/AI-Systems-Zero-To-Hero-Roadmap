@@ -607,14 +607,92 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between targeting engines, auctions, and campaign budgets:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-AdServingEngine (1) ── retains ──> (Many) AdCampaign
-AdServingEngine (1) ── uses ──> (1) FrequencyCapper
-AdServingEngine (1) ── delegates ──> (1) AuctionStrategy
-AdCampaign (1) ── uses ──> (Many) TargetingSpecification`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AdServingEngine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - campaigns: List<AdCampaign>                        │
+  │ - frequencyCapper: FrequencyCapper                   │
+  │ - auctionStrategy: AuctionStrategy                   │
+  │ - dailyCapLimit: int                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── retains ──► (Many) AdCampaign
+   ├──► [has-a] 1 ── uses ──► (1) FrequencyCapper
+   └──► [has-a] 1 ── delegates ──► (1) AuctionStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      AdCampaign                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - bidAmount: double                                  │
+  │ - budgetMicroCents: AtomicLong                       │
+  │ - targetSpecs: List<TargetingSpecification>          │
+  │ - creativeUrl: String                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── uses ──► (Many) TargetingSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserContext                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - geo: String                                        │
+  │ - deviceType: DeviceType                             │
+  │ - interests: Set<String>                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    AuctionResult                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - winner: AdCampaign                                 │
+  │ - cost: double                                       │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │             DeviceTargetingSpecification             │
+  ├──────────────────────────────────────────────────────┤
+  │ - allowedDevices: Set<DeviceType>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements TargetingSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   FrequencyCapper                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - userImpressions: Map<String, Map<String, Integ...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │              GeoTargetingSpecification               │
+  ├──────────────────────────────────────────────────────┤
+  │ - allowedGeos: Set<String>                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements TargetingSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AuctionStrategy                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SecondPriceVickreyAuction
+
+  ┌──────────────────────────────────────────────────────┐
+  │                TargetingSpecification                │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: GeoTargetingSpecification, DeviceTargetingSpecification
+
+`
+          } />
           <ul>
             <li><strong>Targeting Filters</strong>: <code>TargetingSpecification</code> filters campaigns using composite boolean predicates.</li>
             <li><strong>Auction Solvers</strong>: <code>AuctionStrategy</code> runs second-price auction mechanics over candidate bids.</li>

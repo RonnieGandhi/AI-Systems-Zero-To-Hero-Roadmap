@@ -412,17 +412,59 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>System components map for dynamic calculations, updates, and spatial routing:</p>
-          <AsciiDiagram diagram=
-            {`                  ┌──────────────────────┐
-                  │  SurgePricingEngine  │
-                  └──────────┬───────────┘
-                             │
-            ┌────────────────┼────────────────┐
-            ▼                ▼                ▼
-     [SurgeCache]     [SurgeCalculator]  [PriceEstimator]
-     ├── In-Memory    ├── Ratio Math     └── Base Fare X
-     └── 30s TTL      └── Ramp-Down          Multiplier`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SurgeRuleConfig                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - baseMultiplier: double                             │
+  │ - maxMultiplier: double                              │
+  │ - surgeThreshold: double                             │
+  │ - multiplierCoeff: double                            │
+  │ - maxRampDownStep: double                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SupplyDemandSnapshot                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeDrivers: int                                 │
+  │ - pendingRequests: int                               │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoZone                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - zoneName: String                                   │
+  │ - h3Index: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SurgeCache                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneMultipliers: Map<String, Double>               │
+  │ - snapshots: Map<String, SupplyDemandSnapshot>       │
+  │ - calculator: SurgeCalculator                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SurgeCalculator                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - config: SurgeRuleConfig                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    PriceEstimator                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - surgeCache: SurgeCache                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>SurgeCalculator</strong>: Resolves demand/supply ratios into multipliers using an exponential or step-coeff curve.</li>
             <li><strong>SurgeCache</strong>: Multi-region high-read cache offering microsecond lookup bounds during bookings.</li>

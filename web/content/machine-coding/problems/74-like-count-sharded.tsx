@@ -461,24 +461,46 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Shard counter allocations, hash divisions, and aggregation caches:</p>
-          <AsciiDiagram diagram=
-            {`High Throughput Sharded Counter:
---------------------------------------------------------------
-[Liking Users] ──> hash(userId) % 4
-                       │
-                       ├── Shard 0 (AtomicLong) ── count: 24,000
-                       ├── Shard 1 (AtomicLong) ── count: 23,500
-                       ├── Shard 2 (AtomicLong) ── count: 24,200
-                       └── Shard 3 (AtomicLong) ── count: 23,800
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-Read Pathways:
---------------------------------------------------------------
-Exact Read Pipeline:
-  Sum Shard 0 + Shard 1 + Shard 2 + Shard 3 = 95,500 (O(N) latency)
+  ┌──────────────────────────────────────────────────────┐
+  │                  ShardedLikeService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - counters: ConcurrentHashMap<String, ShardedCou...  │
+  │ - postLikesMap: ConcurrentHashMap<String, Set<St...  │
+  │ - statsCache: ConcurrentHashMap<String, PostStats>   │
+  │ - rollupScheduler: ScheduledExecutorService          │
+  │ - defaultShardCount: int                             │
+  └──────────────────────────────────────────────────────┘
 
-Fast Read Pipeline:
-  Retrieve pre-calculated Rollup Cache value: 95,500 (O(1) latency)`}
-          />
+  ┌──────────────────────────────────────────────────────┐
+  │                      LikeEvent                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - postId: String                                     │
+  │ - action: LikeAction                                 │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ShardedCounter                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - shards: AtomicLong[]                               │
+  │ - shardCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      PostStats                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - cachedTotalCount: long                             │
+  │ - lastRollupTimeMs: long                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>ShardedCounter</strong>: Allocates an array of atomic counter shards per post.</li>
             <li><strong>PostStats</strong>: Caches rolled-up aggregates for low-latency queries.</li>

@@ -538,16 +538,64 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between tasks, state patterns, and sprint lanes:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Sprint (1) ── allocates ──> (Many) Tasks (Abstract)
-Task (1) ── delegates ──> (1) TaskState (Interface)
-Task (1) ── notifies ───> (Many) TaskObserver (Interface)
-TaskState <|-- TodoState, InProgressState, ReviewState, DoneState
-TaskObserver <|-- ConsoleTaskLogger
-TaskFactory ── builds ──> Task`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Task                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - storyPoints: int                                   │
+  │ - state: TaskState                                   │
+  │ - assignee: String                                   │
+  │ - observers: List<TaskObserver>                      │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: BugTask, FeatureTask
+   ├──► [has-a] 1 ── delegates ──► (1) TaskState
+   └──► [has-a] 1 ── notifies ─ ──► (Many) TaskObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Sprint                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - capacity: int                                      │
+  │ - tasks: List<Task>                                  │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── allocates ──► (Many) Tasks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     TaskFactory                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── builds ──► (1) Task
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     TaskObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ConsoleTaskLogger
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      TaskState                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: TodoState, InProgressState, ReviewState, DoneState
+
+`
+          } />
           <ul>
             <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
             <li><strong>Observer updates</strong>: Status modifications broadcast to all registered observers dynamically.</li>

@@ -805,14 +805,96 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint tracking carts, orders, taxes, and promotional workflows:</p>
-          <AsciiDiagram diagram=
-            {`Cart & Checkout System Map:
---------------------------------------------------------------
-Cart (1) ── contains ──> (Many) CartItems
-CartItem (1) ── locks in price ──> Snapshot Price
-OrderService ── queries ──> TaxCalculator & ShippingEstimator
-OrderService ── applies ──> Promotion Engine rules`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - inventory: ConcurrentHashMap<String, AtomicInt...  │
+  │ - productLocks: ConcurrentHashMap<String, Reentr...  │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── queries ──► (1) TaxCalculator
+   └──► [has-a] 1 ── applies ──► (1) Promotion
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Cart                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - cartId: String                                     │
+  │ - userId: String                                     │
+  │ - items: Map<String, CartItem>                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) CartItems
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       CartItem                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - productId: String                                  │
+  │ - quantity: int                                      │
+  │ - snapshotPrice: double                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── locks in price ──► (1) Snapshot
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Product                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - productId: String                                  │
+  │ - name: String                                       │
+  │ - weightKg: double                                   │
+  │ - basePrice: double                                  │
+  │ - livePrice: double                                  │
+  │ - taxCategory: TaxCategory                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BulkDiscountPromo                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - targetProductId: String                            │
+  │ - minQty: int                                        │
+  │ - discountPerItem: double                            │
+  │ - priority: int                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Promotion
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   PercentagePromo                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - discountPercentage: double                         │
+  │ - priority: int                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Promotion
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    TaxCalculator                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - taxRules: Map<String, Map<TaxCategory, Double>>    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Promotion                       │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: PercentagePromo, BulkDiscountPromo
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ShippingEstimator                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>CartItem Instance</strong>: Stores immutable price snapshots explicitly, avoiding reliance on catalog queries during payment.</li>
             <li><strong>TaxCalculator Module</strong>: Maintains tax code structures and applies appropriate percentage factors dynamically.</li>

@@ -641,18 +641,65 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Search flow from user query parsing down to index postings comparison:</p>
-          <AsciiDiagram diagram=
-            {`       [User Search String]
-                │
-                ▼
-        [InvertedIndex] ◄─── tokenizes query, strips stopwords
-                │
-                ▼ (Retrieves posting list arrays)
-        [QueryPlanner] ◄─── computes TF-IDF scores & applies subject boosts
-                │
-                ▼
-        [ThreadGrouper] ◄─── collapses results & groups by threadId`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    EmailDocument                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - subject: String                                    │
+  │ - body: String                                       │
+  │ - sender: String                                     │
+  │ - threadId: String                                   │
+  │ - timestamp: long                                    │
+  │ - hasAttachment: boolean                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SearchQuery                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - keywordQuery: String                               │
+  │ - senderFilter: String                               │
+  │ - attachmentFilter: Boolean                          │
+  │ - groupByThread: boolean                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Posting                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - docId: String                                      │
+  │ - termFrequency: int                                 │
+  │ - positions: List<Integer>                           │
+  │ - inSubject: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SearchResult                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - document: EmailDocument                            │
+  │ - score: double                                      │
+  │ - matchedFieldsDesc: String                          │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     QueryPlanner                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - index: InvertedIndex                               │
+  │ - docStore: Map<String, EmailDocument>               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    InvertedIndex                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - index: Map<String, List<Posting>>                  │
+  │ - stopwords: Set<String>                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

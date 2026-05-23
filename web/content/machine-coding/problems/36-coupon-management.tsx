@@ -718,15 +718,94 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between cart contexts, rule engines, and usage caps:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RedemptionService (1) ── uses ──> (1) CouponManager
-CouponManager (1) ── evaluates ──> (Many) Coupon
-Coupon (1) ── uses ──> (1) CouponSpecification
-Coupon (1) ── uses ──> (1) StackingStrategy
-Coupon (1) ── tests ──> (1) OrderContext`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Coupon                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - discountType: DiscountType                         │
+  │ - discountValue: double                              │
+  │ - specification: CouponSpecification                 │
+  │ - remainingUsage: AtomicInteger                      │
+  │ - maxUsage: int                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── uses ──► (1) CouponSpecification
+   ├──► [has-a] 1 ── uses ──► (1) StackingStrategy
+   └──► [has-a] 1 ── tests ──► (1) OrderContext
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    CouponManager                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - couponRegistry: Map<String, Coupon>                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── evaluates ──► (Many) Coupon
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     OrderContext                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - orderId: String                                    │
+  │ - userId: String                                     │
+  │ - totalAmount: double                                │
+  │ - category: String                                   │
+  │ - userSegment: String                                │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                CategorySpecification                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - allowedCategory: String                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AndSpecification                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - specs: List<CouponSpecification>                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │               UserSegmentSpecification               │
+  ├──────────────────────────────────────────────────────┤
+  │ - requiredSegment: String                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                MinAmountSpecification                │
+  ├──────────────────────────────────────────────────────┤
+  │ - minAmount: double                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements CouponSpecification
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   StackingStrategy                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ExclusiveStackingStrategy, AdditiveStackingStrategy, BestOnlyStackingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 CouponSpecification                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MinAmountSpecification, CategorySpecification, UserSegmentSpecification, AndSpecification
+
+`
+          } />
           <ul>
             <li><strong>Predicate Rule Chains</strong>: <code>Coupon</code> wraps configuration rules alongside thread-safe atomic limit counters.</li>
             <li><strong>Cart Context Values</strong>: <code>OrderContext</code> represents purchase totals, category flags, and user segments.</li>

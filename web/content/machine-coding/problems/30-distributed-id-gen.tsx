@@ -342,13 +342,47 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing generator strategies, mockable clock providers, and layouts:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-IdGenerationStrategy (Interface) <|-- SnowflakeIdStrategy, UUIDGenerationStrategy
-SnowflakeIdStrategy (1) ── uses ──> (1) ClockProvider (Interface)
-ClockProvider <|-- SystemClockProvider`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SnowflakeIdStrategy                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - machineId: long                                    │
+  │ - clockProvider: ClockProvider                       │
+  │ - epoch: long                                        │
+  │ - machineIdBits: long                                │
+  │ - maxMachineId: long                                 │
+  │ - sequenceBits: long                                 │
+  │ - machineIdShift: long                               │
+  │ - timestampLeftShift: long                           │
+  │ - sequenceMask: long                                 │
+  │ - lastTimestamp: long                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements IdGenerationStrategy
+   └──► [has-a] 1 ── uses ──► (1) ClockProvider
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 IdGenerationStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: UUIDGenerationStrategy, SnowflakeIdStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ClockProvider                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SystemClockProvider
+
+`
+          } />
           <ul>
             <li><strong>Bit Layout Shifts</strong>: <code>SnowflakeIdStrategy</code> houses constant bit lengths and shifts to build compound ID integers.</li>
             <li><strong>Clock Decoupling</strong>: <code>ClockProvider</code> abstracts system timers for testability.</li>

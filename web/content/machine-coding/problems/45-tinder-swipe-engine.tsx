@@ -589,14 +589,64 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between profile indexes, swipe logs, and match services:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-SwipeEngine (1) ── delegates ──> (1) MatchService
-SwipeEngine (1) ── records ──> (Many) Swipes
-MatchService (1) ── creates ──> (Many) Matches
-MatchListener (1) ── listens ──> Match Events`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SwipeEngine                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - profiles: Map<String, UserProfile>                 │
+  │ - swipedProfiles: Map<String, Set<String>>           │
+  │ - likesReceived: Map<String, Set<String>>            │
+  │ - dailySwipeCaps: Map<String, Map<String, Atomic...  │
+  │ - activeMatches: Map<String, Match>                  │
+  │ - listeners: List<MatchListener>                     │
+  │ - matchLock: ReentrantLock                           │
+  │ - DAILY_FREE_SWIPE_LIMIT: final int                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── delegates ──► (1) MatchService
+   └──► [has-a] 1 ── records ──► (Many) Swipes
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    MatchListener                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── listens ──► (1) Match
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     UserProfile                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - name: String                                       │
+  │ - gender: String                                     │
+  │ - latitude: double                                   │
+  │ - longitude: double                                  │
+  │ - age: int                                           │
+  │ - eloScore: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Match                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userA: String                                      │
+  │ - userB: String                                      │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoUtils                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - EARTH_RADIUS_KM: final double                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Recommendation Ranks</strong>: <code>UserProfile</code> stores geographic coordinates, active preferences, and Elo score ratings.</li>
             <li><strong>Swipe Ledger Records</strong>: <code>SwipeRecord</code> captures swipers, swipees, swipe directions, and timestamps.</li>

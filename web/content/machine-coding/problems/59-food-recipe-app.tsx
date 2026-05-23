@@ -545,14 +545,52 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between recipes, ingredient measurements, and conversions:</p>
-          <AsciiDiagram diagram=
-            {`Recipe Application Entity Map:
---------------------------------------------------------------
-Recipe (1) ── contains ──> (Many) Ingredient nodes
-Ingredient (1) ── typed with ──> Unit Metadata
-UnitConverter ── evaluates conversions ──> Density Table
-RecipeService (1) ── searches ──> Recipe List`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Recipe                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - recipeId: String                                   │
+  │ - title: String                                      │
+  │ - baseServings: int                                  │
+  │ - ingredients: List<Ingredient>                      │
+  │ - instructions: List<String>                         │
+  │ - dietaryTags: Set<DietaryTag>                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── contains ──► (Many) Ingredient
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Ingredient                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - quantity: double                                   │
+  │ - unit: Unit                                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── typed with ──► (1) Unit
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    UnitConverter                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - densities: final Map<String, Double>               │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── evaluates conversions ──► (1) Density
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    RecipeService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - recipes: List<Recipe>                              │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── searches ──► (1) Recipe
+
+`
+          } />
           <ul>
             <li><strong>Ingredient Class</strong>: Encapsulates compound metrics (quantity, specific unit type, name reference).</li>
             <li><strong>UnitConverter Service</strong>: Static translation matrix evaluating cross-family volumes and weights dynamically.</li>

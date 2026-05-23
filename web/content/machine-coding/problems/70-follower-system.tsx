@@ -507,30 +507,31 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Adjacency tables and mutual intersections mapped out:</p>
-          <AsciiDiagram diagram=
-            {`Social Graph Structures:
---------------------------------------------------------------
-[Following Adjacency Set]
-  User A ── follows ──> Set { User B, User C }
-  User B ── follows ──> Set { User A }
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-[Followers Adjacency Set]
-  User B ── followed by ──> Set { User A }
-  User A ── followed by ──> Set { User B }
-  User C ── followed by ──> Set { User A }
+  ┌──────────────────────────────────────────────────────┐
+  │                    FollowService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - followersMap: ConcurrentHashMap<String, Set<St...  │
+  │ - followingMap: ConcurrentHashMap<String, Set<St...  │
+  │ - followerCounts: ConcurrentHashMap<String, Atom...  │
+  │ - followingCounts: ConcurrentHashMap<String, Ato...  │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  └──────────────────────────────────────────────────────┘
 
-Mutual Follow Computation:
---------------------------------------------------------------
-getMutualFollows(User A):
-  1. Retrieve Following Set: {User B, User C}
-  2. Retrieve Followers Set: {User B}
-  3. Intersect sets: {User B} (Mutual relationship discovered)
+  ┌──────────────────────────────────────────────────────┐
+  │                    FollowRelation                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - followerId: String                                 │
+  │ - followeeId: String                                 │
+  │ - createdAtMs: long                                  │
+  └──────────────────────────────────────────────────────┘
 
-Count Store Cache:
---------------------------------------------------------------
-User A ──> Followers: 1 | Following: 2
-User B ──> Followers: 1 | Following: 1`}
-          />
+`
+          } />
           <ul>
             <li><strong>FollowRelation</strong>: Records follower IDs, followee IDs, and timestamps.</li>
             <li><strong>FollowService</strong>: Drives relationships, graph indexing, mutual searches, and count caches.</li>

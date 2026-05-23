@@ -575,22 +575,63 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Real-time data flow, subscriber lists, and throttle loops:</p>
-          <AsciiDiagram diagram=
-            {`Ingested Metric updates -> MaterializedViewCache (caching last values)
-                                     │
-                             [Pub-Sub Router]
-                                     │
-                                     ├── Subscriber Sessions Map (metricName -> sessions)
-                                     │
-                                     ▼
-                            [DashboardSession] (client connection state)
-                                     ├── Throttle Check (now - lastPush >= interval?)
-                                     │     ├── YES ──> MockClientConnection PUSH
-                                     │     └── NO  ──> Queue in Pending Snapshot Map
-                                     │
-                             [Background Thread]
-                                     └── Sweep flushes pending queue snapshots`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DashboardSession                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - sessionId: String                                  │
+  │ - connection: ClientConnection                       │
+  │ - subscribedMetrics: Set<String>                     │
+  │ - lastPushTimeMap: ConcurrentHashMap<String, Long>   │
+  │ - pendingUpdates: ConcurrentHashMap<String, Metr...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │               RealtimeDashboardService               │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeSessions: ConcurrentHashMap<String, Dash...  │
+  │ - metricSubscriptions: ConcurrentHashMap<String,...  │
+  │ - viewCache: MaterializedViewCache                   │
+  │ - scheduler: ScheduledExecutorService                │
+  │ - throttleIntervalMs: long                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     MetricValue                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - metricName: String                                 │
+  │ - value: double                                      │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 MockClientConnection                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - clientId: String                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements ClientConnection
+
+  ┌──────────────────────────────────────────────────────┐
+  │                MaterializedViewCache                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - cache: ConcurrentHashMap<String, MetricValue>      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ClientConnection                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: MockClientConnection
+
+`
+          } />
           <ul>
             <li><strong>DashboardSession</strong>: Represents a single connected client session, managing its own list of metrics.</li>
             <li><strong>MaterializedViewCache</strong>: Pre-computes and holds snapshots of all metrics for instantaneous connection boosts.</li>

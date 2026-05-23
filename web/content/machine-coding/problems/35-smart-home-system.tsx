@@ -670,15 +670,114 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class relations showing remote slots, scene commands, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RemoteControl (1) ── retains ──> (Many) Commands (History Stack)
-Command (Interface) <|-- LightOnCommand, MacroCommand, LockCommand
-MacroCommand (1) ── composes ──> (Many) Commands
-SmartDevice (Interface) <|-- SmartLight, SmartLock
-SmartDevice (1) ── notifies ──> (Many) DeviceObservers (Interface)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    RemoteControl                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - history: Deque<Command>                            │
+  │ - maxHistorySize: int                                │
+  │ - historyLock: ReentrantLock                         │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── retains ──► (Many) Commands
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     MacroCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - commands: List<Command>                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] implements Command
+   └──► [has-a] 1 ── composes ──► (Many) Commands
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SmartDevice                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: SmartLight, SmartLock
+   └──► [has-a] 1 ── notifies ──► (Many) DeviceObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SmartLight                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - isOn: boolean                                      │
+  │ - brightness: int                                    │
+  │ - lock: ReentrantLock                                │
+  │ - observers: List<DeviceObserver>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SmartDevice
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SmartLock                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - isLocked: boolean                                  │
+  │ - lock: ReentrantLock                                │
+  │ - observers: List<DeviceObserver>                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements SmartDevice
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     LockCommand                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - smartLock: SmartLock                               │
+  │ - wasLocked: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LightOnCommand                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - light: SmartLight                                  │
+  │ - prevBrightness: int                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    UnlockCommand                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - smartLock: SmartLock                               │
+  │ - wasLocked: boolean                                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   LightOffCommand                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - light: SmartLight                                  │
+  │ - wasOn: boolean                                     │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements Command
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Command                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: LightOnCommand, LightOffCommand, LockCommand, UnlockCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    DeviceObserver                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
         </div>
       ),
     },

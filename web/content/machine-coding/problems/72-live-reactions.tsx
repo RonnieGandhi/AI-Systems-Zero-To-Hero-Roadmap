@@ -490,23 +490,45 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Sharded counter layouts and background flushing pipelines:</p>
-          <AsciiDiagram diagram=
-            {`High Scale In-memory Pipeline:
---------------------------------------------------------------
-[100,000 Concurrent Users]
-  ├── write to Shard 1 (Atomic counters)
-  ├── write to Shard 2 (Atomic counters)  <── Reduces single-key lock bottleneck
-  ├── write to Shard 3 (Atomic counters)
-  └── write to Shard 4 (Atomic counters)
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-[Every 100ms Sweep Job]
-  1. Retrieve counts from Shards 1, 2, 3, 4
-  2. Perform atomic flush and reset (getAndSet(0))
-  3. Aggregate into single delta snapshot
-  4. Persist delta snapshot to TimeSeriesHistory
-  5. Increment CumulativeTotals index
-  6. Broadcast Delta Snapshot to connected viewers`}
-          />
+  ┌──────────────────────────────────────────────────────┐
+  │                 LiveReactionsService                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - streamBuffers: ConcurrentHashMap<String, Strea...  │
+  │ - timeSeriesStore: ConcurrentHashMap<String, Con...  │
+  │ - cumulativeTotals: ConcurrentHashMap<String, Ma...  │
+  │ - aggregatorScheduler: ScheduledExecutorService      │
+  │ - defaultShardCount: int                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ReactionEvent                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - streamId: String                                   │
+  │ - emojiType: EmojiType                               │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 StreamReactionBuffer                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - shards: CounterShard[]                             │
+  │ - shardCount: int                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     CounterShard                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - counts: ConcurrentHashMap<EmojiType, AtomicLong>   │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>CounterShard</strong>: Manages atomic counters per emoji type.</li>
             <li><strong>StreamReactionBuffer</strong>: Shards incoming events randomly to minimize write contention.</li>

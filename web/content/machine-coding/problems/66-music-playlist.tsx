@@ -1004,21 +1004,42 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between the Map indexer, DLL nodes, and playback pointers:</p>
-          <AsciiDiagram diagram=
-            {`Doubly Linked List Structure:
---------------------------------------------------------------
-[Head: NodeA] <===> [NodeB] <===> [Current: NodeC] <===> [Tail: NodeD]
-   |                   |                 |                 |
-   v                   v                 v                 v
-SongA               SongB             SongC             SongD
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
 
-Random Access Lookup Map:
---------------------------------------------------------------
-"songIdA" ──> NodeA (O(1) Reference)
-"songIdB" ──> NodeB (O(1) Reference)
-"songIdC" ──> NodeC (O(1) Reference)
-"songIdD" ──> NodeD (O(1) Reference)`}
-          />
+  ┌──────────────────────────────────────────────────────┐
+  │                   PlaylistManager                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - head: PlaylistNode                                 │
+  │ - tail: PlaylistNode                                 │
+  │ - current: PlaylistNode                              │
+  │ - nodeMap: Map<String, PlaylistNode>                 │
+  │ - lock: ReentrantLock                                │
+  │ - repeatMode: RepeatMode                             │
+  │ - shuffleMode: ShuffleMode                           │
+  │ - shuffleOrder: List<String>                         │
+  │ - shuffleIndex: int                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Song                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - title: String                                      │
+  │ - artist: String                                     │
+  │ - durationSeconds: int                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     PlaylistNode                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>PlaylistNode</strong>: Retains strong references to adjacent nodes (prev and next) alongside Song entity objects.</li>
             <li><strong>PlaylistManager</strong>: Manages DLL head/tail anchors, active node pointers, and lookup tables.</li>

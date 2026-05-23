@@ -473,15 +473,69 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing entities and logging sinks:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-Logger (1) ── uses ──> (1) AsyncLogManager
-AsyncLogManager (1) ── directs ──> (Many) LogSinks (Interface)
-LogSinks <|-- ConsoleSink, FileSink
-AsyncLogManager (1) ── delegates ──> (1) LogFormatter (Interface)
-LogFormatter <|-- TextFormatter, JsonFormatter`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   AsyncLogManager                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - queue: BlockingQueue<LogRecord>                    │
+  │ - sinks: List<LogSink>                               │
+  │ - executor: ExecutorService                          │
+  │ - formatter: LogFormatter                            │
+  │ - running: boolean                                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── directs ──► (Many) LogSinks
+   └──► [has-a] 1 ── delegates ──► (1) LogFormatter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Logger                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - minLevel: LogLevel                                 │
+  │ - manager: AsyncLogManager                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── uses ──► (1) AsyncLogManager
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      LogRecord                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - timestamp: long                                    │
+  │ - level: LogLevel                                    │
+  │ - message: String                                    │
+  │ - threadName: String                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       FileSink                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - lines: List<String>                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements LogSink
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       LogSink                        │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: ConsoleSink, FileSink
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     LogFormatter                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: TextFormatter, JsonFormatter
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Log Sinks</strong>: Custom output sinks implement a shared <code>LogSink</code> contract, decoupling the output destination from the core logger thread.</li>
             <li><strong>Isolated Async Coordinator</strong>: <code>AsyncLogManager</code> houses bounded execution queues, protecting developer threads from slow I/O writes.</li>

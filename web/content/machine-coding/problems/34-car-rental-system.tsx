@@ -530,15 +530,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Class organization demonstrating modular pricing strategies, state transitions, and observers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-CarRentalService (1) ── possesses ──> (Many) Vehicles
-CarRentalService (1) ── retains ──> (Many) Reservations
-Vehicle (1) ── features ──> (1) RentalPricingStrategy (Interface)
-RentalPricingStrategy <|-- SedanPricingStrategy, SUVPricingStrategy
-CarRentalService (1) ── triggers ──> (Many) FleetObservers (Interface)`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   CarRentalService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - fleet: Map<String, Vehicle>                        │
+  │ - reservations: Map<String, Reservation>             │
+  │ - observers: List<FleetObserver>                     │
+  │ - systemLock: ReentrantLock                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (Many) Vehicles
+   ├──► [has-a] 1 ── retains ──► (Many) Reservations
+   └──► [has-a] 1 ── triggers ──► (Many) FleetObservers
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Vehicle                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - type: VehicleType                                  │
+  │ - licensePlate: String                               │
+  │ - pricingStrategy: RentalPricingStrategy             │
+  │ - status: AtomicReference<VehicleStatus>             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── features ──► (1) RentalPricingStrategy
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Invoice                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - reservationId: String                              │
+  │ - baseCost: double                                   │
+  │ - lateFee: double                                    │
+  │ - mileageFee: double                                 │
+  │ - damageFee: double                                  │
+  │ - totalCost: double                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Reservation                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - userId: String                                     │
+  │ - vehicle: Vehicle                                   │
+  │ - plannedDays: int                                   │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    FleetObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                RentalPricingStrategy                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: SedanPricingStrategy, SUVPricingStrategy
+
+`
+          } />
         </div>
       ),
     },

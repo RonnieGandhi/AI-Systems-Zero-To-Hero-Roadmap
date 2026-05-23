@@ -754,13 +754,90 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing clean separation of state entities and context classes:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-VendingMachine (1) ── possesses ──> (1) State [IdleState, HasMoneyState, DispensingState]
-VendingMachine (1) ── tracks ──> Map<String, Product>, Map<Coin, Integer> [Cash Box]
-State <|-- IdleState, HasMoneyState, DispensingState, OutOfStockState`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    VendingMachine                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - inventory: Map<String, Product>                    │
+  │ - coinInventory: Map<Coin, Integer>                  │
+  │ - currentBalance: double                             │
+  │ - currentState: State                                │
+  │ - selectedProductCode: String                        │
+  │ - lock: ReentrantLock                                │
+  │ - idleState: State                                   │
+  │ - hasMoneyState: State                               │
+  │ - dispensingState: State                             │
+  │ - outOfStockState: State                             │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) State
+   ├──► [has-a] 1 ── possesses ──► (1) HasMoneyState
+   ├──► [has-a] 1 ── possesses ──► (1) DispensingState
+   ├──► [has-a] 1 ── tracks ──► (1) Map
+   ├──► [has-a] 1 ── tracks ──► (1) Product
+   ├──► [has-a] 1 ── tracks ──► (1) Map
+   └──► [has-a] 1 ── tracks ──► (1) Integer
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Product                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - code: String                                       │
+  │ - price: double                                      │
+  │ - quantity: int                                      │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    HasMoneyState                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      IdleState                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   OutOfStockState                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DispensingState                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - machine: VendingMachine                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements State
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        State                         │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: IdleState, HasMoneyState, DispensingState, OutOfStockState
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 VendingMachineDriver                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>State Context Pattern</strong>: <code>VendingMachine</code> holds the active State reference, delegating all operations to polymorphic state methods.</li>
             <li><strong>Decoupled Product Management</strong>: <code>Product</code> handles thread-safe quantites internally without leaking inventory state.</li>

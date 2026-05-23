@@ -523,15 +523,54 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing relationships between wallets, transaction commands, and the wallet coordinator service:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-WalletService (1) ── tracks ──> (Many) Wallets
-WalletService (1) ── executes ─> (Many) TransactionCommand (Interface)
-TransactionCommand <|-- P2PTransferCommand
-Wallet (1) ── possesses ──> (1) ReentrantLock
-Wallet (1) ── possesses ──> (1) Decimal Balance`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Wallet                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - balance: BigDecimal                                │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) ReentrantLock
+   └──► [has-a] 1 ── possesses ──► (1) Decimal
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    WalletService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - wallets: Map<String, Wallet>                       │
+  │ - idempotencyStore: Map<String, TransactionCommand>  │
+  │ - ledger: List<TransactionCommand>                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── tracks ──► (Many) Wallets
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  P2PTransferCommand                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - source: Wallet                                     │
+  │ - destination: Wallet                                │
+  │ - amount: BigDecimal                                 │
+  │ - status: TransactionStatus                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements TransactionCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  TransactionCommand                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: P2PTransferCommand
+
+`
+          } />
           <ul>
             <li><strong>Command Pattern Representation</strong>: Transactions are modeled as command objects, maintaining internal states (PENDING, SUCCESS, FAILED, ROLLED_BACK) and referencing target wallets directly.</li>
             <li><strong>Atomic Account Protection</strong>: Wallets contain individual ReentrantLocks to support high-performance thread safety.</li>

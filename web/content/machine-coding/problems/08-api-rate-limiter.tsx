@@ -416,13 +416,73 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural blueprint showing Strategy abstractions and client limit containers:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-RateLimiterService (1) ── maps ──> (Many) RateLimiter [Interface]
-RateLimiter <|-- TokenBucketLimiter, SlidingWindowLogLimiter, LeakyBucketLimiter
-RateLimiter (1) ── holds ──> ReentrantLock, lastRefillTime`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     RateLimiter                      │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: TokenBucketLimiter, SlidingWindowLogLimiter, LeakyBucketLimiter
+   ├──► [has-a] 1 ── holds ──► (1) ReentrantLock
+   └──► [has-a] 1 ── holds ──► (1) lastRefillTime
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  RateLimiterService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - limiters: Map<String, RateLimiter>                 │
+  │ - failOpen: boolean                                  │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (Many) RateLimiter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  TokenBucketLimiter                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - capacity: double                                   │
+  │ - refillRateMs: double                               │
+  │ - tokens: double                                     │
+  │ - lastRefillTime: long                               │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements RateLimiter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  LeakyBucketLimiter                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - capacity: double                                   │
+  │ - leakRateMs: double                                 │
+  │ - waterLevel: double                                 │
+  │ - lastLeakTime: long                                 │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements RateLimiter
+
+  ┌──────────────────────────────────────────────────────┐
+  │               SlidingWindowLogLimiter                │
+  ├──────────────────────────────────────────────────────┤
+  │ - limit: int                                         │
+  │ - windowSizeMs: long                                 │
+  │ - requestLog: List<Long>                             │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements RateLimiter
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  RateLimiterDriver                   │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Limiters</strong>: Different limiting rules implement a common <code>RateLimiter</code> interface, letting the service orchestrate algorithms transparently.</li>
             <li><strong>Fail-Safe Controller</strong>: <code>RateLimiterService</code> routes incoming calls to the registered strategy, falling back on custom safety parameters.</li>

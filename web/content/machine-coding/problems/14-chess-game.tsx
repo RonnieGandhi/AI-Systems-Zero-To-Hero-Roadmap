@@ -677,14 +677,50 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Structural layout showing pieces and board configurations:</p>
-          <AsciiDiagram diagram=
-            {`Domain Model Layout:
---------------------------------------------------------------
-ChessGame (1) ── controls ──> (1) Board
-ChessGame (1) ── possesses ──> (Many) Moves (History Stack)
-Board (1) ── maps ──> (8x8 Grid) Pieces (Abstract)
-Piece <|-- Rook, Bishop, Knight, King`}
-          />
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      ChessGame                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - board: Board                                       │
+  │ - history: Stack<Move>                               │
+  │ - activeTurn: Color                                  │
+  │ - gameLock: ReentrantLock                            │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── controls ──► (1) Board
+   └──► [has-a] 1 ── possesses ──► (Many) Moves
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Board                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - grid: Piece[][]                                    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── maps ──► (8x8 Grid) Pieces
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Piece                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - color: Color                                       │
+  │ - row: int                                           │
+  │ - col: int                                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: Rook, Bishop, Knight, King
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Move                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - endCol: int startRow, startCol, endRow,            │
+  │ - capturedPiece: Piece movedPiece,                   │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
           <ul>
             <li><strong>Polymorphic Chess Piece Abstraction</strong>: <code>Piece</code> declares abstract movement signatures, letting pieces override move behaviors independently.</li>
             <li><strong>Transactional Moves Stack</strong>: <code>Move</code> encapsulates start, target, and captured piece states to enable flawless step rollbacks.</li>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { ProblemRenderer } from "@/components/problem-renderer";
@@ -75,8 +76,22 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
             creationDate={item.creationDate}
             readTime={item.readTime}
           />
-          {/* <hr /> */}
+          {item.sheets && item.tags && (
+            <div className="chip-row" style={{ marginTop: "0.85rem" }}>
+              {item.sheets.map((sheet) => (
+                <Link key={sheet} href={`/machine-coding/sheets/${sheet}`} className="chip">
+                  {sheet}
+                </Link>
+              ))}
+              {item.tags.map((tag) => (
+                <span key={tag} className="chip select-none cursor-default">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
+        <hr />
 
         <article>
           {isTsx ? (

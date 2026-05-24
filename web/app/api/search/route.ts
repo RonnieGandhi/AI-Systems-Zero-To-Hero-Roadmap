@@ -9,7 +9,7 @@ export async function GET() {
       id: `hld-prob-${item.slug}`,
       slug: item.slug,
       title: item.title,
-      summary: `${item.title} system design walkthrough covering functional requirements, capacity estimations, HLD, deep-dives, APIs, schemas, and trade-offs.`,
+      summary: `${item.title} system design walkthrough covering functional requirements, capacity estimations, HLD, deep-dives, APIs, schemas, and trade-offs.${item.companies && item.companies.length > 0 ? ` Asked by ${item.companies.join(", ")}.` : ""}`,
       category: getCategoryLabel(item.category) || "System Design",
       type: "hld-problem" as const,
       url: `/problems/${item.slug}`,

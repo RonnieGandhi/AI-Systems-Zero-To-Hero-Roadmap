@@ -572,6 +572,7 @@ const loadProblemData = cache(() => {
     const stars = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
     const tags = inferTags(slug, title, "", "");
     const keyConcepts = "";
+    const companies = mapped?.companies ?? [];
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 
@@ -590,6 +591,7 @@ const loadProblemData = cache(() => {
       keyConcepts,
       tags,
       difficulty,
+      companies,
     };
   });
 

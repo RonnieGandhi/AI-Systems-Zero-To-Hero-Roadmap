@@ -89,6 +89,7 @@ function formatCategoryLabel(value: CategoryKey): string {
 export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryKey | "all">("all");
+  const [companyFilter, setCompanyFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
@@ -106,11 +107,27 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
     return Array.from(new Set(problems.map((problem) => problem.category))).sort(compareCategories);
   }, [problems]);
 
+  const companyOptions = useMemo(() => {
+    const companiesSet = new Set<string>();
+    for (const problem of problems) {
+      if (problem.companies) {
+        for (const c of problem.companies) {
+          companiesSet.add(c);
+        }
+      }
+    }
+    return Array.from(companiesSet).sort();
+  }, [problems]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return problems
       .filter((problem) => {
       if (category !== "all" && problem.category !== category) {
+        return false;
+      }
+
+      if (companyFilter !== "all" && (!problem.companies || !problem.companies.includes(companyFilter))) {
         return false;
       }
 
@@ -135,11 +152,12 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
       }
 
       const categoryText = problem.category.replace(/-/g, " ");
-      const text = `${problem.title} ${categoryText}`.toLowerCase();
+      const companiesText = problem.companies ? problem.companies.join(" ") : "";
+      const text = `${problem.title} ${categoryText} ${companiesText}`.toLowerCase();
       return text.includes(q);
       })
         .sort(compareProblemsByDifficultyThenOrder);
-  }, [problems, query, category, difficultyFilter, statusFilter, progress, starred]);
+  }, [problems, query, category, companyFilter, difficultyFilter, statusFilter, progress, starred]);
 
   const grouped = useMemo(() => {
     const groups = new Map<CategoryKey, Problem[]>();
@@ -258,9 +276,26 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
             </button>
           </td>
           <td>
-            <Link href={`/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
-              {problem.title}
-            </Link>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <Link href={`/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+                {problem.title}
+              </Link>
+              {problem.companies && problem.companies.length > 0 ? (
+                <div className="companies-list">
+                  <span className="companies-label">Asked by:</span>
+                  {problem.companies.slice(0, 3).map((company) => (
+                    <span key={company} className="badge-company">
+                      {company}
+                    </span>
+                  ))}
+                  {problem.companies.length > 3 ? (
+                    <span className="badge-company badge-company-more" title={problem.companies.slice(3).join(", ")}>
+                      +{problem.companies.length - 3} more
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </td>
           <td>
             <span className={`difficulty-level difficulty-${problem.difficulty}`}>{formatDifficulty(problem.difficulty)}</span>
@@ -326,17 +361,8 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
         />
       </header>
 
-      <div className="controls-panel stack-sm">
+      <div className="controls-panel stack-md">
         <div className="filter-grid">
-          <label className="field">
-            Search
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Try: chat, infrastructure, ranking"
-            />
-          </label>
-
           <label className="field">
             Category
             <select value={category} onChange={(event) => setCategory(event.target.value as CategoryKey | "all")}>
@@ -344,6 +370,18 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
               {categoryOptions.map((option) => (
                 <option key={option} value={option}>
                   {formatCategoryLabel(option)}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
+            Company
+            <select value={companyFilter} onChange={(event) => setCompanyFilter(event.target.value)}>
+              <option value="all">All companies</option>
+              {companyOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
                 </option>
               ))}
             </select>
@@ -370,7 +408,39 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
           </label>
         </div>
 
-        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginTop: "0.4rem" }}>
+          <div style={{ flex: "1", minWidth: "220px", maxWidth: "420px" }}>
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search by name, company, category..."
+                style={{
+                  width: "100%",
+                  padding: "0.55rem 0.75rem 0.55rem 2.2rem",
+                  fontSize: "0.86rem",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "color-mix(in srgb, var(--bg-panel), transparent 12%)",
+                  color: "var(--fg)",
+                }}
+              />
+              <svg
+                style={{ position: "absolute", left: "0.75rem", color: "var(--muted)", width: "16px", height: "16px", pointerEvents: "none" }}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </div>
+          </div>
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        </div>
       </div>
 
       {viewMode === "list" ? (

@@ -34,6 +34,7 @@ export interface Problem {
   difficulty: "easy" | "medium" | "hard";
   score: number;
   sheets: SheetKey[];
+  companies?: string[];
   creationDate?: string;
   author?: string;
   readTime?: number;

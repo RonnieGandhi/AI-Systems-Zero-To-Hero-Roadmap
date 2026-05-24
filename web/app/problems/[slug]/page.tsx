@@ -85,6 +85,16 @@ export default async function ProblemDetailPage({ params }: Props) {
               </Link>
             ))}
           </div>
+          {problem.companies && problem.companies.length > 0 ? (
+            <div className="companies-list" style={{ marginTop: "0.85rem" }}>
+              <span className="companies-label">Commonly Asked By:</span>
+              {problem.companies.map((company) => (
+                <span key={company} className="badge-company" style={{ cursor: "default" }}>
+                  {company}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
         <hr />
 

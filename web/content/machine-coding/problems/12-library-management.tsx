@@ -135,7 +135,7 @@ class LibraryService {
     public void addBook(Book book) { books.put(book.getIsbn(), book); }
     public void addMember(Member member) { members.put(member.getId(), member); }
 
-    public synchronized boolean checkoutBook(String memberId, String isbn) {
+    public boolean checkoutBook(String memberId, String isbn) {
         Book book = books.get(isbn);
         Member member = members.get(memberId);
         if (book == null || member == null) return false;
@@ -168,7 +168,7 @@ class LibraryService {
         }
     }
 
-    public synchronized void returnBook(String memberId, String isbn, long returnTimeOverride) {
+    public void returnBook(String memberId, String isbn, long returnTimeOverride) {
         Book book = books.get(isbn);
         Member member = members.get(memberId);
         if (book == null || member == null) return;

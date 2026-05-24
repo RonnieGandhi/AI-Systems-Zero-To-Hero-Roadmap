@@ -90,6 +90,16 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
               ))}
             </div>
           )}
+          {item.companies && item.companies.length > 0 ? (
+            <div className="companies-list" style={{ marginTop: "0.85rem" }}>
+              <span className="companies-label">Commonly Asked By:</span>
+              {item.companies.map((company) => (
+                <span key={company} className="badge-company" style={{ cursor: "default" }}>
+                  {company}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
         <hr />
 

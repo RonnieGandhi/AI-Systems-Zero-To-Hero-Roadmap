@@ -301,7 +301,7 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
             <span className={`difficulty-level difficulty-${problem.difficulty}`}>{formatDifficulty(problem.difficulty)}</span>
           </td>
           {showCategory ? (
-            <td>
+            <td className="col-category">
               <p className="muted">{formatCategoryLabel(problem.category)}</p>
             </td>
           ) : null}
@@ -333,7 +333,7 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
               <th className="col-center" style={{ width: "40px" }}>Star</th>
               <th>Problem</th>
               <th style={{ width: "140px" }}>Difficulty</th>
-              {showCategory ? <th style={{ width: "180px" }}>Category</th> : null}
+              {showCategory ? <th className="col-category" style={{ width: "180px" }}>Category</th> : null}
               <th className="col-center" style={{ width: "52px" }}>Notes</th>
             </tr>
           </thead>

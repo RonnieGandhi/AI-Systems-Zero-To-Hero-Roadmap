@@ -24,6 +24,7 @@ export type MachineCodingItem = {
   readTime?: number;
   sheets?: MachineCodingSheetKey[];
   tags?: string[];
+  companies?: string[];
 };
 
 export type MachineCodingSheet = {
@@ -92,6 +93,7 @@ export const getAllMachineCodingProblems = cache((): MachineCodingItem[] => {
       order: index + 1,
       sheets,
       tags,
+      companies: meta ? ((meta as any).companies || []) : [],
     };
   });
   return enrichContentItems(rawProblems, "machine-coding-problem");

@@ -31,7 +31,7 @@ export async function GET() {
       id: `lld-prob-${item.slug}`,
       slug: item.slug,
       title: item.title,
-      summary: item.summary || "Machine coding problem covering classes, state, APIs, and multi-threading logic.",
+      summary: `${item.summary || "Machine coding problem covering classes, state, APIs, and multi-threading logic."}${item.companies && item.companies.length > 0 ? ` Asked by ${item.companies.join(", ")}.` : ""}`,
       category: item.category || "Machine Coding",
       type: "lld-problem" as const,
       url: `/machine-coding/problems/${item.slug}`,

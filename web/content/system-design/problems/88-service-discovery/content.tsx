@@ -261,7 +261,10 @@ dig payment-svc.service.consul SRV
 
           <section>
             <h3>Health Check Depth Spectrum</h3>
-            <p><strong>Level 0 (TCP)</strong>: &lt; 1ms, catches process crash. <strong>Level 1 ⭐ (HTTP Shallow)</strong>: &lt; 5ms, catches HTTP failure. Safe for SD at 5s intervals. <strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (DB slow → all services marked unhealthy). <strong>Level 3 (Liveness + Readiness)</strong>: K8s pattern. SD health check = Level 1. Application readiness = Level 2 (every 30s). K8s liveness = Level 0 or 1. NEVER use deep checks at high frequency.</p>
+            <p><strong>Level 0 (TCP)</strong>: &lt; 1ms, catches process crash.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 1 ⭐ (HTTP Shallow)</strong>: &lt; 5ms, catches HTTP failure. Safe for SD at 5s intervals.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (DB slow → all services marked unhealthy).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 3 (Liveness + Readiness)</strong>: K8s pattern. SD health check = Level 1. Application readiness = Level 2 (every 30s). K8s liveness = Level 0 or 1. NEVER use deep checks at high frequency.</p>
           </section>
         </div>
       ),

@@ -285,12 +285,16 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
 
           <section>
             <h3>Half-Open State: The Critical Recovery Mechanism</h3>
-            <p>Without Half-Open: once OPEN, circuit never recovers. With Half-Open: wait duration elapses → allow probe → if succeeds, CLOSED; if fails, OPEN again. Two approaches: <strong>Conservative</strong> (1 probe at a time) — minimal risk but slow recovery if traffic is low. <strong>Aggressive</strong> (sliding window, e.g., 10% of requests) — faster recovery, more risk. Resilience4j default: 1 request at a time (conservative). Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
+            <p>Without Half-Open: once OPEN, circuit never recovers. With Half-Open: wait duration elapses → allow probe → if succeeds, CLOSED; if fails, OPEN again. Two approaches:</p>
+            <p style={{ marginTop: "1rem" }}><strong>Conservative</strong> (1 probe at a time) — minimal risk but slow recovery if traffic is low.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Aggressive</strong> (sliding window, e.g., 10% of requests) — faster recovery, more risk. Resilience4j default: 1 request at a time (conservative). Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
           </section>
 
           <section>
             <h3>Service Mesh vs Application Code</h3>
-            <p><strong>Application code</strong> (Resilience4j, Hystrix): fine-grained per method, custom fallbacks in app logic, zero latency check. Cons: per-language implementation, code coupling. <strong>Service Mesh</strong> (Istio/Envoy): language-agnostic, centralized observability, no code changes. Cons: coarser granularity, network-level only, ~1ms overhead. <strong>Best practice</strong>: service mesh for basic CB + library for complex fallback logic. Istio handles connection-level failures; Resilience4j handles business logic exceptions.</p>
+            <p><strong>Application code</strong> (Resilience4j, Hystrix): fine-grained per method, custom fallbacks in app logic, zero latency check. Cons: per-language implementation, code coupling.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Service Mesh</strong> (Istio/Envoy): language-agnostic, centralized observability, no code changes. Cons: coarser granularity, network-level only, ~1ms overhead.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Best practice</strong>: service mesh for basic CB + library for complex fallback logic. Istio handles connection-level failures; Resilience4j handles business logic exceptions.</p>
           </section>
         </div>
       ),

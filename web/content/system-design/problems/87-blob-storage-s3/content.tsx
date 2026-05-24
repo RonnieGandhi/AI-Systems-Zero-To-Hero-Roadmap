@@ -264,7 +264,8 @@ POST   /api/presign
         <div className="stack-md">
           <section>
             <h3>Erasure Coding vs Replication for Durability</h3>
-            <p><strong>Pure replication (3 copies)</strong>: 3x storage overhead. Simple, fast recovery. Used for hot tier. <strong>Erasure Coding ⭐ (Reed-Solomon)</strong>: S3 Standard uses 6+3 coding (6 data + 3 parity = 9 chunks, survives loss of any 3). Storage overhead: 1.5x vs 3x. S3 Glacier uses 20+3 coding (1.15x overhead). Trade-off: lower storage cost (saves billions/year at exabyte scale) but higher I/O during reconstruction (must read k chunks). Hot tier: 3-copy replication for instant recovery. Cold tier: erasure coding for cost efficiency.</p>
+            <p><strong>Pure replication (3 copies)</strong>: 3x storage overhead. Simple, fast recovery. Used for hot tier.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Erasure Coding ⭐ (Reed-Solomon)</strong>: S3 Standard uses 6+3 coding (6 data + 3 parity = 9 chunks, survives loss of any 3). Storage overhead: 1.5x vs 3x. S3 Glacier uses 20+3 coding (1.15x overhead). Trade-off: lower storage cost (saves billions/year at exabyte scale) but higher I/O during reconstruction (must read k chunks). Hot tier: 3-copy replication for instant recovery. Cold tier: erasure coding for cost efficiency.</p>
           </section>
 
           <section>

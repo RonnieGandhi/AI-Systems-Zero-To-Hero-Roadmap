@@ -313,7 +313,9 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
 
           <section>
             <h3>Order Types Implementation</h3>
-            <p><strong>Market Order:</strong> Match immediately against best available asks. <strong>Limit Order:</strong> If matching ask exists, execute; otherwise add to book. <strong>Stop-Loss:</strong> Stored in separate stop order book; when triggered, converted to market order.</p>
+            <p><strong>Market Order:</strong> Match immediately against best available asks.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Limit Order:</strong> If matching ask exists, execute; otherwise add to book.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Stop-Loss:</strong> Stored in separate stop order book; when triggered, converted to market order.</p>
           </section>
 
           <section>

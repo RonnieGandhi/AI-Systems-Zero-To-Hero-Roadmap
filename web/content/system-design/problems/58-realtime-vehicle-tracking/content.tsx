@@ -262,7 +262,10 @@ Topic: vehicle-status-changes  (64 partitions)`} />
 
           <section>
             <h3>Location Storage: Raw Points vs Compressed Trails</h3>
-            <p><strong>Raw points</strong>: 17 TB/day. <strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%). <strong>Delta encoding</strong>: 10-15Ã— compression on top of TimescaleDB. <strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10Ã—). Cold (90+ days): ClickHouse aggregated segments (100Ã—). Total: ~170 TB vs 1.5 PB uncompressed.</p>
+            <p><strong>Raw points</strong>: 17 TB/day.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Delta encoding</strong>: 10-15Ã— compression on top of TimescaleDB.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10Ã—). Cold (90+ days): ClickHouse aggregated segments (100Ã—). Total: ~170 TB vs 1.5 PB uncompressed.</p>
           </section>
 
           <section>

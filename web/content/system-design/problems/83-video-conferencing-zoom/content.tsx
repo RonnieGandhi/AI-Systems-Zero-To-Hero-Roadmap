@@ -259,7 +259,9 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
 
           <section>
             <h3>UDP vs TCP for Media Transport</h3>
-            <p>TCP retransmits lost packets, which blocks subsequent packets → audio/video FREEZES for 100-300ms. <strong>UDP with custom loss handling</strong>: FEC or just skip! Lost video packet = one macroblock corrupted for 1 frame (barely noticeable). Lost audio (20ms) → PLC fills in (inaudible). Opus codec has built-in FEC. <strong>Rule</strong>: Use UDP with application-level FEC and PLC for media. Use TCP/QUIC for signaling (must be reliable).</p>
+            <p>TCP retransmits lost packets, which blocks subsequent packets → audio/video FREEZES for 100-300ms.</p>
+            <p style={{ marginTop: "1rem" }}><strong>UDP with custom loss handling</strong>: FEC or just skip! Lost video packet = one macroblock corrupted for 1 frame (barely noticeable). Lost audio (20ms) → PLC fills in (inaudible). Opus codec has built-in FEC.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Rule</strong>: Use UDP with application-level FEC and PLC for media. Use TCP/QUIC for signaling (must be reliable).</p>
           </section>
 
           <section>

@@ -643,7 +643,9 @@ TTL:    86400 (24 hours)`} />
                 { encoding: "Base64", chars: "Base62 + / + +", safe: "✗ (needs URL encoding)", ambiguous: "N/A" },
               ]}
             />
-            <p><strong>Recommendation</strong>: <strong>Base58</strong> if users might type URLs manually. <strong>Base62</strong> if URLs are only shared as links (more combinations per character).</p>
+            <p><strong>Recommendation</strong>:</p>
+            <p style={{ marginTop: "1rem" }}><strong>Base58</strong> if users might type URLs manually.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Base62</strong> if URLs are only shared as links (more combinations per character).</p>
           </section>
         </div>
       ),

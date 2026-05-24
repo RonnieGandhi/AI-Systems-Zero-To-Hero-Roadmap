@@ -207,7 +207,9 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
           </section>
           <section>
             <h3>Pull vs Push Model for Tray</h3>
-            <p><strong>Pull</strong>: Simple, no fan-out cost. <strong>Push</strong>: Fast tray loads but expensive for celebrities. <strong>Hybrid</strong>: Push for &lt; 10K followers, pull for celebrities. This is Instagram's actual approach.</p>
+            <p><strong>Pull</strong>: Simple, no fan-out cost.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Push</strong>: Fast tray loads but expensive for celebrities.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Hybrid</strong>: Push for &lt; 10K followers, pull for celebrities. This is Instagram's actual approach.</p>
           </section>
         </div>
       ),

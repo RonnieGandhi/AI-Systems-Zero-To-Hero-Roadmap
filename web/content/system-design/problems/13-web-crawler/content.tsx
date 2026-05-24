@@ -363,7 +363,8 @@ export const content: ProblemContent = {
                 Sets `last_fetch_time = now()` for <code>example.com</code>, locking the back queue from worker dequeues for the duration of the crawl delay.
               </li>
             </ol>
-            <p><strong>Timeline Summary:</strong> Total time per URL: <strong>~220 ms</strong> (dominated by network I/O). A single thread achieves ~4.5 URLs/sec. To scale to 1 billion pages per day, we scale up to <strong>~2,500 active worker processes</strong>.</p>
+            <p><strong>Timeline Summary:</strong> Total time per URL:</p>
+            <p style={{ marginTop: "1rem" }}><strong>~220 ms</strong> (dominated by network I/O). A single thread achieves ~4.5 URLs/sec. To scale to 1 billion pages per day, we scale up to <strong>~2,500 active worker processes</strong>.</p>
           </section>
 
           <section>

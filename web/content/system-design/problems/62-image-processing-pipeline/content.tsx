@@ -208,7 +208,9 @@ Bucket: image-processed (CDN-served)
         <div className="stack-md">
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
-            <p><strong>libvips ?</strong>: 10× faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production. <strong>Sharp</strong> (Node.js): good for web backends. <strong>Pillow</strong>: simple but single-threaded (GIL).</p>
+            <p><strong>libvips ?</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Sharp</strong> (Node.js): good for web backends.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Pillow</strong>: simple but single-threaded (GIL).</p>
           </section>
           <section>
             <h3>Self-Hosted vs SaaS (Cloudinary)</h3>

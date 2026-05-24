@@ -394,7 +394,9 @@ Bucket: clips (permanent)
 
           <section>
             <h3>Transcoding: Dedicated Per-Stream vs Shared Pool</h3>
-            <p><strong>Dedicated</strong>: Isolated, predictable, but expensive and under-utilized. <strong>Shared pool</strong>: Cost-efficient (6-8 streams per GPU), but noisy neighbor problem. <strong>Hybrid ⭐ (Twitch)</strong>: Tier 1 partners (&gt; 1000 avg viewers) get dedicated. Tier 2 affiliates get shared pool (4 streams/instance). Tier 3 (&lt; 10 viewers): source quality only (no transcoding).</p>
+            <p><strong>Dedicated</strong>: Isolated, predictable, but expensive and under-utilized.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Shared pool</strong>: Cost-efficient (6-8 streams per GPU), but noisy neighbor problem.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐ (Twitch)</strong>: Tier 1 partners (&gt; 1000 avg viewers) get dedicated. Tier 2 affiliates get shared pool (4 streams/instance). Tier 3 (&lt; 10 viewers): source quality only (no transcoding).</p>
           </section>
         </div>
       ),

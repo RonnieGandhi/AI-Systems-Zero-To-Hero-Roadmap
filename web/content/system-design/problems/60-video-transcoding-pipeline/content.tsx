@@ -320,7 +320,9 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
 
           <section>
             <h3>Cost Optimization: When to Encode Which Codec</h3>
-            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video. <strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU). <strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330Ã—. Implementation: upload → immediate H.264; hourly cron checks view counts → queue H.265; daily cron queues AV1 for very popular videos.</p>
+            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330Ã—. Implementation: upload → immediate H.264; hourly cron checks view counts → queue H.265; daily cron queues AV1 for very popular videos.</p>
           </section>
         </div>
       ),

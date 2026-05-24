@@ -222,7 +222,8 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
         <div className="stack-md">
           <section>
             <h3>FFmpeg Seek: Input vs Output Seeking</h3>
-            <p><strong>Input seeking</strong> (-ss before -i): very fast (~50 ms), may be off by &lt;2 sec. Good for thumbnails. <strong>Output seeking</strong> (-ss after -i): frame-exact but slow (decodes from start). Use input seeking for thumbnails, single decode pass for sprite sheets.</p>
+            <p><strong>Input seeking</strong> (-ss before -i): very fast (~50 ms), may be off by &lt;2 sec. Good for thumbnails.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Output seeking</strong> (-ss after -i): frame-exact but slow (decodes from start). Use input seeking for thumbnails, single decode pass for sprite sheets.</p>
           </section>
           <section>
             <h3>CDN Format Negotiation</h3>

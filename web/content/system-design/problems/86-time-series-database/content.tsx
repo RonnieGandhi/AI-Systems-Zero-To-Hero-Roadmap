@@ -247,7 +247,9 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
 
           <section>
             <h3>Downsampling and Retention: The Storage Cost Equation</h3>
-            <p><strong>Tier 1 (0-7 days raw)</strong>: Every data point. 24 TB total. <strong>Tier 2 (7-90 days, 1-min aggregates)</strong>: MAX, AVG, MIN, P95 per minute. 28 GB (1000x compression). <strong>Tier 3 (90 days - 2 years, 1-hour aggregates)</strong>: ~1 GB. Total: ~25 TB vs ~10 PB without downsampling (400x reduction). Implementation: Flink + Kafka for streaming aggregation, or TimescaleDB continuous aggregates.</p>
+            <p><strong>Tier 1 (0-7 days raw)</strong>: Every data point. 24 TB total.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 2 (7-90 days, 1-min aggregates)</strong>: MAX, AVG, MIN, P95 per minute. 28 GB (1000x compression).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (90 days - 2 years, 1-hour aggregates)</strong>: ~1 GB. Total: ~25 TB vs ~10 PB without downsampling (400x reduction). Implementation: Flink + Kafka for streaming aggregation, or TimescaleDB continuous aggregates.</p>
           </section>
         </div>
       ),

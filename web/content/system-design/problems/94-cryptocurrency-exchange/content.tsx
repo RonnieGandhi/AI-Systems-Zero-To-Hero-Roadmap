@@ -17,14 +17,14 @@ const capacityRows = [
 const orderLifecycle = `1. User submits order: POST /api/orders {pair:BTC_USDT, side:buy, price:50000, qty:0.5}
 2. Order Service:
    a. Validate: user authenticated, pair exists, qty > min
-   b. Reserve funds: Lua script in Redis ? USDT_available -= 25000
-   c. If Redis reserve fails ? reject immediately
+   b. Reserve funds: Lua script in Redis → USDT_available -= 25000
+   c. If Redis reserve fails → reject immediately
    d. Persist order (status=open) to PostgreSQL
    e. Route to matching engine for this pair
 
 3. Matching Engine (single-threaded, in-memory per pair):
    a. Insert order into order book (TreeMap of price levels)
-   b. Match against opposite side: buy $50K vs best ask $49,950 ? MATCH at $49,950
+   b. Match against opposite side: buy $50K vs best ask $49,950 → MATCH at $49,950
    c. Generate trade event. Write to WAL before returning.
    d. Publish trade event to Kafka
 
@@ -38,14 +38,14 @@ const matchingEngine = `Data structure: Two TreeMaps (Red-Black Trees) per pair
   Bids: sorted by price DESC (highest first), then time ASC
   Asks: sorted by price ASC (lowest first), then time ASC
 
-Price-Time Priority: same price ? earlier order fills first (FIFO)
+Price-Time Priority: same price → earlier order fills first (FIFO)
 
 Single-threaded: ONE thread per trading pair
-  No locks needed ? predictable µs latency
+  No locks needed → predictable µs latency
   100 pairs ? 100 independent threads
 
 WAL: Every match written to append-only file BEFORE publish
-  On crash ? replay WAL ? rebuild order book state
+  On crash → replay WAL → rebuild order book state
 
 Performance: 100K+ matches/sec per pair (in-memory, single-threaded)`;
 
@@ -54,7 +54,7 @@ const depositWithdraw = `DEPOSIT:
   2. Blockchain Watcher detects incoming transaction
   3. Wait for N confirmations (BTC:3, ETH:12, SOL:32)
   4. Credit user: UPDATE balances SET available = available + amount
-  5. Edge case: chain reorg ? reverse credit if tx disappears
+  5. Edge case: chain reorg → reverse credit if tx disappears
 
 WITHDRAWAL:
   1. User submits withdrawal (2FA required)
@@ -64,25 +64,25 @@ WITHDRAWAL:
   5. Monitor for confirmation
   6. If hot wallet balance < withdrawal amount: queue + trigger cold?hot replenishment`;
 
-const exchangeHackPrevention = `1. Hot wallet = 5% of assets ? limits blast radius
-2. Multi-sig: hot=2-of-3, cold=3-of-5 ? no single key compromise
-3. HSM (Hardware Security Module) ? keys never in software memory
-4. Withdrawal anomaly detection ? auto-freeze + human review
+const exchangeHackPrevention = `1. Hot wallet = 5% of assets → limits blast radius
+2. Multi-sig: hot=2-of-3, cold=3-of-5 → no single key compromise
+3. HSM (Hardware Security Module) → keys never in software memory
+4. Withdrawal anomaly detection → auto-freeze + human review
 5. IP whitelisting for withdrawal addresses (user-configurable)
 6. 24h withdrawal lock after password change
-7. Circuit breaker: unusual trading volume ? halt market
-8. Proof of Reserves: Merkle tree of all balances ? public audit`;
+7. Circuit breaker: unusual trading volume → halt market
+8. Proof of Reserves: Merkle tree of all balances → public audit`;
 
 const inMemoryVsDb = `Option 1: Database-backed (naive)
   Order book in PostgreSQL: SELECT top bid, ask WHERE bid >= ask
-  ? Durable (ACID)
-  ? Throughput: 10K TPS max (DB lock contention)
-  ? Latency: 5-20ms per match
+  ✓ Durable (ACID)
+  ✗ Throughput: 10K TPS max (DB lock contention)
+  ✗ Latency: 5-20ms per match
 
 Option 2: In-memory matching engine ? (Binance, Kraken)
   Bids: max-heap by price DESC. Asks: min-heap by price ASC.
-  ? Microsecond latency, 1M+ orders/sec
-  ? State lost on crash
+  ✓ Microsecond latency, 1M+ orders/sec
+  → State lost on crash
   Mitigation: WAL to Kafka + periodic snapshots to S3
 
 Option 3: Hybrid (production-grade)
@@ -95,7 +95,7 @@ const raceConditions = `1. Double-Spend: User has 1 BTC, submits two sell orders
    PostgreSQL: authoritative backup with SELECT FOR UPDATE
 
 2. Order Cancel During Matching:
-   Solution: Single-threaded engine ? cancel queued behind match
+   Solution: Single-threaded engine → cancel queued behind match
    If order partially filled before cancel ? fill matched, cancel remainder
 
 3. Withdrawal After Balance Used in Trade:
@@ -127,18 +127,18 @@ CREATE TABLE trades (
     executed_at TIMESTAMPTZ DEFAULT NOW()
 );`;
 
-const exchangeApi = `POST /api/orders              ? Place order {pair, side, type, quantity, price}
-DELETE /api/orders/{id}       ? Cancel order
-GET /api/orders?status=open   ? Open orders
-GET /api/orderbook/{pair}     ? Order book snapshot
-GET /api/trades/{pair}        ? Recent trades
-GET /api/wallet/balances      ? Portfolio balances
-POST /api/wallet/withdraw     ? Initiate withdrawal (2FA required)
+const exchangeApi = `POST /api/orders              → Place order {pair, side, type, quantity, price}
+DELETE /api/orders/{id}       → Cancel order
+GET /api/orders?status=open   → Open orders
+GET /api/orderbook/{pair}     → Order book snapshot
+GET /api/trades/{pair}        → Recent trades
+GET /api/wallet/balances      → Portfolio balances
+POST /api/wallet/withdraw     → Initiate withdrawal (2FA required)
 
 # WebSocket streams
-WS /ws/orderbook/{pair}       ? Real-time order book
-WS /ws/trades/{pair}          ? Real-time trades
-WS /ws/user                   ? User order updates, balance changes`;
+WS /ws/orderbook/{pair}       → Real-time order book
+WS /ws/trades/{pair}          → Real-time trades
+WS /ws/user                   → User order updates, balance changes`;
 
 export const content: ProblemContent = {
   slug: "94-cryptocurrency-exchange",

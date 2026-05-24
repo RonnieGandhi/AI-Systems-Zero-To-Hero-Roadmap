@@ -362,6 +362,34 @@ Idempotency-Key: idem-uuid-12345
             <h3>Get User's Bookings</h3>
             <CodeBlock language="http" code={`GET /api/v1/users/me/bookings?status=confirmed&page=1`} />
           </section>
+
+          <section>
+            <h3>Payment Service APIs (Internal & Gateway)</h3>
+            <CodeBlock language="http" code={`POST /api/v1/internal/payments/authorize
+{
+  "booking_id": "booking-uuid",
+  "amount": 299.99,
+  "payment_method": "credit_card",
+  "idempotency_key": "hold-uuid"
+}
+Response: 200 OK
+{ "status": "authorized", "authorization_id": "auth-123" }
+
+POST /api/v1/internal/payments/capture
+{ "payment_id": "pay-uuid" }
+Response: 200 OK
+{ "status": "captured" }
+
+POST /api/v1/internal/payments/void
+{ "payment_id": "pay-uuid" }
+Response: 200 OK
+{ "status": "voided" }
+
+POST /api/v1/payments/{payment_id}/refund
+{ "reason": "user_cancelled" }
+Response: 200 OK
+{ "status": "refunded" }`} />
+          </section>
         </div>
       ),
     },
@@ -458,6 +486,25 @@ CREATE TABLE tickets (
     qr_code_url     TEXT,
     status          VARCHAR(20) DEFAULT 'active',
     UNIQUE (show_id, seat_id, status) WHERE status = 'active'
+);`} />
+          </section>
+
+          <section>
+            <h3>PostgreSQL — Payments</h3>
+            <CodeBlock language="sql" code={`CREATE TABLE payments (
+    payment_id      UUID PRIMARY KEY,
+    booking_id      UUID REFERENCES bookings,
+    user_id         UUID NOT NULL,
+    amount          DECIMAL(10,2) NOT NULL,
+    currency        VARCHAR(3) DEFAULT 'INR',
+    payment_method  VARCHAR(32),            -- 'credit_card', 'debit_card', 'upi', 'wallet'
+    gateway         VARCHAR(32),            -- 'stripe', 'razorpay'
+    gateway_txn_id  VARCHAR(128),           -- PSP's transaction reference
+    authorization_id VARCHAR(128),
+    status          VARCHAR(20),            -- 'authorized', 'captured', 'voided', 'refunded'
+    idempotency_key VARCHAR(128) UNIQUE,
+    created_at      TIMESTAMP DEFAULT NOW(),
+    captured_at     TIMESTAMP
 );`} />
           </section>
 
@@ -689,7 +736,6 @@ def waitlist_score(user, created_at):
           <section>
             <h3>Virtual waiting room drain rate</h3>
             <p>Tuning the virtual waiting room drain rate is an operational balancing act. A high drain rate results in a fast queue experience but runs the risk of overloading downstream booking microservices and database connection pools. Conversely, a conservative drain rate keeps the system stable but increases customer queue wait times, encouraging abandonment.</p>
-            
             <h4>Back-of-the-Envelope Admission Rate Estimation:</h4>
             <p>To determine the ideal queue admission rate, we can apply this capacity planning formula:</p>
             <CodeBlock language="text" code={`Formula:

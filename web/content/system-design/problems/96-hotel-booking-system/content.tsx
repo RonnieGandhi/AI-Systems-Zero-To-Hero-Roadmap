@@ -34,7 +34,7 @@ const inventoryModel = `Unlike ticketing where each seat is unique:
   Hotels have POOLED inventory: "5 Deluxe King rooms available on Dec 20"
 
 Room-Night Inventory:
-  hotel_id + room_type + date ? available_count
+  hotel_id + room_type + date → available_count
 
   Hotel ABC, Deluxe King:
   Dec 20: 5 available (of 10 total)
@@ -43,12 +43,12 @@ Room-Night Inventory:
   Dec 23: 7 available
 
 Booking "Dec 20-23" requires ALL 4 nights to have availability
-  ? Atomic decrement across all 4 dates in one transaction`;
+  → Atomic decrement across all 4 dates in one transaction`;
 
 const overbookingStrategy = `Airlines/Hotels intentionally overbook by 5-10% (data-driven):
   10 rooms, sell 11 reservations
-  Historical no-show rate: 15% ? expect 1-2 no-shows
-  If all 11 show up ? "walk" lowest-priority guest to partner hotel
+  Historical no-show rate: 15% → expect 1-2 no-shows
+  If all 11 show up → "walk" lowest-priority guest to partner hotel
 
 Implementation:
   available_count can go negative (to overbooking limit)
@@ -83,7 +83,7 @@ WHERE hotel_id = $1 AND room_type = $2 AND date BETWEEN $3 AND $4
 FOR UPDATE;
 
 -- Check ALL dates have availability
--- If any date has booked_rooms >= overbooking_limit ? ROLLBACK
+-- If any date has booked_rooms >= overbooking_limit → ROLLBACK
 
 UPDATE room_inventory SET booked_rooms = booked_rooms + 1
 WHERE hotel_id = $1 AND room_type = $2 AND date BETWEEN $3 AND $4;
@@ -101,24 +101,24 @@ const shardingStrategy = `Shard by hotel_id:
 
 Search (cross-shard):
   Step 1: Elasticsearch returns matching hotels (not sharded by hotel)
-  Step 2: Group hotels by shard ? fan-out availability queries
-  Step 3: Merge results ? return to client with prices
+  Step 2: Group hotels by shard → fan-out availability queries
+  Step 3: Merge results → return to client with prices
 
 Optimization: Redis cache per hotel with availability bitmap
   Key: avail:{hotel_id}:{room_type}:{month}
   Value: bitmask (1 bit per day, 1=available, 0=booked)`;
 
-const vsTicketing = `Ticketing: Each seat is unique ? seat-level locking
-Hotel: Pooled inventory ? count-based ? simpler locking
-Ticketing: One event, one time ? no date-range complexity
-Hotel: Multi-night stays ? must lock ALL dates atomically
+const vsTicketing = `Ticketing: Each seat is unique → seat-level locking
+Hotel: Pooled inventory → count-based → simpler locking
+Ticketing: One event, one time → no date-range complexity
+Hotel: Multi-night stays → must lock ALL dates atomically
 Ticketing: No overbooking (each seat is physical)
 Hotel: Controlled overbooking is standard industry practice`;
 
-const searchStaleness = `Problem: Search shows "5 rooms available" ? user clicks ? booking fails
+const searchStaleness = `Problem: Search shows "5 rooms available" → user clicks → booking fails
 
 Option 1: Real-time availability on every search result
-  ? 50K searches/sec × 50 hotels = 2.5M DB queries/sec ? DB dies
+  → 50K searches/sec × 50 hotels = 2.5M DB queries/sec → DB dies
 
 Option 2: Cached availability with staleness ?
   Redis bitmap per hotel, refreshed every 30 seconds
@@ -141,7 +141,7 @@ export const content: ProblemContent = {
         <ul>
           <li><strong>Search hotels</strong> by location, dates, guests, price range, amenities, star rating</li>
           <li><strong>View room types</strong>, photos, reviews, availability calendar</li>
-          <li><strong>Book room(s)</strong>: select dates ? reserve ? pay ? confirm</li>
+          <li><strong>Book room(s)</strong>: select dates → reserve → pay → confirm</li>
           <li><strong>Overbooking management</strong>: controlled overbooking with walking policy</li>
           <li><strong>Cancellation</strong> with policy enforcement (free cancel before X days)</li>
           <li><strong>Price management</strong>: dynamic pricing based on demand, season, events</li>
@@ -187,7 +187,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Search Service + Elasticsearch</h3>
-            <p>Geo queries (bounding box), full-text (hotel name, description), faceted filtering (star rating, amenities, price range). Search flow: ES returns matching hotels ? Availability Service validates inventory ? Pricing Service computes price ? Return sorted results.</p>
+            <p>Geo queries (bounding box), full-text (hotel name, description), faceted filtering (star rating, amenities, price range). Search flow: ES returns matching hotels → Availability Service validates inventory → Pricing Service computes price → Return sorted results.</p>
           </section>
 
           <section>
@@ -218,10 +218,10 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <CodeBlock language="http" code={`GET  /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2
-POST /api/bookings          ? {hotel_id, room_type, checkin, checkout, guest_info, payment}
-GET  /api/bookings/{id}     ? Booking details
-DELETE /api/bookings/{id}   ? Cancel
-GET  /api/hotels/{id}/availability?start=...&end=...`} />
+POST /api/bookings          → {hotel_id, room_type, checkin, checkout, guest_info, payment}
+GET  /api/bookings/{id}     → Booking details
+DELETE /api/bookings/{id}   → Cancel
+GET  /api/hotels/{id}/availability → start=...&end=...`} />
       ),
     },
     {
@@ -247,10 +247,10 @@ GET  /api/hotels/{id}/availability?start=...&end=...`} />
       icon: "⛨",
       content: (
         <ul>
-          <li><strong>Payment failure after inventory reserved</strong>: Hold for 15 min ? auto-release if unpaid</li>
+          <li><strong>Payment failure after inventory reserved</strong>: Hold for 15 min → auto-release if unpaid</li>
           <li><strong>Double-booking prevention</strong>: SELECT FOR UPDATE + transaction isolation</li>
-          <li><strong>Search-to-book staleness</strong>: Availability shown may be stale by seconds ? final check at booking time</li>
-          <li><strong>Rate parity</strong>: Price must be consistent across OTAs ? centralized pricing service</li>
+          <li><strong>Search-to-book staleness</strong>: Availability shown may be stale by seconds → final check at booking time</li>
+          <li><strong>Rate parity</strong>: Price must be consistent across OTAs → centralized pricing service</li>
         </ul>
       ),
     },

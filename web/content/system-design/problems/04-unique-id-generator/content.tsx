@@ -16,7 +16,7 @@ const approachRows = [
   { approach: "UUID (v4)", pros: "No coordination, simple", cons: "128 bits, not sortable, poor index performance" },
   { approach: "DB Auto-Increment", pros: "Simple, ordered", cons: "Single point of failure, not scalable" },
   { approach: "DB with Ranges", pros: "Scalable", cons: "Requires coordination to assign ranges" },
-  { approach: "Twitter Snowflake â­", pros: "64-bit, sortable, no coordination, fast", cons: "Requires clock synchronization" },
+  { approach: "Twitter Snowflake ⭐", pros: "64-bit, sortable, no coordination, fast", cons: "Requires clock synchronization" },
   { approach: "MongoDB ObjectId", pros: "96-bit, sortable", cons: "Larger than 64-bit" },
 ];
 
@@ -465,7 +465,7 @@ Use UUID when: Simplicity > performance, or in serverless/stateless
 
 Solutions:
 
-1. Wait/Block â­ (Twitter's original approach):
+1. Wait/Block ⭐ (Twitter's original approach):
    if currentTimestamp < lastTimestamp:
        sleep(lastTimestamp - currentTimestamp)  // wait for clock to catch up
    Pro: Simple, guaranteed correctness

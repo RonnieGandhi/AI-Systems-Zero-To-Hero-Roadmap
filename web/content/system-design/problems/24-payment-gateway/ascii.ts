@@ -16,7 +16,7 @@ export const architectureAscii = `
 │  └────┬─────┘  └─────┬────┘  └────┬────┘ │
 │       │              │            │      │
 └───────┼──────────────┼────────────┼──────┘
-         │              │            │
+        │              │            │
 ┌───────▼──────┐       │       ┌────▼────────┐
 │  Tokenization│       │       │  Payment    │
 │  Service     │       │       │  Processor  │
@@ -34,7 +34,7 @@ export const architectureAscii = `
 │         Ledger & Settlement          │
 │  ┌──────────┐  ┌──────────────────┐  │
 │  │  Ledger  │  │  Settlement      │  │
-│  │  Service │  │  Service (T+1/T+2│  │
+│  │  Service │  │  Service T+1/T+2 │  │
 │  └────┬─────┘  └─────┬────────────┘  │
 │       │              │               │
 │  ┌────▼─────┐  ┌─────▼────┐          │

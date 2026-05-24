@@ -263,11 +263,11 @@ export const content: ProblemContent = {
               <li><strong>Challenge</strong>: 500M votes/day = high write throughput on potentially hot rows</li>
               <li><strong>Architecture</strong>:
                 <ol>
-                  <li>Vote request ? check Redis if user already voted on this post/comment</li>
+                  <li>Vote request → check Redis if user already voted on this post/comment</li>
                   <li>If new vote or changed vote → publish to Kafka <code>vote-events</code></li>
                   <li>Kafka consumer updates PostgreSQL (source of truth) and Redis (cached counts)</li>
                   <li>Redis stores: <code>vote_count:{'\u007b'}entity_type{'\u007d'}:{'{'}entity_id{'}'}</code> as atomic counter</li>
-                  <li>Redis stores: <code>user_votes:{'\u007b'}user_id{'\u007d'}:{'{'}post_id{'}'}</code> ? direction (up/down/none)</li>
+                  <li>Redis stores: <code>user_votes:{'\u007b'}user_id{'\u007d'}:{'{'}post_id{'}'}</code> → direction (up/down/none)</li>
                 </ol>
               </li>
               <li><strong>Why not direct DB write</strong>: Hot posts get thousands of concurrent votes → DB contention. Kafka buffers and Redis absorbs reads</li>
@@ -281,7 +281,7 @@ export const content: ProblemContent = {
             <CodeBlock language="python" code={hotScoreFn} />
             <ul>
               <li><strong>Key insight</strong>: Time dominates. A post from 12.5 hours ago needs 10× the votes to rank equally with a new post</li>
-              <li>The log scale means going from 10?100 votes has same effect as 100?1000</li>
+              <li>The log scale means going from 10 → 100 votes has same effect as 100 → 1000</li>
             </ul>
 
             <h4>Wilson Score (for "Best" comment ranking)</h4>
@@ -310,7 +310,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Indexed</strong>: Post title, body text, subreddit name, author username</li>
               <li><strong>Features</strong>: Full-text search with BM25 ranking, filter by subreddit/time range/post type, sort by relevance or recency</li>
-              <li><strong>Sync</strong>: Post creates/updates ? Kafka → Elasticsearch consumer indexes in near real-time</li>
+              <li><strong>Sync</strong>: Post creates/updates → Kafka → Elasticsearch consumer indexes in near real-time</li>
             </ul>
           </section>
 
@@ -323,7 +323,7 @@ export const content: ProblemContent = {
                   <li><strong>Toxicity classifier</strong>: Flag toxic/hateful content for review or auto-removal</li>
                   <li><strong>AutoMod rules</strong>: Per-subreddit regex rules (e.g., "remove posts with banned keywords", "require minimum karma to post")</li>
                   <li><strong>Report queue</strong>: User reports → prioritized queue for human moderators</li>
-                  <li><strong>Auto-removal</strong>: Content matching high-confidence spam/toxicity ? removed immediately, mod notified</li>
+                  <li><strong>Auto-removal</strong>: Content matching high-confidence spam/toxicity → removed immediately, mod notified</li>
                 </ul>
               </li>
             </ul>
@@ -503,7 +503,7 @@ L4: PostgreSQL (source of truth)`} />
 
 Option 1: Direct DB update (naive)
   UPDATE posts SET score = score + 1 WHERE post_id = ?
-  ? At 2B votes/day ? write bottleneck on hot posts
+  → At 2B votes/day → write bottleneck on hot posts
   ✗ Single-row hot spot for viral posts (millions of concurrent UPDATEs)
   ✗ DB row locking under high concurrency
 
@@ -511,8 +511,8 @@ Option 2: Redis INCR (real-time approximate) ?
   INCR vote_score:{post_id}
   INCR vote_up:{post_id}   or   INCR vote_down:{post_id}
 
-  ? O(1) atomic operation, handles millions/sec
-  ? Single-threaded Redis → no contention
+  ✓ O(1) atomic operation, handles millions/sec
+  → Single-threaded Redis → no contention
   ✓ Reads are instant (no aggregation needed)
   ✗ Volatile (lost on Redis restart without persistence)
   ✗ Periodically needs to sync to DB
@@ -545,9 +545,9 @@ Option 1: Adjacency List (parent_id)
     UNION ALL
     SELECT c.* FROM comments c JOIN tree t ON c.parent_id = t.comment_id
   )
-  ? Simple schema, easy inserts
+  ✓ Simple schema, easy inserts
   ✗ Recursive CTE expensive for deep/wide trees
-  ? N+1 queries in application code without recursive query
+  ✗ N+1 queries in application code without recursive query
 
 Option 2: Materialized Path ⭐ (Reddit-style)
   Schema: comments(comment_id, path TEXT)
@@ -557,14 +557,14 @@ Option 2: Materialized Path ⭐ (Reddit-style)
   "Sort by depth then score": ORDER BY path, score DESC
   "Insert reply to comment 87": path = parent.path + '.' + new_id
 
-  ? Single query for entire subtree
+  ✓ Single query for entire subtree
   ✓ Natural sort order (hierarchical)
   ✓ Path encodes depth (split('.').length)
-  ? Prefix index makes queries fast
+  ✓ Prefix index makes queries fast
   ✗ Path must be updated if post hierarchy changes (rare for comments)
 
 Option 3: Nested Sets (left/right values)
-  ? Super fast subtree queries
+  ✓ Super fast subtree queries
   ✗ Inserts require re-numbering all nodes → catastrophically slow for comments
   ✗ Not suitable for write-heavy trees
 

@@ -162,7 +162,7 @@ export const content: ProblemContent = {
           <ol>
             <li>User A tweets → Tweet Service publishes to Kafka</li>
             <li>Fan-out Service consumes event, checks follower count</li>
-            <li>If &lt; 10K followers ? fetch follower list ? write tweet_id to each follower's Redis timeline</li>
+            <li>If &lt; 10K followers → fetch follower list → write tweet_id to each follower's Redis timeline</li>
             <li>If = 10K followers → skip fan-out; store tweet in author's timeline only</li>
             <li>When User B reads home timeline:
               <ul>
@@ -205,7 +205,7 @@ export const content: ProblemContent = {
             <h3>Fan-Out Service</h3>
             <ul>
               <li>Kafka consumer group processing <code>tweet-events</code></li>
-              <li>For each tweet: queries Social Graph for follower list ? writes tweet_id to each follower's Redis timeline</li>
+              <li>For each tweet: queries Social Graph for follower list → writes tweet_id to each follower's Redis timeline</li>
               <li><strong>Performance</strong>: With Kafka parallelism, can process 100B fan-out writes/day</li>
               <li><strong>Handles</strong>: New tweet, delete tweet (remove from timelines), retweet</li>
             </ul>
@@ -243,7 +243,7 @@ export const content: ProblemContent = {
             <h3>Social Graph Service</h3>
             <ul>
               <li>Stores follow/following relationships</li>
-              <li><strong>Redis</strong>: For fast lookups during fan-out (<code>followers:{'\u007b'}user_id{'\u007d'}</code> ? SET)</li>
+              <li><strong>Redis</strong>: For fast lookups during fan-out (<code>followers:{'\u007b'}user_id{'\u007d'}</code> → SET)</li>
               <li><strong>MySQL</strong>: Durable storage for relationships</li>
             </ul>
           </section>
@@ -255,7 +255,7 @@ export const content: ProblemContent = {
               <li><strong>Triggers</strong>:
                 <ul>
                   <li><code>@mention</code> in a tweet → push notification to mentioned user</li>
-                  <li>Like/retweet ? notification to tweet author (batched: "Alice and 15 others liked your tweet")</li>
+                  <li>Like/retweet → notification to tweet author (batched: "Alice and 15 others liked your tweet")</li>
                   <li>New follower → "X started following you"</li>
                   <li>Reply → notification to parent tweet author</li>
                 </ul>
@@ -366,9 +366,9 @@ Scores:  trend_score`} />
               { concern: "Fan-out lag", solution: "Kafka buffers events; fan-out workers catch up after recovery" },
               { concern: "Redis timeline loss", solution: "Reconstructable from DB (fan-out service can rebuild)" },
               { concern: "Celebrity fan-out storm", solution: "Hybrid model avoids this entirely" },
-              { concern: "Search index lag", solution: "Consumers process Kafka with at-least-once semantics" },
-              { concern: "Trending accuracy", solution: "Flink checkpointing ensures exactly-once processing" },
-              { concern: "Delete propagation", solution: "Tweet deletion published to Kafka ? fan-out removes from timelines" },
+              { concern: "Search index lag", solution: "Consumers process Kafka with at-least-once semantics; Elasticsearch is eventually consistent" },
+              { concern: "Trending accuracy", solution: "Flink checkpointing ensures exactly-once processing; Count-Min Sketch allows bounded error" },
+              { concern: "Delete propagation", solution: "Tweet deletion published to Kafka → fan-out service removes from timelines + search index marked as deleted" },
               { concern: "Hot tweet (viral)", solution: "Cache full tweet object in distributed Redis; use read replicas" },
             ]}
           />
@@ -426,7 +426,7 @@ Scores:  trend_score`} />
             <ul>
               <li>Recursive data model: <code>reply_to</code> forms a tree</li>
               <li>To render a thread: fetch root tweet, then all replies recursively</li>
-              <li>Optimize with a <code>conversation_id</code> field ? fetch all tweets in a conversation in one query</li>
+              <li>Optimize with a <code>conversation_id</code> field → fetch all tweets in a conversation in one query</li>
             </ul>
           </section>
 
@@ -467,17 +467,19 @@ Step 3: Merge and Rank (5 ms in-process)
   Combine 200 + 100 = 300 candidate tweet_ids
 
   For each candidate, compute ranking score:
-    score = a × recency + ß × engagement + ? × affinity + d × content_type
+    score = α × recency + β × engagement + γ × affinity + δ × content_type
 
     recency:      decay function → tweets from 5 min ago > 5 hours ago
     engagement:   like_count + 2 × retweet_count + 3 × reply_count
     affinity:     how often does B interact with this author?
+                  (likes, replies, profile views in last 30 days)
     content_type: photos > text > links (engagement data shows this)
 
   Sort by score → top 20 for the first page
 
   Reverse-chronological as fallback:
     If user has algorithmic timeline disabled → sort by timestamp only
+    (Twitter's "Latest Tweets" toggle)
 
 Step 4: Hydrate tweet objects (3 ms)
   For each of top 20 tweet_ids:
@@ -534,7 +536,7 @@ Fallback if fan-out is slow:
 
           <section>
             <h3>Delete Propagation — The Consistency Challenge</h3>
-            <CodeBlock language="text" code={`User tweets ? fan-out to 5000 followers → user deletes tweet
+            <CodeBlock language="text" code={`User tweets → fan-out to 5000 followers → user deletes tweet
 
 Deletion must undo the fan-out:
   1. Mark tweet as deleted in DB (soft delete, instant)
@@ -545,12 +547,12 @@ Deletion must undo the fan-out:
   4. Remove from Elasticsearch search index
 
 Problem: between steps 1 and 3, some followers may still SEE the tweet
-  They fetch their timeline ? tweet_id is there → hydrate from cache →
+  They fetch their timeline → tweet_id is there → hydrate from cache →
   cache still has the tweet? Maybe.
 
   Solution: Tweet Cache check
     During hydration (Step 4 of timeline assembly):
-    Fetch tweet from cache ? check is_deleted flag ? if deleted, skip
+    Fetch tweet from cache → check is_deleted flag → if deleted, skip
     Even if timeline still has the tweet_id, it's filtered out at read time
 
     Belt and suspenders: deletion in timeline (eventual) + filtering at read (immediate)

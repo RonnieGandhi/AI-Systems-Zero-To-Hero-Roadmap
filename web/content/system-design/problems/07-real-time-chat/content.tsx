@@ -122,7 +122,7 @@ export const content: ProblemContent = {
           <li><strong>1:1 messaging</strong>: Send and receive text messages between two users in real-time</li>
           <li><strong>Group messaging</strong>: Support group chats with up to 256 members (WhatsApp) or thousands (Slack channels)</li>
           <li><strong>Online/Offline presence</strong>: Show whether a user is online, offline, or last seen</li>
-          <li><strong>Read receipts</strong>: Show sent ✓, delivered ??, and read (blue ??) status</li>
+          <li><strong>Read receipts</strong>: Show sent ✓, delivered ✓✓, and read (blue ✓✓) status</li>
           <li><strong>Media sharing</strong>: Send images, videos, documents, voice messages</li>
           <li><strong>Message history</strong>: Persist messages and allow history retrieval with pagination</li>
           <li><strong>Push notifications</strong>: Notify offline users of new messages</li>
@@ -189,7 +189,7 @@ export const content: ProblemContent = {
                 </ul>
               </li>
               <li><strong>Sticky sessions</strong>: A user's WebSocket must remain on the same server for the duration of the connection. Use consistent hashing on <code>user_id</code> at the L4 load balancer</li>
-              <li><strong>Connection state</strong>: Each server maintains an in-memory map: <code>user_id ? WebSocket connection</code></li>
+              <li><strong>Connection state</strong>: Each server maintains an in-memory map: <code>user_id → WebSocket connection</code></li>
             </ul>
           </section>
 
@@ -197,7 +197,7 @@ export const content: ProblemContent = {
             <h3>Session Service + Redis</h3>
             <ul>
               <li><strong>Purpose</strong>: Track which chat server each user is connected to</li>
-              <li><strong>Data</strong>: <code>session:{'\u007b'}user_id{'\u007d'}</code> ? <code>{'\u007b'}server_id, connected_at, last_active{'\u007d'}</code></li>
+              <li><strong>Data</strong>: <code>session:{'\u007b'}user_id{'\u007d'}</code> → <code>{'\u007b'}server_id, connected_at, last_active{'\u007d'}</code></li>
               <li><strong>Why Redis</strong>: In-memory, sub-ms lookups, supports TTL for auto-cleanup</li>
               <li><strong>Flow</strong>: When user connects, chat server registers in Redis. When user disconnects, entry is removed</li>
             </ul>
@@ -223,7 +223,7 @@ export const content: ProblemContent = {
                   <li><strong>Cons</strong>: Slightly higher latency (~5-10ms) vs Redis Pub/Sub (~1ms)</li>
                 </ul>
               </li>
-              <li><strong>Hybrid</strong>: Use Redis Pub/Sub for online?online delivery (fast path). Use Kafka as durable fallback for offline users and reliability</li>
+              <li><strong>Hybrid</strong>: Use Redis Pub/Sub for online → online delivery (fast path). Use Kafka as durable fallback for offline users and reliability</li>
             </ul>
           </section>
 
@@ -264,7 +264,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>How</strong>:
                 <ul>
-                  <li>When user connects ? set <code>presence:{'\u007b'}user_id{'\u007d'}</code> = "online" in Redis (with TTL 60s)</li>
+                  <li>When user connects → set <code>presence:{'\u007b'}user_id{'\u007d'}</code> = "online" in Redis (with TTL 60s)</li>
                   <li>Heartbeat every 30s resets the TTL</li>
                   <li>If no heartbeat → key expires → user is "offline"</li>
                   <li>Last seen = <code>last_active</code> timestamp from session entry</li>
@@ -471,7 +471,7 @@ Topic: push-notifications`} />
                 <ul>
                   <li>Messages have Snowflake IDs (time-ordered within sender)</li>
                   <li>Client sorts by message_id before displaying</li>
-                  <li>Server stores with clustering by message_id ? reads are ordered</li>
+                  <li>Server stores with clustering by message_id → reads are ordered</li>
                 </ul>
               </li>
             </ul>
@@ -538,7 +538,7 @@ Topic: push-notifications`} />
           <section>
             <h3>Typing Indicators</h3>
             <ul>
-              <li>User A starts typing ? send <code>{'\u007b'}&quot;type&quot;: &quot;typing&quot;, &quot;conversation_id&quot;: &quot;...&quot;, &quot;user_id&quot;: &quot;...&quot;{'\u007d'}</code> over WebSocket</li>
+              <li>User A starts typing → send <code>{'\u007b'}&quot;type&quot;: &quot;typing&quot;, &quot;conversation_id&quot;: &quot;...&quot;, &quot;user_id&quot;: &quot;...&quot;{'\u007d'}</code> over WebSocket</li>
               <li>Ephemeral: not persisted, only forwarded to online participants</li>
               <li>Auto-expires after 5 seconds of inactivity</li>
             </ul>
@@ -557,7 +557,7 @@ Topic: push-notifications`} />
             <h3>Multi-Device Support</h3>
             <ul>
               <li>One user on phone + tablet + web simultaneously</li>
-              <li>Session Service stores multiple sessions per user: <code>sessions:{'\u007b'}user_id{'\u007d'}</code> ? SET of <code>{'{'}server_id, device_id{'}'}</code></li>
+              <li>Session Service stores multiple sessions per user: <code>sessions:{'\u007b'}user_id{'\u007d'}</code> → SET of <code>{'{'}server_id, device_id{'}'}</code></li>
               <li>Messages delivered to ALL active devices</li>
               <li>Read receipts synced across devices</li>
             </ul>
@@ -591,12 +591,12 @@ Topic: push-notifications`} />
           <section>
             <h3>WebSocket vs Long Polling vs SSE: Why WebSocket?</h3>
             <ContentTable
-              headers={["Protocol", "How", "Latency", "Bi-directional", "Best For"]}
+              headers={["Protocol", "How", "Latency", "Bi-directional", "Connection Cost", "Best For"]}
               rows={[
-                { protocol: "WebSocket ?", how: "Persistent TCP connection, full-duplex", latency: "< 100ms", bidir: "? (both ways)", best: "Chat, gaming, collaborative editing" },
-                { protocol: "Long Polling", how: "Client sends request, server holds until data available", latency: "100-500ms", bidir: "? (simulated)", best: "Fallback when WebSocket not available" },
-                { protocol: "SSE", how: "Persistent HTTP connection, server to client only", latency: "< 100ms", bidir: "? (server to client only)", best: "News feeds, notifications" },
-                { protocol: "HTTP Polling", how: "Client polls every N seconds", latency: "N seconds", bidir: "?", best: "Not suitable for chat" },
+                { protocol: "WebSocket ⭐", how: "Persistent TCP connection, full-duplex", latency: "< 100ms", bidir: "✓ (both ways)", cost: "1 TCP connection per client", best: "Chat, gaming, collaborative editing" },
+                { protocol: "Long Polling", how: "Client sends request, server holds until data available", latency: "100-500ms", bidir: "✗ (simulated)", cost: "New HTTP request per message received", best: "Fallback when WebSocket not available" },
+                { protocol: "SSE", how: "Persistent HTTP connection, server to client only", latency: "< 100ms", bidir: "✗ (server to client only)", cost: "1 HTTP connection per client", best: "News feeds, notifications" },
+                { protocol: "HTTP Polling", how: "Client polls every N seconds", latency: "N seconds", bidir: "✗", cost: "New HTTP request every N seconds", best: "Not suitable for chat" },
               ]}
             />
             <p><strong>Why WebSocket is ideal for chat</strong>:</p>
@@ -605,7 +605,7 @@ Topic: push-notifications`} />
               <li>Low latency: No HTTP overhead per message (WebSocket frames are tiny: 2-14 bytes header vs 200+ bytes for HTTP headers)</li>
               <li>Efficient: 500M users × 1 WebSocket each = 500M connections. With HTTP polling every 1s, that's 500M HTTP requests/sec (30× the load)</li>
             </ol>
-            <p><strong>When Long Polling is acceptable</strong>: As a WebSocket fallback behind corporate proxies that block WebSocket upgrades.</p>
+            <p><strong>When Long Polling is acceptable</strong>: As a WebSocket fallback behind corporate proxies that block WebSocket upgrades. Implement auto-detection: try WebSocket → if fails, fall back to Long Polling.</p>
           </section>
 
           <section>
@@ -616,15 +616,15 @@ Topic: push-notifications`} />
   3. Search messages (not on Cassandra — use Elasticsearch)
   4. Never: JOINs, transactions, or complex queries on messages
 
-Cassandra ?:
-  - Partition key = conversation_id ? all messages for a conversation on same node
-  - Clustering key = message_id (time-sorted) ? efficient range reads
+Cassandra ✓:
+  - Partition key = conversation_id → all messages for a conversation on same node
+  - Clustering key = message_id (time-sorted) → efficient range reads
   - LSM-tree storage → optimized for high write throughput (50K msgs/sec easily)
   - TTL support → auto-expire messages after retention period
   - Linear horizontal scaling → add nodes as message volume grows
   - Multi-DC replication built-in → low latency reads globally
 
-MySQL/PostgreSQL ?:
+MySQL/PostgreSQL ✗:
   - Single-writer primary → write bottleneck at scale
   - Sharding required (by conversation_id) — Cassandra gives this natively
   - No built-in TTL → need cron jobs for data cleanup
@@ -648,13 +648,13 @@ Option 2: PGP (Pretty Good Privacy)
   ✓ End-to-end encrypted
   ✗ No forward secrecy (one key compromise exposes ALL past messages)
   ✗ Manual key management (user must manage public/private keys)
-  ? No key ratcheting → same key for all messages in a session
+  ✗ No key ratcheting → same key for all messages in a session
 
 Option 3: Signal Protocol ⭐ (Double Ratchet)
   ✓ End-to-end encrypted
-  ✓ Forward secrecy (new ephemeral key per message → past messages safe)
-  ? Post-compromise security (future messages safe after recovery)
-  ? Transparent key exchange (Diffie-Hellman, no manual key sharing)
+  ✓ Forward secrecy (new ephemeral key per message → past messages safe even if key leaked)
+  ✓ Post-compromise security (future messages safe after device recovers from compromise)
+  ✓ Transparent key exchange (Diffie-Hellman, no manual key sharing)
   ✗ Complex implementation
   ✗ Server cannot index/search message content (search must be client-side)
 
@@ -677,7 +677,7 @@ Solutions:
      - Within a single server: guaranteed ordered
      - Across servers: approximately ordered (Snowflake embeds timestamp)
      - Per-conversation ordering: route all messages for a conversation to
-       the same Kafka partition (partition key = conversation_id) ? strict FIFO
+       the same Kafka partition (partition key = conversation_id) → strict FIFO
 
   3. Lamport Clock / Vector Clock:
      - Tracks causal ordering (A happened before B)
@@ -692,6 +692,7 @@ Solutions:
           <section>
             <h3>Connection Management: The WebSocket Server Scaling Problem</h3>
             <CodeBlock language="text" code={`Problem: 500M WebSocket connections. Each connection is stateful (tied to one server).
+  If a server dies, all its connections are lost.
 
 Solution 1: Sticky Load Balancing
   - L4 LB hashes client IP → always routes to same WS server
@@ -699,7 +700,7 @@ Solution 1: Sticky Load Balancing
   - ✗ Uneven distribution; server failure drops all its clients
 
 Solution 2: Connection Registry (Redis) ⭐
-  - Redis stores: user_id ? {ws_server_id, device_id}
+  - Redis stores: user_id → {ws_server_id, device_id}
   - When message needs to be delivered:
     1. Lookup recipient's WS server from Redis
     2. Send message to that server via internal RPC
@@ -712,7 +713,8 @@ Solution 3: Pub/Sub Fan-Out
   - Each WS server subscribes to user-specific Redis Pub/Sub channels
   - Message for user X → PUBLISH to channel "user:X" → reaches the right server
   - ✓ Simpler than direct RPC routing
-  - ? Redis Pub/Sub doesn't persist → if server is down, message lost
+  - ✗ Redis Pub/Sub doesn't persist → if server is down, message lost from this channel
+  - → Combine with message store (Cassandra) for durability
 
 Production approach:
   Redis for connection registry + internal gRPC for message delivery +
@@ -732,11 +734,11 @@ Large Channels (1000+ members, Slack/Discord-style):
   - Channel messages stored in Cassandra
   - Client polls for new messages or subscribes to channel WebSocket room
   - Unread count tracked per user per channel (Redis counter)
-  - Threading: messages have parent_id ? tree structure (like Reddit comments)
+  - Threading: messages have parent_id → tree structure (like Reddit comments)
 
   Why fan-out-on-read for large channels:
     10K members × 100 messages/hour = 1M deliveries/hour per channel
-    With 1000 active channels = 1B deliveries/hour ? infeasible with fan-out-on-write
+    With 1000 active channels = 1B deliveries/hour → infeasible with fan-out-on-write
     Instead: each member fetches new messages when they open the channel`} />
           </section>
         </div>

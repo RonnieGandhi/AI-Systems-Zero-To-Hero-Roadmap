@@ -19,7 +19,7 @@ const faultToleranceRows = [
   { concern: "Ledger inconsistency", solution: "Double-entry: SUM(all entries) must = 0; hourly automated reconciliation" },
   { concern: "DB failover", solution: "Synchronous replication to standby; zero data loss on failover" },
   { concern: "Kafka publish failure", solution: "Transactional outbox pattern: event stored in DB atomically with txn" },
-  { concern: "Cross-shard P2P transfer", solution: "Saga with compensating transaction (debit ? credit; if credit fails ? reverse debit)" },
+  { concern: "Cross-shard P2P transfer", solution: "Saga with compensating transaction (debit → credit; if credit fails → reverse debit)" },
 ];
 
 const doubleEntryLedger = `Every transaction creates TWO ledger entries:
@@ -127,11 +127,11 @@ CREATE TABLE outbox (
     INDEX idx_unpublished (published, created_at) WHERE published = FALSE
 );`;
 
-const redisKeys = `balance:{user_id}:{currency}  ? DECIMAL (cached balance), TTL 60s
-idempotency:{key}             ? JSON (cached response), TTL 86400s
-daily_spent:{user_id}         ? DECIMAL (INCRBY on each spend), TTL resets at midnight
-fraud:velocity:{user_id}      ? ZSET (timestamps of recent txns), TTL 300s
-fraud:device:{user_id}        ? SET of known device fingerprints`;
+const redisKeys = `balance:{user_id}:{currency}  → DECIMAL (cached balance), TTL 60s
+idempotency:{key}             → JSON (cached response), TTL 86400s
+daily_spent:{user_id}         → DECIMAL (INCRBY on each spend), TTL resets at midnight
+fraud:velocity:{user_id}      → ZSET (timestamps of recent txns), TTL 300s
+fraud:device:{user_id}        → SET of known device fingerprints`;
 
 const topUpApi = `POST /api/v1/wallet/top-up
 Idempotency-Key: "topup-uuid"
@@ -154,7 +154,7 @@ GET /api/v1/wallet/balance
 const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
   PostgreSQL transaction wraps BOTH operations:
     BEGIN; UPDATE alice balance; INSERT ledger; UPDATE bob balance; INSERT ledger; COMMIT;
-    If any step fails ? entire transaction rolls back.
+    If any step fails → entire transaction rolls back.
 
 CROSS-SHARD (Alice on shard 1, Bob on shard 2):
   Cannot use single DB transaction across shards. Use saga pattern:
@@ -178,28 +178,28 @@ const pgVsDynamo = `PostgreSQL ?:
 
 DynamoDB:
   - Has transactions (up to 100 items in TransactWriteItems)
-  - No CHECK constraints ? application must enforce balance >= 0
-  - No JOINs ? reconciliation queries become application-level nightmares
+  - No CHECK constraints → application must enforce balance >= 0
+  - No JOINs → reconciliation queries become application-level nightmares
 
 Cassandra ? (critically inappropriate):
-  - No multi-row transactions ? CANNOT atomically debit + credit
-  - Eventual consistency ? two reads might show different balances
-  ? Financial regulators would reject this architecture`;
+  - No multi-row transactions → CANNOT atomically debit + credit
+  - Eventual consistency → two reads might show different balances
+  → Financial regulators would reject this architecture`;
 
 const transactionalOutbox = `Direct Kafka publish (naive approach):
   1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
   2. kafka.send("txn-events", event)  // ? this can fail!
-  ? No atomicity between DB commit and event publish.
+  ✗ No atomicity between DB commit and event publish.
 
 Transactional Outbox ? (recommended):
   1. BEGIN;
        UPDATE balance; INSERT ledger; INSERT INTO outbox (event_payload);
      COMMIT;  // all-or-nothing, including the outbox row
   2. Background poller: SELECT * FROM outbox WHERE published = FALSE ORDER BY created_at;
-  3. For each: kafka.send(event) ? on success: UPDATE outbox SET published = TRUE;
+  3. For each: kafka.send(event) → on success: UPDATE outbox SET published = TRUE;
   
-  ? Atomicity: outbox row committed with the transaction
-  ? At-least-once delivery: poller retries until published = TRUE`;
+  ✓ Atomicity: outbox row committed with the transaction
+  ✓ At-least-once delivery: poller retries until published = TRUE`;
 
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",

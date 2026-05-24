@@ -5,7 +5,7 @@ import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total production data", value: "500 TB" },
-  { metric: "Daily change rate", value: "5% ? 25 TB/day incremental" },
+  { metric: "Daily change rate", value: "5% → 25 TB/day incremental" },
   { metric: "Full backup size", value: "500 TB (compressed: ~200 TB)" },
   { metric: "Full backup frequency", value: "Weekly" },
   { metric: "Incremental backup frequency", value: "Hourly" },
@@ -28,7 +28,7 @@ Automated sequence:
   T=5s:   Alert PagerDuty + Slack channel
   T=10s:  Fence old primary (revoke DNS, block writes via security group)
   T=15s:  Promote DR PostgreSQL replica to primary (pg_promote(), < 5s)
-  T=20s:  Update service discovery (Consul/etcd) ? DR endpoints
+  T=20s:  Update service discovery (Consul/etcd) → DR endpoints
   T=25s:  Scale DR auto-scaling groups to full capacity
   T=30s:  DNS failover: Route53 switches to DR region
   T=60s:  Traffic flowing to DR region
@@ -38,7 +38,7 @@ Automated sequence:
 Total RTO: ~3 minutes (automated) vs 30+ minutes (manual)
 
 CRITICAL: Fence old primary BEFORE promoting DR
-  If old primary comes back online ? split-brain ? data corruption`;
+  If old primary comes back online → split-brain → data corruption`;
 
 const rpoVsRto = `RPO 0 (zero data loss):
   Requires: synchronous replication to DR site
@@ -48,7 +48,7 @@ const rpoVsRto = `RPO 0 (zero data loss):
 
 RPO 1 minute:
   Requires: async replication + WAL shipping every minute
-  Primary writes freely ? ships WAL logs to DR every 60 seconds
+  Primary writes freely → ships WAL logs to DR every 60 seconds
   Use for: E-commerce orders, user data
 
 RPO 1 hour:
@@ -56,21 +56,21 @@ RPO 1 hour:
   Cheapest approach — no replication, just scheduled backups
   Use for: Analytics, non-critical data
 
-RTO ? cost relationship:
+RTO → cost relationship:
   RTO = 4 hours: ~$500/month (just S3 storage)
   RTO = 15 minutes: ~$10,000/month (duplicate infrastructure)
   RTO = 30 seconds: ~$50,000/month (full infra in 2+ regions)`;
 
 const splitBrainPrevention = `1. Fencing (STONITH — Shoot The Other Node In The Head):
    Before promoting DR: revoke IAM write permissions, block traffic, shut DB
-   Only AFTER fencing succeeds ? promote DR
+   Only AFTER fencing succeeds → promote DR
 
 2. Witness/Quorum:
    Deploy "witness" node in third region. Failover requires 2-of-3 agreement.
 
 3. Lease-based leadership:
    Primary holds lease in distributed lock, expires every 30s
-   If primary can't renew ? safe to promote
+   If primary can't renew → safe to promote
 
 4. Epoch-based writes:
    Every write includes epoch number. On failover: new primary increments epoch.
@@ -86,7 +86,7 @@ Weekly automated restore test:
    b. Checksums of critical tables match
    c. Application can connect and query
    d. Measure actual restore time vs RTO target
-4. Report results ? dashboard + alert on failure
+4. Report results → dashboard + alert on failure
 5. Tear down isolated environment`;
 
 const immutableBackups = `Solution: S3 Object Lock (WORM — Write Once Read Many)
@@ -101,7 +101,7 @@ const cryptoshredding = `Problem: User requests data deletion, but data exists i
 
 Crypto-shredding:
   1. Each user's data encrypted with per-user key before backup
-  2. User deletion request ? delete their encryption key from KMS
+  2. User deletion request → delete their encryption key from KMS
   3. Backup data still exists but is unreadable (key is gone)
   4. Effectively deleted without modifying backup files
   5. Immutable backups + GDPR compliance = both satisfied`;
@@ -137,13 +137,13 @@ Why it's hard:
   Referential integrity: route user + all related entities to same region
 
 When active-active makes sense:
-  ? Read-heavy workloads (global CDN-like caching)
-  ? Partition-able data (each user assigned to home region)
-  ? CRDT-compatible operations (counters, sets, append-only logs)
+  ✓ Read-heavy workloads (global CDN-like caching)
+  ✓ Partition-able data (each user assigned to home region)
+  ✓ CRDT-compatible operations (counters, sets, append-only logs)
 
 When active-passive is better:
-  ? Strong consistency required (financial, inventory)
-  ? Complex transactions spanning multiple entities
+  ✓ Strong consistency required (financial, inventory)
+  ✓ Complex transactions spanning multiple entities
   ? Write-heavy workloads
   ? Simpler operations`;
 
@@ -251,12 +251,12 @@ export const content: ProblemContent = {
       title: "APIs",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`POST /api/backups/trigger        ? Trigger manual backup {source, type}
-GET  /api/backups                ? List backups with status
-GET  /api/backups/{id}/status    ? Backup job status
-POST /api/restore                ? Initiate restore {backup_id, target}
-POST /api/dr/failover            ? Initiate DR failover (manual trigger)
-GET  /api/dr/status              ? DR region health, replication lag`} />
+        <CodeBlock language="http" code={`POST /api/backups/trigger        → Trigger manual backup {source, type}
+GET  /api/backups                → List backups with status
+GET  /api/backups/{id}/status    → Backup job status
+POST /api/restore                → Initiate restore {backup_id, target}
+POST /api/dr/failover            → Initiate DR failover (manual trigger)
+GET  /api/dr/status              → DR region health, replication lag`} />
       ),
     },
     {

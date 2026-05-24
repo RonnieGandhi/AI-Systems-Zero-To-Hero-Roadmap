@@ -4,16 +4,16 @@ import type { ProblemContent } from "@/content/content-types";
 import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const ltrDeepDive = `Pointwise: Treat ranking as regression/classification
-  Input: (query, document) ? Output: relevance score (0-4)
+  Input: (query, document) → Output: relevance score (0-4)
   Loss: MSE or cross-entropy
   Problem: Doesn't optimize for ranking order directly
 
 Pairwise: Predict which of two documents is more relevant
-  Input: (query, doc_A, doc_B) ? Output: P(A better than B)
+  Input: (query, doc_A, doc_B) → Output: P(A better than B)
   Better than pointwise: learns relative ordering
 
 Listwise: Optimize ranking metric directly
-  Input: (query, [doc_1, ..., doc_n]) ? Output: ranked list
+  Input: (query, [doc_1, ..., doc_n]) → Output: ranked list
   Loss: approximate NDCG/MAP gradient
   Example: LambdaMART — industry standard
   Best for search: directly optimizes what you measure`;
@@ -21,11 +21,11 @@ Listwise: Optimize ranking metric directly
 const ndcgExample = `Query: "best noise cancelling headphones"
 5 results, human relevance judgments (0-4 scale):
 
-  Position 1: Result A ? relevance = 3
-  Position 2: Result B ? relevance = 2
-  Position 3: Result C ? relevance = 0
-  Position 4: Result D ? relevance = 1
-  Position 5: Result E ? relevance = 0
+  Position 1: Result A → relevance = 3
+  Position 2: Result B → relevance = 2
+  Position 3: Result C → relevance = 0
+  Position 4: Result D → relevance = 1
+  Position 5: Result E → relevance = 0
 
 Step 1: DCG = S (2^rel_i - 1) / log2(i + 1)
   Pos 1: (2³-1)/log2(2) = 7.000
@@ -103,7 +103,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <ul>
-          <li><strong>Multi-stage ranking pipeline</strong>: retrieval ? coarse ranking ? fine ranking ? re-ranking</li>
+          <li><strong>Multi-stage ranking pipeline</strong>: retrieval → coarse ranking → fine ranking → re-ranking</li>
           <li><strong>Feature extraction</strong>: query, document, and query-document interaction features</li>
           <li><strong>Support multiple ranking objectives</strong>: relevance, freshness, diversity, personalization</li>
           <li><strong>Online A/B testing</strong> of ranking models</li>

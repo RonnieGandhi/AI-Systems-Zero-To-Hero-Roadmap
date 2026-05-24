@@ -85,7 +85,7 @@ const storiesSchema = `CREATE TABLE stories (
     user_id     UUID,
     story_id    BIGINT,
     media_url   TEXT,
-    media_type  VARCHAR,
+    media_type  VARCHAR,          -- image, video
     created_at  TIMESTAMP,
     PRIMARY KEY (user_id, story_id)
 ) WITH CLUSTERING ORDER BY (story_id DESC)
@@ -122,10 +122,10 @@ Files:  original.jpg
         large_1080.jpg
         blurhash.txt`;
 
-const moderationPipeline = `Upload ? NSFW Detection (ML) → Hate Speech (NLP) ?
-  ? Score > threshold → Auto-reject + notify user
+const moderationPipeline = `Upload → NSFW Detection (ML) → Hate Speech (NLP) ?
+  → Score > threshold → Auto-reject + notify user
   → Score borderline → Queue for human review
-  → Score OK ? Publish`;
+  → Score OK → Publish`;
 
 export const content: ProblemContent = {
   slug: "09-instagram",
@@ -298,7 +298,7 @@ export const content: ProblemContent = {
               <li>Consumes events from Kafka (<code>like-events</code>, <code>follow-events</code>, <code>comment-events</code>, <code>mention-events</code>)</li>
               <li><strong>Channels</strong>: APNs (iOS push), FCM (Android push), in-app notification feed</li>
               <li><strong>Batching</strong>: Multiple likes on the same post → collapse into "Alice and 42 others liked your photo" (not 43 separate pushes)</li>
-              <li><strong>Notification feed</strong>: Stored in Cassandra (partition key = user_id, ordered by timestamp)</li>
+              <li><strong>Notification feed</strong>: Stored in Cassandra (partition key = user_id, ordered by timestamp) — the "Activity" tab</li>
               <li><strong>Rate limiting</strong>: Max 1 push per post per 5-minute window for the same event type</li>
             </ul>
           </section>
@@ -306,11 +306,11 @@ export const content: ProblemContent = {
           <section>
             <h3>Search Service (Elasticsearch)</h3>
             <ul>
-              <li><strong>Indexed entities</strong>: Users (username, full name, bio), Hashtags, Locations (place name, coordinates)</li>
+              <li><strong>Indexed entities</strong>: Users (username, full name, bio), Hashtags (#sunset → post count, trending score), Locations (place name, coordinates)</li>
               <li><strong>Features</strong>: Prefix autocomplete on usernames, fuzzy matching, trending hashtags</li>
-              <li><strong>Ranking</strong>: For user search — verified badge boost + follower count + mutual followers</li>
+              <li><strong>Ranking</strong>: For user search — verified badge boost + follower count + mutual followers. For hashtag search — post count + trending velocity</li>
               <li><strong>Sync</strong>: User profile changes → Kafka CDC → Elasticsearch consumer updates index</li>
-              <li><strong>Note</strong>: Post content (captions) are NOT full-text searchable (Instagram design choice)</li>
+              <li><strong>Note</strong>: Post content (captions) are NOT full-text searchable (Instagram design choice — discovery is via hashtags and Explore, not text search)</li>
             </ul>
           </section>
 
@@ -318,7 +318,7 @@ export const content: ProblemContent = {
             <h3>Analytics Pipeline</h3>
             <ul>
               <li>Consumes all Kafka event streams → Flink aggregation → ClickHouse</li>
-              <li><strong>Metrics</strong>: Post engagement rates, story completion rates, follower growth, creator analytics</li>
+              <li><strong>Metrics</strong>: Post engagement rates, story completion rates, follower growth, creator analytics dashboard</li>
               <li><strong>Used by</strong>: Explore ranking model training, content moderation signal enrichment, ad targeting</li>
             </ul>
           </section>
@@ -485,7 +485,7 @@ TTL:     3600 (refresh hourly)`} />
 
 Features fed to the ranking model:
   User-author affinity:
-    - interaction_score: how often user likes/comments author's posts
+    - interaction_score: how often user likes/comments author's posts (decay over time)
     - profile_visit_count: how often user visits author's profile
     - DM frequency: users who DM each other see each other's posts first
 
@@ -553,7 +553,7 @@ Fan-Out on Read (pull model):
 
 Instagram's Hybrid Approach ⭐:
   Regular users (< 50K followers): Fan-out on WRITE
-    Post → async worker ? write post_id to Redis feed:{follower_id} for each follower
+    Post → async worker → write post_id to Redis feed:{follower_id} for each follower
     Each follower's feed is a sorted set of post_ids
     Cost: manageable for typical users (200-1000 followers)
 
@@ -565,7 +565,7 @@ Instagram's Hybrid Approach ⭐:
     pre_computed_feed = Redis: feed:{user_id} (from regular users)
     celebrity_posts = merge(query latest 50 posts from each followed celeb)
     final_feed = merge_sorted(pre_computed_feed, celebrity_posts)
-              ? ML rank → return top 50
+              → ML rank → return top 50
 
   This is called the "Hybrid Fan-out" and is used by Instagram, Twitter, and Facebook.`} />
           </section>
@@ -599,7 +599,8 @@ Compression strategy:
   Progressive JPEG: browser shows low-quality preview while downloading
   Result: 40% reduction in CDN egress cost
 
-CDN cache hit rate: ~95% for thumbnails, ~80% for standard resolution`} />
+CDN cache hit rate: ~95% for thumbnails, ~80% for standard resolution
+  (recently uploaded photos by celebrities get >1B serves from CDN, zero S3 cost)`} />
           </section>
 
           <section>
@@ -630,7 +631,7 @@ Candidate generation → ranking pipeline:
   1. Retrieve ~10K candidates from interest graph + social graph + trending
   2. ML ranking model (same as feed): predict P(like), P(save), P(follow)
   3. Diversity enforcement: max 1 post per creator in top 50
-  4. Safety filter: verified brand-safe content only
+  4. Safety filter: verified brand-safe content only for non-personalized positions
   5. Novelty boost: content user hasn't seen before gets a slight rank boost
 
 Key difference from Feed:

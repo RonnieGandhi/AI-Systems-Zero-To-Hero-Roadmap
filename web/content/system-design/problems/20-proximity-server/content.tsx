@@ -10,8 +10,213 @@ const capacityRows = [
   { metric: "Search QPS", value: "100K" },
   { metric: "Business updates / day", value: "1M (low frequency)" },
   { metric: "Nearby Friends: Active users streaming location", value: "10M" },
-  { metric: "Location updates / sec", value: "2.5M (10M users × 1 per 4s)" },
+  { metric: "Location updates / sec", value: "2.5M (10M users × 1 update per 4s)" },
 ];
+
+const getNearbyApi = `GET /api/v1/search/nearby?lat=37.7749&lng=-122.4194&radius=5000&category=restaurant&sort=distance&limit=20
+Response: 200 OK
+{
+  "businesses": [
+    {
+      "business_id": "biz-uuid",
+      "name": "Joe's Pizza",
+      "category": "restaurant",
+      "address": "123 Main St, San Francisco, CA",
+      "lat": 37.7751,
+      "lng": -122.4190,
+      "distance_meters": 45,
+      "rating": 4.5,
+      "review_count": 234,
+      "price_level": "$$",
+      "is_open": true,
+      "photo_url": "..."
+    }
+  ],
+  "total": 85
+}`;
+
+const nearbyFriendsWS = `WebSocket /ws/v1/nearby-friends
+{
+  "type": "location_update",
+  "lat": 37.7749,
+  "lng": -122.4194
+}
+
+Server Push:
+{
+  "type": "nearby_friends",
+  "friends": [
+    {"user_id": "...", "name": "Alice", "distance_meters": 120, "last_updated": "10s ago"}
+  ]
+}`;
+
+const businessesSchema = `CREATE TABLE businesses (
+    business_id     BIGINT PRIMARY KEY,
+    name            VARCHAR(256),
+    category        VARCHAR(64),
+    address         TEXT,
+    city            VARCHAR(128),
+    state           VARCHAR(64),
+    country         VARCHAR(64),
+    lat             DECIMAL(10,7),
+    lng             DECIMAL(10,7),
+    geohash         VARCHAR(12),
+    phone           VARCHAR(20),
+    website         TEXT,
+    price_level     TINYINT,
+    rating          DECIMAL(2,1),
+    review_count    INT DEFAULT 0,
+    hours           JSON,
+    photos          JSON,
+    is_active       BOOLEAN DEFAULT TRUE,
+    created_at      TIMESTAMP,
+    updated_at      TIMESTAMP,
+    INDEX idx_geohash (geohash),
+    INDEX idx_category_geohash (category, geohash),
+    INDEX idx_city (city)
+);`;
+
+const quadTreeCode = `class QuadTreeNode {
+    double x1, y1, x2, y2;    // bounding box
+    List<Business> businesses; // non-null only for leaf nodes (max 100)
+    QuadTreeNode NW, NE, SW, SE; // children (null for leaves)
+}
+
+class Business {
+    long businessId;
+    double lat, lng;
+    String category;
+    float rating;
+}`;
+
+const redisIndexExample = `# Business details cache
+Key:    biz:{business_id}
+Value:  Hash { name, category, lat, lng, rating, ... }
+TTL:    3600
+
+# Redis GeoIndex (alternative to in-memory QuadTree)
+GEOADD businesses:restaurant {lng} {lat} {business_id}
+GEORADIUS businesses:restaurant {lng} {lat} 5 km WITHCOORD WITHDIST COUNT 20 ASC`;
+
+const redisNearbyFriends = `# User's current location
+GEOADD user_locations {lng} {lat} {user_id}
+
+# Query friends nearby
+for friend_id in user.friends:
+    GEODIST user_locations {user_id} {friend_id} m
+    if distance < 5000:
+        add to result`;
+
+const geohashExplain = `GeoHash Precision:
+  Length 1: ~5,000 km cell
+  Length 4: ~39 km cell
+  Length 5: ~4.9 km cell  ← Good for nearby search
+  Length 6: ~1.2 km cell  ← Good for walking distance
+  Length 7: ~150 m cell
+  Length 8: ~38 m cell
+
+Key property: Nearby locations share a common GeoHash prefix. "9q8yy" and "9q8yz" are adjacent cells.
+
+Search algorithm:
+1. Compute user's GeoHash at precision 5 (4.9 km cells)
+2. Find all businesses in user's cell: WHERE geohash LIKE '9q8yy%'
+3. Also search the 8 neighboring cells (edge cases: user near cell boundary)
+4. Filter by actual distance (GeoHash cells are rectangular approximations)
+5. Sort by distance`;
+
+const quadTreeExplain = `Root (World)
+├── NW (Americas)
+│   ├── NW (Canada)
+│   ├── NE (NE US) → [biz1, biz2, ..., biz87]  (leaf: 87 businesses)
+│   ├── SW (SW US)
+│   │   ├── NW (Bay Area) → [biz1, ..., biz95]  (leaf)
+│   │   ├── NE (Central CA)
+│   │   └── ...
+│   └── SE (SE US)
+├── NE (Europe/Asia)
+└── ...
+
+Search algorithm:
+1. Start at root, traverse to leaf containing user's location
+2. Collect all businesses in that leaf
+3. If not enough results (radius extends beyond leaf) → check parent's sibling leaves
+4. Continue expanding until enough results found or radius exceeded
+5. Filter by actual distance
+
+Building QuadTree: O(N log N), where N = number of businesses
+Search: O(log N + M), where M = businesses in result
+Memory: 200M businesses × 32 bytes = ~6.4 GB (fits in memory on a single server)
+Rebuild: Every night. Incremental updates during the day`;
+
+const tradeOffsTable = `Approach           Query Type    Scale      Pros                                  Cons                                        Best For
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+GeoHash (DB index) Radius        200M+      Simple, SQL compatible, B-tree index  Cell boundary edge cases, need 8-neighbor   Small datasets, MySQL/Postgres geo
+                                                                                  search
+QuadTree (in-mem)  Radius + arb  200M+      Fast, <6.4 GB for 200M biz, flexible  Requires dedicated servers, rebuild         Yelp-scale static data
+                                            query                                 overhead
+Redis GeoSet       Radius only   100M       Zero infrastructure, built-in         No polygon queries, precision degrades      Simple proximity (Tinder, Uber)
+                                            GEORADIUS                             near poles
+Google S2          Polygon/rad   Unlimited  Most accurate, hierarchical,          Application-level library, no built-in DB   Google Maps, complex geo queries
+                                            Hilbert curve
+PostGIS            Any           100M       Full spatial SQL, arbitrary shapes    Harder to scale horizontally                Complex shapes, GIS apps`;
+
+const gridSearchExplain = `Two common implementations for "find businesses within 5 km":
+
+Approach 1: Cell-based (GeoHash / QuadTree)
+  Find the cell(s) covering the search area → return all businesses in those cells
+  
+  Pros: Fast! Single index lookup
+  Cons: Returns businesses in rectangular area, not a circle
+    → Must post-filter: calculate actual distance for each result
+    → More results than needed (corner of rectangle extends beyond radius)
+    
+  Optimization: use tighter cells (resolution 6: ~1.2 km)
+    More cells to query (25 cells for 5 km radius at res 6 vs 9 at res 5)
+    But fewer false positives → less post-filtering
+
+Approach 2: Sorted distance (brute force in memory)
+  Load all nearby businesses, compute exact Haversine distance, sort
+  Only works if "nearby" is well-bounded (< 100K candidates)
+  
+  For dense cities: 100K businesses in 5 km → too slow
+  For sparse areas: 50 businesses in 50 km → trivial
+  
+  Best practice:
+    1. Cell query to get candidate set (~1K businesses)
+    2. Exact Haversine distance calculation to filter to actual radius
+    3. Sort by distance, paginate (no need to return all 1K)
+
+Flat-earth approximation (fast, no trig, accurate to 0.1% for < 50 km):
+  d = sqrt((Δlat)² + (Δlng × cos(lat))²) × 111 km/degree`;
+
+const privacyExplain = `Privacy concern: sharing exact GPS coordinates exposes home/work locations.
+
+Solution: Use precision-reduced location sharing
+
+Level 1 — Exact (high privacy risk):
+  Share full GPS coordinates: lat=37.774929, lng=-122.419418
+  Distance accurate to meters → reveals exact building
+  AVOID for social features
+
+Level 2 — Fuzzy location (recommended for Nearby Friends) ⭐:
+  Truncate coordinates to 3 decimal places: lat=37.774, lng=-122.419
+  Precision: ~100 meter radius
+  "Alice is about 500m away" — can't pinpoint which house
+  Still accurate enough for "Alice is in this neighborhood"
+
+Level 3 — GeoHash cell (for "in the area"):
+  Share GeoHash of precision 5 (4.9 km × 4.9 km cells)
+  "Alice is in this part of downtown" — approximate zone, not location
+  Works for: "Friends in the same neighborhood" features
+
+Implementation:
+  User shares precise GPS with backend (needed for computation)
+  Backend stores precise location in Redis (TTL: 5 min)
+  API response: returns ONLY distance in meters, never raw coordinates
+  Frontend: shows "Alice is 800m away" → cannot triangulate exact position
+  
+  Privacy toggle: user can set "share location with friends" ON/OFF
+  When OFF: friends see "Alice is in San Francisco" (city-level only)`;
 
 export const content: ProblemContent = {
   slug: "20-proximity-server",
@@ -24,10 +229,10 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "✦",
+      icon: "\u2726",
       content: (
         <ul>
-          <li><strong>Search nearby places</strong>: Given user's location and radius, return nearby businesses/places</li>
+          <li><strong>Search nearby places</strong>: Given user's location and a radius, return nearby businesses/places (restaurants, gas stations, etc.)</li>
           <li><strong>Filter by category</strong>: Filter results by type (restaurant, hospital, ATM, etc.)</li>
           <li><strong>Sort by</strong>: Distance, rating, popularity, relevance</li>
           <li><strong>Business details</strong>: Name, address, phone, hours, photos, reviews</li>
@@ -40,7 +245,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "\u25C8",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Nearby search results in &lt; 100 ms</li>
@@ -48,103 +253,133 @@ export const content: ProblemContent = {
           <li><strong>Read-Heavy</strong>: 100:1 read to write (business data changes infrequently)</li>
           <li><strong>Scalability</strong>: 200M+ businesses, 500M+ DAU</li>
           <li><strong>Geospatial Efficiency</strong>: Efficient spatial queries over large datasets</li>
-          <li><strong>Real-Time</strong> (for Nearby Friends): Location updates within seconds</li>
+          <li><strong>Real-time</strong> (for Nearby Friends): Location updates within seconds</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "\u229E",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "\u2B21",
       content: (
-        <>
-          <p><em>The proximity server uses a QuadTree in-memory index for fast geospatial search, backed by MySQL for persistent storage, Redis for caching, and Kafka CDC for incremental index updates.</em></p>
-          <AsciiDiagram diagram={architectureAscii} />
-        </>
+        <AsciiDiagram diagram={architectureAscii} />
       ),
     },
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "\u21CC",
       content: (
         <div className="stack-md">
           <section>
             <h3>Core Algorithm: Geospatial Indexing</h3>
-            <h4>Approach 1: GeoHash</h4>
-            <p>Divide the world into 2 halves alternately (longitude, latitude), encode as Base32. Nearby locations share a common GeoHash prefix. Search: compute user's GeoHash at precision 5 (4.9 km cells), find businesses in cell + 8 neighboring cells, filter by actual distance. Pros: simple, works with B-tree indexes. Cons: edge cases at cell boundaries, uneven cell sizes near poles.</p>
-            <h4>Approach 2: QuadTree â­ (recommended for in-memory)</h4>
-            <p>Start with entire world as root, recursively divide into 4 quadrants until each node has ≤ K businesses (e.g., 100). Query: traverse from root to matching leaf in O(log N) — typically 4-6 levels. If not enough results, expand to parent's sibling leaves. Building: O(N log N). Search: O(log N + M). Memory: 200M businesses × 32 bytes = ~6.4 GB (fits in a single server). Rebuild nightly.</p>
-            <h4>Approach 3: Google S2 Geometry</h4>
-            <p>Uses Hilbert curve space-filling curve to map 2D to 1D. Each cell has a 64-bit Cell ID. More uniform cell sizes than GeoHash. Used by Google Maps, Foursquare.</p>
-          </section>
+            <p><strong>Option 1: GeoHash</strong></p>
+            <p>Divide the world into 2 halves alternately (longitude, latitude), encode as Base32. Nearby locations share a common GeoHash prefix.</p>
+            <CodeBlock language="text" code={geohashExplain} />
+            
+            <p><strong>Option 2: QuadTree ⭐ (recommended for in-memory)</strong></p>
+            <p>Start with the entire world as the root node. Recursively divide each node into 4 quadrants (NW, NE, SW, SE) until a node has ≤ K businesses (e.g., K=100). Leaf nodes contain the actual business locations.</p>
+            <CodeBlock language="text" code={quadTreeExplain} />
 
+            <p><strong>Option 3: Google S2 Geometry</strong></p>
+            <ul>
+              <li>Uses a space-filling curve (Hilbert curve) to map 2D space to 1D</li>
+              <li>Each cell has a 64-bit Cell ID</li>
+              <li>Minimal cell covering set logic for arbitrary shapes and polygons</li>
+              <li>More uniform cell sizes than GeoHash</li>
+              <li>Used by: Google Maps, Foursquare</li>
+            </ul>
+
+            <p><strong>Option 4: Uber H3 Index</strong></p>
+            <ul>
+              <li>Hexagonal grid system rather than square/rectangular</li>
+              <li>Hexagons have uniform distance to all 6 immediate neighbors (unlike squares, where diagonal distance is different)</li>
+              <li>Resolution 9 (~174m edge) for precise tracking; Resolution 7 (~1.2km edge) for surge pricing zones</li>
+              <li>Finding neighbors is a fast O(1) memory lookup</li>
+            </ul>
+          </section>
           <section>
             <h3>Proximity Search Service</h3>
             <ol>
-              <li>Receive query: <code>{'{'}lat, lng, radius, category, sort_by{'}'}</code></li>
-              <li>Query geospatial index for businesses in radius</li>
+              <li>Receive query: <code>{"{lat, lng, radius, category, sort_by}"}</code></li>
+              <li>Query geospatial index (QuadTree) for businesses in radius</li>
               <li>Filter by category</li>
               <li>Rank by sort criteria (distance, rating, relevance)</li>
-              <li>Enrich with business details from MySQL/Redis cache</li>
+              <li>Enrich with business details from Redis cache (or fallback to MySQL)</li>
               <li>Return paginated results</li>
             </ol>
           </section>
-
+          <section>
+            <h3>Business Service</h3>
+            <ul>
+              <li>CRUD operations for business listings</li>
+              <li>On create/update → update MySQL → async update geospatial index</li>
+              <li>Hot business profiles cached in Redis to minimize database loads</li>
+            </ul>
+          </section>
           <section>
             <h3>Kafka CDC — Incremental QuadTree Updates</h3>
-            <p>Full QuadTree rebuild from MySQL runs nightly (~5 minutes). During the day, Debezium CDC on MySQL captures row-level changes → publishes to Kafka topic <code>business-changes</code>. QuadTree server consumes: insert (add to leaf, split if exceeds K=100), update location (remove from old leaf, insert into new), update metadata (in-place), delete (remove from leaf). Lag: business changes reflected within ~2 seconds.</p>
+            <ul>
+              <li>Full QuadTree rebuild from MySQL runs nightly (~5 minutes for 200M businesses)</li>
+              <li><strong>Debezium CDC</strong> on MySQL captures row-level changes → publishes to Kafka topic <code>business-changes</code></li>
+              <li>QuadTree server consumes changes:
+                <ul>
+                  <li>Insert: Add business to leaf node; if leaf exceeds K=100, split into 4 quadrants</li>
+                  <li>Update location: Remove from old leaf, insert into new leaf</li>
+                  <li>Update metadata: Update in-place</li>
+                  <li>Delete: Remove from leaf node</li>
+                </ul>
+              </li>
+              <li>CDC stream also updates Redis business cache and Redis GeoIndex</li>
+              <li>Lag: business changes reflected in search within ~2 seconds</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Nearby Friends — Real-Time Architecture</h3>
+            <ul>
+              <li>Different from business search (businesses are static; friends move)</li>
+              <li><strong>How it works</strong>:
+                <ul>
+                  <li>Each user streams location every 4 seconds via WebSocket</li>
+                  <li>Location stored in Redis Geo Set (user_locations)</li>
+                  <li>When user opens "Nearby Friends": query Redis for each friend's distance</li>
+                  <li>Optimization: Use GeoHash to pre-filter and only check friends in same/adjacent GeoHash cells</li>
+                </ul>
+              </li>
+            </ul>
           </section>
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
           <section>
             <h3>Search Nearby</h3>
-            <CodeBlock language="http" code={`GET /api/v1/search/nearby?lat=37.7749&lng=-122.4194&radius=5000&category=restaurant&sort=distance&limit=20
-Response: 200 OK
-{
-  "businesses": [{
-    "business_id": "biz-uuid",
-    "name": "Joe's Pizza",
-    "category": "restaurant",
-    "address": "123 Main St, San Francisco, CA",
-    "lat": 37.7751,
-    "lng": -122.4190,
-    "distance_meters": 45,
-    "rating": 4.5,
-    "review_count": 234,
-    "price_level": "$$",
-    "is_open": true
-  }],
-  "total": 85
-}`} />
+            <CodeBlock language="http" code={getNearbyApi} />
           </section>
           <section>
-            <h3>Nearby Friends (WebSocket)</h3>
-            <CodeBlock language="json" code={`// Client → Server
-{ "type": "location_update", "lat": 37.7749, "lng": -122.4194 }
-
-// Server → Client
-{ "type": "nearby_friends", "friends": [
-  {"user_id": "...", "name": "Alice", "distance_meters": 120, "last_updated": "10s ago"}
-]}`} />
+            <h3>Get Business Details</h3>
+            <CodeBlock language="http" code={"GET /api/v1/businesses/{business_id}"} />
+          </section>
+          <section>
+            <h3>Add/Update Business</h3>
+            <CodeBlock language="http" code={"POST /api/v1/businesses\n{ \"name\": \"Joe's Pizza\", \"lat\": 37.7751, \"lng\": -122.4190, ... }"} />
+          </section>
+          <section>
+            <h3>Nearby Friends (Real-Time Variant)</h3>
+            <CodeBlock language="text" code={nearbyFriendsWS} />
           </section>
         </div>
       ),
@@ -152,58 +387,24 @@ Response: 200 OK
     {
       type: "data-model",
       title: "Data Model",
-      icon: "◫",
+      icon: "\u25EB",
       content: (
         <div className="stack-md">
           <section>
             <h3>MySQL — Business Listings</h3>
-            <CodeBlock language="sql" code={`CREATE TABLE businesses (
-    business_id     BIGINT PRIMARY KEY,
-    name            VARCHAR(256),
-    category        VARCHAR(64),
-    address         TEXT,
-    lat             DECIMAL(10,7),
-    lng             DECIMAL(10,7),
-    geohash         VARCHAR(12),
-    phone           VARCHAR(20),
-    price_level     TINYINT,
-    rating          DECIMAL(2,1),
-    review_count    INT DEFAULT 0,
-    hours           JSON,
-    is_active       BOOLEAN DEFAULT TRUE,
-    created_at      TIMESTAMP,
-    updated_at      TIMESTAMP,
-    INDEX idx_geohash (geohash),
-    INDEX idx_category_geohash (category, geohash)
-);`} />
+            <CodeBlock language="sql" code={businessesSchema} />
           </section>
           <section>
             <h3>In-Memory QuadTree Node</h3>
-            <CodeBlock language="java" code={`class QuadTreeNode {
-    double x1, y1, x2, y2;    // bounding box
-    List<Business> businesses; // non-null only for leaf nodes (max 100)
-    QuadTreeNode NW, NE, SW, SE;
-}
-
-class Business {
-    long businessId;
-    double lat, lng;
-    String category;
-    float rating;
-}`} />
+            <CodeBlock language="java" code={quadTreeCode} />
           </section>
           <section>
-            <h3>Redis — Business Cache & Nearby Friends</h3>
-            <CodeBlock language="text" code={`# Business details cache
-biz:{business_id} → Hash { name, category, lat, lng, rating, ... } TTL: 3600
-
-# Redis GeoIndex
-GEOADD businesses:restaurant {lng} {lat} {business_id}
-GEORADIUS businesses:restaurant {lng} {lat} 5 km WITHCOORD WITHDIST COUNT 20 ASC
-
-# Nearby Friends
-GEOADD user_locations {lng} {lat} {user_id}
-GEODIST user_locations {user_id} {friend_id} m`} />
+            <h3>Redis — Business Cache & GeoIndex</h3>
+            <CodeBlock language="text" code={redisIndexExample} />
+          </section>
+          <section>
+            <h3>Redis — Nearby Friends (Real-Time)</h3>
+            <CodeBlock language="text" code={redisNearbyFriends} />
           </section>
         </div>
       ),
@@ -213,35 +414,55 @@ GEODIST user_locations {user_id} {friend_id} m`} />
       title: "Fault Tolerance",
       icon: "⛨",
       content: (
-        <ContentTable
-          headers={["Concern", "Solution"]}
-          rows={[
-            { concern: "QuadTree server failure", solution: "Multiple replicas; rebuild from MySQL in < 5 minutes" },
-            { concern: "MySQL read failure", solution: "Read replicas in multiple AZs" },
-            { concern: "Stale geospatial index", solution: "Incremental updates during day; full rebuild nightly" },
-            { concern: "Cache miss storm", solution: "Request coalescing + stale-while-revalidate" },
-            { concern: "GeoHash boundary problem", solution: "Always search 8 neighboring cells; QuadTree expands to sibling nodes" },
-          ]}
-        />
+        <div className="stack-md">
+          <ContentTable
+            headers={["Concern", "Solution"]}
+            rows={[
+              { concern: "QuadTree server failure", solution: "Multiple replicas; rebuild from MySQL in < 5 minutes" },
+              { concern: "MySQL read failure", solution: "Read replicas in multiple AZs" },
+              { concern: "Stale geospatial index", solution: "Incremental updates during day; full rebuild nightly" },
+              { concern: "Cache miss storm", solution: "Request coalescing + stale-while-revalidate" },
+            ]}
+          />
+          <section>
+            <h3>Specific: GeoHash / Cell Boundary Problem</h3>
+            <ul>
+              <li>A user at the edge of a cell might miss businesses just across the border</li>
+              <li><strong>Solution</strong>: Always search the 8 neighboring cells in addition to the user's cell</li>
+              <li>For QuadTree: expand search to sibling nodes when results near the boundary</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "◎",
+      icon: "\u25CE",
       content: (
         <div className="stack-md">
           <section>
             <h3>Scaling the QuadTree</h3>
-            <p>200M businesses × 32 bytes ≈ 6.4 GB → fits on a single server. For redundancy: replicate to multiple servers. For extremely large datasets: shard by region (US, Europe, Asia).</p>
+            <ul>
+              <li>200M businesses × 32 bytes ≈ 6.4 GB → fits easily on a single server</li>
+              <li>Replicate to multiple servers (read replicas) for high QPS</li>
+              <li>For extremely large datasets: shard by geographic region (US, Europe, Asia)</li>
+            </ul>
           </section>
           <section>
             <h3>Density-Based Search Radius</h3>
-            <p>In Manhattan (dense): default radius = 500 m. In rural areas: default radius = 50 km. Adaptive: start with small radius, expand until &gt;= 10 results.</p>
+            <ul>
+              <li>In Manhattan (dense): default radius = 500 m</li>
+              <li>In rural areas: default radius = 50 km</li>
+              <li>Adaptive: start with small radius, expand until &gt;= 10 results</li>
+            </ul>
           </section>
           <section>
             <h3>Business Hours and Open/Closed Status</h3>
-            <p>Store hours per day as JSON. On search, filter by "open now" using user's timezone (determined from location via timezone lookup table).</p>
+            <ul>
+              <li>Store hours per day as JSON: <code>{"{\"mon\": {\"open\": \"09:00\", \"close\": \"22:00\"}, ...}"}</code></li>
+              <li>On search: filter by "open now" using user's timezone (determined from location via timezone lookup table)</li>
+            </ul>
           </section>
         </div>
       ),
@@ -249,32 +470,21 @@ GEODIST user_locations {user_id} {friend_id} m`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "\u21C6",
       content: (
         <div className="stack-md">
           <section>
-            <h3>GeoHash vs QuadTree vs Redis GeoSet vs S2</h3>
-            <ContentTable
-              headers={["Approach", "Scale", "Pros", "Cons", "Best For"]}
-              rows={[
-                { approach: "GeoHash (DB index)", scale: "200M+", pros: "Simple, SQL compatible, B-tree index", cons: "Cell boundary edge cases, need 8-neighbor search", best: "Small datasets, MySQL/Postgres geo" },
-                { approach: "QuadTree â­ (in-memory)", scale: "200M+", pros: "Fast, <6.4 GB for 200M biz, flexible query", cons: "Requires dedicated servers, rebuild overhead", best: "Yelp-scale static data" },
-                { approach: "Redis GeoSet", scale: "100M", pros: "Zero infra, built-in GEORADIUS", cons: "No polygon queries, precision degrades near poles", best: "Simple proximity (Tinder, Uber)" },
-                { approach: "Google S2", scale: "Unlimited", pros: "Most accurate, hierarchical, Hilbert curve", cons: "Application-level library, no built-in DB", best: "Complex geo queries" },
-              ]}
-            />
-            <p><strong>Rule of thumb</strong>: Static data (businesses, POIs) → QuadTree or GeoHash. Moving data (users, vehicles, drivers) → Redis GeoSet.</p>
+            <h3>GeoHash vs QuadTree vs Redis GeoSet vs S2 vs H3</h3>
+            <CodeBlock language="text" code={tradeOffsTable} />
+            <p><strong>Rule of thumb:</strong> Static data (businesses, POIs) → QuadTree or GeoHash. Moving data (users, vehicles, drivers) → Redis GeoSet.</p>
           </section>
-
           <section>
             <h3>Grid Search vs Pure Radius Trade-off</h3>
-            <p><strong>Cell-based</strong> (GeoHash/QuadTree): Fast single index lookup, but returns rectangular area (must post-filter with Haversine distance). <strong>Sorted distance</strong> (brute force): Only works if candidates are well-bounded (&lt; 100K). <strong>Best practice</strong>: Cell query for candidate set (~1K businesses), then exact Haversine distance filter, sort by distance, paginate.</p>
-            <p>For short distances (&lt; 50 km): flat-earth approximation works with 0.1% accuracy: <code>d = sqrt((Δlat)² + (Δlng × cos(lat))²) × 111 km/degree</code> — much faster than Haversine.</p>
+            <CodeBlock language="text" code={gridSearchExplain} />
           </section>
-
           <section>
-            <h3>Nearby Friends: Location Privacy</h3>
-            <p>Privacy concern: sharing exact GPS exposes home/work. Solution: precision-reduced location sharing. Level 1 (exact): share full GPS — reveals exact building (avoid). Level 2 â­ (fuzzy): truncate to 3 decimal places (~100m radius) — "Alice is about 500m away." Level 3 (GeoHash cell): 4.9 km cells — "in the area." Backend stores precise location in Redis (TTL: 5 min), but API returns only distance in meters, never raw coordinates.</p>
+            <h3>Nearby Friends: Location Privacy and Precision Levels</h3>
+            <CodeBlock language="text" code={privacyExplain} />
           </section>
         </div>
       ),

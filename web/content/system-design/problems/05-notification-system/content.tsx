@@ -7,9 +7,9 @@ const capacityRows = [
   { metric: "DAU", value: "100M" },
   { metric: "Notifications / day", value: "1B (10 per user/day average)" },
   { metric: "Notifications / sec", value: "~12K (peak 5×: ~60K)" },
-  { metric: "Push notifications", value: "60% ? 600M/day" },
-  { metric: "Emails", value: "30% ? 300M/day" },
-  { metric: "SMS", value: "10% ? 100M/day" },
+  { metric: "Push notifications", value: "60% → 600M/day" },
+  { metric: "Emails", value: "30% → 300M/day" },
+  { metric: "SMS", value: "10% → 100M/day" },
   { metric: "Notification record size", value: "~500 bytes" },
   { metric: "Storage / day", value: "1B × 500B = 500 GB" },
   { metric: "Storage / year", value: "~180 TB" },
@@ -265,7 +265,7 @@ export const content: ProblemContent = {
                   <li>If email provider is slow, email queue backs up without affecting push</li>
                 </ul>
               </li>
-              <li><strong>Partitioning</strong>: By <code>user_id</code> ? ensures notifications for the same user are processed in order</li>
+              <li><strong>Partitioning</strong>: By <code>user_id</code> → ensures notifications for the same user are processed in order</li>
               <li><strong>Config</strong>: RF=3, <code>min.insync.replicas=2</code>, retention = 7 days</li>
             </ul>
           </section>
@@ -510,10 +510,10 @@ Message Schema (push_notifications):
           <section>
             <h3>Priority Queue Implementation</h3>
             <CodeBlock language="text" code={`Kafka topics by priority:
-  notifications_critical  ? immediate processing, dedicated worker pool
-  notifications_high      ? normal processing
-  notifications_normal    ? best-effort
-  notifications_low       ? batched processing (hourly digest)`} />
+  notifications_critical  → immediate processing, dedicated worker pool
+  notifications_high      → normal processing
+  notifications_normal    → best-effort
+  notifications_low       → batched processing (hourly digest)`} />
           </section>
 
           <section>
@@ -556,17 +556,17 @@ Message Schema (push_notifications):
         <div className="stack-md">
           <section>
             <h3>Push vs Pull for Notification Delivery</h3>
-            <CodeBlock language="text" code={`Push (Server-initiated) ?:
+            <CodeBlock language="text" code={`Push (Server-initiated) ⭐:
   Server pushes notification to client via APNs/FCM/WebSocket
-  ? Real-time delivery (< 1 second)
+  ✓ Real-time delivery (< 1 second)
   ✓ No wasted bandwidth (only sent when there's something to send)
   ✗ Requires persistent connection or OS-level push service
-  ? APNs/FCM can throttle or drop notifications under load
+  ✗ APNs/FCM can throttle or drop notifications under load
   Best for: Real-time alerts, chat messages, critical notifications
 
 Pull (Client-initiated):
   Client polls server: "Any new notifications?"
-  ? Simple server-side implementation
+  ✓ Simple server-side implementation
   ✓ Client controls frequency
   ✗ Wastes bandwidth (most polls return nothing)
   ✗ Latency = poll interval (if polling every 30s, avg delay = 15s)
@@ -587,10 +587,10 @@ Hybrid:
   Problem: SMS delivery takes 2s; push takes 50ms; email takes 500ms
   A burst of 100K emails BLOCKS push notifications waiting in the same queue
 
-Per-channel topics ?:
-  notifications_push   ? fast consumers (50ms avg)
-  notifications_email  ? medium consumers (500ms avg)
-  notifications_sms    ? slow consumers (2s avg)
+Per-channel topics ⭐:
+  notifications_push   → fast consumers (50ms avg)
+  notifications_email  → medium consumers (500ms avg)
+  notifications_sms    → slow consumers (2s avg)
 
   Each channel scales independently:
     Push: 20 consumers (high volume, fast)
@@ -631,7 +631,7 @@ Exactly-Once:
             <CodeBlock language="text" code={`For each channel, maintain primary and fallback providers:
   Email:  Primary: AWS SES  → Fallback: SendGrid → Fallback: Mailgun
   SMS:    Primary: Twilio   → Fallback: AWS SNS  → Fallback: MessageBird
-  Push:   Primary: APNs/FCM ? (no fallback — platform-specific)
+  Push:   Primary: APNs/FCM → (no fallback — platform-specific)
 
 Failover logic:
   try:
@@ -673,7 +673,7 @@ Client-side rendering:
   Send template + data separately → client renders
   ✓ Reduces payload size (template cached on client)
   ✗ Only works for push/in-app (not email/SMS)
-  ? Client must handle rendering logic`} />
+  ✗ Client must handle rendering logic`} />
           </section>
         </div>
       ),

@@ -5,7 +5,7 @@ import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
 
 const capacityRows = [
   { metric: "File size", value: "4 GB (typical movie)" },
-  { metric: "Piece size", value: "2 MB ? 2,000 pieces" },
+  { metric: "Piece size", value: "2 MB → 2,000 pieces" },
   { metric: "Peers in swarm", value: "10,000" },
   { metric: "Seeders (have complete file)", value: "2,000" },
   { metric: "Leechers (downloading)", value: "8,000" },
@@ -21,14 +21,14 @@ Rarest-first:
   1. Track which pieces each connected peer has (via bitfield + have messages)
   2. Count availability of each piece across all connected peers
   3. Download the piece with LOWEST availability first
-  4. Exception: first few pieces ? random (get something to upload ASAP)
+  4. Exception: first few pieces → random (get something to upload ASAP)
 
 Example:
-  Piece 1: available from 50 peers  ? low priority
-  Piece 42: available from 2 peers  ? HIGH priority (download NOW)
-  Piece 99: available from 1 peer   ? CRITICAL priority
+  Piece 1: available from 50 peers  → low priority
+  Piece 42: available from 2 peers  → HIGH priority (download NOW)
+  Piece 99: available from 1 peer   → CRITICAL priority
   
-  If the 1 peer with piece 99 leaves ? piece 99 lost forever ? swarm can't complete`;
+  If the 1 peer with piece 99 leaves → piece 99 lost forever → swarm can't complete`;
 
 const titForTat = `Problem: Free-riders (download but never upload) degrade the swarm
 
@@ -42,7 +42,7 @@ Result:
   - Fast uploaders get fast downloads (reciprocity)
   - Slow/no uploaders get slow downloads
   - New peers get bootstrapped via optimistic unchoke
-  - Nash equilibrium: everyone uploads ? everyone benefits`;
+  - Nash equilibrium: everyone uploads → everyone benefits`;
 
 const dhtLookup = `Setup: NodeA = 01101001, info_hash = 01100011
   XOR distance = 00001010 (= 10 decimal)
@@ -56,7 +56,7 @@ const dhtLookup = `Setup: NodeA = 01101001, info_hash = 01100011
     Send find_node to these new closer nodes
 
   Iteration 3: Node 01100010 responds: [01100011] ? This IS the target!
-    Send get_peers(info_hash) ? receives peer list
+    Send get_peers(info_hash) → receives peer list
 
   Total hops: O(log2 10M) ˜ 23 hops max. In practice: 4-8 hops.`;
 
@@ -72,7 +72,7 @@ State transitions:
   ? EVERY 30 SECONDS: Optimistic Unchoke (random 1 peer)
 
 Seeder behavior (special case):
-  Seeders have all pieces ? nobody uploads TO them
+  Seeders have all pieces → nobody uploads TO them
   Instead: unchoke peers with fastest DOWNLOAD rate`;
 
 const wireProtocol = `# Peer handshake (TCP)
@@ -80,27 +80,27 @@ const wireProtocol = `# Peer handshake (TCP)
 <info_hash=20 bytes><peer_id=20 bytes>
 
 # Messages:
-choke          ? "I won't upload to you"
-unchoke        ? "I will upload to you"
-interested     ? "I want pieces you have"
-not interested ? "I don't need anything from you"
-have           ? "I just completed piece #42"
-bitfield       ? "Here's a bitmap of all pieces I have"
-request        ? "Send me piece #42, offset 0, length 16384"
-piece          ? "Here's the data for piece #42"`;
+choke          → "I won't upload to you"
+unchoke        → "I will upload to you"
+interested     → "I want pieces you have"
+not interested → "I don't need anything from you"
+have           → "I just completed piece #42"
+bitfield       → "Here's a bitmap of all pieces I have"
+request        → "Send me piece #42, offset 0, length 16384"
+piece          → "Here's the data for piece #42"`;
 
 const pieceSizeTradeoff = `Small pieces (256 KB):
-  ? Fine-grained piece selection ? better rarest-first distribution
-  ? Faster initial upload capability
-  ? Less data wasted if piece fails hash check
+  → Fine-grained piece selection → better rarest-first distribution
+  ✓ Faster initial upload capability
+  ✓ Less data wasted if piece fails hash check
   ? More SHA-1 hashes in .torrent file
-  ? More protocol overhead, more seeks on HDD
+  ✗ More protocol overhead, more seeks on HDD
 
 Large pieces (4 MB):
-  ? Smaller .torrent file, less protocol overhead
-  ? Better sequential disk I/O
+  ✓ Smaller .torrent file, less protocol overhead
+  ✓ Better sequential disk I/O
   ? Slower to complete first piece
-  ? More data wasted on hash failure
+  ✗ More data wasted on hash failure
 
 Industry standard: 256 KB – 2 MB (adaptive based on total file size)`;
 
@@ -211,7 +211,7 @@ export const content: ProblemContent = {
   }
 }
 
-info_hash = SHA-1(bencoded info dict) ? 20-byte identifier`} />
+info_hash = SHA-1(bencoded info dict) → 20-byte identifier`} />
           </section>
           <section>
             <h3>Kademlia DHT Routing Table</h3>

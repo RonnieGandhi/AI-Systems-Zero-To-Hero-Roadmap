@@ -26,7 +26,7 @@ Response: 200 OK
 }`;
 
 const getImageExample = `GET /api/v1/images/{image_id}?w=720&h=480&format=webp&crop=smart&quality=80
-Response: 302 Redirect ? CDN URL
+Response: 302 Redirect → CDN URL
 Location: https://cdn.example.com/images/img-uuid/720x480_smart_q80.webp`;
 
 const imagesSchema = `CREATE TABLE images (

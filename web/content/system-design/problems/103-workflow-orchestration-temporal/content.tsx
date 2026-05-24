@@ -128,23 +128,23 @@ Solution: Temporal's getVersion()
     shipment = executeActivity(CreateShipment, order)
   }
 
-  In-flight v1 workflows: getVersion returns 1 ? skip FraudCheck
-  New workflows: getVersion returns 2 ? run FraudCheck
+  In-flight v1 workflows: getVersion returns 1 → skip FraudCheck
+  New workflows: getVersion returns 2 → run FraudCheck
   
-  Eventually all v1 workflows complete ? remove version check in v3`;
+  Eventually all v1 workflows complete → remove version check in v3`;
 
 const activityIdempotency = `Problem: Temporal guarantees at-least-once activity execution.
-  If worker crashes mid-activity, Temporal retries ? side effects run twice.
+  If worker crashes mid-activity, Temporal retries → side effects run twice.
 
 Idempotency Key Pattern:
   1. Generate key before calling activity:
      key = sha256(workflow_id + activity_id + attempt_number)
   2. Pass key to downstream: POST /charge { idempotency_key: "abc123" }
-  3. Downstream stores (key ? result) for TTL=24h
-  4. Duplicate request ? return cached result, no re-charge
+  3. Downstream stores (key → result) for TTL=24h
+  4. Duplicate request → return cached result, no re-charge
 
 Non-retryable errors:
-  HTTP 400 ? non_retryable (retrying won't help)
+  HTTP 400 → non_retryable (retrying won't help)
   HTTP 503 ? retryable with backoff (transient failure)`;
 
 const temporalVsOthers = `| Dimension | Temporal | Airflow | Step Functions |
@@ -274,15 +274,15 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Temporal Server gRPC API</h3>
-            <CodeBlock language="text" code={`StartWorkflowExecution          ? Start new workflow
-SignalWorkflowExecution         ? Send signal
-QueryWorkflow                   ? Query state
-TerminateWorkflowExecution      ? Force-terminate
-RequestCancelWorkflowExecution  ? Request graceful cancellation
-ListWorkflowExecutions          ? Search via visibility
-GetWorkflowExecutionHistory     ? Full event history
-PollWorkflowTaskQueue           ? Worker long-poll for workflow
-PollActivityTaskQueue           ? Worker long-poll for activities`} />
+            <CodeBlock language="text" code={`StartWorkflowExecution          → Start new workflow
+SignalWorkflowExecution         → Send signal
+QueryWorkflow                   → Query state
+TerminateWorkflowExecution      → Force-terminate
+RequestCancelWorkflowExecution  → Request graceful cancellation
+ListWorkflowExecutions          → Search via visibility
+GetWorkflowExecutionHistory     → Full event history
+PollWorkflowTaskQueue           → Worker long-poll for workflow
+PollActivityTaskQueue           → Worker long-poll for activities`} />
           </section>
         </div>
       ),
@@ -320,13 +320,13 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
       icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={[
-          { concern: "Workflow worker crash", solution: "Task times out ? server re-dispatches ? new worker replays and resumes" },
-          { concern: "Activity worker crash", solution: "Task times out ? server retries per retry policy" },
+          { concern: "Workflow worker crash", solution: "Task times out → server re-dispatches → new worker replays and resumes" },
+          { concern: "Activity worker crash", solution: "Task times out → server retries per retry policy" },
           { concern: "Server node crash", solution: "History shards rebalanced; all state in Cassandra (durable)" },
           { concern: "DB unavailable", solution: "Server queues writes; client retries; no state lost" },
           { concern: "Long activity timeout", solution: "Heartbeat: worker sends heartbeat every N seconds" },
-          { concern: "Poison pill workflow", solution: "Retry with backoff ? max retries ? fail ? dead-letter" },
-          { concern: "Versioning during deploy", solution: "getVersion() ? old code for in-flight, new code for new" },
+          { concern: "Poison pill workflow", solution: "Retry with backoff → max retries → fail → dead-letter" },
+          { concern: "Versioning during deploy", solution: "getVersion() → old code for in-flight, new code for new" },
         ]} />
       ),
     },

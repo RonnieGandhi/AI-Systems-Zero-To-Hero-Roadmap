@@ -173,8 +173,8 @@ export const content: ProblemContent = {
           <h4>Short Code Length</h4>
           <p>Base62 encoding (a-z, A-Z, 0-9).</p>
           <ul>
-            <li>6 chars ? 626 ≈ 56.8 billion (sufficient)</li>
-            <li>7 chars ? 627 ≈ 3.5 trillion (future-proof)</li>
+            <li>6 chars → 62<sup>6</sup> ≈ 56.8 billion (sufficient)</li>
+            <li>7 chars → 62<sup>7</sup> ≈ 3.5 trillion (future-proof)</li>
             <li><strong>Choose 7 characters</strong> for safety margin.</li>
           </ul>
         </>
@@ -227,7 +227,7 @@ export const content: ProblemContent = {
               <li>Receive long URL + optional custom alias</li>
               <li>If custom alias → check uniqueness via Bloom filter (fast negative) then DB conditional write</li>
               <li>If no alias → pop a key from the local KGS batch</li>
-              <li>Write <code>{'{short_code ? long_url, user_id, expiry}'}</code> to Cassandra</li>
+              <li>Write <code>{'{short_code → long_url, user_id, expiry}'}</code> to Cassandra</li>
               <li>Populate Redis cache</li>
               <li>Return short URL</li>
             </ol>
@@ -238,7 +238,7 @@ export const content: ProblemContent = {
             <ol>
               <li>Receive GET <code>/{'{'}short_code{'}'}</code></li>
               <li>Check Redis cache → if hit, redirect immediately</li>
-              <li>If cache miss → query Cassandra → populate cache ? redirect</li>
+              <li>If cache miss → query Cassandra → populate cache → redirect</li>
               <li>Async: publish click event to Kafka</li>
             </ol>
             <p><strong>301 vs 302</strong>:</p>
@@ -265,7 +265,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Why Cassandra</strong>:
                 <ul>
-                  <li>Single-key lookups (partition key = short_code) ? O(1) with Cassandra</li>
+                  <li>Single-key lookups (partition key = short_code) → O(1) with Cassandra</li>
                   <li>Massive write throughput (LSM-tree based)</li>
                   <li>Built-in TTL support → expired URLs auto-deleted by compaction</li>
                   <li>Multi-datacenter replication out of the box</li>
@@ -343,7 +343,7 @@ export const content: ProblemContent = {
             rows={[
               { technique: "Replication", application: "Cassandra RF=3, Kafka RF=3, Redis Cluster 3M+3R" },
               { technique: "Health Checks", application: "LB actively health-checks all service instances" },
-              { technique: "Circuit Breaker", application: "Hystrix/Resilience4j between services (e.g., Write Service ? KGS)" },
+              { technique: "Circuit Breaker", application: "Hystrix/Resilience4j between services (e.g., Write Service → KGS)" },
               { technique: "Retry with Backoff", application: "On transient failures (DB timeout, network blip)" },
               { technique: "Idempotency", application: "Same long URL + user → returns existing short URL (no duplicates)" },
               { technique: "Graceful Degradation", application: "If analytics pipeline is down, redirects still work" },
@@ -451,7 +451,7 @@ TTL:    86400 (24 hours)`} />
             <h3>URL Normalization</h3>
             <p>Before storing, normalize the long URL to avoid duplicates:</p>
             <ul>
-              <li>Lowercase the scheme and host (<code>HTTP://Example.COM</code> ? <code>http://example.com</code>)</li>
+              <li>Lowercase the scheme and host (<code>HTTP://Example.COM</code> → <code>http://example.com</code>)</li>
               <li>Remove default ports (<code>:80</code> for HTTP, <code>:443</code> for HTTPS)</li>
               <li>Sort query parameters alphabetically</li>
               <li>Remove trailing slashes</li>
@@ -512,34 +512,34 @@ TTL:    86400 (24 hours)`} />
               headers={["Approach", "How", "Pros", "Cons"]}
               rows={[
                 {
-                  approach: "MD5/SHA256 hash ? Base62",
+                  approach: "MD5/SHA256 hash → Base62",
                   how: "Hash the long URL, take first 7 chars",
                   pros: "Simple, deterministic, dedup-friendly",
                   cons: "Collisions (birthday paradox). Must handle collision retry loop",
                 },
                 {
                   approach: "Counter-based (auto-increment)",
-                  how: "Central DB counter ? Base62 encode",
+                  how: "Central DB counter → Base62 encode",
                   pros: "Guaranteed unique, simple",
-                  cons: "Single point of failure; sequential ? predictable URLs; single-writer bottleneck",
+                  cons: "Single point of failure; sequential → predictable URLs; single-writer bottleneck",
                 },
                 {
-                  approach: "KGS (pre-generated keys) ?",
+                  approach: "KGS (pre-generated keys) ⭐",
                   how: "Offline batch generate keys; app servers fetch batches",
-                  pros: "Zero collision risk; no runtime computation; non-sequential; no SPOF",
+                  pros: "Zero collision risk; no runtime computation; non-sequential; no SPOF if multiple KGS; finite key pool (but 3.5T is effectively infinite)",
                   cons: "Wasted keys on server crash; requires KGS infrastructure",
                 },
                 {
-                  approach: "UUID ? Base62",
+                  approach: "UUID → Base62",
                   how: "Generate UUID v4, encode",
                   pros: "Simple, decentralized",
-                  cons: "128-bit UUID ? 22 Base62 chars (too long for a short URL)",
+                  cons: "128-bit UUID → 22 Base62 chars (too long for a short URL)",
                 },
                 {
-                  approach: "Snowflake ID ? Base62",
+                  approach: "Snowflake ID → Base62",
                   how: "Time-ordered ID",
                   pros: "Unique, sortable",
-                  cons: "64-bit ? 11 Base62 chars (still longish); exposes creation time",
+                  cons: "64-bit → 11 Base62 chars (still longish); exposes creation time",
                 },
               ]}
             />
@@ -553,7 +553,7 @@ TTL:    86400 (24 hours)`} />
               headers={["DB", "Strengths for This Use Case", "Weaknesses"]}
               rows={[
                 {
-                  db: "Cassandra ?",
+                  db: "Cassandra ⭐",
                   strengths: "Masterless (no SPOF), linear horizontal scaling, tunable consistency, built-in TTL for auto-expiry, multi-DC replication out of the box",
                   weaknesses: "No transactions, no joins (not needed here), operational complexity",
                 },
@@ -565,7 +565,7 @@ TTL:    86400 (24 hours)`} />
                 {
                   db: "MySQL",
                   strengths: "Familiar, ACID, strong consistency",
-                  weaknesses: "Single-writer primary ? write bottleneck at scale, manual sharding required, no built-in TTL",
+                  weaknesses: "Single-writer primary → write bottleneck at scale, manual sharding required, no built-in TTL",
                 },
                 {
                   db: "PostgreSQL",
@@ -579,8 +579,8 @@ TTL:    86400 (24 hours)`} />
               <li>Access pattern is pure key-value lookup — no joins, no range queries, no transactions needed</li>
               <li>Write volume (~38 writes/s avg but burst to 1000+): Cassandra&apos;s LSM-tree write path handles bursts gracefully</li>
               <li>TTL auto-expiry: Cassandra&apos;s built-in TTL deletes expired rows during compaction — zero application-level cleanup</li>
-              <li>Multi-DC: Cassandra&apos;s multi-datacenter replication is native and well-proven</li>
-              <li>When to choose DynamoDB: If you&apos;re AWS-native and want zero operational overhead</li>
+              <li>Multi-DC: Cassandra&apos;s multi-datacenter replication is native and well-proven. MySQL multi-DC requires tools like Vitess/ProxySQL and is operationally complex</li>
+              <li>When to choose DynamoDB: If you&apos;re AWS-native and want zero operational overhead. Cost-effective up to ~1B records; beyond that, Cassandra can be cheaper</li>
             </ol>
           </section>
 
@@ -596,7 +596,7 @@ TTL:    86400 (24 hours)`} />
                   cons: "No per-click analytics; can&apos;t change target URL later; hard to invalidate CDN cache",
                 },
                 {
-                  code: "302 (Temporary) ?",
+                  code: "302 (Temporary) ⭐",
                   behavior: "Browser does NOT cache",
                   pros: "Full per-click analytics; can change target URL anytime; full control",
                   cons: "Higher server load; extra hop every time",
@@ -615,6 +615,12 @@ TTL:    86400 (24 hours)`} />
           <section>
             <h3>Read Path Optimization — The Real Bottleneck</h3>
             <p>At 19K reads/sec peak, the read path is the bottleneck. Here&apos;s how each layer helps:</p>
+            <ul>
+              <li><strong>Layer 1: CDN (CloudFront/Fastly)</strong> — For 301 redirects, the CDN caches the Location header. Cache key: short URL path. Hit ratio: ~30% (many URLs are one-time use). Latency: ~5ms (edge).</li>
+              <li><strong>Layer 2: Local In-Process Cache (Caffeine/Guava)</strong> — Each app server caches ~10K hottest URLs. Hit ratio: ~20-30%. Latency: ~0.01ms (memory access). TTL: 60 seconds (stale reads OK for redirects).</li>
+              <li><strong>Layer 3: Redis Cluster</strong> — Caches all recently accessed URLs. Hit ratio: ~90% of remaining requests. Latency: ~0.5ms (network + memory). TTL: 24h with jitter.</li>
+              <li><strong>Layer 4: Cassandra</strong> — Only ~5% of requests reach here (cold URLs). Latency: ~2-5ms (SSD + network). Consistency: LOCAL_ONE for reads (fastest).</li>
+            </ul>
             <ContentTable
               headers={["Layer", "Technology", "Hit Ratio", "Latency", "TTL"]}
               rows={[
@@ -632,9 +638,9 @@ TTL:    86400 (24 hours)`} />
             <ContentTable
               headers={["Encoding", "Characters", "URL-Safe?", "Ambiguity?"]}
               rows={[
-                { encoding: "Base62", chars: "a-z, A-Z, 0-9", safe: "?", ambiguous: "0/O and l/1 look similar" },
-                { encoding: "Base58", chars: "Base62 minus 0, O, l, I", safe: "?", ambiguous: "No ambiguous characters (Bitcoin uses this)" },
-                { encoding: "Base64", chars: "Base62 + / + +", safe: "? (needs URL encoding)", ambiguous: "N/A" },
+                { encoding: "Base62", chars: "a-z, A-Z, 0-9", safe: "✓", ambiguous: "0/O and l/1 look similar" },
+                { encoding: "Base58", chars: "Base62 minus 0, O, l, I", safe: "✓", ambiguous: "No ambiguous characters (Bitcoin uses this)" },
+                { encoding: "Base64", chars: "Base62 + / + +", safe: "✗ (needs URL encoding)", ambiguous: "N/A" },
               ]}
             />
             <p><strong>Recommendation</strong>: <strong>Base58</strong> if users might type URLs manually. <strong>Base62</strong> if URLs are only shared as links (more combinations per character).</p>

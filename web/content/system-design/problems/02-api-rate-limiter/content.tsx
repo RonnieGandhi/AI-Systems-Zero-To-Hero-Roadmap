@@ -215,7 +215,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Rate Limiting Algorithms — Deep Dive</h3>
 
-            <h4>Algorithm 1: Token Bucket â­ (Most Common)</h4>
+            <h4>Algorithm 1: Token Bucket ⭐ (Most Common)</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Each client has a "bucket" with a max capacity of <code>N</code> tokens</li>
@@ -225,6 +225,20 @@ export const content: ProblemContent = {
             </ul>
             <p><strong>Pros</strong>: Allows bursts (up to bucket capacity), smooth rate limiting</p>
             <p><strong>Cons</strong>: Two parameters to tune (bucket size + refill rate)</p>
+            <p><strong>Redis Implementation</strong>:</p>
+            <CodeBlock language="text" code={`Key: ratelimit:token:{client_id}
+Value: {tokens: 8, last_refill: 1710320000}
+
+Lua Script (atomic):
+  local tokens = get current tokens
+  local elapsed = now - last_refill
+  tokens = min(max_tokens, tokens + elapsed * refill_rate)
+  if tokens >= 1 then
+    tokens = tokens - 1
+    return ALLOWED
+  else
+    return REJECTED`} />
+            <p><strong>Full Lua Script</strong>:</p>
             <CodeBlock language="lua" code={tokenBucketLua} />
 
             <h4>Algorithm 2: Sliding Window Log</h4>
@@ -238,7 +252,7 @@ export const content: ProblemContent = {
             <p><strong>Cons</strong>: Memory-intensive (stores every timestamp)</p>
             <CodeBlock language="redis" code={slidingWindowLua} />
 
-            <h4>Algorithm 3: Sliding Window Counter â­ (Best Balance)</h4>
+            <h4>Algorithm 3: Sliding Window Counter ⭐ (Best Balance)</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Combine fixed window counters with weighted overlap</li>
@@ -455,7 +469,7 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
             <ContentTable
               headers={["Placement", "Pros", "Cons", "When to Use"]}
               rows={[
-                { placement: "API Gateway (centralized) â­", pros: "Single enforcement point; consistent; easy to manage rules", cons: "Gateway becomes bottleneck; adds latency to every request", when: "External-facing APIs; coarse-grained limits" },
+                { placement: "API Gateway (centralized) ⭐", pros: "Single enforcement point; consistent; easy to manage rules", cons: "Gateway becomes bottleneck; adds latency to every request", when: "External-facing APIs; coarse-grained limits" },
                 { placement: "Application middleware", pros: "Access to user context (auth, session); fine-grained rules", cons: "Must be implemented in every service; inconsistent enforcement", when: "Per-service, business-logic-aware limits" },
                 { placement: "Sidecar proxy (Envoy/Istio)", pros: "Decoupled from application; works for any language", cons: "Operational complexity of service mesh; limited rule expressiveness", when: "Microservice architectures; east-west traffic" },
                 { placement: "Client-side", pros: "Reduces unnecessary requests", cons: "Easily bypassed; not trustworthy", when: "As advisory companion to server-side enforcement" },
@@ -470,7 +484,7 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
             <ContentTable
               headers={["Solution", "Latency", "Throughput", "Atomicity", "Persistence", "Distributed"]}
               rows={[
-                { solution: "Redis â­", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "Lua scripts = atomic", persistence: "Optional (RDB/AOF)", distributed: "Redis Cluster" },
+                { solution: "Redis ⭐", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "Lua scripts = atomic", persistence: "Optional (RDB/AOF)", distributed: "Redis Cluster" },
                 { solution: "Memcached", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "CAS only (no Lua)", persistence: "None", distributed: "Client-side sharding" },
                 { solution: "In-memory (local)", latency: "< 0.01 ms", throughput: "Unlimited", atomicity: "Thread-safe map", persistence: "None", distributed: "Not distributed" },
                 { solution: "Database (PostgreSQL)", latency: "~5 ms", throughput: "~10K ops/sec", atomicity: "Transactions", persistence: "Yes", distributed: "Single-writer" },

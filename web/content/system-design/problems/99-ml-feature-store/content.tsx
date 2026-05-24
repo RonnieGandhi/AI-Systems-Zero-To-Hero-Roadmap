@@ -11,7 +11,7 @@ const capacityRows = [
   { metric: "Online store size", value: "2 TB (fits in Redis cluster)" },
   { metric: "Offline store size", value: "~100 TB (S3/Parquet)" },
   { metric: "Batch ingestion (daily)", value: "2 TB" },
-  { metric: "Streaming ingestion", value: "100K events/sec ? feature updates" },
+  { metric: "Streaming ingestion", value: "100K events/sec → feature updates" },
 ];
 
 const trainingServingSkew = `What it is: Features computed differently in training vs serving ? model performs worse
@@ -19,16 +19,16 @@ const trainingServingSkew = `What it is: Features computed differently in traini
 Example:
   Training: avg_purchase computed with pandas (Python float64)
   Serving: avg_purchase computed in Java (Java double, different rounding)
-  Result: 0.1% difference ? model accuracy degrades
+  Result: 0.1% difference → model accuracy degrades
 
 Prevention:
   1. Single transformation definition: same code for batch AND streaming
-  2. Validation job: compute features both ways, compare ? alert on divergence
-  3. Feature logging: log online features at serving time ? use THESE for training`;
+  2. Validation job: compute features both ways, compare → alert on divergence
+  3. Feature logging: log online features at serving time → use THESE for training`;
 
 const pointInTimeCorrectness = `Wrong approach:
   Join training data (March 1 prediction) with current features (March 14)
-  ? Model sees "future" information ? fails in production
+  → Model sees "future" information → fails in production
 
 Correct approach:
   For training example at time T:
@@ -42,17 +42,17 @@ Implementation:
 const freshness = `Batch (Spark, daily/hourly):
   user_age_bucket, user_avg_purchase_value_30d: recomputed daily
   ? Cheap
-  ? Stale: feature value may be 24 hours old
+  ✗ Stale: feature value may be 24 hours old
 
 Streaming (Flink, near real-time):
   user_clicks_last_5min, user_cart_total: updated every event
-  ? Fresh (seconds latency)
+  ✓ Fresh (seconds latency)
   ? More infrastructure, higher cost
 
 On-demand (at inference time):
   "Does this user follow the seller of this product?"
   ? Always fresh
-  ? Adds latency to inference pipeline
+  ✗ Adds latency to inference pipeline
 
 Prioritization:
   Historical purchase categories ? weekly batch
@@ -61,10 +61,10 @@ Prioritization:
   Current cart contents ? on-demand (< 100ms)`;
 
 const onlineStore = `Redis (most common choice):
-  ? Sub-millisecond latency (memory-only, < 0.5ms p99)
-  ? Flexible data types (Hash, String, List)
-  ? TTL natively (features expire automatically)
-  ? Memory-only: 10M users × 50 features × 50B = 25 GB RAM
+  ✓ Sub-millisecond latency (memory-only, < 0.5ms p99)
+  ✓ Flexible data types (Hash, String, List)
+  ✓ TTL natively (features expire automatically)
+  ✗ Memory-only: 10M users × 50 features × 50B = 25 GB RAM
   Best for: < 100M active users
 
 DynamoDB (AWS managed):
@@ -74,8 +74,8 @@ DynamoDB (AWS managed):
 
 Aerospike (Uber, Criteo, Twitter):
   ? NVMe SSD-optimized, < 1ms latency
-  ? 10-100× cheaper than Redis for same data volume
-  ? More complex to operate
+  ✓ 10-100× cheaper than Redis for same data volume
+  ✗ More complex to operate
   Best for: 1B+ entities where RAM is too expensive`;
 
 const featuresApi = `# Feature definition
@@ -113,7 +113,7 @@ const pgSchema = `CREATE TABLE features (
     deprecated    BOOLEAN DEFAULT FALSE
 );`;
 
-const onlineFailure = `Redis cluster failure ? feature retrieval fails ? inference fails
+const onlineFailure = `Redis cluster failure → feature retrieval fails → inference fails
 
 Mitigations:
 1. Redis Cluster with replicas (6-node: 3 masters + 3 replicas)
@@ -136,8 +136,8 @@ const skewDeepDive = `Common causes of training-serving skew:
    Fix: point-in-time joins (as-of join on timestamp)
 
 3. Missing value handling:
-   Training: NaN ? fill with 0
-   Serving: missing key ? return None (not 0)
+   Training: NaN → fill with 0
+   Serving: missing key → return None (not 0)
    Fix: feature store enforces consistent default values
 
 4. Type mismatches:
@@ -145,7 +145,7 @@ const skewDeepDive = `Common causes of training-serving skew:
    Serving: string feature ["1", "2", "3"]
    Fix: feature store enforces schema with type validation
 
-Monitoring: Log feature values at serving time ? compare distribution to training
+Monitoring: Log feature values at serving time → compare distribution to training
 KS test between training and serving distributions ? alert on significant shift`;
 
 export const content: ProblemContent = {
@@ -167,7 +167,7 @@ export const content: ProblemContent = {
           <li><strong>Feature sharing</strong>: discover and reuse features across teams</li>
           <li><strong>Point-in-time correctness</strong>: no data leakage</li>
           <li><strong>Feature monitoring</strong>: drift detection, freshness alerts</li>
-          <li><strong>Feature lineage</strong>: trace from raw data source ? transformation ? feature</li>
+          <li><strong>Feature lineage</strong>: trace from raw data source → transformation → feature</li>
         </ul>
       ),
     },
@@ -292,7 +292,7 @@ Schema: entity_id, timestamp, value, created_at`} />
           </section>
           <section>
             <h3>When You Need a Feature Store</h3>
-            <p><strong>DON'T need:</strong> &lt; 10 features, 1 model, 1 team ? inline feature computation is fine. Batch-only ML ? just use SQL views.</p>
+            <p><strong>DON'T need:</strong> &lt; 10 features, 1 model, 1 team → inline feature computation is fine. Batch-only ML → just use SQL views.</p>
             <p><strong>DO need:</strong> Real-time serving (&lt; 10ms), multiple teams sharing features, training-serving skew issues, point-in-time correctness matters, streaming features.</p>
           </section>
         </div>

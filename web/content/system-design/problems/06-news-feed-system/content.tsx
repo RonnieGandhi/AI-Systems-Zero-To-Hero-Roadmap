@@ -180,7 +180,7 @@ export const content: ProblemContent = {
               <li>For each new post:
                 <ol>
                   <li>Fetch the poster's follower list from Social Graph Service</li>
-                  <li>If poster is "normal" user ? push post_id to each follower's feed in Redis</li>
+                  <li>If poster is "normal" user → push post_id to each follower's feed in Redis</li>
                   <li>If poster is "celebrity" → skip fan-out (will be fetched on read)</li>
                 </ol>
               </li>
@@ -195,8 +195,8 @@ export const content: ProblemContent = {
               <li>Stores follower/following relationships</li>
               <li><strong>Storage</strong>: Adjacency list in Redis (for fast lookups) backed by MySQL/Cassandra
                 <ul>
-                  <li><code>following:{'\u007b'}user_id{'\u007d'}</code> ? SET of user_ids</li>
-                  <li><code>followers:{'\u007b'}user_id{'\u007d'}</code> ? SET of user_ids</li>
+                  <li><code>following:{'\u007b'}user_id{'\u007d'}</code> → SET of user_ids</li>
+                  <li><code>followers:{'\u007b'}user_id{'\u007d'}</code> → SET of user_ids</li>
                 </ul>
               </li>
               <li>For large followers lists (celebrity): paginated retrieval from Cassandra</li>
@@ -233,7 +233,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Feed Cache (Redis)</h3>
             <ul>
-              <li><strong>Data Structure</strong>: Sorted Set per user ? <code>feed:{'\u007b'}user_id{'\u007d'}</code> with score = timestamp</li>
+              <li><strong>Data Structure</strong>: Sorted Set per user → <code>feed:{'\u007b'}user_id{'\u007d'}</code> with score = timestamp</li>
               <li><strong>Max size</strong>: Keep latest 500 post_ids per user (~500 × 16 bytes = 8 KB per user)</li>
               <li><strong>Eviction</strong>: When list exceeds 500, remove oldest entries</li>
               <li><strong>Read</strong>: <code>ZREVRANGEBYSCORE feed:{'\u007b'}user_id{'\u007d'} +inf -inf LIMIT 0 20</code> → latest 20 posts</li>
@@ -289,8 +289,8 @@ Max:     500 entries (ZREMRANGEBYRANK to trim)`} />
           <section>
             <h3>Redis / Cassandra — Social Graph</h3>
             <CodeBlock language="text" code={`Redis:
-  Key: following:{user_id}  ? SET of followed user_ids
-  Key: followers:{user_id}  ? SET of follower user_ids
+  Key: following:{user_id}  → SET of followed user_ids
+  Key: followers:{user_id}  → SET of follower user_ids
 
 Cassandra (backup/overflow):`} />
             <CodeBlock language="sql" code={followersSchema} />
@@ -412,7 +412,7 @@ Cassandra (backup/overflow):`} />
           <section>
             <h3>The Fan-Out Decision: The Most Important Architectural Choice</h3>
             <CodeBlock language="text" code={`Fan-Out on Write (Push):
-  Post Event → for each follower ? write post_id to their feed cache
+  Post Event → for each follower → write post_id to their feed cache
 
   Cost per post = O(followers_count) WRITES
   Cost per feed read = O(1) READ (pre-computed)
@@ -434,7 +434,7 @@ Fan-Out on Read (Pull):
   ✗ Slow reads (must query N users' timelines and merge)
   ✗ Latency spikes if user follows many accounts
 
-Hybrid (Facebook/Twitter actual approach) ?:
+Hybrid (Facebook/Twitter actual approach) →:
   - For 99.9% of users (< 10K followers): Fan-out on Write
   - For 0.1% celebrities (> 10K followers): Fan-out on Read
 
@@ -454,13 +454,13 @@ Hybrid (Facebook/Twitter actual approach) ?:
   ✓ Simple append
   ✗ No dedup — if fan-out retries, duplicates appear
   ✗ Cannot efficiently remove a specific post (deletion/moderation)
-  ? No scoring for ranked feeds
+  ✓ No scoring for ranked feeds
 
-Option 2: Redis SORTED SET (ZADD + ZREVRANGE) ?
-  ? Natural ordering by score (timestamp or ranking score)
+Option 2: Redis SORTED SET (ZADD + ZREVRANGE):
+  ✓ Natural ordering by score (timestamp or ranking score)
   ✓ Dedup built-in (same post_id is a single member)
   ✓ Efficient removal: ZREM post_id
-  ? Efficient trimming: ZREMRANGEBYRANK to keep top 500
+  ✓ Efficient trimming: ZREMRANGEBYRANK to keep top 500
   ✓ Range queries: ZREVRANGEBYSCORE for cursor-based pagination
   ✗ Slightly more memory than LIST (~2× per entry due to skip list structure)
 
@@ -474,10 +474,10 @@ user feed — trivial.`} />
             <ContentTable
               headers={["Data", "Access Pattern", "Best DB", "Why"]}
               rows={[
-                { data: "Posts (content)", pattern: "Write once, read by ID, update", db: "MySQL (sharded)", why: "Relational, ACID for edits/deletes" },
-                { data: "User Timeline (author's posts)", pattern: "Append, read by user_id sorted by time", db: "Cassandra", why: "Time-series write pattern, high write throughput" },
-                { data: "Home Feed (pre-computed)", pattern: "Write many (fan-out), read by user_id", db: "Redis", why: "In-memory for instant reads, sorted set for ranking" },
-                { data: "Social Graph", pattern: "Read heavy, set operations", db: "Redis + Cassandra", why: "Redis for fast lookups, Cassandra for durability" },
+                { data: "Posts (content)", pattern: "Write once, read by ID, update", db: "MySQL (sharded)", why: "Relational (post → user, post → media), ACID for edits/deletes, familiar query patterns" },
+                { data: "User Timeline (author's posts)", pattern: "Append, read by user_id sorted by time", db: "Cassandra", why: "Time-series write pattern, partition by user_id, high write throughput, no joins needed" },
+                { data: "Home Feed (pre-computed)", pattern: "Write many (fan-out), read by user_id", db: "Redis", why: "In-memory for instant reads, sorted set for ranking, TTL for auto-cleanup" },
+                { data: "Social Graph", pattern: "Read heavy, set operations", db: "Redis + Cassandra", why: "Redis for fast lookups during fan-out, Cassandra for durability" },
               ]}
             />
             <p><strong>Why not just use one DB for everything?</strong></p>
@@ -498,8 +498,8 @@ user feed — trivial.`} />
   ✗ Important posts from close friends get buried
   ✗ Lower engagement (users miss relevant content)
 
-ML-Ranked (Facebook/Instagram approach) ?:
-  ? Higher engagement (shows content you care about)
+ML-Ranked (Facebook/Instagram approach) ⭐:
+  ✓ Higher engagement (shows content you care about)
   ✓ Handles information overload
   ✗ "Filter bubble" — may limit exposure to diverse content
   ✗ Complex to build and maintain
@@ -528,13 +528,13 @@ Option 1: Eager Delete (remove from all caches immediately)
   → 200K Redis ZREM operations
   → Takes minutes to propagate
   → If Kafka is backed up, caches are inconsistent for hours
-  ? Cost: O(followers) per delete
+  → Cost: O(followers) per delete
 
-Option 2: Lazy Delete (check validity at read time) ?
-  ? Post marked as deleted in Posts DB (instant, O(1))
-  ? When feed is served, batch-lookup all post_ids ? filter out deleted ones
-  ? Deleted post_id eventually ages out of feed caches (ZREMRANGEBYRANK keeps only 500)
-  ? Cost: O(1) per delete + small overhead per feed read
+Option 2: Lazy Delete (check validity at read time) ⭐
+  → Post marked as deleted in Posts DB (instant, O(1))
+  → When feed is served, batch-lookup all post_ids → filter out deleted ones
+  → Deleted post_id eventually ages out of feed caches (ZREMRANGEBYRANK keeps only 500)
+  → Cost: O(1) per delete + small overhead per feed read
   → Trade-off: Deleted post might appear briefly for some users (< 1 second if using cache-aside)
 
 Production approach: Lazy delete + async background cleanup

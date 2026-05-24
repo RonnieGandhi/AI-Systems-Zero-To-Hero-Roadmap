@@ -20,13 +20,13 @@ const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free 
    Alice: [9:00-10:00, 11:00-12:00, 14:00-15:00]
    Bob:   [9:30-10:30, 13:00-14:00]
    Carol: [10:00-11:30]
-3. Merge all busy intervals ? union: [9:00-12:00, 13:00-15:00]
-4. Invert ? free slots: [12:00-13:00, 15:00-17:00]
+3. Merge all busy intervals → union: [9:00-12:00, 13:00-15:00]
+4. Invert → free slots: [12:00-13:00, 15:00-17:00]
 5. Filter by desired meeting duration
 
 Optimization: Pre-compute daily free/busy bitmask (one bit per 15-min slot)
   8 hours × 4 slots/hr = 32 bits per day per person
-  AND all bitmasks ? free slots in O(1) bitwise operation`;
+  AND all bitmasks → free slots in O(1) bitwise operation`;
 
 const rruleExpansion = `Wrong approach: Store every occurrence of "daily standup for 2 years" = 730 rows
 Right approach: Store ONE row with recurrence rule (RRULE)
@@ -103,7 +103,7 @@ Cross-shard challenges:
      Key: freebusy:{user_id}:{date} ? 32-bit bitmask
      No cross-shard DB queries needed ?
 
-  2. Shared calendar: Kafka topic calendar-changes ? each shard's consumer
+  2. Shared calendar: Kafka topic calendar-changes → each shard's consumer
      Eventual consistency: updates visible within 2-5 seconds
 
   3. Room booking: Separate rooms shard with exclusion constraints`;
@@ -116,7 +116,7 @@ Example:
   
   Phone reconnects at T=10:15:
     - title: phone="Team Standup v2" (T=10:00), server is older
-      ? Accept phone's title ?
+      → Accept phone's title ?
     - time: phone=10:00 AM (unchanged), server=10:30 AM (T=10:05)
       ? Keep server's time ?
 
@@ -126,28 +126,28 @@ Recurring event conflict: Apply bulk changes first, then single exceptions`;
 
 const rruleVsMaterialized = `Option 1: Expand at read time (this design) ?
   Store: 1 row with RRULE
-  ? Storage efficient: 1 row instead of 365+ rows per recurring event
+  ✓ Storage efficient: 1 row instead of 365+ rows per recurring event
   ? "Edit all future" is a single row update
-  ? CPU cost at read time (~1ms per event)
+  ✗ CPU cost at read time (~1ms per event)
   Mitigation: Redis cache of expanded events for next 30 days
 
 Option 2: Materialized occurrences
   Store: 365 rows for "daily standup for 1 year"
-  ? Simple queries (no expansion logic)
-  ? Storage explosion: 500B+ rows for all users
+  ✓ Simple queries (no expansion logic)
+  ✗ Storage explosion: 500B+ rows for all users
   ? "Edit all future" requires updating 200+ rows atomically
 
 Recommendation: Expand at read time + aggressive caching`;
 
 const calendarApi = `POST   /api/events              ? Create event
-GET    /api/events?start=...&end=...&calendar_id=...  ? List events in range
-PUT    /api/events/{id}          ? Update event (this/all/following)
-DELETE /api/events/{id}          ? Delete event (this/all/following)
-POST   /api/events/{id}/rsvp     ? Accept/decline/tentative
-GET    /api/freebusy             ? Query free/busy for list of users
-POST   /api/rooms/search         ? Find available rooms for time slot
-GET    /api/calendars            ? List user's calendars
-POST   /api/calendars/{id}/share ? Share calendar with user/group`;
+GET    /api/events?start=...&end=...&calendar_id=...  → List events in range
+PUT    /api/events/{id}          → Update event (this/all/following)
+DELETE /api/events/{id}          → Delete event (this/all/following)
+POST   /api/events/{id}/rsvp     → Accept/decline/tentative
+GET    /api/freebusy             → Query free/busy for list of users
+POST   /api/rooms/search         → Find available rooms for time slot
+GET    /api/calendars            → List user's calendars
+POST   /api/calendars/{id}/share → Share calendar with user/group`;
 
 export const content: ProblemContent = {
   slug: "100-shared-calendar-system",

@@ -408,8 +408,8 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
           </label>
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginTop: "0.4rem" }}>
-          <div style={{ flex: "1", minWidth: "220px", maxWidth: "420px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginTop: "1.25rem" }}>
+          <div style={{ flex: "1", minWidth: "220px", maxWidth: "480px" }}>
             <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
               <input
                 value={query}

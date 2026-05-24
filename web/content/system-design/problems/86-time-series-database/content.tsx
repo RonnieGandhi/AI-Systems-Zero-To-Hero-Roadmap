@@ -241,8 +241,9 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
 
           <section>
             <h3>Cardinality Explosion: The TSDB Killer</h3>
-            <p>Low cardinality: <code>{"cpu_usage{host=\"web-01\"}"}</code> → 100 series for 100 hosts. High cardinality (dangerous): <code>{"http_requests{path=\"/api/users/12345\"}"}</code> → 500M unique paths. Cardinality bomb: adding user_id tag → 1M users × 100 metrics = 100M series → OOM crash.</p>
-            <p>Solutions: label value limits (reject &gt; 10K unique values), label normalization (use cohort labels instead of user_id), hierarchical metrics (roll up to coarser granularity), Bloom filter on series existence (1 GB for 100M series, O(1) check). Rule of thumb: max 1M unique series per Prometheus instance.</p>
+            <p><strong>Low cardinality:</strong> <code>{"cpu_usage{host=\"web-01\"}"}</code> → 100 series for 100 hosts.</p>
+            <p><strong>High cardinality (dangerous):</strong> <code>{"http_requests{path=\"/api/users/12345\"}"}</code> → 500M unique paths. Cardinality bomb: adding user_id tag → 1M users × 100 metrics = 100M series → OOM crash.</p>
+            <p><strong>Solutions:</strong> label value limits (reject &gt; 10K unique values), label normalization (use cohort labels instead of user_id), hierarchical metrics (roll up to coarser granularity), Bloom filter on series existence (1 GB for 100M series, O(1) check). Rule of thumb: max 1M unique series per Prometheus instance.</p>
           </section>
 
           <section>

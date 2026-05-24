@@ -61,7 +61,7 @@ const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
   archAll: {
     key: "archAll",
     name: "Arch All",
-    description: "Complete HLD question bank for full coverage, SEO discovery, and long-term mastery.",
+    description: "Complete HLD question bank for full coverage, and long-term mastery.",
   },
 };
 

@@ -205,26 +205,29 @@ const schemaRegistryComparison = `Avro vs Protobuf vs JSON Schema:
 Recommendation:
 Use Avro for general Kafka environments due to Confluent's extensive native tooling, or Protobuf if already using a gRPC microservices ecosystem.`;
 
-const wireFormat = `┌──────────┬──────────┬────────────────────┐
-│ Magic (1)│Schema ID │ Avro-encoded data  │
+const wireFormat = `
+┌──────────┬──────────┬─────────────────────┐
+│ Magic (1)│Schema ID │ Avro-encoded data   │
 │  0x00    │ (4 bytes)│ (no schema overhead)│
-└──────────┴──────────┴────────────────────┘
+└──────────┴──────────┴─────────────────────┘
 
 - Schema is stored ONCE in registry, referenced by ID in every message
 - Massive space savings vs embedding schema in every message (JSON overhead)`;
 
-const connectCluster = `┌─────────────────────────────────────────────────────┐
+const connectCluster = `
+┌──────────────────────────────────────────────────────┐
 │  Kafka Connect Cluster (3+ worker nodes)             │
 │                                                      │
-│  Worker 1: [Debezium-MySQL task 0] [S3-Sink task 0] │
-│  Worker 2: [Debezium-MySQL task 1] [ES-Sink task 0] │
-│  Worker 3: [Debezium-MySQL task 2] [ES-Sink task 1] │
+│  Worker 1: [Debezium-MySQL task 0] [S3-Sink task 0]  │
+│  Worker 2: [Debezium-MySQL task 1] [ES-Sink task 0]  │
+│  Worker 3: [Debezium-MySQL task 2] [ES-Sink task 1]  │
 │                                                      │
 │  Connector config stored in: connect-configs topic   │
-│  Connector offsets stored in: connect-offsets topic   │
-│  Connector status stored in: connect-status topic     │
-└─────────────────────────────────────────────────────┘
-
+│  Connector offsets stored in: connect-offsets topic  │
+│  Connector status stored in: connect-status topic    │
+└──────────────────────────────────────────────────────┘
+`;
+const connectClusterContent = ` 
 Supported Connectors catalog out-of-the-box:
 - Source Connectors:
   * Debezium (MySQL/PostgreSQL CDC log tailing to Kafka) ⭐
@@ -727,7 +730,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             <CodeBlock language="text" code={schemaRegistryComparison} />
 
             <h4>Wire Message Binary Layout</h4>
-            <CodeBlock language="text" code={wireFormat} />
+            <AsciiDiagram diagram={wireFormat} />
           </section>
 
           <section>
@@ -746,7 +749,8 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             <p>
               Instead of writing custom services to move data in/out of Kafka, Kafka Connect provides a robust, distributed connector runtime.
             </p>
-            <CodeBlock language="text" code={connectCluster} />
+            <AsciiDiagram diagram={connectCluster} />
+            <CodeBlock language="text" code={connectClusterContent} />
           </section>
 
           <section>

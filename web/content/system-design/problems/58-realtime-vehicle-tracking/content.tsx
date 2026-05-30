@@ -1,19 +1,39 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Active vehicles", value: "10M" },
-  { metric: "Avg location update interval", value: "5 seconds" },
-  { metric: "Location updates / sec", value: "2M" },
-  { metric: "Location point size", value: "100 bytes" },
-  { metric: "Raw data / day", value: "2M Ã— 100B Ã— 86400 = ~17 TB" },
-  { metric: "Concurrent dashboard viewers", value: "500K" },
-  { metric: "WebSocket connections", value: "500K (dashboard) + 10M (vehicles)" },
-  { metric: "Historical queries / sec", value: "10K" },
+  { metric: "Active vehicles", calculation: "Given (assumption documented in value)", value: "10M" },
+  { metric: "Avg location update interval", calculation: "Given (typical workload assumption)", value: "5 seconds" },
+  { metric: "Location updates / sec", calculation: "From Location updates / day ÷ 86400 (+ peak factor in value)", value: "2M" },
+  { metric: "Location point size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
+  { metric: "Raw data / day", calculation: "2M × 100B × 86400", value: "~17 TB" },
+  { metric: "Concurrent dashboard viewers", calculation: "Given (peak load assumption)", value: "500K" },
+  { metric: "WebSocket connections", calculation: "Given (assumption documented in value)", value: "500K (dashboard) + 10M (vehicles)" },
+  { metric: "Historical queries / sec", calculation: "From Historical queries / day ÷ 86400 (+ peak factor in value)", value: "10K" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: realtime_vehicle_tracking-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "realtime_vehicle_tracking-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: realtime_vehicle_tracking-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Real-time Vehicle Tracking System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("58-realtime-vehicle-tracking");
 export const content: ProblemContent = {
   slug: "58-realtime-vehicle-tracking",
   title: "Design a Real-time Vehicle Tracking System",
@@ -31,7 +51,7 @@ export const content: ProblemContent = {
           <li><strong>Geofence alerts</strong>: Trigger alerts when vehicles enter/exit defined zones</li>
           <li><strong>Historical playback</strong>: Replay a vehicle's route over any past time period</li>
           <li><strong>Speed/idle alerts</strong>: Detect speeding, excessive idling, harsh braking events</li>
-          <li><strong>Fleet dashboard</strong>: Real-time overview of entire fleet — active, idle, offline vehicles</li>
+          <li><strong>Fleet dashboard</strong>: Real-time overview of entire fleet: active, idle, offline vehicles</li>
           <li><strong>ETA for deliveries</strong>: Show customer the live position and ETA of their delivery</li>
           <li><strong>Multi-tenant</strong>: Support multiple fleet operators on the same platform</li>
         </ul>
@@ -59,10 +79,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -83,33 +100,38 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Connection Gateway — Handling 10M Persistent Connections</h3>
-            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP has ~4 KB overhead per update Ã— 12 updates/min Ã— 10M vehicles = 480 TB/day wasted bandwidth. <strong>MQTT ⭐</strong>: Persistent connection with ~20 bytes header + 100 bytes payload = 120 bytes per update. For 10M vehicles: 86 GB/day (5500Ã— less!). QoS 1 ensures at-least-once delivery. Built-in reconnection handling for tunnels/rural areas. Last Will Testament detects vehicle offline.</p>
+            <h3>Connection Gateway: Handling 10M Persistent Connections</h3>
+            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP has ~4 KB overhead per update × 12 updates/min × 10M vehicles ≈ 690 TB/day wasted bandwidth. <strong>MQTT ⭐</strong>: Persistent connection with ~20 bytes header + 100 bytes payload = 120 bytes per update. For 10M vehicles: ~21 TB/day (~34× less!). QoS 1 ensures at-least-once delivery. Built-in reconnection handling for tunnels/rural areas. Last Will Testament detects vehicle offline.</p>
             <p>MQTT Broker Cluster (EMQX/VerneMQ): Each broker handles ~200K connections. 10M vehicles → 50 brokers. Clustered with shared subscriptions and session persistence.</p>
           </section>
 
           <section>
-            <h3>Location Processor — Updating Latest Position in Redis</h3>
+            <h3>Location Processor: Updating Latest Position in Redis</h3>
             <p>Flink streaming job consumes from Kafka "vehicle-locations": validates (lat/lng range, speed &lt; 300 km/h), de-duplicates, enriches with fleet info from device registry, updates Redis (HSET with 5-min TTL), and publishes to Redis Pub/Sub channel for real-time dashboard updates.</p>
             <p><strong>Movement Status Detection</strong>: speed &gt; 5 km/h → "moving"; speed &lt; 5 km/h for &lt; 5 min → "idle"; speed &lt; 2 km/h for &gt; 5 min → "parked"; no update for &gt; 5 min → "offline" (TTL expiry).</p>
           </section>
 
           <section>
-            <h3>Trail Writer — Persisting Location History</h3>
-            <p>Storage choice: <strong>TimescaleDB</strong> for hot (90 days) — time-based partitioning, 10-20Ã— compression, SQL queries, PostGIS integration, continuous aggregates. <strong>ClickHouse</strong> for cold analytics (2+ years) — daily summaries.</p>
-            <p>Batch writing: Flink accumulates updates → batch write to TimescaleDB every 5 seconds. 2M/sec Ã— 5s = 10M rows per batch, sharded across 4 nodes = 2.5M rows per shard. TimescaleDB handles 2.5M bulk insert in &lt; 1 second.</p>
+            <h3>Trail Writer: Persisting Location History</h3>
+            <p>Storage choice: <strong>TimescaleDB</strong> for hot (90 days): time-based partitioning, 10-20× compression, SQL queries, PostGIS integration, continuous aggregates. <strong>ClickHouse</strong> for cold analytics (2+ years): daily summaries.</p>
+            <p>Batch writing: Flink accumulates updates → batch write to TimescaleDB every 5 seconds. 2M/sec × 5s = 10M rows per batch, sharded across 4 nodes = 2.5M rows per shard. TimescaleDB handles 2.5M bulk insert in &lt; 1 second.</p>
           </section>
 
           <section>
-            <h3>Dashboard — Real-Time Fleet View</h3>
+            <h3>Dashboard: Real-Time Fleet View</h3>
             <p>Fleet manager connects via WebSocket → server subscribes to Redis Pub/Sub for the fleet. Initial load: SCAN Redis for all vehicles in fleet. Ongoing: Redis Pub/Sub pushes updates → server forwards to client. Server-side viewport filtering sends only vehicles in the current map bounds. Client-side clustering at low zoom levels (Supercluster library).</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -158,6 +180,11 @@ Response: 200 OK
   "alerts_active": 12
 }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -168,7 +195,7 @@ Response: 200 OK
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Latest Vehicle State</h3>
+            <h3>Redis: Latest Vehicle State</h3>
             <CodeBlock language="text" code={`vehicle:{vehicle_id}  → Hash { lat, lng, speed, heading, status, fleet_id, driver_id, fuel_level, last_updated }
 TTL: 300 (offline detection)
 fleet_vehicles:{fleet_id}  → SET of vehicle_ids
@@ -176,7 +203,7 @@ fleet_stats:{fleet_id}:moving  → INT (atomic counter)
 alerts:{vehicle_id}  → LIST of active alert JSONs`} />
           </section>
           <section>
-            <h3>TimescaleDB — Location Trail (90 Days)</h3>
+            <h3>TimescaleDB: Location Trail (90 Days)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE location_points (
     vehicle_id      UUID NOT NULL,
     timestamp       TIMESTAMPTZ NOT NULL,
@@ -232,11 +259,32 @@ Topic: vehicle-status-changes  (64 partitions)`} />
           />
           <section>
             <h3>Handling Vehicle GPS Blackout (Tunnel)</h3>
-            <p>Vehicle buffers timestamps with gaps during signal loss. When GPS recovers, sends batch with gap indicator. Server detects 5+ minute gap, marks status = "GPS_LOST" (not offline — MQTT may still be alive), shows icon with "?". When GPS resumes, interpolates the gap (straight-line or map-matched). Edge case: OBD-II fallback via cell tower triangulation (~200m accuracy).</p>
+            <p>Vehicle buffers timestamps with gaps during signal loss. When GPS recovers, sends batch with gap indicator. Server detects 5+ minute gap, marks status = "GPS_LOST" (not offline: MQTT may still be alive), shows icon with "?". When GPS resumes, interpolates the gap (straight-line or map-matched). Edge case: OBD-II fallback via cell tower triangulation (~200m accuracy).</p>
           </section>
           <section>
             <h3>Out-of-Order GPS Points</h3>
             <p>Redis: use Lua script to only update if incoming timestamp &gt; stored timestamp. TimescaleDB: insert all points regardless of order, ORDER BY timestamp for chronological queries, ON CONFLICT DO NOTHING for idempotency. Flink: use event-time processing with watermarks for speed alerts.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the problem as a write-heavy telemetry pipeline: 2M location updates/sec must never block the vehicle&apos;s MQTT publish ACK.</li>
+              <li>Walk through ingestion: vehicles → MQTT brokers → Kafka (partitioned by vehicle_id) → Flink for stream enrichment and geofence alerts.</li>
+              <li>Explain the hot path: Redis stores latest position per vehicle with a Lua script that rejects out-of-order timestamps.</li>
+              <li>Cover the read path: dashboard clients subscribe via WebSocket to a fan-out service that reads Redis, not TimescaleDB.</li>
+              <li>Describe tiered historical storage — raw points for 24h, TimescaleDB compression for 90 days, ClickHouse aggregates for cold analytics.</li>
+              <li>Mention GPS blackout handling: buffer-and-replay on reconnect, interpolate gaps, distinguish GPS_LOST from true offline.</li>
+              <li>Common pitfall: writing every GPS point synchronously to PostgreSQL on the ingestion path — the database becomes the bottleneck at 2M writes/sec.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -264,8 +312,8 @@ Topic: vehicle-status-changes  (64 partitions)`} />
             <h3>Location Storage: Raw Points vs Compressed Trails</h3>
             <p><strong>Raw points</strong>: 17 TB/day.</p>
             <p style={{ marginTop: "1rem" }}><strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%).</p>
-            <p style={{ marginTop: "1rem" }}><strong>Delta encoding</strong>: 10-15Ã— compression on top of TimescaleDB.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10Ã—). Cold (90+ days): ClickHouse aggregated segments (100Ã—). Total: ~170 TB vs 1.5 PB uncompressed.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Delta encoding</strong>: 10-15× compression on top of TimescaleDB.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10×). Cold (90+ days): ClickHouse aggregated segments (100×). Total: ~170 TB vs 1.5 PB uncompressed.</p>
           </section>
 
           <section>

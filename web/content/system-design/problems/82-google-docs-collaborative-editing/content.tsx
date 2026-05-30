@@ -1,18 +1,19 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total documents", value: "500M" },
-  { metric: "DAU", value: "50M users" },
-  { metric: "Concurrently active docs", value: "10M" },
-  { metric: "Avg editors per active doc", value: "2-5 (up to 200 max)" },
-  { metric: "Operations/sec (global)", value: "500K" },
-  { metric: "Avg document size", value: "50 KB (text) + 500 KB (images/embeds)" },
-  { metric: "Storage (docs)", value: "500M Ã— 550 KB = ~275 TB" },
-  { metric: "Version history (30 days)", value: "~500 TB (with delta compression)" },
-  { metric: "WebSocket connections", value: "20M concurrent" },
+  { metric: "Total documents", calculation: "Given (assumption documented in value)", value: "500M" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "50M users" },
+  { metric: "Concurrently active docs", calculation: "Given (peak load assumption)", value: "10M" },
+  { metric: "Avg editors per active doc", calculation: "Given (typical workload assumption)", value: "2-5 (up to 200 max)" },
+  { metric: "Operations/sec (global)", calculation: "From Operations/day ÷ 86400 (+ peak factor in value)", value: "500K" },
+  { metric: "Avg document size", calculation: "Given (typical workload assumption)", value: "50 KB (text) + 500 KB (images/embeds)" },
+  { metric: "Storage (docs)", calculation: "500M × 550 KB", value: "~275 TB" },
+  { metric: "Version history (30 days)", calculation: "Given", value: "~500 TB (with delta compression)" },
+  { metric: "WebSocket connections", calculation: "Given (assumption documented in value)", value: "20M concurrent" },
 ];
 
 const faultToleranceRows = [
@@ -24,6 +25,9 @@ const faultToleranceRows = [
   { concern: "Exactly-once application", solution: "Client seq + server seq dedup prevents double-apply" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("82-google-docs-collaborative-editing");
 export const content: ProblemContent = {
   slug: "82-google-docs-collaborative-editing",
   title: "Design Google Docs (Real-Time Collaborative Editing)",
@@ -56,12 +60,12 @@ export const content: ProblemContent = {
         <ul>
           <li><strong>Low Latency</strong>: Local keystroke reflected instantly; remote changes visible within 100–200ms</li>
           <li><strong>Consistency</strong>: All clients must eventually converge to the same document state (strong eventual consistency)</li>
-          <li><strong>Availability</strong>: 99.99% — editing must work even if some servers are down</li>
+          <li><strong>Availability</strong>: 99.99%: editing must work even if some servers are down</li>
           <li><strong>Scalability</strong>: Support 100M+ documents, up to 200 concurrent editors per document</li>
-          <li><strong>Durability</strong>: Zero data loss — every accepted edit persisted</li>
+          <li><strong>Durability</strong>: Zero data loss: every accepted edit persisted</li>
           <li><strong>Conflict Resolution</strong>: Concurrent edits must merge automatically without user intervention</li>
           <li><strong>Offline Support</strong>: Edits queued locally and synced on reconnect</li>
-          <li><strong>Security</strong>: End-to-end encryption in transit, RBAC, audit logs</li>
+          <li><strong>Security</strong>: Encryption in transit (TLS) and at rest, RBAC, audit logs</li>
         </ul>
       ),
     },
@@ -70,7 +74,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -121,8 +125,36 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "⇌",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>OT vs CRDT: Merge Semantics</h3>
+            <p><strong>OT</strong> transforms concurrent ops against a canonical server order: requires central server, harder offline. <strong>CRDT</strong> ops carry unique IDs (lamport/vector clocks); merge is commutative: natural offline support. New systems (Figma, Yjs) prefer CRDT; Google Docs originally used OT.</p>
+          </section>
+          <section>
+            <h3>Collaboration Server Memory Model</h3>
+            <CodeBlock language="text" code={`In-memory: document tree + op log tail (last N ops for fast catch-up)
+On cold start: PostgreSQL snapshot + replay Cassandra ops since snapshot_index
+Hot doc (200 editors): batch ops every 50ms; presence updates every 500ms
+Eviction: LRU after 5 min idle — snapshot before evict`} />
+          </section>
+          <section>
+            <h3>Cursor &amp; Presence Sync</h3>
+            <p>Cursor positions sent as ephemeral ops (not persisted to op log). Throttle to 10 updates/sec per user. Use CRDT-style position identifiers (not raw offsets) so cursors stay valid after concurrent inserts.</p>
+          </section>
+          <section>
+            <h3>Offline → Reconnect Merge</h3>
+            <p>Client buffers ops in IndexedDB while offline. On reconnect: send buffered ops with client_seq; server rebases against current doc version, returns transformed ops. Conflicts resolved automatically: user never sees a merge dialog for text edits.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -159,12 +191,17 @@ POST   /api/docs/{doc_id}/restore/{v}   → Restore to version v
 POST   /api/docs/{doc_id}/share         → Update sharing permissions
 POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -198,7 +235,7 @@ POST   /api/docs/{doc_id}/export?fmt=pdf → Export document`} />
           </section>
 
           <section>
-            <h3>Redis — Active Sessions</h3>
+            <h3>Redis: Active Sessions</h3>
             <CodeBlock language="text" code={`# Active document sessions
 HSET doc:session:{doc_id} user:{user_id} '{"cursor":42,"color":"#FF5733","connected_at":"..."}'
 
@@ -213,7 +250,7 @@ SET doc:server:{doc_id} "collab-server-17" EX 300`} />
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -295,19 +332,33 @@ Tombstone GC:
 Solution:
 - Cursor debouncing (client-side): throttle to 100ms intervals
 - Cursor batching (server-side): aggregate all 200 positions, broadcast every 100ms
-- 200 individual msgs/100ms → 1 batch msg/100ms → 200Ã— reduction`} />
+- 200 individual msgs/100ms → 1 batch msg/100ms → 200× reduction`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with the OT vs CRDT decision — it is the defining architectural fork; state your recommendation and why (CRDT for new systems).</li>
+              <li>Explain how concurrent edits converge: OT transforms ops against each other on a central server, CRDT merges ops commutatively without coordination.</li>
+              <li>Use WebSocket for real-time op delivery; batch cursor/presence updates to avoid 40K msgs/sec from 200 users moving cursors.</li>
+              <li>Persist an append-only op log plus periodic snapshots — replay ops from the latest snapshot for version history and crash recovery.</li>
+              <li>Address offline editing: buffer ops locally, sync on reconnect, and rely on CRDT convergence (or OT replay) for conflict-free merge.</li>
+              <li>Frame consistency using CAP Theorem and Consistency Models — favor availability and partition tolerance; brief edit conflicts are acceptable.</li>
+              <li>Mention tombstone compaction for CRDT storage growth (~30% overhead after heavy editing).</li>
+              <li>Common pitfall: last-write-wins timestamps — two users typing simultaneously will silently lose one user's edits.</li>
+            </ul>
           </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>OT vs CRDT — The Core Collaborative Editing Decision</h3>
+            <h3>OT vs CRDT: The Core Collaborative Editing Decision</h3>
             <CodeBlock language="text" code={`Operational Transformation (OT) — Google Docs:
   ✓ Compact representation (small operations)
   ✓ Works well for text (insert/delete are natural)

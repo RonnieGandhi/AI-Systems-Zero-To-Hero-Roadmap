@@ -1,51 +1,66 @@
 import { NextResponse } from "next/server";
 import { getAllProblems, getAllCoreConcepts, getCategoryLabel } from "@/lib/content";
 import { getAllMachineCodingProblems, getAllMachineCodingDesignPatterns } from "@/lib/machine-coding-content";
+import {
+  buildProblemSummary,
+  extractSearchAliases,
+  type SearchDocument,
+} from "@/lib/search-index";
 
 export async function GET() {
   try {
-    // 1. System Design Problems (HLD)
-    const hldProblems = getAllProblems().map((item) => ({
+    const hldProblems: SearchDocument[] = getAllProblems().map((item) => ({
       id: `hld-prob-${item.slug}`,
       slug: item.slug,
       title: item.title,
-      summary: `${item.title} system design walkthrough covering functional requirements, capacity estimations, HLD, deep-dives, APIs, schemas, and trade-offs.${item.companies && item.companies.length > 0 ? ` Asked by ${item.companies.join(", ")}.` : ""}`,
+      summary: buildProblemSummary(item.title, item.companies ?? [], "hld"),
       category: getCategoryLabel(item.category) || "System Design",
-      type: "hld-problem" as const,
+      type: "hld-problem",
       url: `/problems/${item.slug}`,
+      aliases: extractSearchAliases(item.title, item.slug, item.tags),
+      companies: item.companies ?? [],
+      tags: item.tags ?? [],
     }));
 
-    // 2. Core Concepts
-    const coreConcepts = getAllCoreConcepts().map((item) => ({
+    const coreConcepts: SearchDocument[] = getAllCoreConcepts().map((item) => ({
       id: `concept-${item.slug}`,
       slug: item.slug,
       title: item.title,
       summary: item.summary || "Core concept notes and interview-focused fundamentals.",
       category: "Core Concept",
-      type: "core-concept" as const,
+      type: "core-concept",
       url: `/system-design/core-concepts/${item.slug}`,
+      aliases: extractSearchAliases(item.title, item.slug),
+      companies: [],
+      tags: [],
     }));
 
-    // 3. Machine Coding Problems (LLD)
-    const lldProblems = getAllMachineCodingProblems().map((item) => ({
+    const lldProblems: SearchDocument[] = getAllMachineCodingProblems().map((item) => ({
       id: `lld-prob-${item.slug}`,
       slug: item.slug,
       title: item.title,
-      summary: `${item.summary || "Machine coding problem covering classes, state, APIs, and multi-threading logic."}${item.companies && item.companies.length > 0 ? ` Asked by ${item.companies.join(", ")}.` : ""}`,
+      summary: buildProblemSummary(item.summary || item.title, item.companies ?? [], "lld"),
       category: item.category || "Machine Coding",
-      type: "lld-problem" as const,
+      type: "lld-problem",
       url: `/machine-coding/problems/${item.slug}`,
+      aliases: extractSearchAliases(item.title, item.slug, item.tags ?? []),
+      companies: item.companies ?? [],
+      tags: item.tags ?? [],
     }));
 
-    // 4. Design Patterns
-    const designPatterns = getAllMachineCodingDesignPatterns().map((item) => ({
+    const designPatterns: SearchDocument[] = getAllMachineCodingDesignPatterns().map((item) => ({
       id: `pattern-${item.slug}`,
       slug: item.slug,
       title: item.title,
-      summary: item.summary || "Design pattern walkthrough, SOLID principles, and object-oriented structure analysis.",
+      summary:
+        item.summary ||
+        "Design pattern walkthrough, SOLID principles, and object-oriented structure analysis.",
       category: item.category || "Design Pattern",
-      type: "design-pattern" as const,
+      type: "design-pattern",
       url: `/machine-coding/design-patterns/${item.slug}`,
+      aliases: extractSearchAliases(item.title, item.slug),
+      companies: [],
+      tags: [],
     }));
 
     return NextResponse.json({
@@ -56,7 +71,7 @@ export async function GET() {
     console.error("Error in global search API:", err);
     return NextResponse.json(
       { success: false, message: "Failed to fetch global search items" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

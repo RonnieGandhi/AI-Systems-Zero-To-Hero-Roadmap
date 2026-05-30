@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Total products", value: "500M" },
-  { metric: "Total reviews", value: "5B" },
-  { metric: "New reviews / day", value: "200K" },
-  { metric: "Review reads / sec", value: "100K" },
-  { metric: "Aggregate rating reads / sec", value: "500K" },
-  { metric: "Total review storage", value: "5 TB text + 100 TB media" },
+  { metric: "Total products", calculation: "Given", value: "500M" },
+  { metric: "Total reviews", calculation: "Given", value: "5B" },
+  { metric: "New reviews / day", calculation: "Given (assumption documented in value)", value: "200K" },
+  { metric: "Review reads / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
+  { metric: "Aggregate rating reads / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
+  { metric: "Total review storage", calculation: "Given", value: "5 TB text + 100 TB media" },
 ];
 
 const writeReviewApi = `POST /api/v1/products/{product_id}/reviews
@@ -119,6 +120,25 @@ const ftRows = [
   { concern: "Aggregate drift", solution: "Nightly batch: recompute all aggregates from reviews table; overwrite running values" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: review_rating_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "review_rating_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: review_rating_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Review and Rating System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("70-review-rating-system");
 export const content: ProblemContent = {
   slug: "70-review-rating-system",
   title: "Design a Review and Rating System",
@@ -161,11 +181,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -174,28 +194,12 @@ export const content: ProblemContent = {
       title: "Aggregate Rating — Pre-Computed",
       icon: "⇌",
       content: (
-        <>
-          <p>Pre-computed aggregates in PostgreSQL + Redis cache. On new review, atomically update product_ratings via Kafka consumer. 500K reads/sec hit Redis with TTL=300s.</p>
-          <CodeBlock code={`PostgreSQL table:
-  product_ratings: { product_id, avg_rating, total_reviews, star_1..star_5, updated_at }
-
-On new review (via Kafka consumer):
-  UPDATE product_ratings SET
-    star_{rating} = star_{rating} + 1,
-    total_reviews = total_reviews + 1,
-    avg_rating = (avg_rating * (total_reviews - 1) + {new_rating}) / total_reviews
-  WHERE product_id = ?;
-  
-  Invalidate Redis: DEL rating:{product_id}
-
-Redis (500K reads/sec):
-  rating:{product_id} --> Hash { avg, total, s1, s2, s3, s4, s5 }
-  TTL: 300 seconds. Cache miss --> read PostgreSQL --> populate.
-
-Why not COUNT/AVG on reviews table?
-  50K rows scan per query x 500K QPS = DB death.
-  Pre-computed: O(1) lookup, < 1 ms.`} />
-        </>
+        <div className="stack-md">
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+        </div>
       ),
     },
     {
@@ -263,7 +267,9 @@ ML Model (XGBoost):
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Write Review</h4>
           <CodeBlock code={writeReviewApi} />
           <h4>Get Reviews for Product</h4>
@@ -271,6 +277,12 @@ ML Model (XGBoost):
           <h4>Vote Helpful</h4>
           <CodeBlock code={voteHelpfulApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -279,11 +291,11 @@ ML Model (XGBoost):
       icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL — Reviews</h4>
+          <h4>PostgreSQL: Reviews</h4>
           <CodeBlock code={pgReviews} />
           <h4>Redis</h4>
           <CodeBlock code={redisReviews} />
-          <h4>Elasticsearch — Review Search</h4>
+          <h4>Elasticsearch: Review Search</h4>
           <CodeBlock code={esReviewMapping} />
         </>
       ),
@@ -293,6 +305,27 @@ ML Model (XGBoost):
       title: "Fault Tolerance",
       icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with trust: verified-purchase badges and one-review-per-order prevent fake reviews from dominating the signal.</li>
+              <li>Explain write path to PostgreSQL (source of truth) and async indexing to Elasticsearch for full-text search and faceted filters.</li>
+              <li>Cover aggregate rating updates: recompute product average on each new review, cache in Redis with invalidation on write.</li>
+              <li>Walk through helpful-vote ranking with Wilson score — balances ratio and sample size so 10/10 beats 100/200.</li>
+              <li>Mention moderation pipeline: ML toxicity score → auto-reject, borderline → human queue, approved → publish event to ES.</li>
+              <li>Discuss photo reviews stored in S3 with CDN delivery, metadata indexed in ES alongside text for "reviews with photos" filters.</li>
+              <li>Common pitfall: sorting reviews by raw helpful_count — old reviews accumulate votes forever and bury fresh, relevant feedback.</li>
+            </ul>
+          </section>
+        </div>
+      ),
     },
     {
       type: "trade-offs",

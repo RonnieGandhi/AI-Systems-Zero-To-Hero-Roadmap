@@ -1,17 +1,18 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, hashRingAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total PoPs", value: "300" },
-  { metric: "Servers per PoP", value: "50-500 (varies by PoP size)" },
-  { metric: "Total edge servers", value: "50,000" },
-  { metric: "Peak bandwidth", value: "200 Tbps" },
-  { metric: "Requests / sec", value: "50M (globally)" },
-  { metric: "Cache storage per PoP", value: "100 TB" },
-  { metric: "Total cached content", value: "300 \u00d7 100 TB = 30 PB" },
-  { metric: "Origin requests (10% miss rate)", value: "5M/sec" },
+  { metric: "Total PoPs", calculation: "Given (assumption documented in value)", value: "300" },
+  { metric: "Servers per PoP", calculation: "Given (assumption documented in value)", value: "50-500 (varies by PoP size)" },
+  { metric: "Total edge servers", calculation: "Given (assumption documented in value)", value: "50,000" },
+  { metric: "Peak bandwidth", calculation: "Given (peak load assumption)", value: "200 Tbps" },
+  { metric: "Requests / sec", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "50M (globally)" },
+  { metric: "Cache storage per PoP", calculation: "Given (assumption documented in value)", value: "100 TB" },
+  { metric: "Total cached content", calculation: "300 \u00d7 100 TB", value: "30 PB" },
+  { metric: "Origin requests (10% miss rate)", calculation: "Given (assumption documented in value)", value: "5M/sec" },
 ];
 
 const ftRows = [
@@ -23,6 +24,25 @@ const ftRows = [
   { concern: "Cable cut (region offline)", solution: "Anycast reroutes globally; regional failover to adjacent PoPs" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: cdn-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "cdn-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: cdn-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Content Delivery Network (CDN): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("17-cdn");
 export const content: ProblemContent = {
   slug: "17-cdn",
   category: "infrastructure",
@@ -34,7 +54,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li>Cache and serve static content (images, videos, CSS, JS, fonts) from edge servers closest to the user</li>
@@ -50,11 +70,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Serve content in {'<'} 50 ms from edge (vs 200+ ms from origin)</li>
-          <li><strong>High Availability</strong>: 99.99% — CDN failure degrades user experience globally</li>
+          <li><strong>High Availability</strong>: 99.99%: CDN failure degrades user experience globally</li>
           <li><strong>Massive Scale</strong>: Serve 100+ Tbps of bandwidth globally</li>
           <li><strong>Global Coverage</strong>: 200+ Points of Presence (PoPs) worldwide</li>
           <li><strong>Cache Efficiency</strong>: {'>'} 90% cache hit ratio for popular content</li>
@@ -66,18 +86,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -85,7 +102,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -135,12 +152,17 @@ export const content: ProblemContent = {
             <h3>Cache Control Headers</h3>
             <CodeBlock language="http" code={"Cache-Control: public, max-age=86400, s-maxage=604800\n  public:    CDN can cache\n  max-age:   Browser cache TTL (1 day)\n  s-maxage:  CDN/shared cache TTL (7 days)\n\nCache-Control: private, no-store\n  Don't cache at CDN (personalized content)\n\nVary: Accept-Encoding\n  Cache different versions for gzip vs brotli"} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -156,13 +178,18 @@ export const content: ProblemContent = {
             <h3>Get Analytics</h3>
             <CodeBlock language="http" code={"GET /api/v1/analytics?domain=cdn.example.com&period=24h\nResponse: 200 OK\n{\n  \"total_requests\": 50000000,\n  \"cache_hit_ratio\": 0.93,\n  \"bandwidth_gb\": 15000,\n  \"latency_p50_ms\": 12,\n  \"latency_p99_ms\": 45,\n  \"by_region\": [...]\n}"} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
@@ -205,13 +232,13 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
             <h3>Push vs Pull CDN</h3>
-            <p><strong>Pull CDN</strong>: Edge fetches from origin on first request (cache miss) — best for dynamic sites, user-generated content.</p>
-            <p><strong>Push CDN</strong>: Origin proactively pushes content to edge servers — best for known popular content (video, software updates).</p>
+            <p><strong>Pull CDN</strong>: Edge fetches from origin on first request (cache miss): best for dynamic sites, user-generated content.</p>
+            <p><strong>Push CDN</strong>: Origin proactively pushes content to edge servers: best for known popular content (video, software updates).</p>
           </section>
           <section>
             <h3>Multi-CDN Strategy</h3>
@@ -254,18 +281,30 @@ export const content: ProblemContent = {
               <li>Origin health monitoring: synthetic probes from each region</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the read-heavy traffic profile and why origin offload is the primary goal — use Interview Patterns for cache hierarchy.</li>
+              <li>Explain DNS-based vs Anycast routing to nearest PoP and how TTL affects failover during origin outages.</li>
+              <li>Walk through cache key design (URL + Vary headers + query string policy) and negative caching for 404s.</li>
+              <li>Cover cache invalidation strategies: TTL-only, active purge API, and versioned asset URLs for immutable content.</li>
+              <li>Discuss origin shield (regional mid-tier cache) to collapse thundering herd on cache miss.</li>
+              <li>Common pitfall: caching personalized HTML at the edge — without Vary or edge-side includes, users see each other&apos;s data.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Detailed Cache Miss Flow (Edge {'\u2192'} Shield {'\u2192'} Origin)</h3>
-            <p>Total cold-miss latency: ~106 ms (DNS 0ms + TLS 0ms + Edge L1/L2/L3 miss 6ms + Consistent Hash 0.1ms + Origin Shield 15ms + Origin 80ms + backfill 5ms). Subsequent requests (cache hit): ~5 ms (RAM) or ~6 ms (SSD). Performance impact: 20x latency difference between hit and miss — this is why cache hit ratio (target {'>'} 90%) is the most critical CDN metric.</p>
+            <p>Total cold-miss latency: ~106 ms (DNS 0ms + TLS 0ms + Edge L1/L2/L3 miss 6ms + Consistent Hash 0.1ms + Origin Shield 15ms + Origin 80ms + backfill 5ms). Subsequent requests (cache hit): ~5 ms (RAM) or ~6 ms (SSD). Performance impact: 20x latency difference between hit and miss: this is why cache hit ratio (target {'>'} 90%) is the most critical CDN metric.</p>
           </section>
           <section>
             <h3>TLS 1.3 Handshake at Edge (Why Edge Termination Matters)</h3>
@@ -282,7 +321,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Cache Warming vs On-Demand</h3>
-            <p>On-Demand (Pull, default): first user request triggers cache miss, zero wasted cache space but first user in each PoP sees slow response. Pre-Warming (Push): proactively push content to edge, zero cold-start latency but wastes cache if content isn't popular. Recommended: hybrid — default on-demand pull + selective warm for known-popular content pre-launch.</p>
+            <p>On-Demand (Pull, default): first user request triggers cache miss, zero wasted cache space but first user in each PoP sees slow response. Pre-Warming (Push): proactively push content to edge, zero cold-start latency but wastes cache if content isn't popular. Recommended: hybrid: default on-demand pull + selective warm for known-popular content pre-launch.</p>
           </section>
         </div>
       ),

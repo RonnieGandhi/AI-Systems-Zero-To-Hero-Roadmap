@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "DAU", value: "500M" },
-  { metric: "Stories posted / day", value: "500M" },
-  { metric: "Story views / day", value: "10B" },
-  { metric: "Avg story media size", value: "2 MB" },
-  { metric: "Upload storage / day", value: "1 PB (deleted after 24h)" },
-  { metric: "Peak concurrent views / sec", value: "200K" },
-  { metric: "Storage steady state", value: "~1 PB (24h window)" },
+  { metric: "DAU", calculation: "Given", value: "500M" },
+  { metric: "Stories posted / day", calculation: "Given", value: "500M" },
+  { metric: "Story views / day", calculation: "Given", value: "10B" },
+  { metric: "Avg story media size", calculation: "Given", value: "2 MB" },
+  { metric: "Upload storage / day", calculation: "500M × 2 MB", value: "1 PB (deleted after 24h)" },
+  { metric: "Peak concurrent views / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "200K" },
+  { metric: "Storage steady state", calculation: "Given", value: "~1 PB (24h window)" },
 ];
 
 const postStoryExample = `POST /api/v1/stories
@@ -47,6 +48,25 @@ CREATE TABLE story_viewers (
     PRIMARY KEY (story_id, viewer_id)
 ) WITH default_time_to_live = 86400;`;
 
+
+
+const kafkaEventDesign = `Topic: ephemeral_stories-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "ephemeral_stories-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: ephemeral_stories-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Ephemeral Stories (Instagram Stories): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("49-ephemeral-stories");
 export const content: ProblemContent = {
   slug: "49-ephemeral-stories",
   title: "Design Ephemeral Stories (Instagram Stories)",
@@ -88,7 +108,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -110,13 +130,18 @@ export const content: ProblemContent = {
             <p>Triple TTL approach: <strong>Cassandra</strong> TTL 86400 on story rows → automatic deletion. <strong>S3</strong> lifecycle policy on /stories/ prefix → expire after 24h. <strong>Redis</strong> EXPIRE on all story keys. Zero application-level cleanup needed. Highlights: copy to permanent table/bucket before original expires.</p>
           </section>
           <section>
-            <h3>View Tracking — High-Volume Writes</h3>
+            <h3>View Tracking: High-Volume Writes</h3>
             <p>10B views/day = ~115K writes/sec. Cassandra table keyed by (story_id, viewer_id) with TTL. Redis SET for fast "has user viewed?" check. INCR for view count per story. Kafka buffer before Cassandra write for at-least-once delivery.</p>
           </section>
           <section>
             <h3>Story Tray Ordering</h3>
-            <p>Score = unviewed stories Ã— interaction score Ã— recency - fatigue + close friend boost. Interaction score computed offline via Spark. Cached in Redis with 5-minute TTL.</p>
+            <p>Score = unviewed stories × interaction score × recency - fatigue + close friend boost. Interaction score computed offline via Spark. Cached in Redis with 5-minute TTL.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -138,6 +163,11 @@ export const content: ProblemContent = {
             <h3>View Story</h3>
             <CodeBlock language="http" code={viewStoryExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -148,7 +178,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra — Stories + Viewers</h3>
+            <h3>Cassandra: Stories + Viewers</h3>
             <CodeBlock language="sql" code={storiesSchema} />
           </section>
           <section>
@@ -171,7 +201,7 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
           rows={[
             { concern: "Story not deleted after 24h", solution: "Triple TTL: Cassandra + S3 + Redis" },
             { concern: "View tracking loss", solution: "Kafka buffer before Cassandra; at-least-once" },
-            { concern: "Media processing failure", solution: "Retry 3Ã—; mark as processing_failed" },
+            { concern: "Media processing failure", solution: "Retry 3×; mark as processing_failed" },
             { concern: "Story tray staleness", solution: "Cache TTL = 5 min; pull-to-refresh" },
             { concern: "Expires while viewing", solution: "Soft expiry: 5 min grace period" },
           ]}
@@ -192,6 +222,20 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
             <h3>Close Friends Privacy</h3>
             <p>Redis SET of friend IDs. Permission check at story FETCH time. If removed while viewing, next tap skips remaining close-friends stories from that author.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Emphasize the 24-hour TTL constraint — stories are ephemeral by design; Cassandra native TTL with TWCS compaction avoids tombstone bloat.</li>
+              <li>Separate media (CDN/S3 for photos and video) from metadata (Cassandra for story records, view counts, and expiry timestamps).</li>
+              <li>Build the story tray with a hybrid model: push new-story signals for normal users (&lt;10K followers), pull on tray load for celebrities.</li>
+              <li>Track views with deduplicated counters — one view per (viewer, story) pair stored in Cassandra with a Redis cache for real-time counts.</li>
+              <li>Enforce Close Friends privacy at fetch time by checking a Redis SET — never rely on client-side filtering alone.</li>
+              <li>Serve story media through CDN with pre-signed URLs; metadata queries hit Cassandra partitioned by author_id.</li>
+              <li>Quantify storage: 500M DAU × 2 stories/day × 500 KB ≈ 500 TB/day raw media — aggressive CDN caching and TTL expiry are mandatory.</li>
+              <li>Common pitfall: fan-out on write to push every new story into 100M follower inboxes — celebrity posts create 100M writes per upload.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -203,7 +247,7 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
         <div className="stack-md">
           <section>
             <h3>Cassandra TTL vs Application-Level Deletion</h3>
-            <p><strong>Cassandra TTL ⭐</strong>: Zero application code. Tombstone issue mitigated by Time-Window Compaction Strategy (TWCS) — each SSTable covers 1 hour window. When entire window expires, drop whole SSTable. Perfect for TTL-heavy workloads.</p>
+            <p><strong>Cassandra TTL ⭐</strong>: Zero application code. Tombstone issue mitigated by Time-Window Compaction Strategy (TWCS): each SSTable covers 1 hour window. When entire window expires, drop whole SSTable. Perfect for TTL-heavy workloads.</p>
           </section>
           <section>
             <h3>Pull vs Push Model for Tray</h3>

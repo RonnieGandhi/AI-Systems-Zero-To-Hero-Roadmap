@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "300M" },
-  { metric: "Rec requests / sec", value: "100K" },
-  { metric: "Items in catalog", value: "100M" },
-  { metric: "User-item interactions / day", value: "10B" },
-  { metric: "Model size", value: "10-50 GB" },
-  { metric: "Feature store entries", value: "300M users + 100M items" },
-  { metric: "Candidate generation latency", value: "< 50 ms" },
-  { metric: "Ranking latency budget", value: "< 100 ms" },
+  { metric: "DAU", calculation: "Given", value: "300M" },
+  { metric: "Rec requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
+  { metric: "Items in catalog", calculation: "Given", value: "100M" },
+  { metric: "User-item interactions / day", calculation: "Given", value: "10B" },
+  { metric: "Model size", calculation: "Given", value: "10-50 GB" },
+  { metric: "Feature store entries", calculation: "Given", value: "300M users + 100M items" },
+  { metric: "Candidate generation latency", calculation: "Given", value: "< 50 ms" },
+  { metric: "Ranking latency budget", calculation: "Given", value: "< 100 ms" },
 ];
 
 const faultToleranceRows = [
@@ -23,6 +24,25 @@ const faultToleranceRows = [
   { concern: "Filter bubble", solution: "10% of recommendations are random exploration items" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: recommendation_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "recommendation_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: recommendation_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Recommendation System (Netflix / TikTok Style): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("48-recommendation-system");
 export const content: ProblemContent = {
   slug: "48-recommendation-system",
   title: "Design a Recommendation System (Netflix / TikTok Style)",
@@ -63,7 +83,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -76,7 +96,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Three-Stage Pipeline</h3>
             <CodeBlock language="text" code={`1. Candidate Generation (ANN search) — 3K candidates in ~30ms
-   Two-Tower Model: user_embedding Â· item_embeddings → ANN (HNSW in Faiss)
+   Two-Tower Model: user_embedding · item_embeddings → ANN (HNSW in Faiss)
 
 2. Ranking (DNN) — 5K items scored in ~50ms via GPU batch inference
    Deep neural network with ~200 features per (user, item) pair
@@ -93,7 +113,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cold Start — New Users and New Items</h3>
+            <h3>Cold Start: New Users and New Items</h3>
             <CodeBlock language="text" code={`New user (no watch history):
   1. Demographics-based: recommend popular items for age group + region
   2. Onboarding survey: "What genres do you like?" → seed preferences
@@ -108,7 +128,7 @@ New item (no engagement data):
           </section>
 
           <section>
-            <h3>Embedding Generation — Two-Tower Model</h3>
+            <h3>Embedding Generation: Two-Tower Model</h3>
             <CodeBlock language="text" code={`Tower 1 (User encoder):
   Input: user watch history, demographics, preferences
   Output: user_embedding (128-dim float vector)
@@ -122,15 +142,22 @@ Tower 2 (Item encoder):
 Training: Contrastive learning (positive = watched to completion, negative = random)
 Inference: dot_product(user_emb, item_embs) → HNSW ANN search → top 3K in ~10ms`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`GET /api/v1/recommendations?surface=home&count=20&cursor=0
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`GET /api/v1/recommendations?surface=home&count=20&cursor=0
 → 200 OK
 {
   "items": [
@@ -145,6 +172,12 @@ POST /api/v1/events
 { "user_id": "u1", "item_id": "movie-123", "event": "watch_complete",
   "duration_sec": 3600, "timestamp": "..." }
 → 202 Accepted`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -155,7 +188,7 @@ POST /api/v1/events
         <div className="stack-md">
           <section>
             <h3>Feature Store (Redis)</h3>
-            <CodeBlock language="text" code={`user:{uid}:embedding     → Binary (128 floats Ã— 4B = 512 bytes)
+            <CodeBlock language="text" code={`user:{uid}:embedding     → Binary (128 floats × 4B = 512 bytes)
 user:{uid}:history       → List (last 100 item_ids)
 user:{uid}:profile       → Hash {country, age_group, language, signup_date}
 item:{iid}:embedding     → Binary (512 bytes)
@@ -167,8 +200,8 @@ feed:{uid}               → List (pre-computed recommendations, TTL: 30 min)`} 
           <section>
             <h3>Model Artifacts (S3)</h3>
             <CodeBlock language="text" code={`s3://models/collaborative-filtering/v42/
-  ├── user_embeddings.npy     (300M Ã— 128 Ã— 4 = ~150 GB)
-  ├── item_embeddings.npy     (100M Ã— 128 Ã— 4 = ~50 GB)
+  ├── user_embeddings.npy     (300M × 128 × 4 = ~150 GB)
+  ├── item_embeddings.npy     (100M × 128 × 4 = ~50 GB)
   └── model_metadata.json
 
 s3://models/ranking-dnn/v15/
@@ -207,7 +240,7 @@ Mitigations:
           </section>
 
           <section>
-            <h3>2. Popularity Bias — Rich Get Richer</h3>
+            <h3>2. Popularity Bias: Rich Get Richer</h3>
             <CodeBlock language="text" code={`Solution: Exploration budget
   90% of feed: model-scored recommendations (exploitation)
   10% of feed: random items from underexposed pool (exploration)
@@ -238,9 +271,9 @@ Mitigations:
           </section>
 
           <section>
-            <h3>Model Serving Infrastructure — GPU Inference</h3>
+            <h3>Model Serving Infrastructure: GPU Inference</h3>
             <CodeBlock language="text" code={`Batching: Score 5K items in ONE forward pass through the DNN.
-  GPU parallelism: 5K scores in ~50ms (vs 5K Ã— 1ms = 5s sequential)
+  GPU parallelism: 5K scores in ~50ms (vs 5K × 1ms = 5s sequential)
 
 Latency budget:
   Feature fetch: 20ms (Redis)
@@ -265,12 +298,26 @@ Feature freshness tiers:
   Near-real-time (< 30 min): updated embeddings, genre preferences
   Batch (daily): user demographics, long-term preferences`} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Structure the answer as a multi-stage funnel: candidate retrieval (millions → hundreds) → ranking → business-rule re-ranking.</li>
+              <li>Generate candidates with two-tower embeddings and ANN search (FAISS/HNSW) — brute-force scoring every catalog item violates the latency budget.</li>
+              <li>Pre-compute top-500 candidates in batch (every 30 min); re-score per request with real-time features from Redis (last watched, session history).</li>
+              <li>Serve ranking inference on GPU with request batching — score 5K items in one forward pass (~50ms) instead of 5K sequential calls.</li>
+              <li>Inject explore/exploit in re-ranking: reserve 10–15% of slots for new items to solve cold-start and gather engagement data.</li>
+              <li>Stream user actions to Kafka → Flink to update embeddings and genre counters within 1 minute of a watch event.</li>
+              <li>State latency budget explicitly: feature fetch (20ms) + ANN (30ms) + GPU rank (50ms) + re-rank (10ms) ≈ 110ms total.</li>
+              <li>Common pitfall: proposing a single monolithic model that scores the full catalog per request — interviewers expect retrieval + rank separation.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -287,7 +334,7 @@ Feature freshness tiers:
           </section>
 
           <section>
-            <h3>A/B Testing — How to Validate Model Changes</h3>
+            <h3>A/B Testing: How to Validate Model Changes</h3>
             <CodeBlock language="text" code={`Control group (50%): current production model (v14)
 Treatment group (50%): new candidate model (v15)
 Users deterministically assigned: hash(user_id) % 100 < 50
@@ -308,7 +355,7 @@ Common pitfall: "Engagement trap" — model optimizes for clicks → clickbait
           <section>
             <h3>Feedback Loops and Position Bias</h3>
             <CodeBlock language="text" code={`Problem 1: Position bias
-  Items at position 1 get 10Ã— more clicks than position 5.
+  Items at position 1 get 10× more clicks than position 5.
   Solution: Remove position feature during training.
 
 Problem 2: Popularity feedback loop

@@ -1,18 +1,19 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Total SKUs", value: "100M" },
-  { metric: "Warehouses / fulfillment centers", value: "1,000" },
-  { metric: "SKU-warehouse combinations", value: "~500M (not every SKU in every warehouse)" },
-  { metric: "Stock check queries / sec", value: "200K (product page views trigger stock check)" },
-  { metric: "Reservation requests / sec", value: "10K (add to cart / checkout)" },
-  { metric: "Confirmed decrements / sec", value: "5K (orders placed)" },
-  { metric: "Flash sale peak", value: "500K stock ops/sec for hot SKUs" },
-  { metric: "Stock record size", value: "~200 bytes" },
-  { metric: "Total data", value: "500M Ã— 200B = 100 GB" },
+  { metric: "Total SKUs", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "Warehouses / fulfillment centers", calculation: "Given (assumption documented in value)", value: "1,000" },
+  { metric: "SKU-warehouse combinations", calculation: "Given", value: "~500M (not every SKU in every warehouse)" },
+  { metric: "Stock check queries / sec", calculation: "From Stock check queries / day ÷ 86400 (+ peak factor in value)", value: "200K (product page views trigger stock check)" },
+  { metric: "Reservation requests / sec", calculation: "From Reservation requests / day ÷ 86400 (+ peak factor in value)", value: "10K (add to cart / checkout)" },
+  { metric: "Confirmed decrements / sec", calculation: "From Confirmed decrements / day ÷ 86400 (+ peak factor in value)", value: "5K (orders placed)" },
+  { metric: "Flash sale peak", calculation: "Given (peak load assumption)", value: "500K stock ops/sec for hot SKUs" },
+  { metric: "Stock record size", calculation: "Given", value: "~200 bytes" },
+  { metric: "Total data", calculation: "500M × 200B", value: "100 GB" },
 ];
 
 const checkStockApi = `GET /api/v1/inventory/{sku_id}/stock?warehouse_id=WH-NYC
@@ -136,6 +137,25 @@ const ftRows = [
   { concern: "Database failover", solution: "PostgreSQL synchronous replication; promote standby on primary failure" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: inventory_management_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "inventory_management_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: inventory_management_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an Inventory Management System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("66-inventory-management-system");
 export const content: ProblemContent = {
   slug: "66-inventory-management-system",
   title: "Design an Inventory Management System",
@@ -166,10 +186,10 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate — overselling is unacceptable</li>
+          <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate: overselling is unacceptable</li>
           <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
           <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
-          <li><strong>Availability</strong>: 99.99% — inventory service is in the critical path for every checkout</li>
+          <li><strong>Availability</strong>: 99.99%: inventory service is in the critical path for every checkout</li>
           <li><strong>Durability</strong>: Stock data never lost; every mutation is logged</li>
           <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
           <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
@@ -180,11 +200,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -193,50 +213,12 @@ export const content: ProblemContent = {
       title: "Stock Reservation Flow — Two-Phase Pattern",
       icon: "⇌",
       content: (
-        <>
-          <p>Two-phase reservation prevents overselling: Phase 1 reserves stock at checkout with a TTL, Phase 2a confirms on payment, Phase 2b releases on failure. A cleanup cron runs every minute for expired reservations.</p>
-          <CodeBlock code={`Why two phases? Because payment takes time (30 sec – 5 min).
-Without reservation, two users could both see "1 in stock" and both try to buy.
-
-Phase 1: RESERVE (at checkout initiation)
-  User clicks "Buy Now" → Reserve 1 unit of SKU-123 at Warehouse-NYC
-
-  BEGIN TRANSACTION;
-    SELECT available, reserved FROM inventory 
-    WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC' FOR UPDATE;
-    
-    -- Check: available - reserved >= requested_quantity
-    IF (available - reserved) >= 1 THEN
-      UPDATE inventory SET reserved = reserved + 1 
-      WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
-      
-      INSERT INTO reservations (reservation_id, sku_id, warehouse_id, 
-                                quantity, user_id, expires_at, status)
-      VALUES (uuid, 'SKU-123', 'WH-NYC', 1, 'user-1', NOW() + '10 min', 'active');
-    ELSE
-      RAISE 'Insufficient stock';
-    END IF;
-  COMMIT;
-
-  Reservation has a TTL (10 minutes). If user doesn't complete payment → auto-release.
-
-Phase 2a: CONFIRM (payment successful)
-  UPDATE inventory SET available = available - 1, reserved = reserved - 1
-  WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
-  
-  UPDATE reservations SET status = 'confirmed' WHERE reservation_id = ?;
-
-Phase 2b: RELEASE (payment failed / timeout / user abandoned cart)
-  UPDATE inventory SET reserved = reserved - 1
-  WHERE sku_id = 'SKU-123' AND warehouse_id = 'WH-NYC';
-  
-  UPDATE reservations SET status = 'released' WHERE reservation_id = ?;
-
-Key fields in inventory table:
-  available:  total physical stock (what warehouse actually has)
-  reserved:   temporarily held for pending orders
-  sellable:   available - reserved (what new customers can buy)`} />
-        </>
+        <div className="stack-md">
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+        </div>
       ),
     },
     {
@@ -295,8 +277,8 @@ Allocation strategies:
    Pick minimum cost
 
 4. Hybrid ⭐ (Amazon's approach):
-   score = w1 Ã— (1 / distance) + w2 Ã— stock_level + w3 Ã— (1 / cost) 
-           + w4 Ã— delivery_speed_guarantee
+   score = w1 × (1 / distance) + w2 × stock_level + w3 × (1 / cost) 
+           + w4 × delivery_speed_guarantee
    Pick highest score
 
 Split shipment:
@@ -311,7 +293,9 @@ Split shipment:
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Check Stock</h4>
           <CodeBlock code={checkStockApi} />
           <h4>Reserve Stock</h4>
@@ -321,6 +305,12 @@ Split shipment:
           <h4>Bulk Stock Update</h4>
           <CodeBlock code={bulkUpdateApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -329,9 +319,9 @@ Split shipment:
       icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL — Source of Truth (Sharded by sku_id)</h4>
+          <h4>PostgreSQL: Source of Truth (Sharded by sku_id)</h4>
           <CodeBlock code={pgInventory} />
-          <h4>Redis — Hot Path Cache + Flash Sale</h4>
+          <h4>Redis: Hot Path Cache + Flash Sale</h4>
           <CodeBlock code={redisInventory} />
           <h4>Kafka Topics</h4>
           <CodeBlock code={kafkaInventory} />
@@ -343,6 +333,27 @@ Split shipment:
       title: "Fault Tolerance",
       icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the reserve → confirm → release lifecycle — inventory must never go negative and checkout must be atomic.</li>
+              <li>Explain PostgreSQL as source of truth with <code>SELECT ... FOR UPDATE</code> and CHECK constraints on available/reserved columns.</li>
+              <li>Cover the hot-SKU path: Redis fronts flash-sale writes with Lua atomic decrement, PostgreSQL updated asynchronously for durability.</li>
+              <li>Walk through multi-channel sync: push stock-change events via Kafka to Amazon/eBay/Shopify within seconds, not 30-second polling.</li>
+              <li>Mention safety buffer: when stock drops below 5, set channel quantity to 0 — phantom out-of-stock beats overselling during push lag.</li>
+              <li>Discuss sharding by sku_id hash so hot SKUs land on dedicated shards instead of contending on one PostgreSQL row.</li>
+              <li>Common pitfall: checking stock at cart-add but not re-validating at checkout — two users reserve the last unit simultaneously.</li>
+            </ul>
+          </section>
+        </div>
+      ),
     },
     {
       type: "trade-offs",

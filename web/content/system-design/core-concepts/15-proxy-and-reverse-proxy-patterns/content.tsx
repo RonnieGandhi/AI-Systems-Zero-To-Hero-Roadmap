@@ -235,6 +235,17 @@ export const content: ConceptContent = {
           <h4>2. TLS Bridging (End-to-End Encryption)</h4>
           <p className="text-xs text-muted mb-2">The reverse proxy decrypts client packets, inspects them, and immediately *re-encrypts* them to establish a secondary TLS connection to the backend server nodes (using internal CA certificates).</p>
           <p className="text-xs font-semibold">**Advantage**: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
+
+          <h3>API Gateway Responsibilities (Beyond TLS)</h3>
+          <p className="text-sm">In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> — Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Authentication &amp; authorization</strong>: Validate JWT/OAuth tokens once at the edge; forward trusted identity headers to internal services.</li>
+            <li><strong>Rate limiting &amp; quotas</strong>: Per API key, per IP, per tenant — return 429 with Retry-After before traffic hits fragile backends.</li>
+            <li><strong>Request routing &amp; versioning</strong>: Route <code>/v1/*</code> to legacy cluster, <code>/v2/*</code> to new deployment; A/B traffic splits by header or percentage.</li>
+            <li><strong>Protocol translation</strong>: Terminate public REST/JSON and fan in to internal gRPC — browsers cannot speak gRPC natively without gRPC-Web.</li>
+            <li><strong>Observability injection</strong>: Attach trace IDs, emit access logs, and aggregate latency metrics at the edge.</li>
+          </ul>
+          <p className="text-sm">Keep business logic out of the gateway — it should enforce cross-cutting policies, not implement domain rules. See <strong>API Contract &amp; Integration Design</strong> for error and versioning conventions the gateway exposes.</p>
         </div>
       )
     }

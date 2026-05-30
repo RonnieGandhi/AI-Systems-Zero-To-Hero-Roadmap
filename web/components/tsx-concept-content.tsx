@@ -2,7 +2,7 @@
 
 import { ContentSection } from "@/content/components/content-section";
 import type { ConceptContent } from "@/content/content-types";
-import { parseMarkdownBold } from "@/lib/react-parser";
+import { RichText } from "@/components/rich-text";
 
 type Props = {
   content: ConceptContent;
@@ -16,7 +16,7 @@ export function TSXConceptContent({ content }: Props) {
         const defaultOpen = i === 0 || i === 1;
         return (
           <ContentSection key={i} icon={section.icon} title={section.title} defaultOpen={defaultOpen}>
-            {parseMarkdownBold(section.content)}
+            <RichText>{section.content}</RichText>
           </ContentSection>
         );
       })}

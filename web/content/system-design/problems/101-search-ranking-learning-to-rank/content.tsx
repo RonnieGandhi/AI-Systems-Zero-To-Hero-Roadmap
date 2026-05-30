@@ -1,7 +1,8 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const ltrDeepDive = `Pointwise: Treat ranking as regression/classification
   Input: (query, document) → Output: relevance score (0-4)
@@ -92,6 +93,9 @@ Query-Document Interaction Features:
 User Features (personalization):
   - Search history, click history, location, language, device type`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("101-search-ranking-learning-to-rank");
 export const content: ProblemContent = {
   slug: "101-search-ranking-learning-to-rank",
   title: "Design a Search Ranking System (Learning to Rank)",
@@ -118,11 +122,30 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Low Latency</strong>: Full ranking pipeline &lt; 200ms</li>
+          <li><strong>Low Latency</strong>: Full ranking pipeline &lt; 200ms p99</li>
           <li><strong>High Throughput</strong>: 100K+ queries/sec</li>
-          <li><strong>Freshness</strong>: Model updated daily; index updated in near-real-time</li>
-          <li><strong>Quality</strong>: NDCG@10 primary offline metric; click-through rate online</li>
+          <li><strong>Freshness</strong>: Model updated daily; index updated hourly</li>
+          <li><strong>Quality</strong>: NDCG@10 primary offline metric; CTR@1 online</li>
         </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "⊞",
+      content: (
+        <ContentTable
+          headers={["Metric", "Calculation", "Value"]}
+          rows={[
+            { metric: "Queries / sec", calculation: "Given", value: "100K" },
+            { metric: "Index size", calculation: "Given", value: "100B documents" },
+            { metric: "Retrieval candidates", calculation: "ANN top-K", value: "10K per query" },
+            { metric: "Coarse rank input", calculation: "Bi-encoder scores 10K", value: "~30ms GPU batch" },
+            { metric: "Fine rank input", calculation: "Cross-encoder on top 500", value: "~100ms" },
+            { metric: "Feature store reads", calculation: "100K QPS × 20 features", value: "2M feature lookups/sec" },
+            { metric: "Daily training data", calculation: "100K × 86400 × 10 results", value: "~86B impression logs/day" },
+          ]}
+        />
       ),
     },
     {
@@ -167,13 +190,86 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "api-design",
+      title: "API Design",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Search API</h3>
+            <CodeBlock language="http" code={`POST /api/v1/search
+Content-Type: application/json
+
+{
+  "query": "best noise cancelling headphones",
+  "user_id": "u-123",
+  "vertical": "web",
+  "limit": 10
+}
+
+Response: 200 OK
+{
+  "results": [
+    { "doc_id": "d-456", "title": "...", "score": 0.92, "snippet": "..." }
+  ],
+  "latency_ms": 142,
+  "model_version": "ranker-v47"
+}`} />
+          </section>
+          <section>
+            <h3>Click Feedback (async)</h3>
+            <CodeBlock language="http" code={`POST /api/v1/feedback/click
+{ "query_id": "q-789", "doc_id": "d-456", "position": 1, "dwell_ms": 4200 }`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Feature Store (Redis: online)</h3>
+            <CodeBlock language="text" code={`user_features:{user_id}     → Hash (embedding, history, locale)
+doc_features:{doc_id}       → Hash (pagerank, freshness, spam_score)
+query_doc:{query_hash}:{doc} → Float (bm25, cross_encoder_score)`} />
+          </section>
+          <section>
+            <h3>Training Data (S3 / Parquet: offline)</h3>
+            <CodeBlock language="text" code={`Columns: query, doc_id, label (0-4), features[], timestamp, model_version
+Partitioned by: date/hour
+Point-in-time joins: feature snapshot at impression time (avoid leakage)`} />
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "additional-considerations",
-      title: "Evaluation Metrics",
+      title: "Additional Considerations",
       icon: "◎",
       content: (
         <div className="stack-md">
           <p><strong>Offline Metrics:</strong> NDCG@K (THE primary metric for search), MAP (Mean Average Precision), MRR (Mean Reciprocal Rank).</p>
           <p><strong>Online Metrics:</strong> CTR@1, abandonment rate, time-to-first-click, pogo-sticking rate, sessions per search.</p>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate retrieval (BM25/ANN gets top 1000) from learning-to-rank (ML scores top 50) — two-stage funnel.</li>
+              <li>Explain training data from click logs with position debiasing — top results get clicks unfairly.</li>
+              <li>Cover feature categories: query-document match, page quality, freshness, personalization signals.</li>
+              <li>Discuss offline NDCG evaluation before online A/B testing any ranker change.</li>
+              <li>Mention semantic search (embeddings) vs keyword search hybrid with score fusion.</li>
+              <li>Common pitfall: optimizing click-through rate alone — users click sensational results that hurt long-term satisfaction.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -192,7 +288,7 @@ export const content: ProblemContent = {
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: NDCG — Worked Example",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -200,7 +296,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Semantic Search vs Keyword Search</h3>
-            <p>Hybrid (Best practice): score = a × BM25_score + ß × embedding_similarity. Tune a, ß with LTR model — both are features for the ranker.</p>
+            <p>Hybrid (Best practice): score = a × BM25_score + ß × embedding_similarity. Tune a, ß with LTR model: both are features for the ranker.</p>
           </section>
         </div>
       ),

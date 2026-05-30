@@ -1,61 +1,69 @@
 "use client";
 
-import { useState } from "react";
 import { ContentSection } from "@/content/components/content-section";
+import { RelatedConceptsBlock } from "@/content/components/related-concepts-block";
 import type { ProblemContent } from "@/content/content-types";
 import type { ProblemGraph } from "@/content/content-types";
-import { parseMarkdownBold } from "@/lib/react-parser";
+import { getSeniorDepth } from "@/content/system-design/senior-depth/registry";
+import { mergeWithSeniorDepth, seniorDepthToSections } from "@/content/system-design/senior-depth/render";
+import { getRelatedConceptSlugs } from "@/content/system-design/related-concepts";
+import {
+  getHldSectionDefaultOpen,
+  getHldSectionOrder,
+  getHldSectionWrapperClass,
+  HLD_SECTION_META,
+} from "@/content/system-design/hld-section-meta";
+import { InternalLinkProvider } from "@/lib/internal-links";
+import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
+import { RichText } from "@/components/rich-text";
 
 type Props = {
   content: ProblemContent;
   graph?: ProblemGraph;
 };
 
-export function TSXProblemContent({ content, graph }: Props) {
-  const graphs = graph
-    ? [graph.architecture, graph.writePath, graph.readPath].filter(Boolean) as any
-    : [];
+export function TSXProblemContent({ content }: Props) {
+  const seniorDepth = getSeniorDepth(content.slug);
+  const seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
+  const merged = mergeWithSeniorDepth(content.sections, seniorSections);
+  let sections = normalizeProblemSections(merged);
+
+  const relatedSlugs = getRelatedConceptSlugs(content.slug);
+  if (relatedSlugs.length > 0) {
+    const meta = HLD_SECTION_META["related-concepts"]!;
+    const relatedSection: NormalizedSection = {
+      type: "related-concepts",
+      title: meta.title,
+      icon: meta.icon,
+      content: <RelatedConceptsBlock slugs={relatedSlugs} />,
+      defaultOpen: getHldSectionDefaultOpen("related-concepts"),
+      wrapperClass: getHldSectionWrapperClass("related-concepts"),
+    };
+    const insertAt = sections.findIndex(
+      (s) => getHldSectionOrder(s.type) > getHldSectionOrder("related-concepts"),
+    );
+    sections =
+      insertAt === -1
+        ? [...sections, relatedSection]
+        : [...sections.slice(0, insertAt), relatedSection, ...sections.slice(insertAt)];
+  }
 
   return (
-    <div className="prose-layout problem-content-layout">
-      {content.sections.map((section, i) => {
-        const defaultOpen = [
-          "functional-requirements",
-          "non-functional-requirements",
-          "high-level-design",
-          "component-deep-dive",
-          "requirements-scope",
-          "class-diagram",
-          "design-patterns"
-        ].includes(section.type);
-        
-        let wrapperClass = "problem-section-default";
-        if (section.type === "functional-requirements" || section.type === "requirements-scope") {
-          wrapperClass = "problem-section-functional";
-        } else if (section.type === "non-functional-requirements") {
-          wrapperClass = "problem-section-non-functional";
-        } else if (section.type === "capacity-estimations") {
-          wrapperClass = "problem-section-capacity";
-        } else if (section.type === "fault-tolerance" || section.type === "concurrency-strategy") {
-          wrapperClass = "problem-section-fault-tolerance";
-        } else if (section.type === "trade-offs" || section.type === "design-patterns") {
-          wrapperClass = "problem-section-trade-offs";
-        } else if (section.type === "data-model" || section.type === "class-diagram") {
-          wrapperClass = "problem-section-data-model";
-        } else if (section.type === "api-design" || section.type === "execution-workflows") {
-          wrapperClass = "problem-section-api";
-        } else if (section.type === "additional-considerations") {
-          wrapperClass = "problem-section-additional";
-        }
-
-        return (
-          <ContentSection key={i} icon={section.icon} title={section.title} defaultOpen={defaultOpen || section.type === "high-level-design"}>
-            <div className={`problem-section-wrapper ${wrapperClass}`}>
-              {parseMarkdownBold(section.content)}
+    <InternalLinkProvider excludeSlug={content.slug}>
+      <div className="prose-layout problem-content-layout">
+        {sections.map((section, i) => (
+          <ContentSection
+            key={`${section.type}-${i}`}
+            icon={section.icon}
+            title={section.title}
+            defaultOpen={section.defaultOpen}
+          >
+            <div className={`problem-section-wrapper ${section.wrapperClass}`}>
+              <RichText>{section.content}</RichText>
             </div>
           </ContentSection>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </InternalLinkProvider>
   );
 }

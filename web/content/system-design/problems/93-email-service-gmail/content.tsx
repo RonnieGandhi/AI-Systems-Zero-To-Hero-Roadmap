@@ -1,17 +1,18 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Users", value: "1B" },
-  { metric: "Emails sent / day", value: "300B (50% spam)" },
-  { metric: "Emails received per user / day", value: "50 (after spam filtering)" },
-  { metric: "Avg email size", value: "50 KB (body) + 200 KB avg attachment" },
-  { metric: "Storage per user", value: "15 GB" },
-  { metric: "Total storage", value: "1B × 15 GB = 15 EB" },
-  { metric: "Emails / sec (inbound)", value: "3.5M" },
-  { metric: "Search queries / sec", value: "100K" },
+  { metric: "Users", calculation: "Given (assumption documented in value)", value: "1B" },
+  { metric: "Emails sent / day", calculation: "300B ÷ 86400", value: "300B (50% spam)" },
+  { metric: "Emails received per user / day", calculation: "50 ÷ 86400", value: "50 (after spam filtering)" },
+  { metric: "Avg email size", calculation: "Given (typical workload assumption)", value: "50 KB (body) + 200 KB avg attachment" },
+  { metric: "Storage per user", calculation: "Given (assumption documented in value)", value: "15 GB" },
+  { metric: "Total storage", calculation: "1B × 15 GB", value: "15 EB" },
+  { metric: "Emails / sec (inbound)", calculation: "From Emails / day ÷ 86400 (+ peak factor in value)", value: "3.5M" },
+  { metric: "Search queries / sec", calculation: "From Search queries / day ÷ 86400 (+ peak factor in value)", value: "100K" },
 ];
 
 const emailSendFlow = `1. User clicks "Send" → POST /api/messages/send
@@ -117,6 +118,9 @@ POST   /api/messages/{id}/forward                  → Forward
 GET    /api/threads/{thread_id}                    → Get thread
 GET    /api/messages/search?q=from:alice+subject:meeting  → Full-text search`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("93-email-service-gmail");
 export const content: ProblemContent = {
   slug: "93-email-service-gmail",
   title: "Design an Email Service (like Gmail)",
@@ -147,7 +151,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.99% — email is mission-critical</li>
+          <li><strong>High Availability</strong>: 99.99%: email is mission-critical</li>
           <li><strong>Durability</strong>: Zero email loss (once accepted for delivery)</li>
           <li><strong>Low Latency</strong>: Email delivery &lt; 5 seconds (within same system)</li>
           <li><strong>Search Performance</strong>: Full-text search &lt; 500ms across millions of emails</li>
@@ -161,7 +165,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -207,15 +211,23 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={emailApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={emailApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -266,12 +278,24 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
             <h3>Email Deduplication</h3>
             <CodeBlock language="text" code={attachmentDedup} />
           </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain the federated SMTP model: anyone can run an MTA — your system is one node in a global store-and-forward network, not a closed platform.</li>
+              <li>Separate ingest (MTA receives → spam filter → blob store + metadata) from delivery (MDA pushes to user mailbox) — different scaling profiles.</li>
+              <li>Store email bodies in blob storage; metadata (headers, labels, thread ID) in a wide-column store optimized for user-scoped queries.</li>
+              <li>Spam filtering is critical infrastructure — 50%+ of all email is spam; multi-layer scoring (DNSBL, Bayesian, ML) runs before inbox delivery.</li>
+              <li>Attachment dedup via content hash — identical files across millions of emails stored once, saving 30–50% blob storage.</li>
+              <li>Search index rebuilt from metadata + blob pointers — the blob store is source of truth, not the index.</li>
+              <li>Common pitfall: storing full MIME bodies in the search database — bloated indexes and slow queries; bodies belong in object storage.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

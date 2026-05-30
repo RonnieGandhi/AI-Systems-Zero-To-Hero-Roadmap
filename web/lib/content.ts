@@ -5,7 +5,6 @@ import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
 import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
-import { parseMarkdownBold } from "@/lib/react-parser";
 import { enrichContentItems } from "./content-meta";
 
 

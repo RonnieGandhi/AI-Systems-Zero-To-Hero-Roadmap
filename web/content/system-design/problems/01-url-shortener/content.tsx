@@ -1,7 +1,8 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "New URLs / month", calculation: "Given", value: "100M" },
@@ -120,6 +121,9 @@ const kafkaClickEvent = `{
   "os": "iOS"
 }`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("01-url-shortener");
 export const content: ProblemContent = {
   slug: "01-url-shortener",
   category: "web-services",
@@ -147,7 +151,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong> (99.99%): Redirects must always work</li>
@@ -163,13 +167,10 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <>
-          <ContentTable
-            headers={["Metric", "Calculation", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <h4>Short Code Length</h4>
           <p>Base62 encoding (a-z, A-Z, 0-9).</p>
           <ul>
@@ -183,7 +184,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -191,7 +192,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -213,7 +214,7 @@ export const content: ProblemContent = {
                   <li>Each app server requests a <strong>batch</strong> (e.g., 1,000 keys) from KGS</li>
                   <li>KGS atomically moves keys from <code>unused</code> → <code>used</code> and hands them to the requesting server</li>
                   <li>App server serves keys from its in-memory batch (no DB hit per request)</li>
-                  <li>When a server dies, its unused in-memory keys are &ldquo;lost&rdquo; — acceptable since we have trillions of keys</li>
+                  <li>When a server dies, its unused in-memory keys are &ldquo;lost&rdquo;: acceptable since we have trillions of keys</li>
                 </ol>
               </li>
               <li><strong>Coordination</strong>: ZooKeeper or etcd assigns non-overlapping ranges to KGS instances</li>
@@ -308,7 +309,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -328,6 +329,11 @@ export const content: ProblemContent = {
             <h3>Get Analytics</h3>
             <CodeBlock language="http" code={analyticsExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -357,7 +363,7 @@ export const content: ProblemContent = {
             <ul>
               <li>Multiple KGS instances with pre-assigned non-overlapping key ranges</li>
               <li>Each app server pre-fetches a batch of 1,000 keys → can survive KGS downtime for thousands of requests</li>
-              <li>If a server crashes, its unused keys are lost — acceptable (trillions of total keys)</li>
+              <li>If a server crashes, its unused keys are lost: acceptable (trillions of total keys)</li>
               <li>Monitor key pool size; alert when &lt; 10% remaining</li>
             </ul>
           </section>
@@ -383,7 +389,7 @@ export const content: ProblemContent = {
             <h4>4. Custom Alias Race Condition</h4>
             <ul>
               <li>Two users simultaneously request the same custom alias</li>
-              <li><strong>Solution</strong>: Cassandra Lightweight Transaction (LWT) — <code>INSERT IF NOT EXISTS</code>. Exactly one succeeds; the other gets an error</li>
+              <li><strong>Solution</strong>: Cassandra Lightweight Transaction (LWT): <code>INSERT IF NOT EXISTS</code>. Exactly one succeeds; the other gets an error</li>
             </ul>
           </section>
 
@@ -404,17 +410,17 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra — URL Table</h3>
+            <h3>Cassandra: URL Table</h3>
             <p>Primary store for URL mappings. Partition key is <code>short_code</code> for O(1) lookups. Built-in TTL auto-deletes expired rows.</p>
             <CodeBlock language="sql" code={urlTableSchema} />
           </section>
           <section>
-            <h3>Cassandra — User URLs Table</h3>
+            <h3>Cassandra: User URLs Table</h3>
             <p>Enables listing all URLs created by a user (dashboard view). Clustered by creation time descending.</p>
             <CodeBlock language="sql" code={userUrlsSchema} />
           </section>
           <section>
-            <h3>Cassandra — Click Events Table</h3>
+            <h3>Cassandra: Click Events Table</h3>
             <p>Stores raw click events for per-URL analytics queries.</p>
             <CodeBlock language="sql" code={clickEventSchema} />
           </section>
@@ -429,12 +435,12 @@ TTL:    86400 (24 hours)`} />
             <CodeBlock language="json" code={kafkaClickEvent} />
           </section>
           <section>
-            <h3>ClickHouse — Analytics Table</h3>
+            <h3>ClickHouse: Analytics Table</h3>
             <p>Columnar OLAP store for aggregated analytics queries. Uses <code>SummingMergeTree</code> for pre-aggregated counts.</p>
             <CodeBlock language="sql" code={clickHouseSchema} />
           </section>
           <section>
-            <h3>KGS — Key Store (PostgreSQL)</h3>
+            <h3>KGS: Key Store (PostgreSQL)</h3>
             <p>Tracks pre-generated short code keys and their assignment status.</p>
             <CodeBlock language="sql" code={kgsSchema} />
           </section>
@@ -497,13 +503,27 @@ TTL:    86400 (24 hours)`} />
               <li>Provide data export functionality</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with the read/write split: redirects dominate traffic (100:1 read-heavy), so optimize the redirect path first using Interview Patterns for traffic shaping.</li>
+              <li>Clarify redirect semantics early — 301 (permanent, cacheable) vs 302 (temporary, analytics-friendly) — interviewers watch for this distinction.</li>
+              <li>Anchor the ID-generation debate on KGS vs hashing: explain collision handling for hashes and why a pre-generated key pool avoids write-time contention.</li>
+              <li>Layer Caching Patterns on hot short codes (CDN edge + Redis) and state your cache hit ratio target before diving into DB schema.</li>
+              <li>Mention Bloom filter for custom-alias uniqueness checks to show you avoid a DB round-trip on every create request.</li>
+              <li>Offload click analytics asynchronously via a message queue — never block the redirect path for logging.</li>
+              <li>Run Back-of-the-Envelope Estimation on 7-char Base62 capacity (~3.5 trillion keys) to prove the encoding scheme scales.</li>
+              <li>Common pitfall: skipping URL normalization, which creates duplicate entries for the same long URL and wastes key space.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -544,7 +564,7 @@ TTL:    86400 (24 hours)`} />
               ]}
             />
             <p><strong>Why KGS wins for URL shortener specifically</strong>: The primary goal is a <em>short</em> URL (7 chars). KGS gives you exactly 7 chars with zero collision overhead. The key waste on crash is negligible (losing 1000 out of 3.5T keys is nothing). The offline generation amortizes all uniqueness-checking cost to batch time.</p>
-            <p><strong>When would you choose hashing instead?</strong> If you need content-addressable dedup — i.e., same long URL always maps to the same short URL globally. Hash-based approach gives this for free. KGS does not (you&apos;d need a separate dedup lookup table).</p>
+            <p><strong>When would you choose hashing instead?</strong> If you need content-addressable dedup: i.e., same long URL always maps to the same short URL globally. Hash-based approach gives this for free. KGS does not (you&apos;d need a separate dedup lookup table).</p>
           </section>
 
           <section>
@@ -576,9 +596,9 @@ TTL:    86400 (24 hours)`} />
             />
             <p><strong>The deciding factors</strong>:</p>
             <ol>
-              <li>Access pattern is pure key-value lookup — no joins, no range queries, no transactions needed</li>
+              <li>Access pattern is pure key-value lookup: no joins, no range queries, no transactions needed</li>
               <li>Write volume (~38 writes/s avg but burst to 1000+): Cassandra&apos;s LSM-tree write path handles bursts gracefully</li>
-              <li>TTL auto-expiry: Cassandra&apos;s built-in TTL deletes expired rows during compaction — zero application-level cleanup</li>
+              <li>TTL auto-expiry: Cassandra&apos;s built-in TTL deletes expired rows during compaction: zero application-level cleanup</li>
               <li>Multi-DC: Cassandra&apos;s multi-datacenter replication is native and well-proven. MySQL multi-DC requires tools like Vitess/ProxySQL and is operationally complex</li>
               <li>When to choose DynamoDB: If you&apos;re AWS-native and want zero operational overhead. Cost-effective up to ~1B records; beyond that, Cassandra can be cheaper</li>
             </ol>
@@ -613,13 +633,13 @@ TTL:    86400 (24 hours)`} />
           </section>
 
           <section>
-            <h3>Read Path Optimization — The Real Bottleneck</h3>
+            <h3>Read Path Optimization: The Real Bottleneck</h3>
             <p>At 19K reads/sec peak, the read path is the bottleneck. Here&apos;s how each layer helps:</p>
             <ul>
-              <li><strong>Layer 1: CDN (CloudFront/Fastly)</strong> — For 301 redirects, the CDN caches the Location header. Cache key: short URL path. Hit ratio: ~30% (many URLs are one-time use). Latency: ~5ms (edge).</li>
-              <li><strong>Layer 2: Local In-Process Cache (Caffeine/Guava)</strong> — Each app server caches ~10K hottest URLs. Hit ratio: ~20-30%. Latency: ~0.01ms (memory access). TTL: 60 seconds (stale reads OK for redirects).</li>
-              <li><strong>Layer 3: Redis Cluster</strong> — Caches all recently accessed URLs. Hit ratio: ~90% of remaining requests. Latency: ~0.5ms (network + memory). TTL: 24h with jitter.</li>
-              <li><strong>Layer 4: Cassandra</strong> — Only ~5% of requests reach here (cold URLs). Latency: ~2-5ms (SSD + network). Consistency: LOCAL_ONE for reads (fastest).</li>
+              <li><strong>Layer 1: CDN (CloudFront/Fastly)</strong>: For 301 redirects, the CDN caches the Location header. Cache key: short URL path. Hit ratio: ~30% (many URLs are one-time use). Latency: ~5ms (edge).</li>
+              <li><strong>Layer 2: Local In-Process Cache (Caffeine/Guava)</strong>: Each app server caches ~10K hottest URLs. Hit ratio: ~20-30%. Latency: ~0.01ms (memory access). TTL: 60 seconds (stale reads OK for redirects).</li>
+              <li><strong>Layer 3: Redis Cluster</strong>: Caches all recently accessed URLs. Hit ratio: ~90% of remaining requests. Latency: ~0.5ms (network + memory). TTL: 24h with jitter.</li>
+              <li><strong>Layer 4: Cassandra</strong>: Only ~5% of requests reach here (cold URLs). Latency: ~2-5ms (SSD + network). Consistency: LOCAL_ONE for reads (fastest).</li>
             </ul>
             <ContentTable
               headers={["Layer", "Technology", "Hit Ratio", "Latency", "TTL"]}

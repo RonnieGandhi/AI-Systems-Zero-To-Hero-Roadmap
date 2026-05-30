@@ -2,7 +2,11 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("27-distributed-cache");
 export const content: ProblemContent = {
   slug: "27-distributed-cache",
   category: "infrastructure",
@@ -13,13 +17,13 @@ export const content: ProblemContent = {
   sections: [
     {
       type: "functional-requirements",
-      title: "Functional Requirements (FR)",
+      title: "Functional Requirements",
       icon: "✦",
       content: (
         <ul>
-          <li><code>PUT(key, value, TTL)</code> — Store a key-value pair with optional time-to-live</li>
-          <li><code>GET(key)</code> → value — Retrieve value by key; return null if not found or expired</li>
-          <li><code>DELETE(key)</code> — Remove a key-value pair</li>
+          <li><code>PUT(key, value, TTL)</code>: Store a key-value pair with optional time-to-live</li>
+          <li><code>GET(key)</code> → value: Retrieve value by key; return null if not found or expired</li>
+          <li><code>DELETE(key)</code>: Remove a key-value pair</li>
           <li>Support <strong>eviction policies</strong>: LRU, LFU, FIFO, Random</li>
           <li>Support <strong>data structures</strong> beyond strings: hashes, lists, sets, sorted sets (Redis-like)</li>
           <li>Support <strong>TTL/expiry</strong> on keys</li>
@@ -30,14 +34,14 @@ export const content: ProblemContent = {
     },
     {
       type: "non-functional-requirements",
-      title: "Non-Functional Requirements (NFRs)",
-      icon: "◆",
+      title: "Non-Functional Requirements",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 1 ms p99 for read/write operations</li>
           <li><strong>High Throughput</strong>: 1M+ operations/sec per node</li>
           <li><strong>High Availability</strong>: Cache should survive node failures without total loss</li>
-          <li><strong>Scalability</strong>: Horizontally scalable — add nodes to increase capacity</li>
+          <li><strong>Scalability</strong>: Horizontally scalable: add nodes to increase capacity</li>
           <li><strong>Consistency</strong>: Eventual consistency across replicas (cache is inherently best-effort)</li>
           <li><strong>Memory Efficient</strong>: Maximize useful data per GB of RAM</li>
           <li><strong>Partition Tolerant</strong>: Continue operating during network partitions</li>
@@ -47,7 +51,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <ContentTable
           headers={["Metric", "Value"]}
@@ -68,7 +72,7 @@ export const content: ProblemContent = {
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -76,17 +80,17 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>L1: In-Process Cache (Caffeine / Guava)</h3>
             <ul>
-              <li>Local cache within each application server's JVM — no network hop, &lt; 0.1ms latency</li>
-              <li><strong>Size</strong>: ~100 MB per server (limited by JVM heap — don't starve the application)</li>
-              <li><strong>TTL</strong>: Short (30 seconds) to limit staleness — L1 has no cache invalidation from Redis</li>
-              <li><strong>Eviction</strong>: Window TinyLFU (Caffeine) — near-optimal hit rates, better than LRU for skewed workloads</li>
-              <li><strong>Use case</strong>: Hottest keys only — configuration data, user session, frequently accessed product data</li>
+              <li>Local cache within each application server's JVM: no network hop, &lt; 0.1ms latency</li>
+              <li><strong>Size</strong>: ~100 MB per server (limited by JVM heap: don't starve the application)</li>
+              <li><strong>TTL</strong>: Short (30 seconds) to limit staleness: L1 has no cache invalidation from Redis</li>
+              <li><strong>Eviction</strong>: Window TinyLFU (Caffeine): near-optimal hit rates, better than LRU for skewed workloads</li>
+              <li><strong>Use case</strong>: Hottest keys only: configuration data, user session, frequently accessed product data</li>
               <li><strong>Trade-off</strong>: Each app server has its own L1 → after an update, different servers may return different values for up to 30 seconds (TTL). Acceptable for most read-heavy workloads; NOT suitable for data requiring strong consistency</li>
             </ul>
             <CodeBlock language="text" code={`Request flow:
@@ -97,20 +101,20 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Cache Client Library</h3>
-            <p>Embedded in each application server — handles routing, connections, and resilience:</p>
+            <p>Embedded in each application server: handles routing, connections, and resilience:</p>
             <ul>
               <li><strong>Hash slot routing</strong>: Compute <code>CRC16(key) % 16384</code> → look up slot-to-node mapping → send directly to the responsible master node. No proxy overhead.</li>
               <li><strong>Slot map cache</strong>: Client stores the full slot→node mapping locally. Refreshed on MOVED redirects or periodically (every 60 seconds).</li>
               <li><strong>Connection pooling</strong>: Persistent TCP connections to each cache node (pool of 10-20 connections per node). Avoids TCP handshake overhead per request.</li>
               <li><strong>Pipelining</strong>: Batch multiple commands into a single network round-trip (e.g., fetch 50 keys in one pipeline call → 50x less latency than sequential GETs)</li>
               <li><strong>Compression</strong>: For values &gt; 1 KB, compress with LZ4 before storing (reduces memory usage and network bandwidth). Transparent to the caller.</li>
-              <li><strong>Circuit breaker</strong>: Per-node circuit breaker — if a node fails 5 consecutive health checks, stop sending requests to it for 30 seconds (fallback to DB or return stale L1 data). Prevents cascading failures when a cache node is slow/down.</li>
+              <li><strong>Circuit breaker</strong>: Per-node circuit breaker: if a node fails 5 consecutive health checks, stop sending requests to it for 30 seconds (fallback to DB or return stale L1 data). Prevents cascading failures when a cache node is slow/down.</li>
               <li><strong>Retry with timeout</strong>: 2ms timeout per request + 1 retry on failure. Don't let a slow cache node block the application thread (cache miss to DB is better than hanging).</li>
             </ul>
           </section>
 
           <section>
-            <h3>Consistent Hashing — Data Distribution</h3>
+            <h3>Consistent Hashing: Data Distribution</h3>
             <p><strong>Why not simple modulo hashing?</strong></p>
             <ul>
               <li><code>node = hash(key) % N</code> → when N changes (node added/removed), almost ALL keys are remapped → massive cache miss storm</li>
@@ -136,7 +140,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>In-Memory Data Structure — Hash Map</h3>
+            <h3>In-Memory Data Structure: Hash Map</h3>
             <p><strong>Core storage</strong>: Hash table (like Java HashMap or C++ unordered_map)</p>
             <ul>
               <li><strong>Hash function</strong>: MurmurHash3 or xxHash (fast, low collision)</li>
@@ -152,7 +156,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Eviction Policies — Deep Dive</h3>
+            <h3>Eviction Policies: Deep Dive</h3>
             <p><strong>LRU (Least Recently Used)</strong> (⭐):</p>
             <ul>
               <li>Evict the entry that hasn't been accessed for the longest time</li>
@@ -214,7 +218,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -251,6 +255,11 @@ ZADD(key, score, member)
 ZRANGE(key, start, stop) → [members]
 ZRANGEBYSCORE(key, min, max) → [members]`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -308,7 +317,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
             headers={["Concern", "Solution"]}
             rows={[
               { concern: "Node failure", solution: "Replica promoted to master; client library redirected" },
-              { concern: "Data loss on failure", solution: "Acceptable — cache is a secondary store. Data can be re-populated from primary DB" },
+              { concern: "Data loss on failure", solution: "Acceptable: cache is a secondary store. Data can be re-populated from primary DB" },
               { concern: "Cache stampede", solution: "Singleflight pattern: one thread fetches from DB; others wait" },
               { concern: "Hot key", solution: "Local in-process cache (L1) in front of distributed cache (L2)" },
               { concern: "Network partition", solution: "Nodes on both sides continue serving. Inconsistency resolved when partition heals" },
@@ -375,7 +384,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
 
           <section>
             <h3>Multi-Level Caching</h3>
-            <CodeBlock language="text" code={`L1: In-process cache (Caffeine/Guava)    → ~1 ms, 100 MB
+            <CodeBlock language="text" code={`L1: In-process cache (Caffeine/Guava)    → < 0.1 ms, 100 MB
 L2: Distributed cache (Redis)             → ~1-5 ms, 100 GB
 L3: CDN cache                             → ~10-50 ms
 L4: Database                              → ~10-100 ms`} />
@@ -392,13 +401,27 @@ L4: Database                              → ~10-100 ms`} />
               ]}
             />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Default to cache-aside (lazy loading) from Caching Patterns — it is the most common pattern and easiest to reason about under failure.</li>
+              <li>Walk through the failure trinity — penetration, breakdown, avalanche — and pair each with its mitigation (Bloom filter, singleflight, TTL jitter).</li>
+              <li>Explain shard placement with Consistent Hashing so adding/removing nodes minimizes key redistribution.</li>
+              <li>Pick an eviction policy (LRU for general workloads) and state your target hit ratio (&gt; 90%) with monitoring on eviction rate.</li>
+              <li>Layer a multi-level cache: in-process (L1) → Redis (L2) → CDN (L3) → DB, citing latency at each tier.</li>
+              <li>Compare Redis vs Memcached trade-offs: data structures, persistence, and replication — choose based on required features, not hype.</li>
+              <li>Discuss cache warming on deploy to avoid cold-start latency spikes that trigger avalanches.</li>
+              <li>Common pitfall: setting identical TTLs on millions of keys so they all expire simultaneously and stampede the database.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
-      icon: "⇑",
+      title: "Engineering Trade-offs",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -494,7 +517,7 @@ With consistent hashing:
           </section>
 
           <section>
-            <h3>Eviction Policy: LRU vs LFU — When Each Wins</h3>
+            <h3>Eviction Policy: LRU vs LFU: When Each Wins</h3>
             <CodeBlock language="text" code={`LRU (Least Recently Used):
   Evict the key that hasn't been accessed for the longest time
   Assumption: "Recently accessed keys will be accessed again soon"
@@ -553,7 +576,7 @@ Solution 4: Gradual traffic shift
           </section>
 
           <section>
-            <h3>The Thundering Herd / Cache Stampede — Deep Dive</h3>
+            <h3>The Thundering Herd / Cache Stampede: Deep Dive</h3>
             <CodeBlock language="text" code={`Timeline:
   T=0:     Hot key "product:123" cached (TTL = 60s)
   T=0-59:  1000 requests/sec → all served from cache ✓

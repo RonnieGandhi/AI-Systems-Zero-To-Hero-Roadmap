@@ -300,6 +300,14 @@ ORDER BY created_at DESC;
             <li>Low <code>rows</code> scanned ratio (ideally close to returned count).</li>
             <li>Avoid <code>Extra: Using filesort</code> or <code>Extra: Using temporary</code> (indicates slow non-indexed in-memory sorting).</li>
           </ul>
+
+          <h3>LSM-Tree Write Path (Cassandra, RocksDB, LevelDB)</h3>
+          <p className="text-sm">B+Tree indexes optimize for read latency — every INSERT updates random pages on disk, which hurts write-heavy workloads. <strong>Log-Structured Merge (LSM) trees</strong> flip the model: writes append sequentially to an in-memory memtable and a write-ahead log; when the memtable fills, it flushes to immutable SST files on disk. Reads check memtable → bloom filter → SST layers (newest to oldest).</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Write amplification</strong>: Background compaction merges SST files — disk I/O continues after writes &quot;complete.&quot;</li>
+            <li><strong>Read amplification</strong>: A key may exist in multiple SST layers until compaction runs; bloom filters skip absent keys cheaply.</li>
+            <li><strong>Interview fit</strong>: Choose LSM-backed stores for append-heavy telemetry, messaging metadata, and write-heavy KV — choose B+Tree OLTP when complex indexed reads dominate.</li>
+          </ul>
         </div>
       )
     }

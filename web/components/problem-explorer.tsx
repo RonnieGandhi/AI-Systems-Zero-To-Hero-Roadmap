@@ -152,8 +152,8 @@ export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
       }
 
       const categoryText = problem.category.replace(/-/g, " ");
-      const companiesText = problem.companies ? problem.companies.join(" ") : "";
-      const text = `${problem.title} ${categoryText} ${companiesText}`.toLowerCase();
+      const tagsText = problem.tags.join(" ");
+      const text = `${problem.title} ${categoryText} ${tagsText}`.toLowerCase();
       return text.includes(q);
       })
         .sort(compareProblemsByDifficultyThenOrder);

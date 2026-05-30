@@ -87,7 +87,11 @@ export function ContentSection({ icon, title, defaultOpen = false, children }: P
         <div id={id} className="prose-section-body" ref={sectionRef}>
           {children}
         </div>
-      ) : null}
+      ) : (
+        <div id={id} className="prose-section-body prose-section-body-collapsed" hidden aria-hidden="true">
+          {children}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "500M" },
-  { metric: "Videos watched / user / day", value: "150 (avg session 30-60 min)" },
-  { metric: "Total video plays / day", value: "75B" },
-  { metric: "Video uploads / day", value: "10M" },
-  { metric: "Avg video size (after encoding)", value: "15 MB (multi-bitrate)" },
-  { metric: "Upload storage / day", value: "10M Ã— 15 MB = 150 TB" },
-  { metric: "CDN bandwidth", value: "75B plays Ã— 3 MB avg = 225 PB/day" },
-  { metric: "Feed requests / sec", value: "~870K" },
+  { metric: "DAU", calculation: "Given", value: "500M" },
+  { metric: "Videos watched / user / day", calculation: "Avg session 30–60 min", value: "150" },
+  { metric: "Total video plays / day", calculation: "500M × 150", value: "75B" },
+  { metric: "Video uploads / day", calculation: "Given", value: "10M" },
+  { metric: "Avg video size (encoded)", calculation: "Multi-bitrate ladder", value: "15 MB" },
+  { metric: "Upload storage / day", calculation: "10M × 15 MB", value: "150 TB" },
+  { metric: "CDN bandwidth / day", calculation: "75B plays × 3 MB avg", value: "225 PB" },
+  { metric: "Feed requests / sec", calculation: "75B / 86400", value: "~870K" },
 ];
 
 const videosTable = `CREATE TABLE videos (
@@ -54,7 +55,7 @@ CREATE TABLE video_comments (
 ) WITH CLUSTERING ORDER BY (comment_id DESC);`;
 
 const ftTableRows = [
-  { concern: "Transcoding failure", solution: "Retry 3Ã— with exponential backoff; dead-letter for manual review" },
+  { concern: "Transcoding failure", solution: "Retry 3× with exponential backoff; dead-letter for manual review" },
   { concern: "Recommendation cache miss", solution: "Fallback: serve trending/popular videos in user's region" },
   { concern: "CDN miss", solution: "Origin pull from S3; CDN cache warm-up for predicted viral videos" },
   { concern: "Feed service down", solution: "Client caches last 50 videos locally; offline playback for downloaded" },
@@ -69,7 +70,7 @@ const twoTower = `Two-Tower (TikTok's actual approach) ⭐:
   ✓ Video embeddings can be pre-computed (offline)
   ✓ User embedding computed once per session → fast inference
   ✓ Approximate Nearest Neighbor (ANN) search for candidate generation
-  ✗ Can't capture cross-features (userÃ—video interaction features)
+  ✗ Can't capture cross-features (user×video interaction features)
 
 Single-Tower (for re-ranking):
   Input: concat(user_features, video_features, context_features)
@@ -91,7 +92,7 @@ const precomputedFeed = `Pre-computed ⭐ (TikTok's approach):
   ✓ Feed loads in < 50 ms (just Redis read)
   ✓ Recommendation model has time to run complex inference
   ✗ Stale: doesn't reflect last 30 minutes of activity
-  ✗ Compute cost: 500M DAU Ã— every 30 min = 1B feed generations/day
+  ✗ Compute cost: 500M DAU × every 30 min = 1B feed generations/day
   
   Optimization: Only recompute for users who were active in last 30 min
   If user inactive for 1 hour → use last cached feed → still good enough
@@ -144,7 +145,7 @@ const engagementSignals = `TikTok's "secret sauce" is the engagement signal hier
     Did the user watch the full video? 2nd loop? 3rd loop?
     Completion_rate = watch_time / video_duration
     If completion_rate > 1.0 → user LOVED it (rewatched)
-    This signal is 10Ã— more predictive than likes
+    This signal is 10× more predictive than likes
     
   Signal 2: Share (very strong positive)
     Sharing = "I want my friends to see this"
@@ -171,7 +172,7 @@ Training data:
     (user_features, video_features) → {completed, liked, shared, skipped}
   Model retrained daily with latest data → adapts to trends within 24 hours`;
 
-const cdnOptimization = `225 PB/day = 2.6 GB/sec average, peaks at 5+ GB/sec
+const cdnOptimization = `225 PB/day = 2.6 TB/sec average, peaks at 5+ TB/sec
 
 Optimization strategies:
 
@@ -233,6 +234,25 @@ Same approach as Like Count:
   Anti-fraud: Don't count repeated views from same user within 30 seconds
   Redis: SETEX view_dedup:{video_id}:{user_id} 1 30`;
 
+
+
+const kafkaEventDesign = `Topic: tiktok-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "tiktok-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: tiktok-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design TikTok (Short Video Platform): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("45-tiktok");
 export const content: ProblemContent = {
   slug: "45-tiktok",
   title: "Design TikTok (Short Video Platform)",
@@ -277,10 +297,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -292,8 +309,38 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "⇌",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>FYP Recommendation Pipeline (Two-Tower → Rank → Re-rank)</h3>
+            <CodeBlock language="text" code={twoTower} />
+          </section>
+          <section>
+            <h3>Pre-Computed vs On-Demand Feed</h3>
+            <CodeBlock language="text" code={precomputedFeed} />
+          </section>
+          <section>
+            <h3>Engagement Signal Hierarchy</h3>
+            <CodeBlock language="text" code={engagementSignals} />
+          </section>
+          <section>
+            <h3>Upload → Transcode → Moderate → Publish</h3>
+            <CodeBlock language="text" code={contentModeration} />
+          </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
+        </div>
+      ),
+    },
+    {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -305,6 +352,11 @@ export const content: ProblemContent = {
             <h3>Upload Video</h3>
             <CodeBlock language="http" code={uploadVideoApi} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -315,15 +367,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL (Vitess) — Video Metadata</h3>
+            <h3>MySQL (Vitess): Video Metadata</h3>
             <CodeBlock language="sql" code={videosTable} />
           </section>
           <section>
-            <h3>Redis — Feed & Features</h3>
+            <h3>Redis: Feed & Features</h3>
             <CodeBlock language="text" code={redisFeed} />
           </section>
           <section>
-            <h3>Cassandra — Engagement Data</h3>
+            <h3>Cassandra: Engagement Data</h3>
             <CodeBlock language="sql" code={engagementTables} />
           </section>
         </div>
@@ -347,6 +399,28 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Split the problem into two pipelines: upload/transcode/CDN for video delivery, and a separate recommendation engine for the For You Page.</li>
+              <li>Describe the upload path: client → object storage → transcoding queue (multiple bitrates) → CDN edge propagation within 5 minutes.</li>
+              <li>Propose a two-tower model: user tower + video tower embeddings, ANN search retrieves top-500 candidates in ~30ms.</li>
+              <li>Pre-compute candidate pools in Redis (refreshed every 30 min); re-rank per request with real-time features (last watched, session history).</li>
+              <li>Weight engagement signals by intent: watch completion &gt; rewatch &gt; share &gt; like — passive scroll-past is a negative signal.</li>
+              <li>Serve video bytes from CDN with &lt;100ms first byte; keep metadata and feed logic in application servers, not the CDN.</li>
+              <li>Budget total FYP latency: feature fetch (20ms) + ANN (30ms) + GPU rank (50ms) + re-rank (10ms) ≈ 110ms.</li>
+              <li>Common pitfall: scoring the entire video catalog on every scroll — without ANN retrieval and pre-computed candidates, the 500ms SLA is unreachable.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
       title: "Engineering Trade-offs",
       icon: "⇆",
@@ -363,17 +437,17 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Content Moderation Pipeline — The Trust & Safety Layer</h3>
+            <h3>Content Moderation Pipeline: The Trust & Safety Layer</h3>
             <CodeBlock language="text" code={contentModeration} />
           </section>
 
           <section>
-            <h3>Engagement Signals — What the Algorithm REALLY Optimizes</h3>
+            <h3>Engagement Signals: What the Algorithm REALLY Optimizes</h3>
             <CodeBlock language="text" code={engagementSignals} />
           </section>
 
           <section>
-            <h3>CDN Optimization — Serving 225 PB/Day</h3>
+            <h3>CDN Optimization: Serving 225 PB/Day</h3>
             <CodeBlock language="text" code={cdnOptimization} />
           </section>
         </div>

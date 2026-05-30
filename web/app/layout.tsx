@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Sora } from "next/font/google";
+import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import "./globals.css";
@@ -7,6 +7,12 @@ import "./globals.css";
 const sora = Sora({
   variable: "--font-sora",
   subsets: ["latin"],
+});
+
+const sourceSerif = Source_Serif_4({
+  variable: "--font-prose",
+  subsets: ["latin"],
+  weight: ["400", "600", "700"],
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -54,7 +60,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="dark" className={`${sora.variable} ${plexMono.variable} h-full antialiased`}>
+    <html lang="en" data-theme="dark" className={`${sora.variable} ${sourceSerif.variable} ${plexMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <GoogleAnalytics />
         <GoogleOneTap />

@@ -1,19 +1,39 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Data points / sec (ingestion)", value: "10M" },
-  { metric: "Unique time series (cardinality)", value: "10M" },
-  { metric: "Avg tags per series", value: "5–10" },
-  { metric: "Raw data point size", value: "16 bytes (8B timestamp + 8B value)" },
-  { metric: "Compressed data point", value: "2–4 bytes (Gorilla compression)" },
-  { metric: "Raw ingestion bandwidth", value: "10M × 16B = 160 MB/sec" },
-  { metric: "Compressed storage / day", value: "~3.5 TB/day" },
-  { metric: "Query rate", value: "10K queries/sec" },
+  { metric: "Data points / sec (ingestion)", calculation: "From Data points / day ÷ 86400 (+ peak factor in value)", value: "10M" },
+  { metric: "Unique time series (cardinality)", calculation: "Given (assumption documented in value)", value: "10M" },
+  { metric: "Avg tags per series", calculation: "Given (typical workload assumption)", value: "5–10" },
+  { metric: "Raw data point size", calculation: "Given (assumption documented in value)", value: "16 bytes (8B timestamp + 8B value)" },
+  { metric: "Compressed data point", calculation: "Given (assumption documented in value)", value: "2–4 bytes (Gorilla compression)" },
+  { metric: "Raw ingestion bandwidth", calculation: "10M × 16B", value: "160 MB/sec" },
+  { metric: "Compressed storage / day", calculation: "Given", value: "~3.5 TB/day" },
+  { metric: "Query rate", calculation: "Given (assumption documented in value)", value: "10K queries/sec" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: time_series_database-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "time_series_database-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: time_series_database-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Time-Series Database: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("86-time-series-database");
 export const content: ProblemContent = {
   slug: "86-time-series-database",
   title: "Design a Time-Series Database",
@@ -58,10 +78,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -93,12 +110,17 @@ export const content: ProblemContent = {
             <h3>Block-Based Storage (Prometheus TSDB Model)</h3>
             <p>Time axis is divided into 2-hour blocks. HEAD block: in-memory, accepts writes. After 2h: HEAD becomes immutable block on disk → new HEAD created. Compaction merges adjacent blocks up to max block duration (e.g., 48h). Benefits: writes go to single in-memory block (fast), immutable blocks are easy to cache/replicate/backup, deletion is entire-block delete, each block has its own index for parallel scan.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -137,6 +159,11 @@ POST /api/v1/admin/downsample  → Configure downsampling rules
 GET  /api/v1/admin/status      → Storage node health, disk usage
 POST /api/v1/admin/compact     → Trigger manual compaction`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -196,7 +223,7 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
           </section>
           <section>
             <h3>Out-of-Order Writes</h3>
-            <p>Options: Reject out-of-order (simple, loses data), accept with limited window (Prometheus v2.39+: within 1h), full out-of-order support (InfluxDB, VictoriaMetrics — higher memory). Recommendation: configurable out-of-order window (e.g., 30 min).</p>
+            <p>Options: Reject out-of-order (simple, loses data), accept with limited window (Prometheus v2.39+: within 1h), full out-of-order support (InfluxDB, VictoriaMetrics: higher memory). Recommendation: configurable out-of-order window (e.g., 30 min).</p>
           </section>
         </div>
       ),
@@ -223,6 +250,18 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
           <section>
             <h3>Multi-Tenancy & Isolation</h3>
             <p>Strategies: Tenant ID as top-level label (simple but noisy neighbor), per-tenant ingester (better isolation, more overhead), per-tenant storage (best isolation, easy billing). Rate limiting per tenant: write rate, series cardinality, query rate and timeout.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as fundamentally different from OLTP: append-only time-ordered writes, not random read/write on indexed rows — justify why PostgreSQL fails at 10M points/sec.</li>
+              <li>Explain Gorilla compression: delta-of-delta timestamps and XOR value encoding exploit temporal locality — ~12× compression vs raw storage.</li>
+              <li>Walk through block-based storage: in-memory HEAD block → flush immutable 2-hour blocks → background compaction merges adjacent blocks.</li>
+              <li>WAL for write durability; inverted index (label → series IDs) for query-time series filtering via bitwise AND on label matchers.</li>
+              <li>High cardinality is the silent killer — unbounded tags like <code>user_id</code> or <code>request_id</code> explode the index; enforce limits and route high-cardinality data to ClickHouse.</li>
+              <li>Query optimization: block pruning by time range, chunk LRU cache, parallel sub-queries, and step alignment to storage resolution.</li>
+              <li>Common pitfall: using a TSDB as a general-purpose database with joins — it excels at time-range scans, not relational queries across entities.</li>
+            </ul>
           </section>
         </div>
       ),

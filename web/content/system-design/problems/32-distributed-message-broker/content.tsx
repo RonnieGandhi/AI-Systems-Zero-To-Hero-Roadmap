@@ -6,7 +6,7 @@ import {
   recordBatchFormatAscii
 } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 
 const capacityRows = [
   { "Metric": "Messages / sec (system-wide)", "Calculation": "", "Value": "10 Million" },
@@ -20,7 +20,7 @@ const capacityRows = [
   { "Metric": "Brokers (12 TB usable each)", "Calculation": "18 PB / 12 TB", "Value": "~1500 brokers" },
   { "Metric": "Topics count", "Calculation": "", "Value": "10,000" },
   { "Metric": "Partitions (total)", "Calculation": "", "Value": "500,000" },
-  { "Metric": "Network per broker", "Calculation": "Peak throughput", "Value": "~40 Gbps peak" }
+  { "Metric": "Network per broker", "Calculation": "(write + replicate + read) ÷ 1500", "Value": "~40 MB/s" }
 ];
 
 const capacityNotes = `Producer network: 10 GB/s ingress across cluster
@@ -383,10 +383,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Calculation", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={capacityNotes} />
         </div>
       ),
@@ -517,7 +514,7 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -616,7 +613,7 @@ Compacted: only latest offset per (group, topic, partition) is retained in datab
             <h3>2. Race Condition: Stale Leader split-brain (Fencing via Epochs) ⭐</h3>
             <p>
               If an isolated leader continues accepting writes after being replaced, divergence occurs.
-              Kafka prevents this using **Leader Epochs**.
+              Kafka prevents this using <strong>Leader Epochs</strong>.
             </p>
             <CodeBlock language="text" code={`T=0:   B1 is leader, epoch=5. All writes include epoch=5.
 T=10s: Network isolates B1. Controller elects B2 as leader, epoch=6.
@@ -673,7 +670,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>6. Controlled Shutdown vs Uncontrolled Shutdown</h3>
             <ul>
-              <li><strong>Controlled</strong>: Admin requests shutdown. Leader moves active partition leadership off the broker BEFORE stopping. **Zero downtime**.</li>
+              <li><strong>Controlled</strong>: Admin requests shutdown. Leader moves active partition leadership off the broker BEFORE stopping. <strong>Zero downtime</strong>.</li>
               <li><strong>Uncontrolled</strong>: Broker crashes. Controller takes up to 10s to detect heartbeat timeout, causing temporary partition unavailability.</li>
             </ul>
           </section>
@@ -715,7 +712,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
                 },
                 {
                   "Compatibility Mode": "FORWARD",
-                  "Evolution Rule": "Old schema can read data written by new schemas. Can remove fields, add optional fields.",
+                  "Evolution Rule": "Old schema can read data written by new schemas. Can add fields, delete optional fields.",
                   "Deployment Order": "Upgrade Producers first, then upgrade Consumers."
                 },
                 {
@@ -745,7 +742,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           </section>
 
           <section>
-            <h3>3. Kafka Connect — CDC and Database Integrations</h3>
+            <h3>3. Kafka Connect: CDC and Database Integrations</h3>
             <p>
               Instead of writing custom services to move data in/out of Kafka, Kafka Connect provides a robust, distributed connector runtime.
             </p>
@@ -794,12 +791,25 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             <h3>6. Performance Tuning Cheat Sheet (Staff Level)</h3>
             <CodeBlock language="text" code={tuningCheatSheet} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the log abstraction: an append-only, partitioned commit log — producers append, consumers read at their own offset.</li>
+              <li>Explain partitions: key-based routing preserves ordering per key; more partitions = higher parallelism but more consumer coordination.</li>
+              <li>Cover consumer groups: each partition assigned to exactly one consumer in the group — rebalance on consumer join/leave.</li>
+              <li>Compare delivery semantics: at-most-once (commit offset before process), at-least-once (default), exactly-once (idempotent producer + transactional consumer).</li>
+              <li>Discuss retention and replay: brokers retain messages for days — consumers can rewind offsets to reprocess historical events.</li>
+              <li>Address replication: leader-follower per partition, ISR (in-sync replicas), min.insync.replicas for durability vs availability trade-off.</li>
+              <li>Common pitfall: assuming global ordering across all messages — only per-partition ordering is guaranteed; cross-partition order requires a single partition or application-level sequencing.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Engineering Trade-offs & Deep Dives",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -832,7 +842,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>3. Choosing the Right Partition Count ⭐</h3>
             <p>
-              Partition count is an **irreversible decision** (you can increase, but never decrease partitions without breaking partition-key hash ordering).
+              Partition count is an <strong>irreversible decision</strong> (you can increase, but never decrease partitions without breaking partition-key hash ordering).
             </p>
             <CodeBlock language="text" code={partitionFormula} />
             <ul>

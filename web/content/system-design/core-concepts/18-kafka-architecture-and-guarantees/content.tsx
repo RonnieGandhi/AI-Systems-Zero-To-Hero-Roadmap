@@ -265,6 +265,14 @@ export const content: ConceptContent = {
 
           <h3>ZooKeeper vs KRaft Consensus</h3>
           <p className="text-sm">Historically, Kafka relied on ZooKeeper to manage cluster states, partition assignments, and broker membership. Under KRaft (modern Kafka), consensus is integrated directly into Kafka brokers using a customized <strong>Raft-based metadata log</strong>. This eliminates the external coordination dependency, allows instant cluster boots, and supports millions of partitions.</p>
+
+          <h3>Retention vs Compaction: Know Your Stream Type</h3>
+          <p className="text-sm">Kafka offers two log lifecycle modes — choosing wrong breaks downstream consumers:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Time/size retention (delete)</strong>: Old segments drop after N days or N GB. Correct for clickstreams, metrics, and audit logs where history beyond the window is worthless.</li>
+            <li><strong>Log compaction</strong>: Keeps the latest record per key forever; tombstones with null values delete keys. Correct for CDC changelog topics where consumers rebuild current state from the log.</li>
+          </ul>
+          <p className="text-sm"><strong>Event sourcing pitfall:</strong> Never enable compaction on an append-only event-sourcing topic where every state transition must be preserved — compaction garbage-collects intermediate events and destroys the audit trail. Pair event sourcing with infinite retention (delete policy disabled) or external snapshot + archive, not key compaction.</p>
         </div>
       )
     }

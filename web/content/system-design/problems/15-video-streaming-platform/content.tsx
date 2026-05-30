@@ -1,20 +1,21 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, dagPipelineAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "DAU", value: "800M" },
-  { metric: "Videos watched / day", value: "5B" },
-  { metric: "Avg video duration", value: "5 min" },
-  { metric: "Streaming bandwidth / video", value: "5 Mbps (avg bitrate)" },
-  { metric: "Concurrent viewers", value: "100M" },
-  { metric: "Peak bandwidth", value: "100M \u00d7 5 Mbps = 500 Tbps" },
-  { metric: "Videos uploaded / day", value: "720K (500 hrs/min \u00d7 60 min \u00d7 24)" },
-  { metric: "Avg original video size", value: "500 MB" },
-  { metric: "Upload storage / day", value: "720K \u00d7 500 MB = 360 TB" },
-  { metric: "Transcoded versions (6 resolutions)", value: "360 TB \u00d7 3 = ~1 PB/day" },
-  { metric: "Total storage (existing)", value: "~1 EB (exabyte)" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "800M" },
+  { metric: "Videos watched / day", calculation: "800M DAU \u00d7 ~6 videos", value: "5B" },
+  { metric: "Avg video duration", calculation: "Given (typical workload assumption)", value: "5 min" },
+  { metric: "Streaming bandwidth / video", calculation: "Given (assumption documented in value)", value: "5 Mbps (avg bitrate)" },
+  { metric: "Concurrent viewers", calculation: "Given (peak load assumption)", value: "100M" },
+  { metric: "Peak bandwidth", calculation: "100M \u00d7 5 Mbps", value: "500 Tbps" },
+  { metric: "Videos uploaded / day", calculation: "500 hrs/min \u00d7 60 min \u00d7 24", value: "720K" },
+  { metric: "Avg original video size", calculation: "Given (typical workload assumption)", value: "500 MB" },
+  { metric: "Upload storage / day", calculation: "720K \u00d7 500 MB", value: "360 TB" },
+  { metric: "Transcoded versions (6 resolutions)", calculation: "360 TB \u00d7 3", value: "~1 PB/day" },
+  { metric: "Total storage (existing)", calculation: "Given", value: "~1 EB (exabyte)" },
 ];
 
 const ftRows = [
@@ -26,6 +27,25 @@ const ftRows = [
   { concern: "Popularity surge", solution: "CDN pre-warming for predicted viral content; auto-scale origin" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: video_streaming_platform-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "video_streaming_platform-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: video_streaming_platform-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Video Streaming Platform (YouTube / Netflix): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("15-video-streaming-platform");
 export const content: ProblemContent = {
   slug: "15-video-streaming-platform",
   category: "media-streaming",
@@ -37,7 +57,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Upload videos</strong>: Users upload videos with title, description, tags, thumbnails</li>
@@ -55,7 +75,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
@@ -71,18 +91,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -90,7 +107,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -104,10 +121,10 @@ export const content: ProblemContent = {
             </ol>
           </section>
           <section>
-            <h3>Video Processing Pipeline — The Most Complex Part</h3>
-            <p><strong>Step 1: Transcoding</strong> — Convert original video to multiple resolutions and bitrates: 240p (400 Kbps) through 4K (20 Mbps). Codec: H.264 (broad compatibility), H.265/HEVC (50% better compression), or AV1 (royalty-free, best compression). Parallel processing: split video into 10-second segments, transcode each in parallel, then reassemble.</p>
-            <p><strong>Step 2: Adaptive Bitrate Streaming Packaging</strong> — HLS (HTTP Live Streaming) uses Master Playlist (.m3u8) referencing quality playlists. Client downloads master playlist, selects quality based on available bandwidth. If bandwidth drops, client switches to lower quality seamlessly. Each segment is 2-10 seconds, independently cacheable by CDN. DASH is the open standard alternative using .mpd manifest and .m4s segments.</p>
-            <p><strong>Step 3: DRM Encryption</strong> — Widevine (Google/Android), FairPlay (Apple), PlayReady (Microsoft). Each segment encrypted with AES-128. License server provides decryption keys to authenticated clients.</p>
+            <h3>Video Processing Pipeline: The Most Complex Part</h3>
+            <p><strong>Step 1: Transcoding</strong>: Convert original video to multiple resolutions and bitrates: 240p (400 Kbps) through 4K (20 Mbps). Codec: H.264 (broad compatibility), H.265/HEVC (50% better compression), or AV1 (royalty-free, best compression). Parallel processing: split video into 10-second segments, transcode each in parallel, then reassemble.</p>
+            <p><strong>Step 2: Adaptive Bitrate Streaming Packaging</strong>: HLS (HTTP Live Streaming) uses Master Playlist (.m3u8) referencing quality playlists. Client downloads master playlist, selects quality based on available bandwidth. If bandwidth drops, client switches to lower quality seamlessly. Each segment is 2-10 seconds, independently cacheable by CDN. DASH is the open standard alternative using .mpd manifest and .m4s segments.</p>
+            <p><strong>Step 3: DRM Encryption</strong>: Widevine (Google/Android), FairPlay (Apple), PlayReady (Microsoft). Each segment encrypted with AES-128. License server provides decryption keys to authenticated clients.</p>
           </section>
           <section>
             <h3>CDN (Content Delivery Network)</h3>
@@ -135,7 +152,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>DAG Scheduler (Pipeline Orchestrator)</h3>
-            <p>The video processing pipeline has task dependencies that form a DAG. Orchestrator options: Temporal (recommended), AWS Step Functions, Apache Airflow. Tasks can run in parallel but merge must wait for ALL to complete. Each task retries independently — if 720p transcode fails, only that task retries.</p>
+            <p>The video processing pipeline has task dependencies that form a DAG. Orchestrator options: Temporal (recommended), AWS Step Functions, Apache Airflow. Tasks can run in parallel but merge must wait for ALL to complete. Each task retries independently: if 720p transcode fails, only that task retries.</p>
             <AsciiDiagram diagram={dagPipelineAscii} />
           </section>
           <section>
@@ -146,12 +163,17 @@ export const content: ProblemContent = {
               <li>Sync: Video metadata changes in MySQL {'\u2192'} Kafka CDC {'\u2192'} Elasticsearch consumer updates index ({'<'} 2 second lag)</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -171,29 +193,34 @@ export const content: ProblemContent = {
             <h3>Get Recommendations</h3>
             <CodeBlock language="http" code={"GET /api/v1/recommendations?limit=20"} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Video Metadata (Sharded by video_id)</h3>
+            <h3>MySQL: Video Metadata (Sharded by video_id)</h3>
             <CodeBlock language="sql" code={"CREATE TABLE videos (\n    video_id        BIGINT PRIMARY KEY,\n    channel_id      BIGINT NOT NULL,\n    title           VARCHAR(100),\n    description     TEXT,\n    tags            JSON,\n    category        VARCHAR(50),\n    duration_sec    INT,\n    status          ENUM('processing', 'ready', 'failed', 'removed'),\n    visibility      ENUM('public', 'unlisted', 'private'),\n    view_count      BIGINT DEFAULT 0,\n    like_count      INT DEFAULT 0,\n    dislike_count   INT DEFAULT 0,\n    manifest_url    TEXT,\n    thumbnail_url   TEXT,\n    upload_date     TIMESTAMP,\n    INDEX idx_channel (channel_id, upload_date DESC)\n);"} />
           </section>
           <section>
-            <h3>S3 — Video Storage Structure</h3>
+            <h3>S3: Video Storage Structure</h3>
             <CodeBlock language="text" code={"Bucket: video-originals\n  /{video_id}/original.mp4\n\nBucket: video-transcoded\n  /{video_id}/manifest.m3u8\n  /{video_id}/240p/playlist.m3u8\n  /{video_id}/240p/segment_001.ts\n  ..."} />
           </section>
           <section>
-            <h3>Cassandra — View Events</h3>
+            <h3>Cassandra: View Events</h3>
             <CodeBlock language="sql" code={"CREATE TABLE view_events (\n    video_id        BIGINT,\n    view_date       DATE,\n    view_hour       INT,\n    user_id         UUID,\n    watch_duration  INT,\n    quality         VARCHAR,\n    device          VARCHAR,\n    country         VARCHAR,\n    PRIMARY KEY ((video_id, view_date), view_hour, user_id)\n);"} />
           </section>
           <section>
-            <h3>Redis — View Counters + Hot Video Cache</h3>
+            <h3>Redis: View Counters + Hot Video Cache</h3>
             <CodeBlock language="text" code={"Key:    views:{video_id}\nValue:  counter (INCR)\n\nKey:    video:meta:{video_id}\nValue:  Hash { title, channel, manifest_url, thumbnail_url }\nTTL:    3600"} />
           </section>
         </div>
@@ -224,7 +251,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -256,7 +283,7 @@ export const content: ProblemContent = {
               <li><strong>Storage tiering</strong>: Frequently accessed videos on SSD-backed S3; rarely viewed on S3 Glacier</li>
               <li><strong>Encoding optimization</strong>: Only transcode to 4K if original is 4K; don't upscale</li>
               <li><strong>CDN cost</strong>: Negotiate bandwidth tiers; use multi-CDN for cost and resilience</li>
-              <li><strong>Keep original</strong>: Always keep the original file — codecs improve, and you can re-transcode later</li>
+              <li><strong>Keep original</strong>: Always keep the original file: codecs improve, and you can re-transcode later</li>
             </ul>
           </section>
           <section>
@@ -269,13 +296,26 @@ export const content: ProblemContent = {
               <li>DVR: Store live segments for rewind/replay</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Clarify VOD vs live upfront — live adds real-time transcoding, short HLS segments, and glass-to-glass latency constraints.</li>
+              <li>Walk the upload path: ingest {'\u2192'} transcode to multiple bitrates/resolutions {'\u2192'} package as HLS/DASH segments {'\u2192'} store in object storage.</li>
+              <li>Place a CDN in front of segment delivery; discuss adaptive bitrate switching based on client bandwidth measurements.</li>
+              <li>For live streams, target &lt;5s latency with 2-second segments and LL-HLS; trade segment size against buffering and CDN cache efficiency.</li>
+              <li>Separate metadata (title, thumbnails, view counts) in a database from video blobs in S3 — never serve video through the API tier.</li>
+              <li>Quantify bandwidth with Back-of-the-Envelope Estimation: 1M concurrent viewers × 5 Mbps = 5 Tbps peak egress — CDN is mandatory.</li>
+              <li>Common pitfall: serving video files directly from origin without CDN — a viral video takes down the entire platform.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -300,7 +340,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Why MySQL for Video Metadata</h3>
-            <p>Video metadata access patterns (listing by channel sorted by date, complex admin queries with JOINs) need relational queries — MySQL excels. Video metadata is small ({'<'} 1KB per video, even at 1B videos = 1TB). Cassandra has no JOINs and known issues with counter columns.</p>
+            <p>Video metadata access patterns (listing by channel sorted by date, complex admin queries with JOINs) need relational queries: MySQL excels. Video metadata is small ({'<'} 1KB per video, even at 1B videos = 1TB). Cassandra has no JOINs and known issues with counter columns.</p>
           </section>
         </div>
       ),

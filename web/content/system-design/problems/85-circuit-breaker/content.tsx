@@ -1,16 +1,20 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Services in production", value: "500" },
-  { metric: "Inter-service RPC calls / sec", value: "10M" },
-  { metric: "Circuit breakers (per service Ã— endpoint)", value: "~5,000" },
-  { metric: "State transitions / min (normal)", value: "< 10" },
-  { metric: "Metric data points / sec", value: "50K" },
+  { metric: "Services in production", calculation: "Given", value: "500" },
+  { metric: "Inter-service RPC calls / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10M" },
+  { metric: "Circuit breakers (per service × endpoint)", calculation: "Given", value: "~5,000" },
+  { metric: "State transitions / min (normal)", calculation: "Given", value: "< 10" },
+  { metric: "Metric data points / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("85-circuit-breaker");
 export const content: ProblemContent = {
   slug: "85-circuit-breaker",
   title: "Design a Circuit Breaker",
@@ -41,7 +45,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Ultra-Low Overhead</strong>: &lt; 1Âµs per call decision (in-process check)</li>
+          <li><strong>Ultra-Low Overhead</strong>: &lt; 1µs per call decision (in-process check)</li>
           <li><strong>Fast Detection</strong>: Detect failures within 5–10 seconds</li>
           <li><strong>Fast Recovery</strong>: Resume traffic within seconds of downstream recovery</li>
           <li><strong>No SPOF</strong>: Circuit breaker itself must not become a single point of failure</li>
@@ -55,10 +59,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -88,7 +89,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>In-Process Sliding Window (Count-Based)</h3>
-            <p>Implemented as a ring buffer — O(1) per call, fixed memory. Each slot stores outcome: 0=success, 1=failure, 2=slow. On each call result, update ring buffer head, increment/decrement counters, check threshold, and possibly trip to OPEN.</p>
+            <p>Implemented as a ring buffer: O(1) per call, fixed memory. Each slot stores outcome: 0=success, 1=failure, 2=slow. On each call result, update ring buffer head, increment/decrement counters, check threshold, and possibly trip to OPEN.</p>
           </section>
 
           <section>
@@ -100,7 +101,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -140,12 +141,17 @@ POST /api/circuit-breakers/{service}/{endpoint}/override
   ]
 }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Model & Implementation",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -208,7 +214,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -234,7 +240,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
 
           <section>
             <h3>Retry vs Circuit Breaker Interaction</h3>
-            <p>Bad: <code>retry(3, circuit_breaker(call))</code> — retries waste attempts even when CB is open. Good: <code>circuit_breaker(retry(3, call))</code> — CB wraps retries. When open, no retries attempted. When persistent failures → CB trips, stops all attempts.</p>
+            <p>Bad: <code>retry(3, circuit_breaker(call))</code>: retries waste attempts even when CB is open. Good: <code>circuit_breaker(retry(3, call))</code>: CB wraps retries. When open, no retries attempted. When persistent failures → CB trips, stops all attempts.</p>
           </section>
         </div>
       ),
@@ -259,6 +265,18 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
           <section>
             <h3>Testing Circuit Breakers</h3>
             <p>Chaos engineering: kill downstream service → verify CB trips, inject latency → verify slow-call detection. Load testing: verify CB doesn't trip under normal load, trips quickly under failure. Integration test: configure low thresholds, send mix of success/failure, assert state transitions.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as fail-fast protection against cascading failures — a slow downstream must not exhaust the caller&apos;s thread pool and take down upstream services.</li>
+              <li>Walk through the three states: CLOSED (normal) → OPEN (reject + fallback after threshold breach) → HALF-OPEN (probe recovery with limited calls).</li>
+              <li>Explain the sliding window: count-based ring buffer or time-based window with <code>minimum_calls</code> before tripping — avoids false positives on cold start.</li>
+              <li>Count failures broadly: exceptions, HTTP 5xx, timeouts, and slow calls exceeding <code>slow_call_duration_ms</code>.</li>
+              <li>Pair with Bulkheads (isolated thread pools per downstream) and layered timeouts — CB alone does not prevent resource exhaustion from slow calls below the trip threshold.</li>
+              <li>Critical ordering: wrap retries inside the circuit breaker (<code>circuit_breaker(retry(call))</code>), not the reverse — retries must not fire when the breaker is open.</li>
+              <li>Common pitfall: sharing circuit breaker state via Redis on the hot path — adds latency and introduces a new failure dependency; keep CB in-process, share metrics for visibility only.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -286,8 +304,8 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
           <section>
             <h3>Half-Open State: The Critical Recovery Mechanism</h3>
             <p>Without Half-Open: once OPEN, circuit never recovers. With Half-Open: wait duration elapses → allow probe → if succeeds, CLOSED; if fails, OPEN again. Two approaches:</p>
-            <p style={{ marginTop: "1rem" }}><strong>Conservative</strong> (1 probe at a time) — minimal risk but slow recovery if traffic is low.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Aggressive</strong> (sliding window, e.g., 10% of requests) — faster recovery, more risk. Resilience4j default: 1 request at a time (conservative). Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Conservative</strong> (1 probe at a time): minimal risk but slow recovery if traffic is low.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Aggressive</strong> (sliding window, e.g., 10% of requests): faster recovery, more risk. Resilience4j default: 10 permitted calls in half-open. Best practice: set wait_duration slightly longer than P95 downstream latency.</p>
           </section>
 
           <section>

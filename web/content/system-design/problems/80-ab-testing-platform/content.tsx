@@ -1,14 +1,15 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent experiments", value: "1,000" },
-  { metric: "Users", value: "500M" },
-  { metric: "Variant assignment calls / sec", value: "500K" },
-  { metric: "Experiment events / day", value: "50B" },
-  { metric: "Event data storage / day", value: "5 TB" },
+  { metric: "Concurrent experiments", calculation: "Given", value: "1,000" },
+  { metric: "Users", calculation: "Given", value: "500M" },
+  { metric: "Variant assignment calls / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
+  { metric: "Experiment events / day", calculation: "Given", value: "50B" },
+  { metric: "Event data storage / day", calculation: "50B events × ~100 B", value: "5 TB" },
 ];
 
 const ftRows = [
@@ -19,6 +20,25 @@ const ftRows = [
   { concern: "Novelty effect", solution: "Run experiments for minimum 2 weeks; track metrics over time" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: ab_testing_platform-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "ab_testing_platform-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: ab_testing_platform-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an A/B Testing and Experimentation Platform: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("80-ab-testing-platform");
 export const content: ProblemContent = {
   slug: "80-ab-testing-platform",
   title: "Design an A/B Testing and Experimentation Platform",
@@ -62,10 +82,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -90,15 +107,17 @@ Algorithm: hash-based assignment
 
   def get_variant(user_id, experiment_id, variants, traffic_percent):
       hash_input = f"{experiment_id}:{user_id}"
-      hash_value = murmurhash3(hash_input) % 10000
-      
-      if hash_value >= traffic_percent * 100:
+      # Gate: is this user in the experiment at all?
+      if murmurhash3(hash_input) % 10000 >= traffic_percent * 100:
           return None
       
+      # Independent hash for the variant split so it's uniform
+      # across the in-experiment population (not just the gated range).
+      variant_hash = murmurhash3(hash_input + ":variant") % 10000
       cumulative = 0
       for variant_name, weight in variants:
           cumulative += weight * 100
-          if hash_value < cumulative:
+          if variant_hash < cumulative:
               return variant_name
       
       return variants[-1][0]
@@ -139,19 +158,26 @@ Implementation:
    se = sqrt(p_pooled * (1-p_pooled) * (1/n_control + 1/n_treatment))
    z = (treatment_rate - control_rate) / se
    p_value = 2 * (1 - norm_cdf(abs(z)))
-4. Confidence interval (95%): CI = diff Â± 1.96 * se
+4. Confidence interval (95%): CI = diff ± 1.96 * se
 5. Multiple comparison correction: Bonferroni or Benjamini-Hochberg
 6. Guardrail metrics: auto-pause experiment if degraded > 2 std dev`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`POST /api/v1/experiments
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`POST /api/v1/experiments
 {
   "name": "checkout_button_color",
   "hypothesis": "Green button increases conversion by 5%",
@@ -182,6 +208,12 @@ GET /api/v1/experiments/{id}/results
   "confidence_interval": [0.032, 0.176],
   "recommended_action": "Ship treatment (statistically significant improvement)"
 }`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -191,7 +223,7 @@ GET /api/v1/experiments/{id}/results
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Experiment Configuration</h3>
+            <h3>PostgreSQL: Experiment Configuration</h3>
             <CodeBlock language="sql" code={`CREATE TABLE experiments (
     experiment_id UUID PRIMARY KEY, name VARCHAR(100), hypothesis TEXT,
     layer VARCHAR(50), traffic_percent DECIMAL(5,2),
@@ -207,7 +239,7 @@ CREATE TABLE experiment_variants (
 );`} />
           </section>
           <section>
-            <h3>Redis — Fast Assignment</h3>
+            <h3>Redis: Fast Assignment</h3>
             <CodeBlock language="text" code={`exp_config:{experiment_id}  -> JSON (experiment config)
 TTL: 60 (refreshed from PostgreSQL)
 
@@ -215,7 +247,7 @@ active_experiments:{layer}  -> LIST of experiment_ids
 TTL: 60`} />
           </section>
           <section>
-            <h3>ClickHouse — Event Analytics</h3>
+            <h3>ClickHouse: Event Analytics</h3>
             <CodeBlock language="sql" code={`CREATE TABLE experiment_events (
     experiment_id UUID, variant String, user_id UUID,
     event_type String, value Float64,
@@ -238,8 +270,29 @@ TTL: 60`} />
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Split the problem into two paths: synchronous variant assignment (&lt; 5 ms, must never block production) and asynchronous event analytics (50B+ events/day via Kafka → ClickHouse).</li>
+              <li>Lead with hash-based deterministic assignment — <code>murmurhash3(experiment_id:user_id)</code> guarantees the same user always sees the same variant with no per-request randomness.</li>
+              <li>Introduce experiment layers early to handle mutual exclusion — overlapping UI tests on checkout button color vs page layout must not share the same user pool.</li>
+              <li>Walk through the statistical pipeline: conversion rate, relative lift, two-proportion z-test, and Bonferroni correction for multiple comparisons.</li>
+              <li>Cover guardrail metrics with auto-pause — if crash_rate or p95_latency degrades beyond 2 std dev, stop the experiment before it damages production.</li>
+              <li>Detect Sample Ratio Mismatch (SRM) with chi-squared tests on assignment counts — an uneven split invalidates the entire experiment.</li>
+              <li>Common pitfall: checking p-values daily and stopping when significant — the peeking problem inflates false positives from 5% to 20–30%.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
-      title: "Deep Dive",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -271,7 +324,7 @@ Impact: SRM invalidates the experiment. Results cannot be trusted.
 Action: investigate root cause. Fix. Re-run experiment.`} />
           </section>
           <section>
-            <h3>Network Effects — When User Independence Breaks</h3>
+            <h3>Network Effects: When User Independence Breaks</h3>
             <CodeBlock language="text" code={`A/B tests assume: user A's behavior is independent of user B's assignment.
 This breaks with network effects (social features).
 

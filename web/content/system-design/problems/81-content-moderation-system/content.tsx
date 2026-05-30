@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Text posts / day", value: "500M" },
-  { metric: "Images / day", value: "100M" },
-  { metric: "Videos / day", value: "10M" },
-  { metric: "Text moderation / sec", value: "~6K" },
-  { metric: "Image moderation / sec", value: "~1.2K" },
-  { metric: "Video moderation / sec", value: "~120" },
-  { metric: "Human review cases / day", value: "5M (~1% of total)" },
-  { metric: "Human reviewers", value: "~15K" },
+  { metric: "Text posts / day", calculation: "Given", value: "500M" },
+  { metric: "Images / day", calculation: "Given", value: "100M" },
+  { metric: "Videos / day", calculation: "Given", value: "10M" },
+  { metric: "Text moderation / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~6K" },
+  { metric: "Image moderation / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~1.2K" },
+  { metric: "Video moderation / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~120" },
+  { metric: "Human review cases / day", calculation: "~1% of 610M total", value: "5M (~1% of total)" },
+  { metric: "Human reviewers", calculation: "Given", value: "~15K" },
 ];
 
 const ftRows = [
@@ -23,6 +24,9 @@ const ftRows = [
   { concern: "Regional policy update", solution: "Version policies with effective dates; hot-reload every 60s" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("81-content-moderation-system");
 export const content: ProblemContent = {
   slug: "81-content-moderation-system",
   title: "Design a Content Moderation System",
@@ -68,10 +72,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -141,7 +142,7 @@ Optimization - Prioritized Scanning:
   Result: 90% of videos need only 10 frames analyzed`} />
           </section>
           <section>
-            <h3>Policy Engine — Regional Compliance</h3>
+            <h3>Policy Engine: Regional Compliance</h3>
             <CodeBlock language="text" code={`Same content may be legal in one country and illegal in another.
 
 Implementation:
@@ -150,7 +151,7 @@ Implementation:
   Geo-restricted removal: content removed in Germany but visible in US`} />
           </section>
           <section>
-            <h3>Human Review Queue — Prioritization</h3>
+            <h3>Human Review Queue: Prioritization</h3>
             <CodeBlock language="text" code={`5M flagged items/day. 15K reviewers. Not all items equal priority.
 
 Priority scoring:
@@ -168,7 +169,7 @@ Reviewer dequeues: ZPOPMAX review_queue`} />
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -209,6 +210,11 @@ POST /api/v1/moderation/appeal
   "reason": "This is a news quote, not hate speech" }
 -> { "appeal_id": "app-uuid", "status": "under_review" }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -219,7 +225,7 @@ POST /api/v1/moderation/appeal
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Moderation Decisions & Policies</h3>
+            <h3>PostgreSQL: Moderation Decisions & Policies</h3>
             <CodeBlock language="sql" code={`CREATE TABLE moderation_decisions (
     decision_id UUID PRIMARY KEY, content_id UUID NOT NULL,
     content_type ENUM('text','image','video','audio') NOT NULL,
@@ -243,7 +249,7 @@ CREATE TABLE moderation_policies (
 );`} />
           </section>
           <section>
-            <h3>Redis — Real-Time State</h3>
+            <h3>Redis: Real-Time State</h3>
             <CodeBlock language="text" code={`review_queue:{category}  -> Sorted Set { content_id: priority_score }
 user_trust:{user_id}     -> FLOAT (0.0 = untrusted, 1.0 = highly trusted)
 strikes:{user_id}        -> INT
@@ -273,6 +279,27 @@ Response playbook:
   7. Human review: "war room" mode
 
 Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a multi-modal pipeline with different latency budgets: text (&lt; 500 ms), image (&lt; 5 s), video (sampled key frames, not every frame).</li>
+              <li>Describe tiered filtering: Bloom filter + regex → ML classifier (BERT) → LLM for borderline cases only — cost scales with uncertainty, not volume.</li>
+              <li>Image path: PhotoDNA hash match for CSAM first (immediate removal + NCMEC report), then CV classification for nudity/violence/gore.</li>
+              <li>Three-way action framework: auto-remove (high confidence), auto-flag for human review (medium), allow (low risk) — thresholds differ per violation category.</li>
+              <li>Prioritize the human review queue with <code>severity × reach × time_sensitivity</code> in a Redis sorted set — 5M flagged items/day cannot be FIFO.</li>
+              <li>Hybrid pre-publish vs post-publish routing: strict for new/low-trust users, async for established accounts with high trust scores.</li>
+              <li>Common pitfall: using the same ML threshold for CSAM and spam — CSAM demands maximum recall at any precision cost; spam tolerates false positives.</li>
+            </ul>
           </section>
         </div>
       ),

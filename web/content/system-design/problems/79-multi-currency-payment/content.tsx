@@ -1,14 +1,15 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Supported currencies", value: "150+" },
-  { metric: "FX rate updates", value: "Every 30 seconds from providers" },
-  { metric: "Cross-currency transactions / day", value: "10M" },
-  { metric: "FX rate lookups / sec", value: "50K" },
-  { metric: "Locked rate records", value: "5M active at any time" },
+  { metric: "Supported currencies", calculation: "Given", value: "150+" },
+  { metric: "FX rate updates", calculation: "Given", value: "Every 30 seconds from providers" },
+  { metric: "Cross-currency transactions / day", calculation: "Given", value: "10M" },
+  { metric: "FX rate lookups / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Locked rate records", calculation: "Given", value: "5M active at any time" },
 ];
 
 const faultToleranceRows = [
@@ -94,7 +95,7 @@ Avoids all decimal arithmetic issues. Integer math is exact.`;
 
 const fxApi = `GET /api/v1/fx/quote?from=EUR&to=USD&amount=100
 -> { "from": "EUR", "to": "USD", "amount": 100.00,
-     "converted": 108.45, "rate": 1.0845, "markup": 0.02,
+     "converted": 106.28, "rate": 1.0845, "markup": 0.02,
      "effective_rate": 1.0628, "valid_for_seconds": 30 }
 
 POST /api/v1/fx/lock
@@ -158,6 +159,9 @@ Smart routing:
 
 Benefits: higher approval rates, lower fees, fewer chargebacks`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("79-multi-currency-payment");
 export const content: ProblemContent = {
   slug: "79-multi-currency-payment",
   title: "Design a Multi-Currency Payment System",
@@ -200,7 +204,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -242,10 +246,18 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={fxApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={fxApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -255,12 +267,12 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Live Rates</h3>
+            <h3>Redis: Live Rates</h3>
             <CodeBlock language="text" code={`fx_rate:{base}:{quote}  -> Hash { rate, bid, ask, provider, updated_at }
 TTL: 60 (stale after 1 min without update)`} />
           </section>
           <section>
-            <h3>PostgreSQL — Locks & Ledger</h3>
+            <h3>PostgreSQL: Locks & Ledger</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
         </div>
@@ -287,6 +299,18 @@ TTL: 60 (stale after 1 min without update)`} />
       content: (
         <div className="stack-md">
           <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the problem as FX risk management, not just currency conversion — the platform holds exposure between charge and settlement.</li>
+              <li>Walk through checkout: lock FX rate at payment initiation (15-min window), charge in buyer currency, settle to merchant in their currency.</li>
+              <li>Explain rate sourcing hierarchy: primary provider → secondary fallback → last-known-good with staleness flag and wider spread.</li>
+              <li>Cover treasury hedging: net daily FX exposure per currency pair and execute forward contracts to limit platform P&amp;L swings.</li>
+              <li>Mention payment routing: route USD through Stripe US, EUR through Adyen EU, local methods (UPI, PIX) through regional acquirers.</li>
+              <li>Discuss multi-currency ledger with separate balance accounts per currency and cross-currency transfers via FX conversion entries.</li>
+              <li>Common pitfall: using live mid-market rates without locking at checkout — a 2% currency move between cart and capture creates merchant disputes.</li>
+            </ul>
+          </section>
+          <section>
             <h3>Settlement and Treasury</h3>
             <CodeBlock language="text" code={settlementTreasury} />
           </section>
@@ -299,12 +323,12 @@ TTL: 60 (stale after 1 min without update)`} />
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>FX Risk Management — Platform Exposure</h3>
+            <h3>FX Risk Management: Platform Exposure</h3>
             <CodeBlock language="text" code={fxRiskMgmt} />
           </section>
         </div>

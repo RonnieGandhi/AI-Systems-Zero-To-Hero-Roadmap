@@ -1,16 +1,17 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total likes / day", value: "5B" },
-  { metric: "Likes / sec (avg)", value: "~58K" },
-  { metric: "Peak likes / sec (viral post)", value: "1M+" },
-  { metric: "Avg post likes", value: "50" },
-  { metric: "Celebrity post likes", value: "10M - 100M" },
-  { metric: "Like record size", value: "32 bytes (user_id + post_id + timestamp)" },
-  { metric: "Storage / day", value: "5B Ã— 32B = 160 GB" },
+  { metric: "Total likes / day", calculation: "Given", value: "5B" },
+  { metric: "Likes / sec (avg)", calculation: "5B ÷ 86400", value: "~58K" },
+  { metric: "Peak likes / sec (viral post)", calculation: "From Peak likes / day ÷ 86400 (+ peak factor in value)", value: "1M+" },
+  { metric: "Avg post likes", calculation: "Given (typical workload assumption)", value: "50" },
+  { metric: "Celebrity post likes", calculation: "Given (assumption documented in value)", value: "10M - 100M" },
+  { metric: "Like record size", calculation: "Given (assumption documented in value)", value: "32 bytes (user_id + post_id + timestamp)" },
+  { metric: "Storage / day", calculation: "5B × 32B", value: "160 GB" },
 ];
 
 const likeApi = `POST /api/v1/likes
@@ -53,6 +54,25 @@ CREATE TABLE like_counts (
     count       COUNTER
 );`;
 
+
+
+const kafkaEventDesign = `Topic: like_count_high_profile-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "like_count_high_profile-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: like_count_high_profile-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Like Count for High Profile Users: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("42-like-count-high-profile");
 export const content: ProblemContent = {
   slug: "42-like-count-high-profile",
   title: "Design Like Count for High Profile Users",
@@ -82,7 +102,7 @@ export const content: ProblemContent = {
           <li><strong>Ultra-High Throughput</strong>: 1M+ likes/sec on a viral celebrity post</li>
           <li><strong>Low Latency</strong>: Like action completes in &lt; 100 ms</li>
           <li><strong>Eventual Consistency</strong>: Count can lag by a few seconds; approximate OK for display</li>
-          <li><strong>Availability</strong>: 99.99% — likes are a core engagement feature</li>
+          <li><strong>Availability</strong>: 99.99%: likes are a core engagement feature</li>
           <li><strong>Idempotent</strong>: Rapid double-tap doesn't create duplicate likes</li>
           <li><strong>Scalability</strong>: Support 1B+ users, posts with 100M+ likes</li>
         </ul>
@@ -93,10 +113,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -114,7 +131,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>The Hot Counter Problem — Why Normal DBs Fail</h3>
+            <h3>The Hot Counter Problem: Why Normal DBs Fail</h3>
             <CodeBlock language="text" code={`Celebrity posts "Ronaldo scores goal" → 1M likes in 60 seconds
 
 Naive approach:
@@ -147,7 +164,7 @@ Hot post detection:
   Returns 0 → already liked → no-op
 
 Bloom Filter approach ⭐ (for mega-posts):
-  Space: 100M entries Ã— 10 bits = 125 MB (vs 1.6 GB)
+  Space: 100M entries × 10 bits = 125 MB (vs 1.6 GB)
   False positive rate: ~1%
 
 Hybrid ⭐⭐:
@@ -166,14 +183,19 @@ Hybrid ⭐⭐:
   Write: INCR like_count:{post_id}:{random(0..7)}
   Read: SUM(like_count:{post_id}:0 through :7) = 121,234
 
-  Each shard handles 1/8 of write traffic → 8Ã— more throughput`} />
+  Each shard handles 1/8 of write traffic → 8× more throughput`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -193,6 +215,11 @@ Hybrid ⭐⭐:
             <h3>Get Recent Likers</h3>
             <CodeBlock language="http" code={recentLikers} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -203,7 +230,7 @@ Hybrid ⭐⭐:
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Real-Time (Primary Read Path)</h3>
+            <h3>Redis: Real-Time (Primary Read Path)</h3>
             <CodeBlock language="text" code={`# Like count
 Key:    like_count:{post_id}
 Type:   Integer
@@ -221,7 +248,7 @@ Key:    like_velocity:{post_id}:{minute}
 Type:   Integer (TTL=120s)`} />
           </section>
           <section>
-            <h3>Cassandra — Source of Truth</h3>
+            <h3>Cassandra: Source of Truth</h3>
             <CodeBlock language="sql" code={cassandraLikes} />
           </section>
         </div>
@@ -256,7 +283,7 @@ Type:   Integer (TTL=120s)`} />
 1K - 999K:   "15.2K"
 1M - 999M:   "1.5M"
 1B+:         "1.2B"
-At this level of rounding, Â±100 count error is completely invisible.`} />
+At this level of rounding, ±100 count error is completely invisible.`} />
           </section>
           <section>
             <h3>Celebrity Notification Batching</h3>
@@ -267,6 +294,20 @@ Batching strategy:
   10-100: batch every 5 min ("42 people liked your post")
   100-1000: batch every 15 min
   1000+: batch every hour ("1.2M people liked your post")`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain why a single-row <code>UPDATE like_count = like_count + 1</code> fails at celebrity scale — row-level lock contention at 1M/sec.</li>
+              <li>Propose tiered architecture: Tier 1 (normal posts) sync Redis + Cassandra; Tier 2 (hot posts) Redis-only with async Kafka batch writes.</li>
+              <li>Detect hot posts dynamically via like velocity in Redis — switch tiers when velocity exceeds 1000 likes/minute.</li>
+              <li>Shard counters into N sub-keys (<code>like_count:{'{post_id}'}:0..7</code>) and sum on read to distribute write load across Redis nodes.</li>
+              <li>Deduplicate with Redis SADD for posts under 100K likes; switch to Bloom filters for mega-posts to save ~88% memory.</li>
+              <li>Batch celebrity push notifications (hourly digest at 1000+ likes) — never send 1M individual notifications per minute.</li>
+              <li>Display formatted counts (15.2K, 1.5M) so ±100 count drift from eventual consistency is invisible to users.</li>
+              <li>Common pitfall: using a relational DB counter column for a viral post — one hot row locks the entire table and cascades failure.</li>
+            </ul>
           </section>
         </div>
       ),

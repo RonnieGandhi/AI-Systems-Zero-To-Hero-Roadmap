@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "500M" },
-  { metric: "Photo uploads / day", value: "100M" },
-  { metric: "Avg photo size (original)", value: "3 MB" },
-  { metric: "Photo storage / day", value: "100M × 3 MB = 300 TB" },
-  { metric: "Photo storage / year", value: "~110 PB" },
-  { metric: "Resized versions per photo", value: "4 (thumbnail, small, medium, large)" },
-  { metric: "Total storage with resizes", value: "300 TB × 2 = 600 TB/day" },
-  { metric: "Feed reads / day", value: "5B" },
-  { metric: "Stories uploads / day", value: "500M" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
+  { metric: "Photo uploads / day", calculation: "500M DAU × 0.2", value: "100M" },
+  { metric: "Avg photo size (original)", calculation: "Given (typical workload assumption)", value: "3 MB" },
+  { metric: "Photo storage / day", calculation: "100M × 3 MB", value: "300 TB" },
+  { metric: "Photo storage / year", calculation: "Given", value: "~110 PB" },
+  { metric: "Resized versions per photo", calculation: "Given (assumption documented in value)", value: "4 (thumbnail, small, medium, large)" },
+  { metric: "Total storage with resizes", calculation: "300 TB × 2", value: "600 TB/day" },
+  { metric: "Feed reads / day", calculation: "500M DAU × 10", value: "5B" },
+  { metric: "Stories uploads / day", calculation: "500M DAU × 1", value: "500M" },
 ];
 
 const uploadPostExample = `POST /api/v1/posts
@@ -127,6 +128,9 @@ const moderationPipeline = `Upload → NSFW Detection (ML) → Hate Speech (NLP)
   → Score borderline → Queue for human review
   → Score OK → Publish`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("09-instagram");
 export const content: ProblemContent = {
   slug: "09-instagram",
   category: "social",
@@ -157,7 +161,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
@@ -173,18 +177,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -192,7 +193,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -298,7 +299,7 @@ export const content: ProblemContent = {
               <li>Consumes events from Kafka (<code>like-events</code>, <code>follow-events</code>, <code>comment-events</code>, <code>mention-events</code>)</li>
               <li><strong>Channels</strong>: APNs (iOS push), FCM (Android push), in-app notification feed</li>
               <li><strong>Batching</strong>: Multiple likes on the same post → collapse into "Alice and 42 others liked your photo" (not 43 separate pushes)</li>
-              <li><strong>Notification feed</strong>: Stored in Cassandra (partition key = user_id, ordered by timestamp) — the "Activity" tab</li>
+              <li><strong>Notification feed</strong>: Stored in Cassandra (partition key = user_id, ordered by timestamp): the "Activity" tab</li>
               <li><strong>Rate limiting</strong>: Max 1 push per post per 5-minute window for the same event type</li>
             </ul>
           </section>
@@ -308,9 +309,9 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Indexed entities</strong>: Users (username, full name, bio), Hashtags (#sunset → post count, trending score), Locations (place name, coordinates)</li>
               <li><strong>Features</strong>: Prefix autocomplete on usernames, fuzzy matching, trending hashtags</li>
-              <li><strong>Ranking</strong>: For user search — verified badge boost + follower count + mutual followers. For hashtag search — post count + trending velocity</li>
+              <li><strong>Ranking</strong>: For user search: verified badge boost + follower count + mutual followers. For hashtag search: post count + trending velocity</li>
               <li><strong>Sync</strong>: User profile changes → Kafka CDC → Elasticsearch consumer updates index</li>
-              <li><strong>Note</strong>: Post content (captions) are NOT full-text searchable (Instagram design choice — discovery is via hashtags and Explore, not text search)</li>
+              <li><strong>Note</strong>: Post content (captions) are NOT full-text searchable (Instagram design choice: discovery is via hashtags and Explore, not text search)</li>
             </ul>
           </section>
 
@@ -327,7 +328,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -355,6 +356,11 @@ export const content: ProblemContent = {
             <h3>Like / Comment</h3>
             <CodeBlock language="http" code={likeCommentExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -365,15 +371,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra — Posts</h3>
+            <h3>Cassandra: Posts</h3>
             <CodeBlock language="sql" code={postsSchema} />
           </section>
           <section>
-            <h3>Cassandra — Stories (with TTL)</h3>
+            <h3>Cassandra: Stories (with TTL)</h3>
             <CodeBlock language="sql" code={storiesSchema} />
           </section>
           <section>
-            <h3>Redis — Feed Cache</h3>
+            <h3>Redis: Feed Cache</h3>
             <CodeBlock language="text" code={`Key:    feed:{user_id}
 Type:   Sorted Set
 Members: post_id
@@ -381,7 +387,7 @@ Scores:  ranking_score (not just timestamp — ML-ranked)
 Max:     500 entries`} />
           </section>
           <section>
-            <h3>Redis — Story Tray</h3>
+            <h3>Redis: Story Tray</h3>
             <CodeBlock language="text" code={`Key:    story_tray:{user_id}
 Type:   Sorted Set
 Members: poster_user_id
@@ -389,11 +395,11 @@ Scores:  latest_story_timestamp
 TTL:     3600 (refresh hourly)`} />
           </section>
           <section>
-            <h3>MySQL — Users &amp; Social Graph</h3>
+            <h3>MySQL: Users &amp; Social Graph</h3>
             <CodeBlock language="sql" code={usersSchema} />
           </section>
           <section>
-            <h3>S3 — Media Storage Structure</h3>
+            <h3>S3: Media Storage Structure</h3>
             <CodeBlock language="text" code={s3Structure} />
           </section>
         </div>
@@ -480,7 +486,7 @@ TTL:     3600 (refresh hourly)`} />
           </section>
 
           <section>
-            <h3>Feed Ranking Model — ML Deep Dive</h3>
+            <h3>Feed Ranking Model: ML Deep Dive</h3>
             <CodeBlock language="text" code={`Instagram's feed is NOT chronological. It's ranked by predicted engagement.
 
 Features fed to the ranking model:
@@ -521,13 +527,26 @@ Solution: Two-phase publishing
   Client shows spinner until post is "published" (typically 3-8 seconds).
   Fan-out never triggers for "processing" posts → followers never see broken images.`} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate media upload (async, multi-resolution transcoding) from feed fan-out — never fan-out until all variants are ready.</li>
+              <li>Use object storage (S3) for originals and CDN for delivery; discuss thumbnail, feed, and full-resolution pipelines.</li>
+              <li>Apply the same hybrid fan-out strategy as Twitter: push for normal accounts, pull-merge for celebrity/influencer posts.</li>
+              <li>Store the social graph in a graph DB or adjacency lists sharded by user_id; feed generation reads follower lists from cache.</li>
+              <li>Cover Stories separately: ephemeral TTL in Redis, separate CDN paths, no fan-out to main feed.</li>
+              <li>Quantify storage with Back-of-the-Envelope Estimation: 100M photos/day × 2 MB average = 200 TB/day ingest before compression tiers.</li>
+              <li>Common pitfall: triggering fan-out before transcoding completes, showing broken or single-resolution images to millions of followers.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

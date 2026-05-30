@@ -251,6 +251,27 @@ export const content: ConceptContent = {
             <li><strong>Eventual Consistency</strong>: Replicas eventually sync to store identical states after update streams stop.</li>
           </ul>
           <p className="text-sm">Select ACID when consistency is absolute; choose BASE when write availability is the scaling priority.</p>
+
+          <h3>Access-Pattern-First Data Modeling</h3>
+          <p className="text-sm">In SQL interviews, candidates often start with entity diagrams (User, Post, Comment) and hope JOINs will work at scale. In NoSQL and high-scale SQL designs, flip the process: **list every read and write query first**, then design tables around those access paths.</p>
+
+          <h4>1. Start from Queries, Not Entities</h4>
+          <p className="text-sm">Write down the hot paths before drawing schemas: &quot;fetch user timeline by user_id sorted by created_at DESC&quot;, &quot;lookup order by order_id&quot;, &quot;list products in category X under $50&quot;. Each distinct query pattern may need its own physical storage layout — one normalized table cannot serve all of them efficiently at billion-row scale.</p>
+
+          <h4>2. Denormalize for Read Paths</h4>
+          <p className="text-sm">If a feed query joins Users + Posts + LikeCounts on every page load, precompute and embed like_count and author_name directly into the Post row (or a feed-specific table). You pay extra write amplification on each like, but eliminate a three-table JOIN on every read — the classic read-heavy trade-off.</p>
+
+          <h4>3. Composite Keys for Wide-Column Stores</h4>
+          <p className="text-sm">In Cassandra or DynamoDB, the partition key determines which node holds the data; the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key triggers a full cluster scan — a design failure, not a tuning problem.</p>
+          <CodeBlock language="text" code={"# Timeline table — one query, one table\nPRIMARY KEY ((user_id), created_at, post_id)\n→ SELECT * FROM timeline WHERE user_id = ? ORDER BY created_at DESC LIMIT 20\n\n# Separate table for the inverse query (posts by hashtag)\nPRIMARY KEY ((hashtag), created_at, post_id)"} />
+
+          <h4>4. When to Duplicate Data Across Tables</h4>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Different partition keys for the same entity</strong>: Store a user&apos;s posts under <strong>user_id</strong> for their profile and under <strong>hashtag</strong> for search — two write paths, zero JOINs at read time.</li>
+            <li><strong>Read replicas of hot fields</strong>: Copy display_name into every comment row so rendering a thread never hits the Users table.</li>
+            <li><strong>Materialized counters</strong>: Maintain a denormalized follower_count column updated asynchronously rather than COUNT(*) on every profile view.</li>
+          </ul>
+          <p className="text-sm">Rule of thumb: duplicate when the read QPS on a JOIN path exceeds what a single node can serve, and the duplicated fields change infrequently or can tolerate brief staleness.</p>
         </div>
       )
     }

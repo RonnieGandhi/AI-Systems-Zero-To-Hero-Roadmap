@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Source databases", value: "100" },
-  { metric: "Tables per database", value: "50" },
-  { metric: "Total tables", value: "5,000" },
-  { metric: "Changes / sec (all sources)", value: "500K" },
-  { metric: "Avg change event size", value: "500 bytes" },
-  { metric: "Throughput", value: "250 MB/sec" },
-  { metric: "Kafka retention (7 days)", value: "~150 TB" },
-  { metric: "Kafka topics (one per table)", value: "5,000" },
+  { metric: "Source databases", calculation: "Given (assumption documented in value)", value: "100" },
+  { metric: "Tables per database", calculation: "Given (assumption documented in value)", value: "50" },
+  { metric: "Total tables", calculation: "Given (assumption documented in value)", value: "5,000" },
+  { metric: "Changes / sec (all sources)", calculation: "From Changes / day ÷ 86400 (+ peak factor in value)", value: "500K" },
+  { metric: "Avg change event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Throughput", calculation: "Given (assumption documented in value)", value: "250 MB/sec" },
+  { metric: "Kafka retention (7 days)", calculation: "Given", value: "~150 TB" },
+  { metric: "Kafka topics (one per table)", calculation: "Given (assumption documented in value)", value: "5,000" },
 ];
 
 const logBasedCdc = `PostgreSQL Write-Ahead Log (WAL):
@@ -149,9 +150,12 @@ POST /connectors
 GET    /connectors                    → List connectors
 GET    /connectors/{name}/status      → Connector health
 POST   /connectors/{name}/restart     → Restart connector
-PAUSE  /connectors/{name}/pause       → Stop reading WAL
-RESUME /connectors/{name}/resume      → Resume from last position`;
+PUT    /connectors/{name}/pause       → Stop reading WAL
+PUT    /connectors/{name}/resume      → Resume from last position`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("102-cdc-pipeline");
 export const content: ProblemContent = {
   slug: "102-cdc-pipeline",
   title: "Design a Change Data Capture (CDC) Pipeline",
@@ -170,7 +174,7 @@ export const content: ProblemContent = {
           <li><strong>Schema evolution</strong>: handle column adds, renames, type changes</li>
           <li><strong>Multi-source</strong>: PostgreSQL, MySQL, MongoDB, SQL Server, Oracle</li>
           <li><strong>Multi-sink</strong>: Kafka, Elasticsearch, S3/Parquet, Redis, ClickHouse</li>
-          <li><strong>Exactly-once delivery</strong> guarantee</li>
+          <li><strong>Effectively-once delivery</strong> via at-least-once capture + idempotent consumers</li>
           <li><strong>Filtering and transformations</strong>: rename fields, mask PII, enrich</li>
         </ul>
       ),
@@ -184,8 +188,8 @@ export const content: ProblemContent = {
           <li><strong>Low Latency</strong>: DB change → consumer in &lt; 5 seconds (p99)</li>
           <li><strong>High Throughput</strong>: 100K+ changes/sec from a single source</li>
           <li><strong>Zero Impact on Source</strong>: No performance degradation of production DB</li>
-          <li><strong>Exactly-Once</strong>: No duplicates even during restarts or failures</li>
-          <li><strong>Durability</strong>: No change event lost — every committed transaction captured</li>
+          <li><strong>Effectively-once delivery</strong>: At-least-once CDC with idempotent sinks and offset deduplication: no duplicate downstream effects</li>
+          <li><strong>Durability</strong>: No change event lost: every committed transaction captured</li>
           <li><strong>Schema Resilient</strong>: Handle DDL changes without manual intervention</li>
         </ul>
       ),
@@ -195,7 +199,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -246,15 +250,23 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "Kafka Connect REST API",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={kafkaApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={kafkaApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -285,7 +297,7 @@ On restart: reads last offset → resumes WAL from that LSN`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Slot WAL Accumulation — The #1 Operational Risk</h3>
+            <h3>Slot WAL Accumulation: The #1 Operational Risk</h3>
             <CodeBlock language="text" code={slotWalAccumulation} />
           </section>
 
@@ -316,12 +328,24 @@ On restart: reads last offset → resumes WAL from that LSN`} />
             <CodeBlock language="text" code={`Primary DB (us-east) → Debezium → Kafka → MirrorMaker → Kafka (eu-west)
 Latency: DB change → EU consumer = ~200ms`} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain CDC as reading database transaction log (WAL/binlog) — not polling or dual writes.</li>
+              <li>Cover exactly-once delivery to downstream sinks via idempotent consumers and offset tracking.</li>
+              <li>Discuss schema evolution: additive changes safe, column renames/deletes need careful migration.</li>
+              <li>Mention ordering guarantees per partition key when fanning out to search index or cache invalidation.</li>
+              <li>Cover lag monitoring and backfill strategy when adding a new downstream consumer.</li>
+              <li>Common pitfall: application-level dual write to DB and search index — inconsistency on partial failure is guaranteed.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -350,7 +374,7 @@ Dual Write         Milliseconds    App-side complexity     Inconsistent if app
 
           <section>
             <h3>Schema Evolution in a Live Pipeline</h3>
-            <p>Safe multi-phase: (1) Add column nullable, no default. (2) Deploy consumer code handling both schemas. (3) Deploy writers. (4) After backfill, add NOT NULL. Dead Letter Queue for schema failures — never silently drop.</p>
+            <p>Safe multi-phase: (1) Add column nullable, no default. (2) Deploy consumer code handling both schemas. (3) Deploy writers. (4) After backfill, add NOT NULL. Dead Letter Queue for schema failures: never silently drop.</p>
           </section>
         </div>
       ),

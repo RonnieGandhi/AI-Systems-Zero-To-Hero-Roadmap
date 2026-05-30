@@ -1,16 +1,17 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total businesses", value: "200M" },
-  { metric: "Business record size", value: "1 KB" },
-  { metric: "Total business data", value: "200 GB" },
-  { metric: "Search QPS", value: "100K" },
-  { metric: "Business updates / day", value: "1M (low frequency)" },
-  { metric: "Nearby Friends: Active users streaming location", value: "10M" },
-  { metric: "Location updates / sec", value: "2.5M (10M users × 1 update per 4s)" },
+  { metric: "Total businesses", calculation: "Given", value: "200M" },
+  { metric: "Business record size", calculation: "Given", value: "1 KB" },
+  { metric: "Total business data", calculation: "Given", value: "200 GB" },
+  { metric: "Search QPS", calculation: "Given", value: "100K" },
+  { metric: "Business updates / day", calculation: "Given", value: "1M (low frequency)" },
+  { metric: "Nearby Friends: Active users streaming location", calculation: "Given", value: "10M" },
+  { metric: "Location updates / sec", calculation: "10M users ÷ 4s", value: "2.5M (10M users × 1 update per 4s)" },
 ];
 
 const getNearbyApi = `GET /api/v1/search/nearby?lat=37.7749&lng=-122.4194&radius=5000&category=restaurant&sort=distance&limit=20
@@ -218,6 +219,25 @@ Implementation:
   Privacy toggle: user can set "share location with friends" ON/OFF
   When OFF: friends see "Alice is in San Francisco" (city-level only)`;
 
+
+
+const kafkaEventDesign = `Topic: proximity_server-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "proximity_server-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: proximity_server-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Proximity Server (Yelp / Nearby Friends): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("20-proximity-server");
 export const content: ProblemContent = {
   slug: "20-proximity-server",
   category: "geo-location",
@@ -229,7 +249,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Search nearby places</strong>: Given user's location and a radius, return nearby businesses/places (restaurants, gas stations, etc.)</li>
@@ -245,7 +265,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Nearby search results in &lt; 100 ms</li>
@@ -260,15 +280,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -276,7 +296,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -326,7 +346,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
-            <h3>Kafka CDC — Incremental QuadTree Updates</h3>
+            <h3>Kafka CDC: Incremental QuadTree Updates</h3>
             <ul>
               <li>Full QuadTree rebuild from MySQL runs nightly (~5 minutes for 200M businesses)</li>
               <li><strong>Debezium CDC</strong> on MySQL captures row-level changes → publishes to Kafka topic <code>business-changes</code></li>
@@ -343,7 +363,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
-            <h3>Nearby Friends — Real-Time Architecture</h3>
+            <h3>Nearby Friends: Real-Time Architecture</h3>
             <ul>
               <li>Different from business search (businesses are static; friends move)</li>
               <li><strong>How it works</strong>:
@@ -356,6 +376,11 @@ export const content: ProblemContent = {
               </li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -381,17 +406,22 @@ export const content: ProblemContent = {
             <h3>Nearby Friends (Real-Time Variant)</h3>
             <CodeBlock language="text" code={nearbyFriendsWS} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Business Listings</h3>
+            <h3>MySQL: Business Listings</h3>
             <CodeBlock language="sql" code={businessesSchema} />
           </section>
           <section>
@@ -399,11 +429,11 @@ export const content: ProblemContent = {
             <CodeBlock language="java" code={quadTreeCode} />
           </section>
           <section>
-            <h3>Redis — Business Cache & GeoIndex</h3>
+            <h3>Redis: Business Cache & GeoIndex</h3>
             <CodeBlock language="text" code={redisIndexExample} />
           </section>
           <section>
-            <h3>Redis — Nearby Friends (Real-Time)</h3>
+            <h3>Redis: Nearby Friends (Real-Time)</h3>
             <CodeBlock language="text" code={redisNearbyFriends} />
           </section>
         </div>
@@ -438,7 +468,7 @@ export const content: ProblemContent = {
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -464,13 +494,25 @@ export const content: ProblemContent = {
               <li>On search: filter by "open now" using user's timezone (determined from location via timezone lookup table)</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a geospatial nearest-neighbor problem with strict latency SLO — index choice (geohash grid vs quadtree) comes first.</li>
+              <li>Explain location update ingestion via WebSocket and write to a spatial index sharded by geohash prefix.</li>
+              <li>Cover privacy: quantize coordinates to grid cells, never expose exact GPS to friends without consent.</li>
+              <li>Discuss Caching Patterns for hot urban cells where query density exceeds single-shard capacity.</li>
+              <li>Mention ephemeral location TTL — stale entries must expire or friends see phantom nearby users.</li>
+              <li>Common pitfall: haversine distance on every user pair — O(n²) brute force fails; always index first, filter second.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

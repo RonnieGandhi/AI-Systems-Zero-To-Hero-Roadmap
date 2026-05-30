@@ -3,8 +3,8 @@ import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
-export const title = "Bloom Filter";
-export const summary = "Bloom filters are space-efficient, probabilistic data structures that instantly confirm whether an element is either definitely not in a set or possibly in a set.";
+export const title = "Probabilistic Data Structures";
+export const summary = "Space-efficient probabilistic structures — Bloom filters for membership tests, Count-Min Sketches for frequency estimation, and HyperLogLog for approximate cardinality — trade exactness for RAM and latency wins at scale.";
 
 const tableOperations = [
   {
@@ -226,6 +226,24 @@ export const content: ConceptContent = {
           <p className="text-xs text-muted mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate $K$ independent hash functions using only **two** hash calculations (e.g., $h_1(x)$ and $h_2(x)$) via the following formula:</p>
           <CodeBlock language="text" code="g_i(x) = (h_1(x) + i * h_2(x)) mod m" />
           <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, slashing CPU overhead by 70% in high-concurrency production networks.</p>
+
+          <h3>Count-Min Sketch (Frequency Estimation)</h3>
+          <p className="text-sm">Where a Bloom filter answers &quot;is this key possibly in the set?&quot;, a **Count-Min Sketch** answers &quot;how many times have we seen this key?&quot; It is a 2D array of counters probed by multiple hash functions. On each event, every probed counter is incremented; to estimate frequency, return the **minimum** across the probed counters.</p>
+          <p className="text-sm">The minimum matters because hash collisions only ever **overcount** — a colliding key inflates a counter, but never deflates it. The smallest probed counter is the tightest upper bound on the true count. You will never undercount, which makes Count-Min Sketch safe for rate-limiting and abuse detection thresholds.</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Trending / top-K detection</strong>: Track per-URL or per-hashtag event counts in a fixed-size sketch instead of a HashMap that grows unbounded.</li>
+            <li><strong>Heavy hitter monitoring</strong>: Combine with a min-heap of candidate top-K items; re-estimate counts from the sketch to confirm which keys truly dominate traffic.</li>
+            <li><strong>CDN / edge analytics</strong>: Each edge node maintains a local sketch; periodic merges produce global frequency estimates without shipping every raw event to a central aggregator.</li>
+          </ul>
+
+          <h3>HyperLogLog (Cardinality Estimation)</h3>
+          <p className="text-sm">HyperLogLog estimates **how many distinct elements** exist in a stream — the &quot;unique visitors&quot; (UV) problem — using roughly **12 KB of memory** regardless of whether the stream contains thousands or billions of unique IDs. It works by hashing each element and counting leading zeros in the hash; the longest run of leading zeros observed across many buckets statistically correlates with cardinality.</p>
+          <p className="text-sm">Standard error is approximately **1.04 / √m** where m is the number of buckets — with 16,384 buckets (the common default), expect **~2% relative error**. That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Redis HyperLogLog</strong>: Native <strong>PFADD</strong> / <strong>PFCOUNT</strong> commands merge sketches across shards with <strong>PFMERGE</strong> — ideal for distributed unique-count aggregation.</li>
+            <li><strong>Database query optimization</strong>: Approximate COUNT(DISTINCT user_id) on billion-row event tables when an exact count is unnecessary for the product decision.</li>
+            <li><strong>Pair with Bloom filters</strong>: Bloom filter for &quot;have we seen this key before?&quot; (membership); HyperLogLog for &quot;how many unique keys total?&quot; (cardinality) — complementary tools in the same probabilistic toolkit.</li>
+          </ul>
         </div>
       )
     }

@@ -244,6 +244,33 @@ export const content: ConceptContent = {
           
           <h3>DNS Anycast Routing Internals</h3>
           <p className="text-sm">For public, high-volume entryways, systems deploy **Anycast Routing**. Instead of DNS returning different IPs depending on geographic locations, a single Anycast IP address is advertised globally via BGP (Border Gateway Protocol) routers. The global network automatically routes the client's TCP packets to the geographically closest datacenter announcing that IP, reducing connection setup times (RTT) by up to 90%.</p>
+
+          <h3>API Design for Interviews</h3>
+          <p className="text-sm">Protocol choice at the wire layer (HTTP vs gRPC vs WebSocket) is only half the story. Interviewers also probe how you shape the API contract itself — and how a **Proxy & Reverse Proxy** gateway sits in front to terminate TLS, route versioned paths, and translate public REST into internal gRPC.</p>
+
+          <h4>REST vs GraphQL vs RPC</h4>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>REST</strong>: Resource-oriented URLs, cache-friendly GETs, simple for public third-party APIs. Weak when clients need wildly different field subsets from the same entity (over-fetching).</li>
+            <li><strong>GraphQL</strong>: Single endpoint, client-specified field selection. Excellent for mobile clients with bandwidth constraints. Cost: query complexity limits, harder CDN caching, N+1 resolver risk without DataLoader batching.</li>
+            <li><strong>RPC (gRPC / JSON-RPC)</strong>: Action-oriented method calls with strict schemas. Best for internal microservice meshes where both sides control the contract. Requires a gateway proxy (Envoy, gRPC-Web) for browser clients.</li>
+          </ul>
+          <p className="text-sm">Interview signal: public edge = REST/GraphQL behind an API gateway proxy; internal service-to-service = gRPC over a private mesh.</p>
+
+          <h4>Cursor Pagination vs Offset</h4>
+          <p className="text-sm">Offset pagination (<strong>?offset=10000&amp;limit=20</strong>) degrades on large tables because the database must scan and discard 10,000 rows before returning the next page. **Cursor pagination** encodes the last seen sort key into an opaque token and queries with an indexed predicate like <strong>WHERE id &gt; :cursor LIMIT 20</strong> — constant-time regardless of page depth. Trade-off: cursors cannot jump to an arbitrary page number (page 47 of search results).</p>
+          <CodeBlock language="text" code={"# Offset (slow at depth)\nGET /posts?offset=10000&limit=20\n\n# Cursor (stable cost)\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\n→ SELECT * FROM posts WHERE id > 123 ORDER BY id LIMIT 20"} />
+
+          <h4>Idempotency Keys</h4>
+          <p className="text-sm">Network retries make duplicate POST requests inevitable. Clients send a unique <strong>Idempotency-Key</strong> header; the API gateway or service stores the key-to-response mapping in Redis for 24 hours. A retry with the same key returns the cached response instead of creating a second payment or order. Critical for payment and booking APIs where exactly-once semantics matter at the business layer.</p>
+
+          <h4>API Versioning: URL vs Header</h4>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>URL path</strong> (<strong>/v2/users</strong>): Explicit, easy to route at the reverse proxy layer, visible in access logs. Most common in public REST APIs.</li>
+            <li><strong>Header</strong> (<strong>Accept: application/vnd.myapp.v2+json</strong>): Keeps URLs stable; useful when the resource path stays the same but the response shape evolves. Harder to debug from logs alone.</li>
+          </ul>
+          <p className="text-sm">Either approach works — state your choice and note that the reverse proxy can route <strong>/v1/*</strong> to legacy pods and <strong>/v2/*</strong> to new deployments, letting you run both versions side-by-side during migration (see **Proxy &amp; Reverse Proxy Patterns**).</p>
+
+          <p className="text-sm mt-3">For structured error envelopes, webhook delivery, batch APIs with partial success, and long-running job contracts, see <strong>API Contract &amp; Integration Design</strong> — this section focuses on wire protocol and pagination mechanics at the transport layer.</p>
         </div>
       )
     }

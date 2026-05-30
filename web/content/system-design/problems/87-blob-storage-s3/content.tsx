@@ -1,19 +1,39 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total stored objects", value: "100+ trillion (S3-scale)" },
-  { metric: "Total storage", value: "Exabytes" },
-  { metric: "Requests / sec (global)", value: "100M+" },
-  { metric: "Avg object size", value: "100 KB (highly variable)" },
-  { metric: "Metadata per object", value: "~1 KB" },
-  { metric: "Metadata storage", value: "100T × 1KB = 100 PB" },
-  { metric: "Write throughput", value: "10M objects/sec" },
-  { metric: "Replication factor", value: "3 (cross-AZ) + erasure coding for cold" },
+  { metric: "Total stored objects", calculation: "Given (assumption documented in value)", value: "100+ trillion (S3-scale)" },
+  { metric: "Total storage", calculation: "Given (assumption documented in value)", value: "Exabytes" },
+  { metric: "Requests / sec (global)", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "100M+" },
+  { metric: "Avg object size", calculation: "Given (typical workload assumption)", value: "100 KB (highly variable)" },
+  { metric: "Metadata per object", calculation: "Given", value: "~1 KB" },
+  { metric: "Metadata storage", calculation: "100T × 1KB", value: "100 PB" },
+  { metric: "Write throughput", calculation: "Given (assumption documented in value)", value: "10M objects/sec" },
+  { metric: "Replication factor", calculation: "Given (assumption documented in value)", value: "3 (cross-AZ) + erasure coding for cold" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: blob_storage_s3-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "blob_storage_s3-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: blob_storage_s3-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Blob Storage System (like S3): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("87-blob-storage-s3");
 export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
   title: "Design a Blob Storage System (like S3)",
@@ -44,7 +64,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Durability</strong>: 99.999999999% (11 nines) — virtually never lose data</li>
+          <li><strong>Durability</strong>: 99.999999999% (11 nines): virtually never lose data</li>
           <li><strong>Availability</strong>: 99.99% for reads, 99.9% for writes</li>
           <li><strong>Scalability</strong>: Exabytes of storage, millions of objects per bucket</li>
           <li><strong>Throughput</strong>: 100K+ requests/sec per bucket, multi-Gbps per object</li>
@@ -59,10 +79,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -110,18 +127,25 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Data Node — Block Format</h3>
+            <h3>Data Node: Block Format</h3>
             <p>Storage is organized as an <strong>append-only volume file</strong> (log-structured). Volume file contains fixed-size 64 MB blocks appended sequentially. Objects ≥ 64 MB span multiple blocks. Multiple small objects are packed into a single 64 MB block to avoid wasted space. An in-memory block index maps object_id → (volume_id, block_offset, length) for O(1) random access. Deletion is soft-delete (remove index entry); compaction reclaims space.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`# Object operations
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`# Object operations
 PUT    /{bucket}/{key}                    → Upload object
 GET    /{bucket}/{key}                    → Download object
 HEAD   /{bucket}/{key}                    → Get object metadata
@@ -142,6 +166,12 @@ GET    /{bucket}?list-type=2              → List objects
 POST   /api/presign
   { "method": "PUT", "bucket": "my-bucket", "key": "photo.jpg", "expires": 3600 }
   → Returns: "https://s3.example.com/my-bucket/photo.jpg?X-Sig=xxx&X-Expires=3600"`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -203,7 +233,7 @@ POST   /api/presign
               <li><strong>Checksums at every layer</strong>: Object-level SHA-256, block-level checksum, network checksum (TCP + TLS). Verified on every read → detect bit-rot.</li>
               <li><strong>Background scrubbing</strong>: Weekly comparison of all replica checksums. Any mismatch → re-replicate from healthy replica.</li>
               <li><strong>Rebuild on failure</strong>: Placement Service detects via heartbeat, triggers re-replication. Throttled at 100 MB/s per node.</li>
-              <li><strong>Erasure coding for cold data</strong>: RS(10,4) — lose 4 fragments, still recoverable. 1.4× overhead vs 3× for replication.</li>
+              <li><strong>Erasure coding for cold data</strong>: RS(10,4): lose 4 fragments, still recoverable. 1.4× overhead vs 3× for replication.</li>
               <li><strong>Cross-region replication</strong> (optional): Asynchronous replication to another region.</li>
             </ol>
           </section>
@@ -247,11 +277,23 @@ POST   /api/presign
                 { tier: "Deep Archive", use: "Yearly access", dur: "11 nines", avail: "99.99%", access: "12 hours" },
               ]}
             />
-            <p>Lifecycle automation: "After 30 days → IA, after 90 days → Glacier, after 365 days → Deep Archive" — applied daily by Lifecycle Manager.</p>
+            <p>Lifecycle automation: "After 30 days → IA, after 90 days → Glacier, after 365 days → Deep Archive": applied daily by Lifecycle Manager.</p>
           </section>
           <section>
             <h3>Event Notifications</h3>
             <p>S3 emits events for ObjectCreated, ObjectRemoved, and lifecycle transitions. Sent to Kafka/SQS or Lambda. Use cases: image uploaded → trigger thumbnail generation, log uploaded → trigger ETL, object deleted → update search index.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Split metadata store (bucket, key, version, replica locations) from blob data (append-only volumes on data nodes) — the defining architectural boundary.</li>
+              <li>Write path order matters: stream data to 3 replicas and verify checksums FIRST, write metadata LAST — this is how strong read-after-write consistency is achieved.</li>
+              <li>Multipart upload for objects &gt; 5 GB: upload parts independently, complete assembles metadata only with no data copy.</li>
+              <li>Erasure coding (RS 10+4) for cold/archive tiers — 1.4× storage overhead vs 3× for hot replication.</li>
+              <li>Background scrubbing compares replica checksums weekly; bit-rot detected on read triggers re-replication from healthy copy.</li>
+              <li>Lifecycle policies automate tier transitions (Standard → IA → Glacier) to optimize cost without manual intervention.</li>
+              <li>Common pitfall: writing metadata before all replicas confirm — GET after PUT can return 404 or stale data, the classic eventual-consistency trap.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -270,7 +312,7 @@ POST   /api/presign
 
           <section>
             <h3>Consistency: Eventual vs Strong Read-After-Write</h3>
-            <p>S3 achieved strong read-after-write consistency in December 2020. Before that, GET after PUT might return 404 for 1-2 seconds. How: Metadata service atomically updates "current version" pointer on PUT. GET reads through metadata service. Metadata service uses Raft-like protocol for replication. <strong>Caveat</strong>: LIST operations are still eventually consistent. Interview tip: S3 is strongly consistent for individual GET/PUT/DELETE but LIST is eventually consistent.</p>
+            <p>S3 achieved strong read-after-write consistency in December 2020. Before that, GET after PUT might return 404 for 1-2 seconds. How: Metadata service atomically updates "current version" pointer on PUT. GET reads through metadata service. Metadata service uses Raft-like protocol for replication. <strong>Caveat</strong>: as of the Dec 2020 change, LIST is also strongly consistent (a write is immediately reflected in subsequent listings); only bucket-level configuration changes (versioning, policies) remain eventually consistent. Interview tip: S3 is strongly consistent for GET/PUT/DELETE and LIST alike.</p>
           </section>
 
           <section>

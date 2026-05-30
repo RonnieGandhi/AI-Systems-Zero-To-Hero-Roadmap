@@ -242,6 +242,19 @@ export const content: ConceptContent = {
             <li>Once the network partition heals and the primary replica returns online, the neighbor hands off the updates asynchronously.</li>
           </ol>
           <p className="text-sm">This boosts system write availability under high partition degradation, at the cost of temporary read staleness.</p>
+
+          <h3>PACELC: Beyond the Binary CAP Choice</h3>
+          <p className="text-sm">CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>; <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. DynamoDB and Cassandra bias toward low latency even when the network is healthy — reads may return slightly stale replicas to avoid cross-region round trips.</p>
+
+          <h3>Consistency Levels on a Spectrum</h3>
+          <p className="text-sm">Interviewers rarely want a single word answer. Place your design on this ladder and justify the trade-off:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Strong / linearizable</strong>: Reads reflect the latest successful write globally. Needed for bank balances, inventory locks. Cost: higher latency, lower availability under partition.</li>
+            <li><strong>Causal</strong>: If operation A happened before B, all readers see that order. Good for social comments and collaborative docs without paying for global linearizability on every read.</li>
+            <li><strong>Read-your-writes</strong>: A user always sees their own updates immediately; other users may lag. Session stickiness or routing reads to the write leader achieves this cheaply.</li>
+            <li><strong>Eventual</strong>: Replicas converge after writes stop; acceptable for like counts, view counters, and CDN cache propagation when product tolerates seconds of skew.</li>
+          </ul>
+          <p className="text-sm">Strong signal: name the <strong>weakest consistency level that still satisfies the product invariant</strong> — not the strongest level you know how to spell.</p>
         </div>
       )
     }

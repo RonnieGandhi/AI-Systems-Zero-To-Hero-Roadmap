@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "DAU with active carts", value: "50M" },
-  { metric: "Cart operations / day", value: "500M" },
-  { metric: "Cart operations / sec", value: "~6K (peak 50K during sales)" },
-  { metric: "Avg items per cart", value: "5" },
-  { metric: "Cart data per user", value: "~2 KB" },
-  { metric: "Total cart data", value: "50M Ã— 2 KB = 100 GB" },
-  { metric: "Guest carts / day", value: "20M (many abandoned)" },
-  { metric: "Cart-to-order conversion", value: "~10%" },
+  { metric: "DAU with active carts", calculation: "Given (assumption documented in value)", value: "50M" },
+  { metric: "Cart operations / day", calculation: "50M users × ~10 ops/day", value: "500M" },
+  { metric: "Cart operations / sec", calculation: "500M ÷ 86400", value: "~6K (peak 50K during sales)" },
+  { metric: "Avg items per cart", calculation: "Given (typical workload assumption)", value: "5" },
+  { metric: "Cart data per user", calculation: "Given", value: "~2 KB" },
+  { metric: "Total cart data", calculation: "50M × 2 KB", value: "100 GB" },
+  { metric: "Guest carts / day", calculation: "Given (assumption documented in value)", value: "20M (many abandoned)" },
+  { metric: "Cart-to-order conversion", calculation: "Given", value: "~10%" },
 ];
 
 const addToCartApi = `POST /api/v1/cart/items
@@ -155,6 +156,25 @@ Analytics:
   Identify: at which step users drop off most
   A/B test: different cart UX → measure conversion rate`;
 
+
+
+const kafkaEventDesign = `Topic: shopping_cart_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "shopping_cart_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: shopping_cart_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Shopping Cart System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("67-shopping-cart-system");
 export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
   title: "Design a Shopping Cart System",
@@ -186,7 +206,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Cart operations (add/remove/update) in &lt; 50 ms</li>
-          <li><strong>High Availability</strong>: 99.99% — cart failure = lost revenue</li>
+          <li><strong>High Availability</strong>: 99.99%: cart failure = lost revenue</li>
           <li><strong>Consistency</strong>: Cart state must be consistent across devices in real-time</li>
           <li><strong>Scale</strong>: 100M+ DAU, 500M+ cart operations/day</li>
           <li><strong>Durability</strong>: Cart data survives Redis restart (AOF persistence)</li>
@@ -199,11 +219,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -212,38 +232,12 @@ export const content: ProblemContent = {
       title: "Cart Storage: Why Redis",
       icon: "⇌",
       content: (
-        <>
-          <p>Cart access patterns: Read cart on every page, Write on add/remove/update, TTL after 30 days of inactivity, ~2 KB per cart, 50M active carts Ã— 2 KB = 100 GB → fits in Redis Cluster.</p>
-          <CodeBlock code={`Option 1: Hash (one hash per cart) ⭐
-  Key: cart:{user_id}
-  Field: sku_id
-  Value: JSON { quantity, price_at_add, seller_id, added_at }
-  
-  HSET cart:user-123 SKU-456 '{"qty":2,"price":29.99,"seller":"s-1","added":"..."}'
-  HGET cart:user-123 SKU-456
-  HDEL cart:user-123 SKU-456
-  HGETALL cart:user-123  → entire cart
-  HLEN cart:user-123     → item count
-  
-  ✓ O(1) add/remove/update per item
-  ✓ O(N) to fetch entire cart (N = items, typically 5-10)
-  ✓ Natural per-item granularity
-
-Option 2: Sorted Set (for ordering by add time)
-  Key: cart:{user_id}
-  Score: timestamp
-  Member: JSON { sku_id, quantity, price }
-  
-  ✗ Harder to update specific item
-  ✗ Members must be unique → can't have same JSON twice
-
-Decision: Hash is the right structure for shopping carts.
-
-TTL management:
-  EXPIRE cart:user-123 2592000  (30 days)
-  On every cart operation: refresh the TTL (touch)
-  Inactive for 30 days → auto-deleted`} />
-        </>
+        <div className="stack-md">
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+        </div>
       ),
     },
     {
@@ -303,7 +297,9 @@ TTL management:
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Add to Cart</h4>
           <CodeBlock code={addToCartApi} />
           <h4>Get Cart</h4>
@@ -315,6 +311,12 @@ TTL management:
           <h4>Merge Guest Cart</h4>
           <CodeBlock code={mergeCartApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -323,9 +325,9 @@ TTL management:
       icon: "◫",
       content: (
         <>
-          <h4>Redis — Primary Cart Store</h4>
+          <h4>Redis: Primary Cart Store</h4>
           <CodeBlock code={redisCartModel} />
-          <h4>PostgreSQL — Backup + Analytics</h4>
+          <h4>PostgreSQL: Backup + Analytics</h4>
           <CodeBlock code={pgCartBackup} />
           <h4>Kafka Topics</h4>
           <CodeBlock code={kafkaTopicsCart} />
@@ -337,6 +339,27 @@ TTL management:
       title: "Fault Tolerance",
       icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the cart as a session-scoped, high-churn key-value store — Redis Hash per user with 30-day TTL refreshed on activity.</li>
+              <li>Explain price-at-add semantics: store the price when the item enters the cart, then flag <code>price_changed</code> on read without silently updating totals.</li>
+              <li>Cover guest carts with shorter TTL (1 day) and the merge flow on login — resolve quantity conflicts by summing or keeping higher qty.</li>
+              <li>Walk through add/update/remove as O(1) Hash operations with a separate <code>cart_count</code> key for badge display without HLEN scans.</li>
+              <li>Mention async PostgreSQL snapshots via Kafka for analytics and disaster recovery — Redis is primary, PG is backup not hot path.</li>
+              <li>Discuss multi-seller carts: each line item carries seller_id so checkout can split into separate fulfillment orders.</li>
+              <li>Common pitfall: storing the cart in the session cookie or JWT — size limits, no server-side merge, and no cross-device sync.</li>
+            </ul>
+          </section>
+        </div>
+      ),
     },
     {
       type: "trade-offs",

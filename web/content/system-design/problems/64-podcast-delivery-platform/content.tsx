@@ -1,21 +1,22 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, processingPipelineAscii, rssDistributionAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total shows", value: "5M" },
-  { metric: "Total episodes", value: "100M" },
-  { metric: "New episodes / day", value: "100K" },
-  { metric: "Avg episode duration", value: "45 minutes" },
-  { metric: "Avg episode size", value: "50 MB (128 kbps MP3)" },
-  { metric: "Upload storage / day", value: "100K × 50 MB = 5 TB" },
-  { metric: "Total storage", value: "5 PB" },
-  { metric: "Daily active listeners", value: "30M" },
-  { metric: "Concurrent streams", value: "5M" },
-  { metric: "Stream bandwidth", value: "5M × 128 kbps = 640 Gbps" },
-  { metric: "Downloads / day", value: "500M (including RSS aggregators)" },
-  { metric: "Download bandwidth", value: "500M × 50 MB = 25 PB / day" },
+  { metric: "Total shows", calculation: "Given (assumption documented in value)", value: "5M" },
+  { metric: "Total episodes", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "New episodes / day", calculation: "Given (assumption documented in value)", value: "100K" },
+  { metric: "Avg episode duration", calculation: "Given (typical workload assumption)", value: "45 minutes" },
+  { metric: "Avg episode size", calculation: "Given (typical workload assumption)", value: "50 MB (128 kbps MP3)" },
+  { metric: "Upload storage / day", calculation: "100K × 50 MB", value: "5 TB" },
+  { metric: "Total storage", calculation: "Given (assumption documented in value)", value: "5 PB" },
+  { metric: "Daily active listeners", calculation: "Given (assumption documented in value)", value: "30M" },
+  { metric: "Concurrent streams", calculation: "Given (peak load assumption)", value: "5M" },
+  { metric: "Stream bandwidth", calculation: "5M × 128 kbps", value: "640 Gbps" },
+  { metric: "Downloads / day", calculation: "Given (assumption documented in value)", value: "500M (including RSS aggregators)" },
+  { metric: "Download bandwidth", calculation: "500M × 50 MB", value: "25 PB / day" },
 ];
 
 const faultToleranceRows = [
@@ -174,6 +175,25 @@ const clickhouseSchema = `CREATE TABLE episode_plays (
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (show_id, episode_id, timestamp);`;
 
+
+
+const kafkaEventDesign = `Topic: podcast_delivery_platform-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "podcast_delivery_platform-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: podcast_delivery_platform-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Podcast Delivery Platform: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("64-podcast-delivery-platform");
 export const content: ProblemContent = {
   slug: "64-podcast-delivery-platform",
   title: "Design a Podcast Delivery Platform",
@@ -205,7 +225,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Playback Start</strong>: Audio begins playing within 2 seconds globally</li>
-          <li><strong>Availability</strong>: 99.99% — listeners can always play episodes</li>
+          <li><strong>Availability</strong>: 99.99%: listeners can always play episodes</li>
           <li><strong>Durability</strong>: Audio files never lost</li>
           <li><strong>Scalability</strong>: 5M+ podcast shows, 100M+ episodes, 100M+ active listeners/month</li>
           <li><strong>Global</strong>: Low-latency playback worldwide via CDN</li>
@@ -220,7 +240,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -259,7 +279,7 @@ Step 6: Speech-to-Text Transcription (Whisper API, cost-optimized: only run for 
           </section>
 
           <section>
-            <h3>2. RSS Feed Service — The Core Distribution Mechanism</h3>
+            <h3>2. RSS Feed Service: The Core Distribution Mechanism</h3>
             <p>Podcasts are distributed via RSS. Every external aggregator (Spotify, Apple, Overcast) polls RSS feeds constantly.</p>
             <AsciiDiagram diagram={rssDistributionAscii} />
             <CodeBlock language="text" code={`Feed serving at scale:
@@ -275,7 +295,7 @@ Stable RSS URL format: https://feeds.example.com/shows/{show_id}/rss`} />
           </section>
 
           <section>
-            <h3>3. Playback Sync — Resume Across Devices</h3>
+            <h3>3. Playback Sync: Resume Across Devices</h3>
             <p>Syncs playback position dynamically, allowing a seamless transition from phone commute to desktop browser.</p>
             <CodeBlock language="text" code={`Sync mechanism:
   Client reports position every 30 seconds:
@@ -292,7 +312,7 @@ Scale: 30M DAU × update every 30 sec = ~100K writes/sec (easily handled by 10 R
           </section>
 
           <section>
-            <h3>4. Dynamic Ad Insertion (DAI) — The Revenue Engine</h3>
+            <h3>4. Dynamic Ad Insertion (DAI): The Revenue Engine</h3>
             <p>Rather than "baked-in" static ads, Server-Side Ad Insertion (SSAI) stitches targeted ads into streams at request time.</p>
             <CodeBlock language="text" code={`SSAI Splicing Flow:
   1. Creator marks ad breaks: { "breaks": [{"position": 0, "type": "pre-roll"}, {"position": 1200, "type": "mid-roll"}] }
@@ -305,12 +325,17 @@ Scale: 30M DAU × update every 30 sec = ~100K writes/sec (easily handled by 10 R
 Ad Impression Tracking:
   Client fires event when passing ad bounds: { ad_id, event: "impression|start|50%|complete" } → Kafka → ClickHouse`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -334,6 +359,11 @@ Ad Impression Tracking:
             <h3>Get RSS XML (Aggregator facing)</h3>
             <CodeBlock language="xml" code={rssExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -344,7 +374,7 @@ Ad Impression Tracking:
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Core Relational Data</h3>
+            <h3>PostgreSQL: Core Relational Data</h3>
             <CodeBlock language="sql" code={showsSchema} />
           </section>
 
@@ -393,7 +423,7 @@ Topic: ad-events             (ad impressions — monetization statistics)`} />
           </section>
 
           <section>
-            <h3>ClickHouse — Analytics DB</h3>
+            <h3>ClickHouse: Analytics DB</h3>
             <CodeBlock language="sql" code={clickhouseSchema} />
           </section>
         </div>
@@ -432,8 +462,29 @@ Topic: ad-events             (ad impressions — monetization statistics)`} />
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with delivery model: RSS feeds for aggregator compatibility plus direct streaming for native apps — two paths, one origin.</li>
+              <li>Explain CDN edge caching with 15-minute TTL and ETag/If-None-Match so 90% of aggregator polls return 304 without hitting origin.</li>
+              <li>Cover WebSub push to eliminate the hourly RSS polling thundering herd that spikes origin to 55K req/sec.</li>
+              <li>Walk through multi-codec storage: MP3 in RSS for universal support, Opus/AAC for in-app playback to save 50% bandwidth.</li>
+              <li>Describe IAB-compliant download counting: dedup window, bot filtering, and byte-range thresholds in a Flink stream.</li>
+              <li>Mention silence-skip as client-side precomputed bounds JSON — avoids re-encoding and preserves chapter markers.</li>
+              <li>Common pitfall: counting every byte-range request as a download — metadata fetches inflate CPM numbers and anger advertisers.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
-      title: "Engineering Trade-offs & Deep Dives",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

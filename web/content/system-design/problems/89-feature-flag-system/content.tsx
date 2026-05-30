@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Feature flags (total)", value: "10,000" },
-  { metric: "Active flags", value: "2,000" },
-  { metric: "Flag evaluations / sec", value: "~12K/sec per instance Ã— 100 instances" },
-  { metric: "Flag changes / day", value: "~50" },
-  { metric: "SDK instances", value: "100,000" },
-  { metric: "Flag definition payload", value: "~50 KB" },
-  { metric: "Streaming update bandwidth", value: "~1.7 MB/sec" },
+  { metric: "Feature flags (total)", calculation: "Given", value: "10,000" },
+  { metric: "Active flags", calculation: "Given", value: "2,000" },
+  { metric: "Flag evaluations / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~12K/sec per instance × 100 instances" },
+  { metric: "Flag changes / day", calculation: "~50 ÷ 86400", value: "~50" },
+  { metric: "SDK instances", calculation: "Given", value: "100,000" },
+  { metric: "Flag definition payload", calculation: "Given", value: "~50 KB" },
+  { metric: "Streaming update bandwidth", calculation: "Given", value: "~1.7 MB/sec" },
 ];
 
 const ftRows = [
@@ -22,6 +23,25 @@ const ftRows = [
   { concern: "Relay redundancy", solution: "Multiple instances per region; SDK reconnects on failure" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: feature_flag_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "feature_flag_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: feature_flag_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Feature Flag System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("89-feature-flag-system");
 export const content: ProblemContent = {
   slug: "89-feature-flag-system",
   title: "Design a Feature Flag System",
@@ -52,8 +72,8 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1Âµs (local in-memory, no network call)</li>
-          <li><strong>High Availability</strong>: 99.999% — flag evaluation must never fail (default fallback)</li>
+          <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1µs (local in-memory, no network call)</li>
+          <li><strong>High Availability</strong>: 99.999%: flag evaluation must never fail (default fallback)</li>
           <li><strong>Consistency</strong>: Flag change propagated to all servers within 10 seconds</li>
           <li><strong>Scalability</strong>: 10K+ flags, 1B+ evaluations/day</li>
           <li><strong>Resilience</strong>: SDK works offline / when flag service is down (cached state)</li>
@@ -66,10 +86,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -114,15 +131,22 @@ Mutual exclusion via experiment layers:
   Layer 2 (pricing): hash2(user_id) % 100 >= 50
   Different hash seed per layer ensures non-correlation`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`POST   /api/flags              → Create flag with targeting rules
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`POST   /api/flags              → Create flag with targeting rules
 GET    /api/flags               → List all flags (paginated)
 GET    /api/flags/{key}         → Flag details with all environments
 PUT    /api/flags/{key}         → Update flag (creates audit entry)
@@ -135,6 +159,12 @@ POST   /api/flags/{key}/schedule → Schedule future enable/disable
 GET    /api/sdk/flags?env=prod   → Full flag definitions
 GET    /api/sdk/stream?env=prod  → SSE stream of changes
 POST   /api/sdk/evaluate         → Server-side evaluation for client SDKs`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -144,7 +174,7 @@ POST   /api/sdk/evaluate         → Server-side evaluation for client SDKs`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Source of Truth</h3>
+            <h3>PostgreSQL: Source of Truth</h3>
             <p><strong>Why PostgreSQL?</strong> ACID for metadata, JSONB for flexible rules, reliable for low-write workload (~50 writes/day).</p>
             <CodeBlock language="sql" code={`CREATE TABLE feature_flags (
     flag_id     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -214,11 +244,32 @@ SET flag_version:production 42`} />
           </section>
           <section>
             <h3>Concurrent Flag Updates</h3>
-            <p>Optimistic locking — <code>UPDATE ... WHERE version = $expected</code>. Conflict → 409, UI shows diff.</p>
+            <p>Optimistic locking: <code>UPDATE ... WHERE version = $expected</code>. Conflict → 409, UI shows diff.</p>
           </section>
           <section>
             <h3>Relay Failure</h3>
             <p>SDKs detect disconnect → reconnect to another relay → send last_seen_version → receive delta. If ALL relays down → poll API. If API down → use cached flags.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate metadata (bucket, key, version, locations) from blob data (append-only volumes on data nodes) — interviewers expect this split on day one.</li>
+              <li>Deterministic percentage rollout: <code>murmurhash3(flag_key + &quot;:&quot; + user_id) % 100</code> — monotonic increase means users never lose access when rollout expands from 25% to 50%.</li>
+              <li>SDK evaluates flags locally with zero network calls on the hot path — relay/SSE pushes updates; disk cache → relay → defaults is the fallback chain.</li>
+              <li>Flag relay multiplexes 100K SDK connections through Kafka consumers — direct DB polling from every SDK instance kills the database.</li>
+              <li>Experiment layers with independent hash seeds prevent correlated flag assignments across overlapping experiments.</li>
+              <li>Optimistic locking on flag updates (<code>WHERE version = $expected</code>) prevents silent overwrites during concurrent admin edits.</li>
+              <li>Common pitfall: random per-request rollout — users flip between variants on every page load, breaking experiments and eroding trust in gradual releases.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -236,11 +287,11 @@ SET flag_version:production 42`} />
   SDK replaces entire in-memory map atomically
   ✓ Always consistent
   ✓ Recovery is trivial
-  ✗ Bandwidth: 100K SDKs Ã— 50 KB Ã— 50 updates/day = 250 GB/day
+  ✗ Bandwidth: 100K SDKs × 50 KB × 50 updates/day = 250 GB/day
 
 Delta Updates:
   Only send the changed flag definition (~1 KB)
-  ✓ 50Ã— less bandwidth
+  ✓ 50× less bandwidth
   ✗ Ordering matters: missed delta → state diverges
   ✗ Need sequence numbers and gap detection
 
@@ -276,7 +327,7 @@ Recommendation: Deterministic hash for most flags.
   Server-assigned only for formal A/B experiments.`} />
           </section>
           <section>
-            <h3>Consistency Model — Bounded Eventual Consistency</h3>
+            <h3>Consistency Model: Bounded Eventual Consistency</h3>
             <CodeBlock language="text" code={`Timeline of a flag change:
   T+0s:     Admin clicks "Enable flag"
   T+0.1s:   API writes to PostgreSQL

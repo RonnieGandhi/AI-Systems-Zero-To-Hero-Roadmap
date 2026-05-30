@@ -1,15 +1,16 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Share events / day", value: "1B" },
-  { metric: "Share events / sec", value: "~12K (peak 100K)" },
-  { metric: "Unique articles shared / day", value: "10M" },
-  { metric: "Top-K returned", value: "K = 100 typically" },
-  { metric: "Share event size", value: "100 bytes" },
-  { metric: "Time windows", value: "1h, 24h, 7d, 30d" },
+  { metric: "Share events / day", calculation: "Given", value: "1B" },
+  { metric: "Share events / sec", calculation: "1B ÷ 86400", value: "~12K (peak 100K)" },
+  { metric: "Unique articles shared / day", calculation: "Given", value: "10M" },
+  { metric: "Top-K returned", calculation: "K", value: "100 typically" },
+  { metric: "Share event size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
+  { metric: "Time windows", calculation: "Given (assumption documented in value)", value: "1h, 24h, 7d, 30d" },
 ];
 
 const topKApi = `GET /api/v1/top-articles?window=24h&region=US&category=tech&limit=50
@@ -44,6 +45,25 @@ AS SELECT
 FROM share_events
 GROUP BY article_id, region, category, hour;`;
 
+
+
+const kafkaEventDesign = `Topic: top_k_shared_articles-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "top_k_shared_articles-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: top_k_shared_articles-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Top K Most Shared Articles: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("44-top-k-shared-articles");
 export const content: ProblemContent = {
   slug: "44-top-k-shared-articles",
   title: "Design Top K Most Shared Articles",
@@ -83,10 +103,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -114,24 +131,24 @@ export const content: ProblemContent = {
   7-day count = sum of last 2016 panes
   
   Optimization: Only track articles with > 10 shares in any pane
-    → ~100K active articles Ã— 2016 panes = 800 MB → manageable`} />
+    → ~100K active articles × 2016 panes = 800 MB → manageable`} />
           </section>
           <section>
-            <h3>Approximate Top-K — Space-Saving Algorithm</h3>
+            <h3>Approximate Top-K: Space-Saving Algorithm</h3>
             <CodeBlock language="text" code={`Maintain a fixed-size map of K=1000 entries: {article_id → count}
 
 On each share event:
   If article already in map → increment count
   If article not in map AND map has < K entries → add with count=1
   If article not in map AND map is full:
-    Find entry with MINIMUM count
-    Replace it: article_id = new_article, count = 50 + 1
+    Find entry with MINIMUM count (= min_count)
+    Replace it: article_id = new_article, count = min_count + 1
 
 Guarantee: The true top-K is always contained in the result
 Memory: O(K) = O(1000) regardless of how many articles exist`} />
           </section>
           <section>
-            <h3>Viral Article — Single Key Hot Spot</h3>
+            <h3>Viral Article: Single Key Hot Spot</h3>
             <CodeBlock language="text" code={`One article goes viral → 1M shares in 10 minutes → all INCR operations 
 hit ONE Flink key/partition → backpressure
 
@@ -143,15 +160,28 @@ Solutions:
   b. Use sub-keys → partition by hash(article_id + random(0..7))
      Flink: aggregate across sub-keys in a second stage`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={topKApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={topKApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -219,7 +249,7 @@ Fields: url, title, image_url, publisher, category`} />
   3. Share velocity anomaly: organic articles grow gradually; spam jumps 0→100K
   4. User account age: if >50% of sharers have accounts <7 days old → bot
 
-Action: Apply penalty multiplier (0.1Ã—) or suppress entirely`} />
+Action: Apply penalty multiplier (0.1×) or suppress entirely`} />
           </section>
           <section>
             <h3>Virality Detection</h3>
@@ -230,6 +260,20 @@ Action: Apply penalty multiplier (0.1Ã—) or suppress entirely`} />
 
 On stage transition → publish Kafka event for:
   Editorial dashboard, push notification, CDN pre-warming`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Normalize URLs before counting: strip tracking params, expand short links, lowercase — otherwise the same article splits across multiple IDs.</li>
+              <li>Use a sliding time window (last 24h) with decay, not lifetime totals — stale evergreen articles must not dominate the leaderboard.</li>
+              <li>Apply Space-Saving or Count-Min Sketch for approximate per-article counts — O(1) per share event instead of O(N log N) global sort.</li>
+              <li>Run spam detection on share velocity anomalies: organic growth is gradual, bot campaigns jump from 0 to 100K shares in minutes.</li>
+              <li>Penalize articles where &gt;80% of shares come from &lt;50 unique accounts or from accounts younger than 7 days.</li>
+              <li>Publish virality stage transitions (Emerging → Viral → Mega-viral) via Kafka to trigger CDN pre-warming and editorial alerts.</li>
+              <li>Quantify: 100K shares/sec × 200 bytes ≈ 20 MB/s ingest — partition Kafka by canonical URL hash for ordered per-article counting.</li>
+              <li>Common pitfall: running an exact global sort on every share event — memory and CPU explode as the article catalog grows past 10M entries.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -261,7 +305,7 @@ Best: Flink for real-time + hourly Spark job to reconcile exact counts`} />
           <section>
             <h3>Fixed Tumbling Window vs Exponential Decay</h3>
             <CodeBlock language="text" code={`Fixed tumbling window: cliff effect — article drops off suddenly at T+1h
-Exponential decay: score = shares Ã— e^(-Î» Ã— age), no hard cliff
+Exponential decay: score = shares × e^(-λ × age), no hard cliff
 
 Recommended hybrid:
   Real-time: Redis INCR in 1-minute buckets for last 24 hours

@@ -1,14 +1,15 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Alerts / day", "Value": "10,000,000" },
-  { "Metric": "Alerts / sec", "Value": "~115 avg (peak 10,000 during cascading failures)" },
-  { "Metric": "Active On-Call Schedules", "Value": "50,000 teams" },
-  { "Metric": "Notifications / day", "Value": "5,000,000 (alerts × channels)" },
-  { "Metric": "Escalations / day", "Value": "500,000" }
+  { metric: "Alerts / day", calculation: "10,000,000 ÷ 86400 ≈ 116/s", value: "10,000,000" },
+  { metric: "Alerts / sec", calculation: "From Alerts / day ÷ 86400 (+ peak factor in value)", value: "~115 avg (peak 10,000 during cascading failures)" },
+  { metric: "Active On-Call Schedules", calculation: "Derived", value: "50,000 teams" },
+  { metric: "Notifications / day", calculation: "5,000,000 ÷ 86400 ≈ 58/s", value: "5,000,000 (alerts × channels)" },
+  { metric: "Escalations / day", calculation: "500,000 ÷ 86400", value: "500,000" },
 ];
 
 const timerComparisonHeaders = ["Approach", "Precision", "Durability", "DB Load", "Complexity"];
@@ -127,10 +128,10 @@ CREATE TABLE alerts (
     acknowledged_by  VARCHAR(256),
     acknowledged_at  TIMESTAMP,
     resolved_at      TIMESTAMP,
-    created_at       TIMESTAMP DEFAULT NOW(),
-    -- Enforce single active alert per unique dedup_key
-    UNIQUE (dedup_key) WHERE status != 'resolved'
+    created_at       TIMESTAMP DEFAULT NOW()
 );
+-- Enforce single active alert per unique dedup_key (partial unique index)
+CREATE UNIQUE INDEX idx_alerts_active_dedup ON alerts(dedup_key) WHERE status != 'resolved';
 CREATE INDEX idx_alerts_status ON alerts(status) WHERE status = 'triggered';
 
 -- Escalation Policy configuration table
@@ -233,6 +234,25 @@ Architectural Path to Five Nines:
 3. Chaos Engineering:
    - Regularly execute automated tests cutting regional data links, dropping primary database writes, or simulating complete Twilio API blackouts to confirm flawless fallback routing.`;
 
+
+
+const kafkaEventDesign = `Topic: oncall_escalation_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "oncall_escalation_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: oncall_escalation_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an On-Call Escalation System (like PagerDuty / OpsGenie): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("37-oncall-escalation-system");
 export const content: ProblemContent = {
   slug: "37-oncall-escalation-system",
   category: "devops",
@@ -266,7 +286,7 @@ export const content: ProblemContent = {
           <li><strong>Low Propagation Latency</strong>: Route alerts from initial ingestion to device notification in under 30 seconds.</li>
           <li><strong>Durable Notification</strong>: Ensure notifications reach the on-call person, falling back through channels if delivery fails.</li>
           <li><strong>Cascading Scale</strong>: Handle 100K+ concurrent alerts per minute during severe, cascading site outages.</li>
-          <li><strong>Idempotency</strong>: Enforce exactly-once delivery alerts per level to prevent redundant phone calls.</li>
+          <li><strong>Alert deduplication</strong>: At-least-once delivery with dedup window (5 min) per incident+level: prevents redundant pages without claiming transport exactly-once</li>
           <li><strong>Immutable Audit Logs</strong>: Record an unalterable log tracking alert timing, responders paged, and ACK response actions.</li>
         </ul>
       ),
@@ -277,10 +297,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Scale Derivations:
 - Average Alerts Ingestion: 10,000,000 / 86,400 sec = ~115 alerts/sec.
 - Peak Load Ingestion: 10,000 alerts/sec during cascading core failures.
@@ -297,9 +314,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Alarms from Prometheus or Datadog land on the **Alert Ingestion Service** (normalized, validated, and de-duplicated). 
-            Events flow through **Kafka** topics to **Alert Routers** and **Escalation Engines**. The stateful **Escalation Engine** 
-            tracks incident lifecycles, and a Redis Sorted Set manages timers. Non-ACK events route through **Notification Routers** 
+            Alarms from Prometheus or Datadog land on the <strong>Alert Ingestion Service</strong> (normalized, validated, and de-duplicated). 
+            Events flow through <strong>Kafka</strong> topics to <strong>Alert Routers</strong> and <strong>Escalation Engines</strong>. The stateful <strong>Escalation Engine</strong> 
+            tracks incident lifecycles, and a Redis Sorted Set manages timers. Non-ACK events route through <strong>Notification Routers</strong> 
             across multiple delivery channels.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
@@ -338,12 +355,17 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="text" code={groupingExplanation} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -361,6 +383,11 @@ export const content: ProblemContent = {
             <h3>3. Retrieve Active On-Call Schedule</h3>
             <CodeBlock language="http" code={scheduleApiCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -450,6 +477,20 @@ export const content: ProblemContent = {
               Building a system that can only fail for 5 minutes per year requires deep infrastructure redundancy:
             </p>
             <CodeBlock language="text" code={fiveNinesExplanation} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Clarify the core loop: alert ingested → match on-call schedule → notify primary → start escalation timer if unacknowledged.</li>
+              <li>Model on-call schedules as time-bounded rotations with override support for temporary swaps and holiday coverage.</li>
+              <li>Design an escalation ladder: push notification → SMS → phone call (IVR press-1-to-ack) with configurable per-step timeouts.</li>
+              <li>Deduplicate alerts by fingerprint (service + error signature) to prevent notification storms during cascading failures.</li>
+              <li>Use a durable timer engine (Redis ZSET or dedicated scheduler) so escalation steps fire even if the alerting service restarts.</li>
+              <li>Track delivery and acknowledgment state per channel — an unacked push should trigger the next escalation tier automatically.</li>
+              <li>For 99.999% SLA, describe multi-region active-active deployment with external paging provider failover (Twilio/PagerDuty).</li>
+              <li>Common pitfall: synchronous phone-call initiation blocking the alert ingestion path — the hot path must enqueue and return immediately.</li>
+            </ul>
           </section>
         </div>
       ),

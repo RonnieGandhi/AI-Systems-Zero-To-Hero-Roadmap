@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Users (nodes)", value: "2B" },
-  { metric: "Edges (follow relationships)", value: "500B" },
-  { metric: "Follow/unfollow ops / day", value: "500M" },
-  { metric: "Follower list queries / sec", value: "100K" },
-  { metric: "Edge record size", value: "32 bytes" },
-  { metric: "Total edge storage", value: "16 TB" },
+  { metric: "Users (nodes)", calculation: "Given", value: "2B" },
+  { metric: "Edges (follow relationships)", calculation: "Given", value: "500B" },
+  { metric: "Follow/unfollow ops / day", calculation: "Given", value: "500M" },
+  { metric: "Follower list queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
+  { metric: "Edge record size", calculation: "Given", value: "32 bytes" },
+  { metric: "Total edge storage", calculation: "Given", value: "16 TB" },
 ];
 
 const ftRows = [
@@ -19,6 +20,9 @@ const ftRows = [
   { concern: "Celebrity hot partition", solution: "Shard followers by (followee_id, follower_id_prefix)" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("51-social-graph-store");
 export const content: ProblemContent = {
   slug: "51-social-graph-store",
   title: "Design a Social Graph Store",
@@ -61,7 +65,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -95,7 +99,7 @@ Approach 3: Graph DB (Neo4j, Neptune)
   ✗ Harder to scale beyond 100B edges`} />
           </section>
           <section>
-            <h3>Facebook TAO — The Industry Standard</h3>
+            <h3>Facebook TAO: The Industry Standard</h3>
             <CodeBlock language="text" code={`TAO (The Associations and Objects) — Facebook's custom graph store
 
 Core abstraction:
@@ -115,7 +119,7 @@ Key insight: 99%+ of queries are single-hop (get followers/get following).
   Only friend suggestions need multi-hop -> done offline in Spark.`} />
           </section>
           <section>
-            <h3>Mutual Friends — The Interview Favorite</h3>
+            <h3>Mutual Friends: The Interview Favorite</h3>
             <CodeBlock language="text" code={`"Alice and Bob have 12 mutual friends" — how to compute?
 
 Optimization: Redis sorted set intersection
@@ -133,10 +137,12 @@ For celebrities (100M followers):
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`POST /api/v1/follow
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`POST /api/v1/follow
 { "target_user_id": "bob" }  -> 200 OK
 
 DELETE /api/v1/follow
@@ -150,6 +156,12 @@ GET /api/v1/users/{uid}/following?cursor=...&limit=50
 
 GET /api/v1/users/{uid}/mutual-friends?with=bob
 -> { "mutual": [{id, name}, ...], "count": 12 }`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -159,7 +171,7 @@ GET /api/v1/users/{uid}/mutual-friends?with=bob
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL/Cassandra — Source of Truth</h3>
+            <h3>MySQL/Cassandra: Source of Truth</h3>
             <CodeBlock language="sql" code={`CREATE TABLE follows (
     follower_id  BIGINT, followee_id  BIGINT,
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -168,7 +180,7 @@ GET /api/v1/users/{uid}/mutual-friends?with=bob
 CREATE INDEX idx_followee ON follows (followee_id, follower_id);`} />
           </section>
           <section>
-            <h3>Redis — Cache Layer</h3>
+            <h3>Redis: Cache Layer</h3>
             <CodeBlock language="text" code={`followers:{uid}  -> Sorted Set (score=timestamp, member=user_id)
 following:{uid}  -> Sorted Set (score=timestamp, member=user_id)
 follow_count:{uid} -> Hash {followers: 1523, following: 342}`} />
@@ -178,7 +190,7 @@ follow_count:{uid} -> Hash {followers: 1523, following: 342}`} />
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Race Conditions",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -199,6 +211,28 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins).
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Model the social graph as directed edges (follower_id → followee_id) stored in Cassandra with indexes on both directions.</li>
+              <li>Apply the TAO pattern: Cassandra/MySQL as source of truth, Redis as a cache-aside layer for hot 1-hop queries (&lt;1ms).</li>
+              <li>Cache follower/following lists in Redis sorted sets paginated by cursor — invalidate the cache entry on follow/unfollow writes.</li>
+              <li>Maintain denormalized edge counts in Redis hashes; never run COUNT(*) across billions of rows on the read path.</li>
+              <li>For mutual-friend queries, use bidirectional BFS or pre-computed 2nd-degree indexes — unidirectional BFS at depth 3 visits millions of nodes.</li>
+              <li>Handle concurrent follow/unfollow with Last-Writer-Wins timestamps to prevent out-of-order writes from leaving stale edges.</li>
+              <li>Explain why graph databases (Neo4j) fail at 500B+ edges — Facebook built TAO specifically because no graph DB scaled to their needs.</li>
+              <li>Common pitfall: proposing Neo4j or a graph DB for a billion-user social network — interviewers expect the TAO relational+cache pattern instead.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
       title: "Engineering Trade-offs",
       icon: "⇆",
@@ -214,7 +248,7 @@ At Facebook scale: 2B users x 250 avg connections = 500B edges.
   TAO: MySQL + massive cache layer -> custom-built for their scale.`} />
           </section>
           <section>
-            <h3>Degree of Separation — Bidirectional BFS</h3>
+            <h3>Degree of Separation: Bidirectional BFS</h3>
             <CodeBlock language="text" code={`Why bidirectional?
   Unidirectional BFS at depth 3: visits ~200^3 = 8M nodes
   Bidirectional BFS at depth 3: visits ~2 x 200^1.5 = ~5.6K nodes
@@ -225,7 +259,7 @@ LinkedIn's approach:
   Store in graph index: 2nd_degree:{uid} = [user_ids]`} />
           </section>
           <section>
-            <h3>Graph Partitioning — Sharding Edges</h3>
+            <h3>Graph Partitioning: Sharding Edges</h3>
             <CodeBlock language="text" code={`Option 1: Hash partition by user_id
   ✓ Even distribution
   ✗ Cross-shard queries for friend-of-friend

@@ -237,6 +237,18 @@ export const content: ConceptContent = {
           <h4>2. Vertical Partitioning</h4>
           <p className="text-xs text-muted mb-2">Splits table **columns** into separate tables stored on different disks or servers. For example, moving a large text column (`user_bio`) or blob column (`profile_photo_blob`) out of the core `users` table into a secondary `user_profiles` table.</p>
           <p className="text-xs">**Benefit**: Reduces the size of the primary table's memory-mapped pages, significantly boosting scan speeds for common narrow queries (e.g. `SELECT username FROM users`).</p>
+
+          <h3>When Sharding Is Premature</h3>
+          <p className="text-sm">Sharding is an operational tax — cross-shard JOINs disappear, distributed transactions get harder, and rebalancing shards is a multi-week project. Before partitioning horizontally, exhaust vertical scaling and simpler wins: read replicas, connection pooling, query/index tuning, caching hot keys, and archiving cold data. A single well-tuned PostgreSQL instance often carries millions of DAU; interviewers reward candidates who shard <strong>only when measured QPS or disk size forces it</strong>, not because the problem mentions &quot;scale.&quot;</p>
+
+          <h3>Cross-Shard Operations</h3>
+          <p className="text-sm">Once sharded, queries that span keys on different partitions become expensive:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Scatter-gather</strong>: Fan out to all shards, merge results in the app layer — acceptable for rare admin reports, deadly for user-facing search at high QPS.</li>
+            <li><strong>Global secondary indexes</strong>: Maintain a separate index shard keyed differently (e.g., email → user_id lookup) with async replication — adds write amplification.</li>
+            <li><strong>Co-locate related data</strong>: Choose shard key so hot queries hit one partition — user_id shards user posts, orders, and settings together.</li>
+          </ul>
+          <p className="text-sm">Design the shard key around your <strong>hottest access path</strong>, not around entity nouns in isolation.</p>
         </div>
       )
     }

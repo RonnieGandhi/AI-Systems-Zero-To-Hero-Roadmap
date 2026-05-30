@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, checkoutFlowAscii, asyncPipelineAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Products", value: "500M" },
-  { metric: "DAU", value: "100M" },
-  { metric: "Search QPS", value: "200K" },
-  { metric: "Orders / day", value: "10M" },
-  { metric: "Orders / sec", value: "~115 (peak 10K during flash sales)" },
-  { metric: "Product page views / day", value: "5B" },
-  { metric: "Cart operations / day", value: "500M" },
-  { metric: "Avg order value", value: "$50" },
-  { metric: "Daily GMV", value: "$500M" },
+  { metric: "Products", calculation: "Given", value: "500M" },
+  { metric: "DAU", calculation: "Given", value: "100M" },
+  { metric: "Search QPS", calculation: "Given", value: "200K" },
+  { metric: "Orders / day", calculation: "Given", value: "10M" },
+  { metric: "Orders / sec", calculation: "10M ÷ 86400 (+ peak factor)", value: "~115 (peak 10K during flash sales)" },
+  { metric: "Product page views / day", calculation: "100M DAU × ~50 views", value: "5B" },
+  { metric: "Cart operations / day", calculation: "100M DAU × ~5 ops", value: "500M" },
+  { metric: "Avg order value", calculation: "Given", value: "$50" },
+  { metric: "Daily GMV", calculation: "Given", value: "$500M" },
 ];
 
 const faultToleranceRows = [
@@ -215,6 +216,25 @@ With CQRS (Command Query Responsibility Segregation):
     During this gap, a user might see an old price
     Mitigation: On checkout, ALWAYS re-fetch price from write DB (source of truth)`;
 
+
+
+const kafkaEventDesign = `Topic: ecommerce_platform-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "ecommerce_platform-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: ecommerce_platform-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an E-Commerce Platform (Amazon / Flipkart): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("22-ecommerce-platform");
 export const content: ProblemContent = {
   slug: "22-ecommerce-platform",
   category: "commerce-marketplace",
@@ -245,10 +265,10 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.99% — downtime = lost revenue</li>
+          <li><strong>High Availability</strong>: 99.99%: downtime = lost revenue</li>
           <li><strong>Low Latency</strong>: Search results &lt; 200 ms, page loads &lt; 500 ms</li>
           <li><strong>Scalability</strong>: 500M+ products, 100M+ DAU, 10M+ orders/day</li>
           <li><strong>Strong Consistency</strong>: Inventory and payments MUST be strongly consistent</li>
@@ -261,15 +281,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -277,7 +297,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -302,7 +322,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Cart Service</h3>
             <ul>
-              <li><strong>Logged-in users</strong>: Cart stored in <strong>Redis</strong> (fast, persistent with AOF) — Key: <code>cart:{'\u007b'}user_id{'\u007d'}</code>, TTL: 30 days</li>
+              <li><strong>Logged-in users</strong>: Cart stored in <strong>Redis</strong> (fast, persistent with AOF): Key: <code>cart:{'\u007b'}user_id{'\u007d'}</code>, TTL: 30 days</li>
               <li><strong>Guest users</strong>: Cart stored in browser localStorage; merged on login</li>
               <li><strong>Price consistency</strong>: Cart stores the price at add-time; on checkout, re-validate current prices</li>
               <li><strong>Stock validation</strong>: On checkout, verify items are still in stock</li>
@@ -310,7 +330,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Inventory Service — Critical for Correctness</h3>
+            <h3>Inventory Service: Critical for Correctness</h3>
             <p><strong>Solution</strong>: Pessimistic locking with database transactions</p>
             <CodeBlock language="sql" code={`BEGIN TRANSACTION;
   SELECT quantity FROM inventory WHERE product_id = ? AND seller_id = ? FOR UPDATE;
@@ -320,7 +340,7 @@ COMMIT;`} />
           </section>
 
           <section>
-            <h3>Order Service — Saga-Based Orchestration</h3>
+            <h3>Order Service: Saga-Based Orchestration</h3>
             <AsciiDiagram diagram={checkoutFlowAscii} />
             <CodeBlock language="text" code={`1. Validate Cart       → Cart Service
 2. Reserve Inventory   → Inventory Service (lock stock)
@@ -359,15 +379,20 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
             <ul>
               <li><strong>Topics</strong>: <code>order-events</code>, <code>product-events</code>, <code>inventory-events</code>, <code>user-events</code>, <code>click-events</code></li>
               <li><strong>Consumers</strong>: ES Indexer, Analytics Pipeline (ClickHouse), Recommendation Pipeline, Fraud Detection, Notification Service, Data Lake (S3)</li>
-              <li>Decouples services — if Notification Service is down, orders still process</li>
+              <li>Decouples services: if Notification Service is down, orders still process</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -406,6 +431,11 @@ Response: 201 Created
   "total": 299.99
 }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -416,7 +446,7 @@ Response: 201 Created
       content: (
         <div className="stack-md">
           <section>
-            <h3>MongoDB — Product Catalog</h3>
+            <h3>MongoDB: Product Catalog</h3>
             <CodeBlock language="json" code={`{
   "_id": "product-uuid",
   "title": "Sony WH-1000XM5 Headphones",
@@ -431,7 +461,7 @@ Response: 201 Created
           </section>
 
           <section>
-            <h3>PostgreSQL — Orders (ACID required)</h3>
+            <h3>PostgreSQL: Orders (ACID required)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE orders (
     order_id UUID PRIMARY KEY,
     user_id UUID NOT NULL,
@@ -445,7 +475,7 @@ Response: 201 Created
           </section>
 
           <section>
-            <h3>Redis — Cart & Flash Sale</h3>
+            <h3>Redis: Cart & Flash Sale</h3>
             <CodeBlock language="text" code={`# Cart
 Key:    cart:{user_id}
 Value:  Hash { product_id → JSON{quantity, price, seller_id} }
@@ -488,7 +518,7 @@ Value:  integer (remaining stock)`} />
           <section>
             <h3>Multi-Seller / Marketplace Model</h3>
             <ul>
-              <li>One order can contain items from multiple sellers — each shipped independently</li>
+              <li>One order can contain items from multiple sellers: each shipped independently</li>
               <li>Payment split: Platform takes 15-30% commission; rest goes to seller</li>
             </ul>
           </section>
@@ -509,13 +539,25 @@ Value:  integer (remaining stock)`} />
               <li>Promo validation on checkout: verify eligibility, expiry, usage limits</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with catalog browse (massively read-heavy) vs checkout (write-heavy, consistency-critical) — two traffic shapes, two paths.</li>
+              <li>Explain CQRS: write model for orders/inventory, read-optimized replicas or search index for product discovery.</li>
+              <li>Cover inventory reservation with Distributed Lock Manager or DB row lock during checkout — overselling is the failure mode interviewers probe.</li>
+              <li>Discuss search via Elasticsearch synced by CDC pipeline, not SQL LIKE queries on the primary DB.</li>
+              <li>Mention cart as session-scoped Redis state with async persistence, decoupled from order placement.</li>
+              <li>Common pitfall: single monolithic database for catalog, cart, and orders — peak sale traffic on reads kills checkout writes.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
-      icon: "⇑",
+      title: "Engineering Trade-offs",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

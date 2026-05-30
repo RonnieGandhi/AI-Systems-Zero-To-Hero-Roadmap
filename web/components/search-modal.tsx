@@ -2,16 +2,10 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { rankSearchResults, type SearchDocument } from "@/lib/search-index";
 
-type SearchItem = {
-  id: string;
-  slug: string;
-  title: string;
-  summary: string;
-  category: string;
-  difficulty: number;
-  type: "hld-problem" | "core-concept" | "lld-problem" | "design-pattern";
-  url: string;
+type SearchItem = SearchDocument & {
+  matchReason?: string;
 };
 
 interface SearchModalProps {
@@ -63,10 +57,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
 
   // 2. Filter items based on query
   const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) {
-      // Suggest some top items when search query is empty
-      // Return a balanced subset of 8 items across all 4 content types
       const suggestedHld = items.filter((item) => item.type === "hld-problem").slice(0, 3);
       const suggestedConcepts = items.filter((item) => item.type === "core-concept").slice(0, 2);
       const suggestedLld = items.filter((item) => item.type === "lld-problem").slice(0, 2);
@@ -74,13 +66,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
       return [...suggestedHld, ...suggestedConcepts, ...suggestedLld, ...suggestedPatterns];
     }
 
-    return items.filter((item) => {
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q)
-      );
-    });
+    return rankSearchResults(items, q, 25);
   }, [items, query]);
 
   // 3. Reset active index when query changes
@@ -181,7 +167,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
             ref={inputRef}
             type="text"
             className="search-input-field"
-            placeholder="Search problems, design patterns, categories..."
+            placeholder="Search by name, alias, or company (e.g. uber, kafka, parking lot)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -257,6 +243,9 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                             : "Pattern"}
                         </span>
                         <span className="search-result-title">{item.title}</span>
+                        {"matchReason" in item && item.matchReason ? (
+                          <span className="search-result-match">{item.matchReason}</span>
+                        ) : null}
                       </div>
                       <span className="search-result-summary">{item.summary}</span>
                     </div>

@@ -1,19 +1,39 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent streamers", value: "100K" },
-  { metric: "Concurrent viewers", value: "50M" },
-  { metric: "Avg viewers per stream", value: "500 (power law: top 1% have 100K+)" },
-  { metric: "Ingest bandwidth", value: "100K streams Ã— 6 Mbps = 600 Gbps" },
-  { metric: "Egress bandwidth", value: "50M viewers Ã— 4 Mbps avg = 200 Tbps" },
-  { metric: "Chat messages / sec", value: "500K (global); top stream: 50K/sec" },
-  { metric: "VOD storage / day", value: "100K streams Ã— 4 hrs avg Ã— 2 GB/hr = 800 TB" },
-  { metric: "Latency target", value: "< 5 seconds (standard HLS); < 2 seconds (LL-HLS)" },
+  { metric: "Concurrent streamers", calculation: "Given (peak load assumption)", value: "100K" },
+  { metric: "Concurrent viewers", calculation: "Given (peak load assumption)", value: "50M" },
+  { metric: "Avg viewers per stream", calculation: "Given (typical workload assumption)", value: "500 (power law: top 1% have 100K+)" },
+  { metric: "Ingest bandwidth", calculation: "100K streams × 6 Mbps", value: "600 Gbps" },
+  { metric: "Egress bandwidth", calculation: "50M viewers × 4 Mbps avg", value: "200 Tbps" },
+  { metric: "Chat messages / sec", calculation: "From Chat messages / day ÷ 86400 (+ peak factor in value)", value: "500K (global); top stream: 50K/sec" },
+  { metric: "VOD storage / day", calculation: "100K streams × 4 hrs avg × 2 GB/hr", value: "800 TB" },
+  { metric: "Latency target", calculation: "Given (assumption documented in value)", value: "< 5 seconds (standard HLS); < 2 seconds (LL-HLS)" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: live_streaming_platform-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "live_streaming_platform-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: live_streaming_platform-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Live Streaming Platform like Twitch: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("61-live-streaming-platform");
 export const content: ProblemContent = {
   slug: "61-live-streaming-platform",
   title: "Design a Live Streaming Platform like Twitch",
@@ -33,7 +53,7 @@ export const content: ProblemContent = {
           <li><strong>VOD</strong>: Automatically save past broadcasts for on-demand viewing</li>
           <li><strong>Clips</strong>: Viewers create short clips (30-60 sec) from live streams</li>
           <li><strong>Emotes</strong>: Custom emoji/emotes per channel (subscriber-only emotes)</li>
-          <li><strong>Stream quality</strong>: Adaptive bitrate — viewer selects or auto-adjusts quality</li>
+          <li><strong>Stream quality</strong>: Adaptive bitrate: viewer selects or auto-adjusts quality</li>
           <li><strong>Raids/Hosts</strong>: Streamer redirects their audience to another channel</li>
           <li><strong>Moderation</strong>: Chat moderation tools (ban, timeout, slow mode, subscriber-only chat)</li>
           <li><strong>Monetization</strong>: Subscriptions, bits/donations, ads</li>
@@ -48,7 +68,7 @@ export const content: ProblemContent = {
         <ul>
           <li><strong>Low Latency</strong>: Glass-to-glass latency &lt; 5 seconds (standard); &lt; 2 seconds (low-latency mode)</li>
           <li><strong>Scale</strong>: Support 100K+ concurrent streams; 50M+ concurrent viewers globally</li>
-          <li><strong>Reliability</strong>: Stream must not drop — even momentary interruption loses viewers</li>
+          <li><strong>Reliability</strong>: Stream must not drop: even momentary interruption loses viewers</li>
           <li><strong>Chat Performance</strong>: Handle 100K+ messages/sec across popular channels</li>
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Global Distribution</strong>: Low-latency viewing from any country</li>
@@ -62,10 +82,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -86,7 +103,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Ingest — Receiving the Live Stream</h3>
+            <h3>Ingest: Receiving the Live Stream</h3>
             <p>Streamer uses OBS Studio to broadcast via RTMP (Real-Time Messaging Protocol) to the ingest server. The stream key is unique per channel and acts as authentication. Typical settings: 1080p 60fps, 6 Mbps bitrate, x264 encoder, keyframe interval 2s.</p>
             <p>The RTMP Ingest Server receives the RTMP stream, decodes it, and validates the stream key (Redis lookup), bitrate limits, and correct keyframe interval. If valid, it forwards raw frames to the transcoding cluster.</p>
             <h4>RTMP vs SRT vs WebRTC for Ingest</h4>
@@ -102,7 +119,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Real-Time Transcoding — The Hardest Part</h3>
+            <h3>Real-Time Transcoding: The Hardest Part</h3>
             <p>Unlike VOD transcoding, live transcoding must be <strong>real-time</strong>. Each second of video must be transcoded in &lt; 1 second (otherwise latency accumulates).</p>
             <h4>Pipeline per stream</h4>
             <ol>
@@ -119,13 +136,13 @@ export const content: ProblemContent = {
                 { quality: "Audio only", resolution: "—", fps: "—", bitrate: "128 Kbps", encoder: "AAC" },
               ]}
             />
-            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 Ã— 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong> — each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3Ã— more cost-effective for live encoding.</p>
+            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 × 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3× more cost-effective for live encoding.</p>
             <h4>HLS Segment Generation</h4>
             <p>Every 2 seconds, the encoded stream is cut into a segment (segment_000001.ts). The live playlist is updated with a sliding window of the last 3-5 segments. Clients poll the playlist every 1-2 seconds, discover new segments, and download them.</p>
           </section>
 
           <section>
-            <h3>Low-Latency HLS (LL-HLS) — Getting Below 3 Seconds</h3>
+            <h3>Low-Latency HLS (LL-HLS): Getting Below 3 Seconds</h3>
             <p><strong>Standard HLS latency breakdown</strong>: Encoder buffer (2s) + Segment duration (6s) + Player buffer (18s) + CDN propagation (1s) = ~25-30 seconds.</p>
             <p><strong>How to reduce</strong>:</p>
             <ol>
@@ -146,31 +163,36 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Chat System — 50K Messages/Second Per Channel</h3>
+            <h3>Chat System: 50K Messages/Second Per Channel</h3>
             <p><strong>Architecture</strong>: Client → WebSocket → Chat Gateway → Kafka → Chat Processor (Flink) → Fan-out.</p>
             <p>Chat Gateway (WebSocket servers): Each server handles 100K WebSocket connections. 50M viewers → 500 WS servers. Viewer sends message → WS server validates → publishes to Kafka topic <code>chat-messages</code> keyed by channel_id.</p>
             <p>Chat Processor (Flink) handles: rate limiting (max 1 msg per 1.5s per user), spam filter, banned words, subscriber checks, and emote parsing.</p>
-            <p><strong>Fan-out — The Scaling Challenge</strong>: 200K viewers Ã— 50K msgs/sec = 10B pushes/sec (impossible). Solutions:</p>
+            <p><strong>Fan-out: The Scaling Challenge</strong>: 200K viewers × 50K msgs/sec = 10B pushes/sec (impossible). Solutions:</p>
             <ul>
               <li><strong>Message batching</strong>: Batch messages per 100ms window → 1 batch per 100ms.</li>
-              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled); highlighted messages always shown. Result: 200K Ã— 20 = 4M pushes/sec (manageable).</li>
+              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled); highlighted messages always shown. Result: 200K × 20 = 4M pushes/sec (manageable).</li>
               <li><strong>Redis Pub/Sub</strong>: Each WS server subscribes to Redis Pub/Sub for channels its clients watch. 1 Redis publish → 500 server deliveries → each delivers to ~400 local clients.</li>
               <li><strong>Sharding hot channels</strong>: Top 10 channels get dedicated chat infrastructure.</li>
             </ul>
           </section>
 
           <section>
-            <h3>VOD — Automatic Stream Archive</h3>
+            <h3>VOD: Automatic Stream Archive</h3>
             <p>During live stream: HLS segments are copied to S3 "vod-archive" bucket. After stream ends: generate complete HLS manifest, DASH manifest, thumbnail, optionally split into chapters, run content moderation, and make available for on-demand playback.</p>
             <p>Storage: 800 TB/day. Retention: 60 days (Twitch standard). Cost optimization: first 7 days on S3 Standard, 7-60 days on S3 Infrequent Access (50% cheaper).</p>
             <p><strong>Clips</strong>: Viewer clicks "Clip" → capture last 60 seconds from HLS segments → concatenate into MP4 → transcode to clip format → store permanently.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -251,6 +273,11 @@ Response: 201 Created
             <h3>Browse Streams</h3>
             <CodeBlock language="http" code={`GET /api/v1/streams?category=gaming&sort=viewers_desc&limit=20`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -261,7 +288,7 @@ Response: 201 Created
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Stream & Channel Metadata</h3>
+            <h3>MySQL: Stream & Channel Metadata</h3>
             <CodeBlock language="sql" code={`CREATE TABLE channels (
     channel_id      UUID PRIMARY KEY,
     user_id         UUID NOT NULL UNIQUE,
@@ -296,7 +323,7 @@ CREATE TABLE streams (
 );`} />
           </section>
           <section>
-            <h3>Redis — Live State</h3>
+            <h3>Redis: Live State</h3>
             <CodeBlock language="text" code={`stream:{channel_id}    → Hash { stream_id, title, category, started_at, ingest_server, manifest_url, status }
 viewers:{stream_id}    → INT (INCR/DECR on connect/disconnect)
 stream_key:{key}       → channel_id
@@ -313,7 +340,7 @@ Topic: clip-requests          (async clip generation)
 Topic: moderation-events      (ban, timeout, message delete)`} />
           </section>
           <section>
-            <h3>S3 — Video Storage</h3>
+            <h3>S3: Video Storage</h3>
             <CodeBlock language="text" code={`Bucket: live-segments (short retention, 48 hours)
   /{stream_id}/720p/segment_000001.ts
   /{stream_id}/1080p/segment_000001.ts
@@ -361,6 +388,27 @@ Bucket: clips (permanent)
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with the cost reality: bandwidth dominates — 50M viewers at 4 Mbps is hundreds of Tbps egress, so CDN architecture is the centerpiece.</li>
+              <li>Walk the live path: RTMP ingest → GPU transcode (ABR ladder) → LL-HLS segment packaging → CDN edge with origin shield.</li>
+              <li>Explain transcoder failover: hot standby per stream so a GPU crash causes &lt;1 s gap, not a dead broadcast.</li>
+              <li>Cover viewer count via periodic WebSocket server sweeps — not a central Redis counter that breaks on connection drops.</li>
+              <li>Separate chat onto its own Kafka-backed cluster with slow mode and message sampling when a stream goes viral.</li>
+              <li>Mention VOD capture: same ingest feeds a parallel recording pipeline for replay/clips after the stream ends.</li>
+              <li>Common pitfall: trying WebRTC for mass delivery — it has no CDN support and cannot scale to millions of concurrent viewers.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
       title: "Engineering Trade-offs",
       icon: "⇆",
@@ -381,14 +429,14 @@ Bucket: clips (permanent)
 
           <section>
             <h3>Viewer Count: Why It's Harder Than You Think</h3>
-            <p><strong>Approach 1: Central counter (Redis INCR/DECR)</strong> — 50M viewers connecting/disconnecting causes millions of Redis ops/sec. WebSocket crashes inflate count (no DECR). Not recommended.</p>
-            <p><strong>Approach 2: Periodic sweep ⭐ (Twitch's approach)</strong> — Each WS server reports per-stream count every 10 seconds. Aggregator sums reports. Self-correcting (if server crashes, it stops reporting). 10-second staleness is acceptable ("145K viewers" doesn't need to be exact).</p>
-            <p><strong>Approach 3: HyperLogLog</strong> — For unique viewer count (not concurrent). 12 KB per stream regardless of viewer count, Â±0.81% error.</p>
+            <p><strong>Approach 1: Central counter (Redis INCR/DECR)</strong>: 50M viewers connecting/disconnecting causes millions of Redis ops/sec. WebSocket crashes inflate count (no DECR). Not recommended.</p>
+            <p><strong>Approach 2: Periodic sweep ⭐ (Twitch's approach)</strong>: Each WS server reports per-stream count every 10 seconds. Aggregator sums reports. Self-correcting (if server crashes, it stops reporting). 10-second staleness is acceptable ("145K viewers" doesn't need to be exact).</p>
+            <p><strong>Approach 3: HyperLogLog</strong>: For unique viewer count (not concurrent). 12 KB per stream regardless of viewer count, ±0.81% error.</p>
           </section>
 
           <section>
             <h3>Cost Analysis: Bandwidth Is Everything</h3>
-            <p>50M concurrent viewers Ã— 4 Mbps avg = 200 Tbps egress. At $0.03/GB CDN cost: ~$21.6M per hour. This is why Twitch operates at a loss on bandwidth alone.</p>
+            <p>50M concurrent viewers × 4 Mbps avg = 200 Tbps egress. 200 Tbps ÷ 8 = 25 TB/s × 3600 = 90M GB/hour. At $0.03/GB CDN cost: ~$2.7M per hour. This is why Twitch operates at a loss on bandwidth alone.</p>
             <p><strong>Cost optimization</strong>: ABR pushes lower qualities (default to 720p), multi-CDN with volume discounts, own CDN infrastructure (Twitch/Amazon saves 50-70%), P2P CDN (experimental), and codec efficiency (HEVC/AV1 saves 30-50% bandwidth).</p>
           </section>
 

@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Predictions / sec", value: "50M" },
-  { metric: "Feature lookup latency budget", value: "< 2ms" },
-  { metric: "Model inference latency budget", value: "< 5ms" },
-  { metric: "Features per prediction", value: "100–200" },
-  { metric: "Training data / day", value: "~10 TB" },
-  { metric: "Model size", value: "100 MB – 2 GB" },
-  { metric: "Feature store (online)", value: "~2 TB (Redis cluster)" },
-  { metric: "Training data (offline)", value: "~100 TB (S3/Parquet)" },
+  { metric: "Predictions / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50M" },
+  { metric: "Feature lookup latency budget", calculation: "Given", value: "< 2ms" },
+  { metric: "Model inference latency budget", calculation: "Given", value: "< 5ms" },
+  { metric: "Features per prediction", calculation: "Given", value: "100–200" },
+  { metric: "Training data / day", calculation: "~10 TB ÷ 86400", value: "~10 TB" },
+  { metric: "Model size", calculation: "Given", value: "100 MB – 2 GB" },
+  { metric: "Feature store (online)", calculation: "Given", value: "~2 TB (Redis cluster)" },
+  { metric: "Training data (offline)", calculation: "Given", value: "~100 TB (S3/Parquet)" },
 ];
 
 const ftRows = [
@@ -23,6 +24,25 @@ const ftRows = [
   { concern: "Redis shard failure", solution: "Redis Cluster auto-failover; missing features for ~1% of users during failover" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: ad_click_prediction-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "ad_click_prediction-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: ad_click_prediction-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an Ad Click Prediction System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("98-ad-click-prediction");
 export const content: ProblemContent = {
   slug: "98-ad-click-prediction",
   title: "Design an Ad Click Prediction System",
@@ -62,7 +82,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -113,15 +133,22 @@ Solution: Train on "position-aware" features, but serve WITHOUT position
 Alternative: IPW (Inverse Propensity Weighting)
   Weight each sample by 1/P(position), reducing position bias`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`# Real-time prediction (called by ad exchange in auction path)
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`# Real-time prediction (called by ad exchange in auction path)
 POST /api/predict
 {
   "user_id": "u_abc123",
@@ -140,11 +167,17 @@ POST /api/predict
 POST /api/models/deploy      -> Deploy new model version (canary)
 GET  /api/models/active       -> Current model version + metrics
 POST /api/models/rollback     -> Revert to previous model`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -204,7 +237,7 @@ Both models score EVERY request (dual scoring):
     },
     {
       type: "additional-considerations",
-      title: "Scalability: Feature Store at Scale",
+      title: "Additional Considerations",
       icon: "◎",
       content: (
         <div className="stack-md">
@@ -235,6 +268,18 @@ Hot-key problem: viral user -> millions of impressions
 Race 2: Two Flink workers updating same user
   Solution: Partition Kafka by user_id
   All events for same user -> same partition -> same Flink subtask -> single writer`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate online inference (p(click) in &lt;10ms) from offline training (batch on historical logs).</li>
+              <li>Explain feature store for consistent online/offline features — training-serving skew ruins model quality.</li>
+              <li>Cover logistic regression or GBDT as baseline before jumping to deep learning — interviewers want pragmatic choices.</li>
+              <li>Discuss exploration vs exploitation (multi-armed bandit) for new ads without click history.</li>
+              <li>Mention model versioning and shadow deployment before promoting a new model to production traffic.</li>
+              <li>Common pitfall: training on click labels without correcting for position bias — top slots get clicks regardless of relevance.</li>
+            </ul>
           </section>
         </div>
       ),

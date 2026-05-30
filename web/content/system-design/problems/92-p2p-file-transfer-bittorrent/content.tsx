@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "File size", value: "4 GB (typical movie)" },
-  { metric: "Piece size", value: "2 MB → 2,000 pieces" },
-  { metric: "Peers in swarm", value: "10,000" },
-  { metric: "Seeders (have complete file)", value: "2,000" },
-  { metric: "Leechers (downloading)", value: "8,000" },
-  { metric: "Per-peer upload capacity", value: "1 Mbps avg" },
-  { metric: "Total swarm upload capacity", value: "10,000 × 1 Mbps = 10 Gbps" },
-  { metric: "Download time (single peer)", value: "4 GB / 10 Mbps combined = ~30 min" },
+  { metric: "File size", calculation: "Given (assumption documented in value)", value: "4 GB (typical movie)" },
+  { metric: "Piece size", calculation: "Given (assumption documented in value)", value: "2 MB → 2,000 pieces" },
+  { metric: "Peers in swarm", calculation: "Given (assumption documented in value)", value: "10,000" },
+  { metric: "Seeders (have complete file)", calculation: "Given (assumption documented in value)", value: "2,000" },
+  { metric: "Leechers (downloading)", calculation: "Given (assumption documented in value)", value: "8,000" },
+  { metric: "Per-peer upload capacity", calculation: "Given (assumption documented in value)", value: "1 Mbps avg" },
+  { metric: "Total swarm upload capacity", calculation: "10,000 × 1 Mbps", value: "10 Gbps" },
+  { metric: "Download time (single peer)", calculation: "4 GB / 10 Mbps combined", value: "~53 min" },
 ];
 
 const rarestFirst = `Problem: If everyone downloads piece 1 first, piece 1 becomes common
@@ -104,6 +105,9 @@ Large pieces (4 MB):
 
 Industry standard: 256 KB – 2 MB (adaptive based on total file size)`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("92-p2p-file-transfer-bittorrent");
 export const content: ProblemContent = {
   slug: "92-p2p-file-transfer-bittorrent",
   title: "Design a P2P File Transfer System (like BitTorrent)",
@@ -146,7 +150,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -182,7 +186,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "Protocol",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -190,12 +194,17 @@ export const content: ProblemContent = {
             <h3>BitTorrent Wire Protocol</h3>
             <CodeBlock language="text" code={wireProtocol} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -222,7 +231,7 @@ info_hash = SHA-1(bencoded info dict) → 20-byte identifier`} />
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -253,23 +262,35 @@ info_hash = SHA-1(bencoded info dict) → 20-byte identifier`} />
           </section>
           <section>
             <h3>Magnet Links</h3>
-            <p>magnet:?xt=urn:btih:&lt;info_hash&gt; — No .torrent file needed. Piece hashes fetched from peers via extension protocol. DHT used for initial peer discovery. Fully decentralized.</p>
+            <p>magnet:?xt=urn:btih:&lt;info_hash&gt;: No .torrent file needed. Piece hashes fetched from peers via extension protocol. DHT used for initial peer discovery. Fully decentralized.</p>
           </section>
           <section>
             <h3>WebTorrent</h3>
             <p>Browser-based P2P using WebRTC data channels. WebRTC signaling via WebSocket tracker. Same algorithms. Use case: streaming video P2P to reduce CDN costs.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as content-addressed chunking: <code>info_hash</code> (SHA-1 of piece hashes) identifies the swarm — integrity and dedup are built into the protocol.</li>
+              <li>Tracker and DHT provide peer discovery; clients maintain 20–50 connections and replace churned peers continuously.</li>
+              <li>Rarest-first piece selection maximizes swarm efficiency — downloading pieces fewest peers have accelerates overall completion.</li>
+              <li>Tit-for-tat choking: upload bandwidth goes to peers who upload to you; optimistic unchoke periodically probes new peers.</li>
+              <li>End-game mode when &lt; 5% remains: request all missing pieces from all peers in parallel — first response wins.</li>
+              <li>Every piece verified with SHA-1 on receipt; corrupt data discarded and peer banned after repeated failures.</li>
+              <li>Common pitfall: sequential piece download in order — ignores rarest-first strategy and starves the swarm when popular pieces are already saturated.</li>
+            </ul>
           </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Choking/Unchoking Algorithm — State Machine</h3>
+            <h3>Choking/Unchoking Algorithm: State Machine</h3>
             <CodeBlock language="text" code={chokingAlgorithm} />
           </section>
 

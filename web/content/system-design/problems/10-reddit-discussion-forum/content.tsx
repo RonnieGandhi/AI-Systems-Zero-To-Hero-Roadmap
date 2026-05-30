@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "50M" },
-  { metric: "Posts / day", value: "5M" },
-  { metric: "Comments / day", value: "50M" },
-  { metric: "Votes / day", value: "500M" },
-  { metric: "Votes / sec", value: "~6,000 (peak 30K)" },
-  { metric: "Avg post size", value: "2 KB" },
-  { metric: "Avg comment size", value: "500 bytes" },
-  { metric: "Storage / day", value: "(5M × 2KB) + (50M × 500B) = 35 GB" },
-  { metric: "Hot post cache", value: "100K posts × 10 KB = 1 GB" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "50M" },
+  { metric: "Posts / day", calculation: "50M DAU × 0.1", value: "5M" },
+  { metric: "Comments / day", calculation: "50M DAU × 1", value: "50M" },
+  { metric: "Votes / day", calculation: "50M DAU × 10", value: "500M" },
+  { metric: "Votes / sec", calculation: "500M ÷ 86400", value: "~6,000 (peak 30K)" },
+  { metric: "Avg post size", calculation: "Given (typical workload assumption)", value: "2 KB" },
+  { metric: "Avg comment size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Storage / day", calculation: "(5M × 2KB) + (50M × 500B)", value: "35 GB" },
+  { metric: "Hot post cache", calculation: "100K posts × 10 KB", value: "1 GB" },
 ];
 
 const hotScoreFn = `import math
@@ -143,6 +144,25 @@ SELECT * FROM comments
 WHERE post_id = ? AND path LIKE '001.003.%'
 ORDER BY path;`;
 
+
+
+const kafkaEventDesign = `Topic: reddit_discussion_forum-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "reddit_discussion_forum-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: reddit_discussion_forum-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Threaded Discussion Forum (Reddit): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("10-reddit-discussion-forum");
 export const content: ProblemContent = {
   slug: "10-reddit-discussion-forum",
   category: "social",
@@ -173,7 +193,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
@@ -188,18 +208,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -207,15 +224,15 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>Post Service</h3>
             <ul>
               <li><strong>Create post</strong>: Validate content (size limits, flair required for some subs), upload media to S3 if present, write to PostgreSQL, publish <code>post-created</code> event to Kafka</li>
-              <li><strong>Post types</strong>: Text, link, image, video, poll — each stored with type-specific metadata</li>
-              <li><strong>Flair</strong>: Per-subreddit flair system (tags like "Discussion", "Meme", "Question") — enforced by Post Service</li>
+              <li><strong>Post types</strong>: Text, link, image, video, poll: each stored with type-specific metadata</li>
+              <li><strong>Flair</strong>: Per-subreddit flair system (tags like "Discussion", "Meme", "Question"): enforced by Post Service</li>
               <li><strong>Soft delete</strong>: Deleted posts keep the entry (for comment tree integrity) but content is replaced with "[deleted]"</li>
             </ul>
           </section>
@@ -224,14 +241,14 @@ export const content: ProblemContent = {
             <h3>Subreddit Service</h3>
             <ul>
               <li><strong>Manages</strong>: Subreddit creation, membership (join/leave), rules, moderator assignments, banned users</li>
-              <li><strong>Membership</strong>: <code>user_subreddits</code> table (user_id, subreddit_id) — used by Feed Service to build home feed</li>
+              <li><strong>Membership</strong>: <code>user_subreddits</code> table (user_id, subreddit_id): used by Feed Service to build home feed</li>
               <li><strong>Access control</strong>: Public, restricted (anyone can view, only approved can post), private (invite-only)</li>
               <li><strong>Moderator actions</strong>: Remove posts/comments, ban users, pin posts, configure automod rules</li>
             </ul>
           </section>
 
           <section>
-            <h3>Comment Tree Service — The Key Challenge</h3>
+            <h3>Comment Tree Service: The Key Challenge</h3>
             <p>Reddit's nested comment tree is the most complex data model:</p>
 
             <h4>Approach 1: Adjacency List (simple but slow for deep nesting)</h4>
@@ -275,7 +292,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Ranking Algorithms — Deep Dive</h3>
+            <h3>Ranking Algorithms: Deep Dive</h3>
 
             <h4>Hot Ranking (Reddit's actual algorithm)</h4>
             <CodeBlock language="python" code={hotScoreFn} />
@@ -328,12 +345,17 @@ export const content: ProblemContent = {
               </li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -357,6 +379,11 @@ export const content: ProblemContent = {
             <h3>Add Comment</h3>
             <CodeBlock language="http" code={addCommentExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -367,11 +394,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Posts (Sharded by post_id)</h3>
+            <h3>PostgreSQL: Posts (Sharded by post_id)</h3>
             <CodeBlock language="sql" code={postsSchema} />
           </section>
           <section>
-            <h3>PostgreSQL — Comments (Materialized Path)</h3>
+            <h3>PostgreSQL: Comments (Materialized Path)</h3>
             <CodeBlock language="sql" code={commentsSchema} />
           </section>
           <section>
@@ -379,7 +406,7 @@ export const content: ProblemContent = {
             <CodeBlock language="sql" code={commentQueryExample} />
           </section>
           <section>
-            <h3>Redis — Vote Counts &amp; User Votes</h3>
+            <h3>Redis: Vote Counts &amp; User Votes</h3>
             <CodeBlock language="text" code={`# Score cache
 Key:    score:post:{post_id}
 Value:  Hash { upvotes: 150, downvotes: 3, hot_score: 123456.789 }
@@ -390,7 +417,7 @@ Value:  1 | -1 | (deleted if removed)
 TTL:    30 days`} />
           </section>
           <section>
-            <h3>Redis — Ranked Feeds</h3>
+            <h3>Redis: Ranked Feeds</h3>
             <CodeBlock language="text" code={`# Subreddit hot feed (pre-computed)
 Key:    feed:sub:{subreddit_id}:hot
 Type:   Sorted Set
@@ -488,13 +515,26 @@ L2: CDN cache (for popular subreddits)  — 30s TTL
 L3: Redis (ranked feeds, vote counts)   — 5 min TTL
 L4: PostgreSQL (source of truth)`} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Clarify ranking model upfront — hot score (time-decayed engagement) vs new vs top — because each implies different precomputation and cache keys.</li>
+              <li>Model posts as a tree: store adjacency list or materialized path in PostgreSQL; lazy-load comment branches on expand.</li>
+              <li>Use Redis sorted sets per subreddit+sort for ranked feeds; recompute hot scores asynchronously on vote events.</li>
+              <li>Handle vote writes with optimistic concurrency or a counter service — avoid locking the post row on every upvote.</li>
+              <li>Cache aggressively at four layers (client, CDN, Redis, DB) with TTLs tuned to staleness tolerance per sort mode.</li>
+              <li>Apply Back-of-the-Envelope Estimation on vote QPS: 50M DAU × 10 votes/day = 500M writes — batch or aggregate before hitting PostgreSQL.</li>
+              <li>Common pitfall: computing hot ranking synchronously on every read instead of precomputing on write/vote, causing p99 latency spikes on popular threads.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

@@ -1,15 +1,16 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Hotels", value: "1M" },
-  { metric: "Rooms (total)", value: "50M" },
-  { metric: "Bookable room-nights (next 365 days)", value: "18.25B" },
-  { metric: "Searches / sec", value: "50K" },
-  { metric: "Bookings / sec", value: "5K" },
-  { metric: "Peak (holiday season)", value: "5× normal" },
+  { metric: "Hotels", calculation: "Given", value: "1M" },
+  { metric: "Rooms (total)", calculation: "Given", value: "50M" },
+  { metric: "Bookable room-nights (next 365 days)", calculation: "Given", value: "18.25B" },
+  { metric: "Searches / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Bookings / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5K" },
+  { metric: "Peak (holiday season)", calculation: "Given", value: "5× normal" },
 ];
 
 const searchFlow = `1. User searches "NYC, Dec 20-25, 2 guests"
@@ -128,6 +129,9 @@ Option 2: Cached availability with staleness ?
 Option 3: Pessimistic display (show fewer rooms than available)
   Cache shows "available" only if real availability > 2`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("96-hotel-booking-system");
 export const content: ProblemContent = {
   slug: "96-hotel-booking-system",
   title: "Design a Hotel Booking System",
@@ -157,7 +161,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Consistency</strong>: No double-booking of the same room-night</li>
-          <li><strong>High Availability</strong>: 99.99% — booking failures = lost revenue</li>
+          <li><strong>High Availability</strong>: 99.99%: booking failures = lost revenue</li>
           <li><strong>Low Latency</strong>: Search &lt; 200ms, booking &lt; 2s</li>
           <li><strong>Scalability</strong>: 1M+ hotels, 100M+ room-nights of inventory</li>
         </ul>
@@ -168,7 +172,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -191,7 +195,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Booking Service — Critical Path</h3>
+            <h3>Booking Service: Critical Path</h3>
             <p>PostgreSQL ACID with SELECT FOR UPDATE prevents double-booking. Hold-and-confirm pattern: reserve (PENDING, 15-min TTL) ? charge payment ? confirm (CONFIRMED). Multi-night atomicity: must lock ALL room-night rows in date range.</p>
           </section>
 
@@ -214,19 +218,27 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`GET  /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`GET  /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2
 POST /api/bookings          → {hotel_id, room_type, checkin, checkout, guest_info, payment}
 GET  /api/bookings/{id}     → Booking details
 DELETE /api/bookings/{id}   → Cancel
 GET  /api/hotels/{id}/availability → start=...&end=...`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -235,7 +247,7 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
-            <h3>Booking Transaction — Race Condition Prevention</h3>
+            <h3>Booking Transaction: Race Condition Prevention</h3>
             <CodeBlock language="sql" code={bookingTransaction} />
           </section>
         </div>
@@ -256,15 +268,29 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
     },
     {
       type: "additional-considerations",
-      title: "Key Differences from Ticketing System (#23)",
+      title: "Additional Considerations",
       icon: "◎",
       content: (
-        <CodeBlock language="text" code={vsTicketing} />
+        <div className="stack-md">
+          <CodeBlock language="text" code={vsTicketing} />
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Pooled inventory model: guests book a room TYPE (Deluxe King × 3 nights), not a specific room — assign the physical room at check-in.</li>
+              <li>Controlled overbooking with no-show prediction — airlines do this; cap the ratio and reconcile with walk-in/no-show data daily.</li>
+              <li>Atomic booking via <code>SELECT FOR UPDATE</code> on <code>room_inventory</code> rows for the date range — prevents double-booking under concurrent requests.</li>
+              <li>Search shows eventually consistent availability; final atomic inventory check happens at booking time — search index is not the source of truth.</li>
+              <li>Payment authorization hold with 15-minute TTL — auto-release inventory if checkout is abandoned.</li>
+              <li>Rate parity across OTAs requires a centralized pricing service — same room must show the same price everywhere.</li>
+              <li>Common pitfall: decrementing inventory in the search index at query time — race conditions between search and book cause double-bookings.</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -274,13 +300,13 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
           </section>
 
           <section>
-            <h3>Race Condition — Isolation Levels</h3>
-            <p>READ COMMITTED + FOR UPDATE is sufficient since room_inventory rows are pre-created. No INSERTs during booking — only UPDATEs. SERIALIZABLE not needed.</p>
+            <h3>Race Condition: Isolation Levels</h3>
+            <p>READ COMMITTED + FOR UPDATE is sufficient since room_inventory rows are pre-created. No INSERTs during booking: only UPDATEs. SERIALIZABLE not needed.</p>
           </section>
 
           <section>
             <h3>Pooled Inventory vs Named-Room Assignment</h3>
-            <p>Pooled: "5 Deluxe King rooms available" — any of the 5 rooms. Simpler booking logic, flexible. Named: Room 401 tracked individually. Industry practice: Pooled inventory for booking, named assignment at check-in. Exception: luxury hotels sell specific rooms.</p>
+            <p>Pooled: "5 Deluxe King rooms available": any of the 5 rooms. Simpler booking logic, flexible. Named: Room 401 tracked individually. Industry practice: Pooled inventory for booking, named assignment at check-in. Exception: luxury hotels sell specific rooms.</p>
           </section>
 
           <section>

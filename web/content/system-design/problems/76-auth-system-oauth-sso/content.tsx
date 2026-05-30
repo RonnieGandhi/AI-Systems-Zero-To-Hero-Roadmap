@@ -1,14 +1,15 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total users", value: "1B" },
-  { metric: "Login requests / sec", value: "50K" },
-  { metric: "Token validation / sec", value: "500K" },
-  { metric: "Token refresh / sec", value: "10K" },
-  { metric: "Active sessions", value: "500M" },
+  { metric: "Total users", calculation: "Given", value: "1B" },
+  { metric: "Login requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Token validation / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
+  { metric: "Token refresh / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10K" },
+  { metric: "Active sessions", calculation: "Given", value: "500M" },
 ];
 
 const ftRows = [
@@ -20,6 +21,9 @@ const ftRows = [
   { concern: "Key compromise", solution: "Key rotation: new signing key monthly; old keys valid for verification only" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("76-auth-system-oauth-sso");
 export const content: ProblemContent = {
   slug: "76-auth-system-oauth-sso",
   title: "Design an Authentication and Authorization System (OAuth 2.0/SSO)",
@@ -49,7 +53,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Token validation &lt; 5 ms (stateless JWT); login &lt; 500 ms</li>
-          <li><strong>High Availability</strong>: 99.999% — auth down = entire platform down</li>
+          <li><strong>High Availability</strong>: 99.999%: auth down = entire platform down</li>
           <li><strong>Security</strong>: Bcrypt/Argon2 password hashing; token encryption; rate limiting on login</li>
           <li><strong>Scale</strong>: 1B+ users, 500K+ auth requests/sec</li>
           <li><strong>Compliance</strong>: SOC 2, GDPR (right to delete), PCI DSS for payment-adjacent</li>
@@ -61,7 +65,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -78,6 +82,44 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>SAML 2.0 vs OIDC: When to Use Each</h3>
+            <CodeBlock language="text" code={`OIDC (OpenID Connect) ⭐ — modern default:
+  - JSON/JWT tokens, REST-friendly, mobile-native
+  - Built on OAuth 2.0 authorization code + PKCE
+  - Use for: SaaS apps, mobile, SPAs, microservices
+  - Flow: /authorize → code → /token → id_token + access_token
+
+SAML 2.0 — enterprise legacy:
+  - XML assertions, browser POST binding, heavier
+  - Use for: enterprise SSO (Okta/ADFS → legacy apps)
+  - Flow: SP-initiated → IdP login → SAML assertion POST to /acs
+
+Hybrid architecture:
+  - OIDC for customer-facing apps and API access
+  - SAML bridge for enterprise customers requiring federation
+  - Same user store; map SAML NameID → internal user_id
+  - Staff probe: "How do you handle SAML clock skew?" → NotBefore/NotOnOrAfter
+    with 5-min tolerance; NTP sync on IdP and SP`} />
+          </section>
+          <section>
+            <h3>JWKS Rotation and Key Compromise</h3>
+            <CodeBlock language="text" code={`Signing keys (RS256):
+  - Publish public keys at /.well-known/jwks.json with kid header
+  - Rotate monthly: add new key, sign new tokens with new kid
+  - Old keys remain in JWKS for verification-only (30-day overlap)
+
+Gateway caches JWKS for 1 hour. On unknown kid:
+  1. Force refresh JWKS (don't wait for TTL)
+  2. Retry validation once
+  3. If still unknown → 401 (possible key compromise or misconfig)
+
+Key compromise incident:
+  1. Revoke compromised kid immediately from JWKS
+  2. Bump token_version for all users (invalidates all access tokens)
+  3. Force re-login; rotate refresh tokens
+  4. Audit log: which tokens signed with compromised kid`} />
+          </section>
           <section>
             <h3>OAuth 2.0 Authorization Code Flow with PKCE</h3>
             <CodeBlock language="text" code={`1. Client generates code_verifier + code_challenge = SHA256(code_verifier)
@@ -113,7 +155,7 @@ Token revocation:
   c. Version counter in JWT + DB`} />
           </section>
           <section>
-            <h3>RBAC — Role-Based Access Control</h3>
+            <h3>RBAC: Role-Based Access Control</h3>
             <CodeBlock language="text" code={`Hierarchy: User -> has -> Roles -> have -> Permissions
 
 Example:
@@ -130,7 +172,7 @@ Permission format: resource:action
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <CodeBlock language="http" code={`POST /api/v1/auth/register
@@ -139,7 +181,7 @@ Permission format: resource:action
 
 POST /api/v1/auth/login
 { "email": "alice@example.com", "password": "SecureP@ss123" }
--> 200 { "access_token": "eyJ...", "refresh_token": "tGz...", "expires_in": 3600 }
+-> 200 { "access_token": "eyJ...", "refresh_token": "tGz...", "expires_in": 900 }
  OR 200 { "mfa_required": true, "mfa_token": "...", "mfa_methods": ["totp","sms"] }
 
 POST /api/v1/auth/mfa/verify
@@ -154,7 +196,13 @@ POST /api/v1/auth/logout
 -> 200 { "logged_out": true }
 
 GET /api/v1/auth/sessions
--> { "sessions": [{ "device": "iPhone", "ip": "...", "current": true }] }`} />
+-> { "sessions": [{ "device": "iPhone", "ip": "...", "current": true }] }
+
+--- Common Errors ---
+401 Unauthorized    — invalid/expired token, wrong audience
+403 Forbidden       — insufficient scope or suspended account
+429 Too Many Requests — login brute-force (>5 attempts/15 min)
+503 Service Unavailable — auth DB failover in progress (retry with backoff)`} />
       ),
     },
     {
@@ -202,8 +250,29 @@ login_attempts:{email}       -> INT (max 5 per 15 min), TTL 900`} />
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with OAuth 2.0 authorization code flow with PKCE for SPAs — never implicit flow, never store tokens in localStorage without rotation.</li>
+              <li>Walk through SSO: central IdP issues JWT access tokens (15 min) + opaque refresh tokens (7 days) with rotation on every refresh.</li>
+              <li>Explain refresh token rotation detecting reuse — an invalidated refresh token used again triggers revocation of all sessions (compromise signal).</li>
+              <li>Cover RBAC with permissions cached in Redis (5-min TTL) and invalidated on role change via pub/sub.</li>
+              <li>Mention credential stuffing defenses: rate limits, CAPTCHA after 3 failures, breached-password checks, step-up auth for sensitive actions.</li>
+              <li>Discuss token revocation via Redis blocklist keyed by JWT <code>jti</code> with TTL matching remaining token lifetime.</li>
+              <li>Common pitfall: long-lived JWTs without refresh rotation — a stolen access token grants hours of unauthorized access with no revocation path.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
-      title: "Deep Dive",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

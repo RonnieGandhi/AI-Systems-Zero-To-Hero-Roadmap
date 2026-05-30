@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Cluster size", value: "3 (dev), 5 (prod), 7 (highly critical)" },
-  { metric: "Writes / sec", value: "10K–100K" },
-  { metric: "Read / sec", value: "100K+ (with read-only followers)" },
-  { metric: "Log entry size", value: "~100–500 bytes" },
-  { metric: "Log growth", value: "100K entries/sec Ã— 200 bytes = 20 MB/sec" },
-  { metric: "Snapshot interval", value: "Every 10K entries or 100 MB" },
-  { metric: "Leader election time", value: "150–300ms (Raft election timeout)" },
-  { metric: "Heartbeat interval", value: "50–100ms" },
+  { metric: "Cluster size", calculation: "Given (assumption documented in value)", value: "3 (dev), 5 (prod), 7 (highly critical)" },
+  { metric: "Writes / sec", calculation: "From Writes / day ÷ 86400 (+ peak factor in value)", value: "10K–100K" },
+  { metric: "Read / sec", calculation: "From Read / day ÷ 86400 (+ peak factor in value)", value: "100K+ (with read-only followers)" },
+  { metric: "Log entry size", calculation: "Given", value: "~100–500 bytes" },
+  { metric: "Log growth", calculation: "100K entries/sec × 200 bytes", value: "20 MB/sec" },
+  { metric: "Snapshot interval", calculation: "Given (assumption documented in value)", value: "Every 10K entries or 100 MB" },
+  { metric: "Leader election time", calculation: "Given (assumption documented in value)", value: "150–300ms (Raft election timeout)" },
+  { metric: "Heartbeat interval", calculation: "Given (assumption documented in value)", value: "50–100ms" },
 ];
 
 const comparisonRows = [
@@ -19,10 +20,29 @@ const comparisonRows = [
   { aspect: "Leader", raft: "Strong leader", paxos: "Proposer (weak leader)", zab: "Leader" },
   { aspect: "Log", raft: "Contiguous, no gaps", paxos: "Can have gaps, fill later", zab: "Contiguous" },
   { aspect: "Membership change", raft: "Joint consensus", paxos: "Complex", zab: "Atomic broadcast" },
-  { aspect: "Used by", raft: "etcd, CockroachDB, TiKV", paxos: "Cassandra (LWT), Spanner", zab: "ZooKeeper, Kafka (KRaft)" },
+  { aspect: "Used by", raft: "etcd, CockroachDB, TiKV, Kafka (KRaft)", paxos: "Cassandra (LWT), Spanner", zab: "ZooKeeper, HBase" },
   { aspect: "Rounds for commit", raft: "1 (AppendEntries)", paxos: "2 (prepare + accept)", zab: "1 (proposal)" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: distributed_consensus_raft_paxos-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "distributed_consensus_raft_paxos-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: distributed_consensus_raft_paxos-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Distributed Consensus System (Raft / Paxos): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("84-distributed-consensus-raft-paxos");
 export const content: ProblemContent = {
   slug: "84-distributed-consensus-raft-paxos",
   title: "Design a Distributed Consensus System (Raft / Paxos)",
@@ -64,7 +84,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -106,8 +126,42 @@ Leader failure:
       ),
     },
     {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "⇌",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Raft State Machine (Follower → Candidate → Leader)</h3>
+            <CodeBlock language="text" code={`FOLLOWER: Accept AppendEntries from leader; reset election timer on heartbeat.
+CANDIDATE: On election timeout → increment term, vote for self, RequestVote RPC.
+LEADER: Send heartbeats; replicate client writes via AppendEntries; commit when majority ack.
+
+Safety invariant: if entry committed in term T, it appears in logs of all future leaders.`} />
+          </section>
+          <section>
+            <h3>Log Matching &amp; Consistency Check</h3>
+            <CodeBlock language="text" code={`AppendEntries carries prev_log_index + prev_log_term.
+Follower rejects if its log doesn't match at that index — forces leader to decrement until logs align.
+This overwrites conflicting uncommitted entries on minority partitions after heal.`} />
+          </section>
+          <section>
+            <h3>Snapshotting &amp; Log Compaction</h3>
+            <CodeBlock language="text" code={`Without snapshots: log grows unbounded → replay on restart takes minutes.
+InstallSnapshot RPC: leader sends compressed state machine snapshot + last included index/term.
+Follower discards log prefix before snapshot index. Trade-off: snapshot frequency vs replay time.`} />
+          </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
+        </div>
+      ),
+    },
+    {
       type: "api-design",
-      title: "APIs (RPC)",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -140,17 +194,22 @@ GET    /api/cluster/status     → Cluster health, leader info
 POST   /api/cluster/add_node   → Add node (membership change)
 POST   /api/cluster/remove_node → Remove node`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>WAL (Write-Ahead Log) — On-Disk Format</h3>
+            <h3>WAL (Write-Ahead Log): On-Disk Format</h3>
             <CodeBlock language="text" code={`File: wal-segment-00042.log
 Each entry (binary, protobuf-encoded):
 ┌──────────┬──────────┬──────────┬──────────────┬──────────┐
@@ -180,7 +239,7 @@ Each entry (binary, protobuf-encoded):
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -267,12 +326,24 @@ Multi-Raft (CockroachDB, TiKV):
 Benefits: Parallel writes across ranges, better load distribution
 Challenge: Cross-range transactions need 2PC on top of Raft`} />
           </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>State the goal first: agree on a totally ordered log across unreliable nodes — one leader, majority quorum, linearizable writes.</li>
+              <li>Walk through Raft leader election: heartbeat timeout → increment term → RequestVote → majority wins; at most one leader per term.</li>
+              <li>Explain log replication via AppendEntries with <code>prev_log_index</code> + <code>prev_log_term</code> — follower rejects mismatches, leader backtracks until logs align.</li>
+              <li>Split-brain prevention: minority partition (2 of 5 nodes) cannot elect a leader — majority overlap guarantees safety.</li>
+              <li>Cover snapshots for log compaction and joint consensus for membership changes — never change quorum size in a single step.</li>
+              <li>Mention real deployments: etcd (Kubernetes), Consul, CockroachDB Multi-Raft — interviewers want concrete examples, not just theory.</li>
+              <li>Common pitfall: starting with Paxos notation — Raft&apos;s explicit leader model is easier to explain and what most production systems actually implement.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

@@ -1,16 +1,17 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, bookingFlowAscii, seatStatesAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Active events at any time", value: "50K" },
-  { metric: "Seats per event (avg)", value: "500" },
-  { metric: "Total bookable seats", value: "25M" },
-  { metric: "Bookings / day", value: "5M" },
-  { metric: "Peak bookings / sec (popular event on-sale)", value: "50K" },
-  { metric: "Seat checks / sec (availability)", value: "500K" },
-  { metric: "Temporary holds active at peak", value: "1M" },
+  { metric: "Active events at any time", calculation: "Given (assumption documented in value)", value: "50K" },
+  { metric: "Seats per event (avg)", calculation: "Given (typical workload assumption)", value: "500" },
+  { metric: "Total bookable seats", calculation: "Given (assumption documented in value)", value: "25M" },
+  { metric: "Bookings / day", calculation: "Given", value: "5M" },
+  { metric: "Peak bookings / sec (popular event on-sale)", calculation: "Given (peak on-sale spike, not avg)", value: "50K" },
+  { metric: "Seat checks / sec (availability)", calculation: "Given (peak load assumption)", value: "500K" },
+  { metric: "Temporary holds active at peak", calculation: "Given (peak load assumption)", value: "1M" },
 ];
 
 const generalFaultToleranceRows = [
@@ -23,6 +24,9 @@ const generalFaultToleranceRows = [
   { concern: "Multi-AZ deployment", solution: "All critical services deployed across 3 availability zones" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("23-ticketing-system");
 export const content: ProblemContent = {
   slug: "23-ticketing-system",
   category: "applications",
@@ -51,7 +55,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Strong Consistency</strong>: Two users must NOT book the same seat (the #1 constraint)</li>
@@ -67,13 +71,10 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Scale challenge: 1M users hitting 'Buy' at 10:00:00 AM. 
 Needs Virtual Queue to protect the transactional database.`} />
         </div>
@@ -82,7 +83,7 @@ Needs Virtual Queue to protect the transactional database.`} />
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -93,11 +94,11 @@ Needs Virtual Queue to protect the transactional database.`} />
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Complete Booking Flow — Step-by-Step Sequence</h3>
+            <h3>1. Complete Booking Flow: Step-by-Step Sequence</h3>
             <AsciiDiagram diagram={bookingFlowAscii} />
           </section>
 
@@ -107,7 +108,7 @@ Needs Virtual Queue to protect the transactional database.`} />
           </section>
 
           <section>
-            <h3>3. API Gateway — First Line of Defense</h3>
+            <h3>3. API Gateway: First Line of Defense</h3>
             <ul>
               <li><strong>Bot detection</strong>: Fingerprint client (TLS fingerprint, JS challenge, device fingerprint). Block known headless browsers (Puppeteer, Selenium)</li>
               <li><strong>Rate limiting</strong>: Token bucket per IP (100 req/min), per user (50 req/min for booking endpoints)</li>
@@ -127,7 +128,7 @@ Needs Virtual Queue to protect the transactional database.`} />
           </section>
 
           <section>
-            <h3>5. Booking Service — Multi-Seat Atomic Hold (Lua Script)</h3>
+            <h3>5. Booking Service: Multi-Seat Atomic Hold (Lua Script)</h3>
             <p>When a user selects multiple seats (e.g., 4 tickets), ALL must be held atomically. If any one fails, none should be held:</p>
             <CodeBlock language="lua" code={`-- Redis Lua script: atomic multi-seat hold
 -- KEYS = list of seat lock keys
@@ -146,11 +147,11 @@ for i, key in ipairs(KEYS) do
 end
 
 return {1, 'OK'}  -- SUCCESS: all seats held`} />
-            <p><strong>Why Lua script?</strong> Redis executes Lua scripts atomically (single-threaded). No other command can interleave between the EXISTS checks and SET commands. This guarantees either ALL seats are held or NONE are — critical for group bookings.</p>
+            <p><strong>Why Lua script?</strong> Redis executes Lua scripts atomically (single-threaded). No other command can interleave between the EXISTS checks and SET commands. This guarantees either ALL seats are held or NONE are: critical for group bookings.</p>
           </section>
 
           <section>
-            <h3>6. Booking Confirmation — Database Transaction</h3>
+            <h3>6. Booking Confirmation: Database Transaction</h3>
             <CodeBlock language="sql" code={`BEGIN TRANSACTION;
   -- 1. Verify hold is still valid and belongs to this user
   SELECT hold_id, user_id, seat_ids, hold_expires_at 
@@ -182,7 +183,7 @@ COMMIT;`} />
           </section>
 
           <section>
-            <h3>7. Virtual Queue Service — Handling 1M Simultaneous Users</h3>
+            <h3>7. Virtual Queue Service: Handling 1M Simultaneous Users</h3>
             <p>For hot events, users join a queue implemented in Redis. A worker drains the queue at a rate the DB can handle (e.g., 100 users/sec), issuing a signed <strong>JWT token</strong> for booking.</p>
             <CodeBlock language="python" code={`# Queue drainer worker loop
 while True:
@@ -206,7 +207,7 @@ while True:
           </section>
 
           <section>
-            <h3>8. Seat Map Service — Real-Time Availability Push</h3>
+            <h3>8. Seat Map Service: Real-Time Availability Push</h3>
             <p>Booking Service publishes status changes to Kafka, fanned out to WebSocket servers, streaming updates directly to the client UI:</p>
             <CodeBlock language="json" code={`{
   "type": "seat_update",
@@ -219,15 +220,15 @@ while True:
           </section>
 
           <section>
-            <h3>9. Payment Service — Two-Phase Payment with Idempotency</h3>
+            <h3>9. Payment Service: Two-Phase Payment with Idempotency</h3>
             <ul>
-              <li><strong>Why two-phase?</strong> Hold the funds first (authorize), confirm the charge after booking is persisted (capture). If booking fails, release the authorization — no money moves.</li>
+              <li><strong>Why two-phase?</strong> Hold the funds first (authorize), confirm the charge after booking is persisted (capture). If booking fails, release the authorization: no money moves.</li>
               <li><strong>Idempotency</strong>: Every payment attempt has a unique <code>idempotency_key</code> (reused <code>hold_id</code>) → retry-safe.</li>
             </ul>
           </section>
 
           <section>
-            <h3>10. Hold Expiry Worker — Background Cleanup</h3>
+            <h3>10. Hold Expiry Worker: Background Cleanup</h3>
             <CodeBlock language="python" code={`# Runs every 30 seconds
 def cleanup_expired_holds():
     # Find expired holds in PostgreSQL
@@ -263,7 +264,7 @@ def cleanup_expired_holds():
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -390,6 +391,11 @@ POST /api/v1/payments/{payment_id}/refund
 Response: 200 OK
 { "status": "refunded" }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -400,7 +406,7 @@ Response: 200 OK
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Venues & Sections</h3>
+            <h3>PostgreSQL: Venues & Sections</h3>
             <CodeBlock language="sql" code={`CREATE TABLE venues (
     venue_id        UUID PRIMARY KEY,
     name            VARCHAR(256) NOT NULL,
@@ -418,7 +424,7 @@ CREATE TABLE venue_sections (
           </section>
 
           <section>
-            <h3>MySQL — Events & Shows</h3>
+            <h3>MySQL: Events & Shows</h3>
             <CodeBlock language="sql" code={`CREATE TABLE events (
     event_id        UUID PRIMARY KEY,
     title           VARCHAR(256) NOT NULL,
@@ -439,7 +445,7 @@ CREATE TABLE shows (
           </section>
 
           <section>
-            <h3>PostgreSQL — Seats & Holds</h3>
+            <h3>PostgreSQL: Seats & Holds</h3>
             <CodeBlock language="sql" code={`CREATE TABLE seats (
     seat_id         VARCHAR(16),
     show_id         UUID NOT NULL,
@@ -466,7 +472,7 @@ CREATE TABLE seat_holds (
           </section>
 
           <section>
-            <h3>PostgreSQL — Bookings & Tickets</h3>
+            <h3>PostgreSQL: Bookings & Tickets</h3>
             <CodeBlock language="sql" code={`CREATE TABLE bookings (
     booking_id      UUID PRIMARY KEY,
     user_id         UUID NOT NULL,
@@ -490,7 +496,7 @@ CREATE TABLE tickets (
           </section>
 
           <section>
-            <h3>PostgreSQL — Payments</h3>
+            <h3>PostgreSQL: Payments</h3>
             <CodeBlock language="sql" code={`CREATE TABLE payments (
     payment_id      UUID PRIMARY KEY,
     booking_id      UUID REFERENCES bookings,
@@ -707,13 +713,27 @@ def waitlist_score(user, created_at):
               ]}
             />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with the on-sale spike scenario — millions of users, finite seats — and frame it as a Contention pattern problem from the start.</li>
+              <li>Propose a virtual waiting room that admission-controls traffic before it reaches the booking service; tune drain rate with Back-of-the-Envelope Estimation.</li>
+              <li>Use Redis atomic holds (<code>SET NX EX</code>) for seat reservations with a TTL, then confirm asynchronously in PostgreSQL — hybrid over pure DB locking.</li>
+              <li>Contrast pessimistic (<code>SELECT FOR UPDATE</code>), optimistic (CAS), and Redis holds; explain why pure pessimistic locking collapses under concert demand.</li>
+              <li>Make payment confirmation idempotent — the same hold token must not charge twice if the client retries after a timeout.</li>
+              <li>Cover QR ticket verification: signed payloads, one-time scan marking, and anti-replay to block duplicate entry.</li>
+              <li>Mention bot mitigation layers (CAPTCHA, rate limits, verified fan programs) as operational requirements, not afterthoughts.</li>
+              <li>Common pitfall: locking rows in PostgreSQL for every browse request instead of only at checkout confirmation.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

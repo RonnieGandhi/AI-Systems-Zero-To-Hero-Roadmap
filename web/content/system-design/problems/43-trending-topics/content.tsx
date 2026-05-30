@@ -1,15 +1,16 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Events / sec (tweets + searches + posts)", value: "500K" },
-  { metric: "Unique topics / hour", value: "10M" },
-  { metric: "Trending topics displayed", value: "Top 20 per region" },
-  { metric: "Regions", value: "200+ countries" },
-  { metric: "Topic velocity window", value: "5-minute sliding window" },
-  { metric: "Storage for trend history", value: "10 GB/day" },
+  { metric: "Events / sec (tweets + searches + posts)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
+  { metric: "Unique topics / hour", calculation: "Given", value: "10M" },
+  { metric: "Trending topics displayed", calculation: "Given", value: "Top 20 per region" },
+  { metric: "Regions", calculation: "Given", value: "200+ countries" },
+  { metric: "Topic velocity window", calculation: "Given", value: "5-minute sliding window" },
+  { metric: "Storage for trend history", calculation: "Given", value: "10 GB/day" },
 ];
 
 const velocityFormula = `Why velocity, not raw count?
@@ -21,8 +22,8 @@ Formula:
   velocity = (V_current - V_baseline) / max(V_baseline, min_floor=10)
   
   Example:
-    Topic A: V_current=200K, V_baseline=100K → velocity = 1.0  (2Ã— normal)
-    Topic B: V_current=5000,  V_baseline=10  → velocity = 499  (500Ã— normal!)
+    Topic A: V_current=200K, V_baseline=100K → velocity = 1.0  (2× normal)
+    Topic B: V_current=5000,  V_baseline=10  → velocity = 499  (500× normal!)
     
   Topic B ranks higher despite lower absolute count.
   This surfaces genuinely surprising/newsworthy events.
@@ -32,13 +33,13 @@ Decay: After spike, V_baseline catches up → velocity drops naturally
 
 const spamDetection = `Signals computed per topic in the Flink pipeline:
 
-  1. Account age: >30% from accounts <7 days old → score Ã—0.2
+  1. Account age: >30% from accounts <7 days old → score ×0.2
   2. Account diversity: >50% from <100 unique accounts → suppress
   3. Content similarity (SimHash): >60% near-duplicate text → suppress
   4. Velocity shape: organic = gradual ramp; bots = instant step function
   5. Geographic anomaly: claimed region doesn't match account timezones`;
 
-const baselineMgmt = `Seasonality model: day-of-week Ã— hour-of-day
+const baselineMgmt = `Seasonality model: day-of-week × hour-of-day
 
   Redis key: baseline:{topic}:{day_of_week}:{hour}
   Updated weekly by Spark batch job:
@@ -99,9 +100,9 @@ Spike at 10:04→10:06 → each window sees only HALF
 
 Fix: Sliding window (5 min wide, 1 min slide) ⭐
   At T=10:06: window [10:01, 10:06] captures both halves
-  Cost: 5Ã— more state (5 overlapping windows). Worth it.`;
+  Cost: 5× more state (5 overlapping windows). Worth it.`;
 
-const hotKey = `Super Bowl → US region has 10Ã— more events → consumer partition lags
+const hotKey = `Super Bowl → US region has 10× more events → consumer partition lags
 
 Fix: Sub-partition hot regions (US-east, US-west, US-central)
   Merge in a second Flink stage.
@@ -113,8 +114,8 @@ But if baseline hasn't been updated in 2 weeks (Spark job failed):
 
 Detection: Monitor baseline freshness
   If baseline is > 14 days old → use conservative fallback:
-    fallback_baseline = max(V_baseline, V_current Ã— 0.5)
-    This prevents anything from appearing as more than 2Ã— "normal"
+    fallback_baseline = max(V_baseline, V_current × 0.5)
+    This prevents anything from appearing as more than 2× "normal"
 
 Fix: Alert on Spark baseline job failures; auto-retry with backoff`;
 
@@ -154,7 +155,7 @@ Hybrid "Sketch + Promote" ⭐:
   2. If CMS estimate > threshold → promote to exact HashMap
   3. Only ~10K promoted topics tracked exactly
   4. Top-K from exact counters → accurate ranking
-  Memory: 2.2 MB total vs 2 GB → 1000Ã— reduction`;
+  Memory: 2.2 MB total vs 2 GB → 1000× reduction`;
 
 const flinkVsSpark = `Feature              Flink ⭐          Spark Streaming     Kafka Streams
 ────────────────────────────────────────────────────────────────
@@ -176,7 +177,7 @@ Implementation:
   User interests = topics they follow + topics they engage with
   For each trending topic:
     relevance = cosine_similarity(topic_embedding, user_interest_embedding)
-  Final_rank = w1 Ã— velocity + w2 Ã— relevance
+  Final_rank = w1 × velocity + w2 × relevance
   
   Example: User follows #Tech and #AI
     #WorldCup trending (velocity=15, relevance=0.1) → final=1.6
@@ -199,7 +200,7 @@ Approach:
   Used for: filtering ("show only Sports trends"), display context`;
 
 const multiLangMerge = `Same event trending in multiple languages:
-  "#CopaDelMundo" (Spanish), "#WorldCup" (English), "#ãƒ¯ãƒ¼ãƒ«ãƒ‰ã‚«ãƒƒãƒ—" (Japanese)
+  "#CopaDelMundo" (Spanish), "#WorldCup" (English), "#ワールドカップ" (Japanese)
 
 Should these merge into ONE trend or stay separate?
 
@@ -214,6 +215,25 @@ With merging: One entry showing "2.3M tweets" (across all languages) → cleaner
 Implementation: entity_id as the trend key, not the raw hashtag text
   Flink: group by entity_id (resolved via a pre-built entity dictionary)`;
 
+
+
+const kafkaEventDesign = `Topic: trending_topics-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "trending_topics-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: trending_topics-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Trending Topics System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("43-trending-topics");
 export const content: ProblemContent = {
   slug: "43-trending-topics",
   title: "Design a Trending Topics System",
@@ -254,10 +274,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -275,7 +292,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Velocity Over Volume — The Core Algorithm</h3>
+            <h3>Velocity Over Volume: The Core Algorithm</h3>
             <CodeBlock language="text" code={velocityFormula} />
           </section>
 
@@ -288,12 +305,17 @@ export const content: ProblemContent = {
             <h3>Baseline Management</h3>
             <CodeBlock language="text" code={baselineMgmt} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -301,6 +323,11 @@ export const content: ProblemContent = {
             <h3>Get Trending Topics</h3>
             <CodeBlock language="http" code={getTrendsApi} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -341,12 +368,34 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={windowBoundary} />
             <h4>Hot Key Problem</h4>
             <CodeBlock language="text" code={hotKey} />
-            <h4>Stale Trend — Topic That Should Have Decayed But Didn't</h4>
+            <h4>Stale Trend: Topic That Should Have Decayed But Didn't</h4>
             <CodeBlock language="text" code={staleTrend} />
-            <h4>Flink Checkpoint Recovery — Events Replayed Twice</h4>
+            <h4>Flink Checkpoint Recovery: Events Replayed Twice</h4>
             <CodeBlock language="text" code={checkpointReplay} />
-            <h4>Trend Suppression — Sensitive Content</h4>
+            <h4>Trend Suppression: Sensitive Content</h4>
             <CodeBlock language="text" code={trendSuppression} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with velocity-over-volume: a topic trending means recent surge relative to its baseline, not highest absolute tweet count.</li>
+              <li>Ingest events (tweets, searches, posts) into Kafka partitioned by topic hash for ordered per-topic counting.</li>
+              <li>Compute scores in Flink with tumbling windows and watermarks — allow 2–5 minutes of late events before sealing a window.</li>
+              <li>Use Count-Min Sketch for approximate per-topic counts at 500K events/sec — exact HashMap counting exhausts memory.</li>
+              <li>Apply spam filters: bot account age, coordinated posting patterns, and velocity anomalies that spike faster than organic growth.</li>
+              <li>Segment trends by geography and category — a global hashtag and a local news event need separate leaderboards.</li>
+              <li>Handle hot keys by sharding high-volume topics across sub-partitions and merging counts in a downstream aggregator.</li>
+              <li>Common pitfall: ranking by lifetime total volume — evergreen topics like #Music always win and genuine breaking news never surfaces.</li>
+            </ul>
           </section>
         </div>
       ),

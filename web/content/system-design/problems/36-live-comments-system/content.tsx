@@ -1,15 +1,16 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Concurrent Live Streams", "Value": "50,000" },
-  { "Metric": "Peak Viewers on One Stream", "Value": "10,000,000" },
-  { "Metric": "Comments / sec (One Hot Stream)", "Value": "100,000" },
-  { "Metric": "Comments / sec (Global)", "Value": "500,000" },
-  { "Metric": "Avg Comment Size", "Value": "200 bytes" },
-  { "Metric": "Aggregate Network Throughput", "Value": "100 MB/s" }
+  { metric: "Concurrent Live Streams", calculation: "Given (peak load assumption)", value: "50,000" },
+  { metric: "Peak Viewers on One Stream", calculation: "Given (peak load assumption)", value: "10,000,000" },
+  { metric: "Comments / sec (One Hot Stream)", calculation: "From Comments / day ÷ 86400 (+ peak factor in value)", value: "100,000" },
+  { metric: "Comments / sec (Global)", calculation: "From Comments / day ÷ 86400 (+ peak factor in value)", value: "500,000" },
+  { metric: "Avg Comment Size", calculation: "Given (typical workload assumption)", value: "200 bytes" },
+  { metric: "Aggregate Network Throughput", calculation: "Derived", value: "100 MB/s" },
 ];
 
 const commentFlowSteps = `1. Client publishes Comment → sends via WebSocket connection to Gateway.
@@ -164,6 +165,25 @@ Best For: persistent processing, background ML moderation, and writing to Cassan
 Hybrid System Integration:
 Use Redis Pub/Sub for immediate, ultra-fast client-side delivery, and Kafka for persistent database storage and analytics pipelines.`;
 
+
+
+const kafkaEventDesign = `Topic: live_comments_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "live_comments_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: live_comments_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Live Comments System (like Facebook Live / YouTube Live): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("36-live-comments-system");
 export const content: ProblemContent = {
   slug: "36-live-comments-system",
   category: "real-time",
@@ -207,10 +227,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Calculations:
 - Ingestion Data Rate: 500,000 comments/sec (global) × 200 bytes = 100 MB/s write load.
 - Storage Footprint (Raw):
@@ -226,9 +243,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Incoming comments submit via **WebSocket Gateways** to the **Comment Service** (assigns Snowflake IDs and runs pre-filters). 
-            Approved comments write to **Redis Pub/Sub** which broadcasts them to **WebSocket Gateways** utilizing hierarchical fan-out. 
-            Async tasks process comments through **Kafka** and persist them globally inside a clustered **Cassandra** database.
+            Incoming comments submit via <strong>WebSocket Gateways</strong> to the <strong>Comment Service</strong> (assigns Snowflake IDs and runs pre-filters). 
+            Approved comments write to <strong>Redis Pub/Sub</strong> which broadcasts them to <strong>WebSocket Gateways</strong> utilizing hierarchical fan-out. 
+            Async tasks process comments through <strong>Kafka</strong> and persist them globally inside a clustered <strong>Cassandra</strong> database.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -264,12 +281,17 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="text" code={commentSamplingCode} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -287,6 +309,11 @@ export const content: ProblemContent = {
             <h3>3. Get Historical Comments (REST API)</h3>
             <CodeBlock language="http" code={getHistCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -297,7 +324,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra — Long-Term Comments Database</h3>
+            <h3>Cassandra: Long-Term Comments Database</h3>
             <CodeBlock language="sql" code={cassandraCommentsSchema} />
           </section>
 
@@ -372,6 +399,20 @@ export const content: ProblemContent = {
               or the stream hosts themselves are tagged with priority flags. The sampling engine routes these comments 
               into a dedicated high-priority queue, guaranteeing they bypass random sampling drops entirely.
             </p>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the problem as throughput mismatch: 100K comments/sec in, but viewers can only render ~10/sec — sampling is mandatory, not optional.</li>
+              <li>Propose a tiered delivery pipeline: ingest → filter/sample → broadcast, with a high-priority lane for hosts and verified accounts.</li>
+              <li>Compare Redis Pub/Sub (low-latency, fire-and-forget) vs Kafka (durable, replayable) for the broadcast layer and justify your pick.</li>
+              <li>Use WebSocket fan-out through edge servers; do not push every comment from a single origin to millions of clients.</li>
+              <li>Apply per-user rate limiting to prevent bot floods from starving legitimate viewers in the sampling pool.</li>
+              <li>Persist all comments via Event Sourcing and CQRS even if only a sample is broadcast — replay and moderation require the full log.</li>
+              <li>Quantify with Back-of-the-Envelope Estimation: 1M viewers × 10 comments/sec displayed = 10M WebSocket messages/sec at peak.</li>
+              <li>Common pitfall: attempting to deliver every comment to every viewer on a viral stream — the system will collapse at the fan-out layer.</li>
+            </ul>
           </section>
         </div>
       ),

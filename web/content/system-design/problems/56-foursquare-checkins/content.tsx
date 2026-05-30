@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total venues", value: "100M" },
-  { metric: "DAU", value: "15M" },
-  { metric: "Check-ins / day", value: "10M" },
-  { metric: "Check-ins / sec", value: "~115 (peak 500)" },
-  { metric: "Venue search queries / sec", value: "10K" },
-  { metric: "Recommendation queries / sec", value: "5K" },
-  { metric: "Tips / day", value: "2M" },
-  { metric: "Total venue data", value: "100M Ã— 2 KB = 200 GB" },
+  { metric: "Total venues", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "DAU", calculation: "Given (15M daily active users)", value: "15M" },
+  { metric: "Check-ins / day", calculation: "Given (10M check-ins/day)", value: "10M" },
+  { metric: "Check-ins / sec", calculation: "Given", value: "~115 (peak 500)" },
+  { metric: "Venue search queries / sec", calculation: "Given (10K QPS peak)", value: "10K" },
+  { metric: "Recommendation queries / sec", calculation: "Given (5K QPS peak)", value: "5K" },
+  { metric: "Tips / day", calculation: "Given (2M tips/day)", value: "2M" },
+  { metric: "Total venue data", calculation: "100M × 2 KB", value: "200 GB" },
 ];
 
 const checkinApi = `POST /api/v1/checkins
@@ -19,7 +20,7 @@ const checkinApi = `POST /api/v1/checkins
   "venue_id": "v-uuid",
   "lat": 37.7749,
   "lng": -122.4194,
-  "shout": "Best croissants ever! ðŸ¥",
+  "shout": "Best croissants ever!",
   "photo_url": "https://cdn.example.com/photos/abc.jpg",
   "visibility": "friends"
 }
@@ -54,9 +55,9 @@ const pgSchema = `CREATE TABLE venues (
     price_tier      SMALLINT, rating DECIMAL(2,1),
     checkin_count   INT DEFAULT 0, tip_count INT DEFAULT 0,
     hours           JSONB, verified BOOLEAN DEFAULT FALSE,
-    created_at      TIMESTAMP, updated_at TIMESTAMP,
-    SPATIAL INDEX idx_location (location)
+    created_at      TIMESTAMP, updated_at TIMESTAMP
 );
+CREATE INDEX idx_location ON venues USING GIST(location);
 
 CREATE TABLE checkins (
     checkin_id      UUID PRIMARY KEY,
@@ -76,6 +77,9 @@ CREATE TABLE tips (
     upvote_count INT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("56-foursquare-checkins");
 export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
   title: "Design Foursquare (Check-ins and Recommendations)",
@@ -93,7 +97,7 @@ export const content: ProblemContent = {
           <li><strong>Venue pages</strong>: Rich profiles with photos, tips, hours, menu, ratings</li>
           <li><strong>Tips</strong>: Users leave short tips/reviews</li>
           <li><strong>Lists</strong>: Curated venue lists</li>
-          <li><strong>Friends</strong>: Social layer — see where friends checked in</li>
+          <li><strong>Friends</strong>: Social layer: see where friends checked in</li>
           <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns "Mayor" status</li>
           <li><strong>Trending</strong>: Show what's trending nearby right now</li>
           <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
@@ -121,7 +125,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -139,7 +143,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Venue Discovery — Nearby Search</h3>
+            <h3>Venue Discovery: Nearby Search</h3>
             <CodeBlock language="text" code={`Approach 1: PostGIS spatial query
   Accurate, supports complex filters. DB query per request → may not handle 10K QPS.
 
@@ -149,17 +153,26 @@ Approach 2: Elasticsearch geo query ⭐
 Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} />
           </section>
           <section>
-            <h3>Check-in Flow</h3>
-            <CodeBlock language="text" code={`1. Client sends POST /api/v1/checkins
-2. Check-in Service:
-   a. Validate venue exists
-   b. Anti-fraud: verify user location is within 200m of venue
-   c. Create check-in record in PostgreSQL
-   d. Publish to Kafka "checkin-events" topic
-3. Downstream consumers update feed, mayorship, venue stats, recommendations, trending`} />
+            <h3>Check-in Flow and Kafka Event Pipeline</h3>
+            <CodeBlock language="text" code={`1. POST /api/v1/checkins — synchronous path (< 200ms):
+   a. Validate venue exists (Redis cache → Postgres fallback)
+   b. Anti-fraud: Haversine distance < 200m + velocity check (< 500 km/h)
+   c. INSERT checkin into PostgreSQL (source of truth)
+   d. Return 201 immediately with checkin_id
+
+2. Async via Kafka topic "checkin-events" (partition key: user_id):
+   Consumer: Feed Service     → LPUSH friend_feed:{friend_id}
+   Consumer: Mayorship        → ZINCRBY mayor:{venue_id} (atomic)
+   Consumer: Venue Stats        → INCR venue checkin_count
+   Consumer: Trending           → ZINCRBY trending:{city} (1-hour window)
+   Consumer: Recommendations    → update user preference vector
+   Consumer: Notifications      → "Alice checked in at Tartine"
+
+3. Idempotency: Idempotency-Key header → dedup table prevents double check-in
+   on client retry. At-least-once Kafka + idempotent consumers = no duplicate side effects.`} />
           </section>
           <section>
-            <h3>Recommendation Service — Personalized Venue Discovery</h3>
+            <h3>Recommendation Service: Personalized Venue Discovery</h3>
             <CodeBlock language="text" code={`Recommendation signals:
   1. User Profile Vector (cuisine, price, time preferences)
   2. Collaborative Filtering
@@ -168,30 +181,48 @@ Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} /
 
 ML Architecture:
   Offline: Spark computes user/venue embeddings (128-dim) nightly
-  Online: candidates from ES geo query → score = dot_product Ã— recency Ã— distance Ã— context
+  Online: candidates from ES geo query → score = dot_product × recency × distance × context
   Cache in Redis (TTL: 15 min). Latency budget: ~100 ms total.`} />
           </section>
           <section>
-            <h3>Mayorship — Gamification Logic</h3>
+            <h3>Mayorship: Race Conditions and Tie-Breaking</h3>
             <CodeBlock language="text" code={`"Mayor" = user with most check-ins at a venue in the last 60 days
 
-Redis sorted set per venue: mayor:{venue_id} → { user_id: count }
+Redis: mayor:{venue_id} → Sorted Set { user_id: checkin_count_60d }
 
-On check-in: ZINCRBY mayor:{venue_id} 1 {user_id}
-If new score > current mayor's score → new mayor! Send notifications.
+On check-in (async consumer):
+  ZINCRBY mayor:{venue_id} 1 {user_id}
+  current_mayor = ZREVRANGE mayor:{venue_id} 0 0
+  if user_id == current_mayor → notify "You're the new mayor!"
 
-Expiry: Daily cron recalculates counts from PostgreSQL`} />
+Race: two users tie at same count → tie-break by earliest check-in timestamp
+  (store score as count * 1e10 - timestamp for lexicographic ordering)
+
+Daily cron: recompute from PostgreSQL for venues with disputed mayorships
+  (handles Redis eviction or consumer lag > 24h)
+
+Stale mayor window: if no check-in for 60 days, mayorship expires`} />
           </section>
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
           <section><h3>Check In</h3><CodeBlock language="http" code={checkinApi} /></section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={`400 Bad Request    — missing venue_id or invalid coordinates
+401 Unauthorized   — invalid token
+403 Forbidden      — user banned or venue check-in disabled
+404 Not Found      — venue_id does not exist
+409 Conflict       — duplicate check-in within 4 hours (idempotent retry returns 200)
+422 Unprocessable  — user > 200m from venue (location fraud)
+429 Too Many Requests — > 20 check-ins/hour (anti-spam)`} />
+          </section>
           <section><h3>Search Nearby Venues</h3><CodeBlock language="http" code={searchVenues} /></section>
           <section><h3>Get Explore Recommendations</h3><CodeBlock language="http" code={explore} /></section>
           <section><h3>Add Tip</h3><CodeBlock language="http" code={addTip} /></section>
@@ -207,7 +238,7 @@ Expiry: Daily cron recalculates counts from PostgreSQL`} />
         <div className="stack-md">
           <section><h3>PostgreSQL + PostGIS</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis — Caches and Real-time</h3>
+            <h3>Redis: Caches and Real-time</h3>
             <CodeBlock language="text" code={`mayor:{venue_id} → Sorted Set { user_id: count }
 venue:{venue_id} → Hash { name, category, rating, lat, lng }
 recs:{user_id}:{geohash} → List of venue_ids (TTL: 900)
@@ -259,6 +290,18 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
 4. Friend visibility: server-side filtering
 5. GDPR export/delete cascades to all data`} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain check-in flow: verify user near venue (geospatial radius) → write check-in → update feeds/leaderboards.</li>
+              <li>Cover venue search via geospatial index + text search hybrid (Elasticsearch geo_query).</li>
+              <li>Discuss duplicate check-in prevention (one per venue per day) with idempotent keys.</li>
+              <li>Mention friend activity feed as fan-out-on-write for normal users, read for high-follower accounts.</li>
+              <li>Cover mayor/badges as async aggregation jobs, not inline on check-in path.</li>
+              <li>Common pitfall: accepting check-ins without GPS proximity validation — spoofed locations break venue analytics.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -270,11 +313,18 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
         <div className="stack-md">
           <section>
             <h3>PostgreSQL vs DynamoDB vs Cassandra for Check-ins</h3>
-            <CodeBlock language="text" code={`PostgreSQL ✓: ACID transactions for checkout, PostGIS, rich analytics (JOINs), ~115 writes/sec (trivial)
-DynamoDB: 25-item transaction limit, no JOINs, cost adds up
-Cassandra: Overkill for this scale, no transactions, no JOINs
+            <CodeBlock language="text" code={`PostgreSQL ✓: ACID for check-in + tip in one txn, PostGIS geo queries,
+  rich analytics JOINs, ~115 writes/sec (trivial at this scale)
+DynamoDB: 25-item transaction limit, no JOINs, cost adds up for geo queries
+Cassandra: Overkill for 115 writes/sec, no multi-row transactions
 
-At Foursquare scale: PostgreSQL is the right choice. Not everything needs NoSQL.`} />
+At Foursquare scale (~10M check-ins/day): PostgreSQL is correct.
+Scale path: read replicas for analytics, ES for search, Redis for hot counts.`} />
+          </section>
+          <section>
+            <h3>Elasticsearch vs PostGIS for Venue Search</h3>
+            <p><strong>PostGIS</strong>: accurate spatial queries, complex polygon filters, but ~100 QPS per shard without tuning. Good for admin/backfill.</p>
+            <p><strong>Elasticsearch geo_query</strong>: inverted index + geo hash grid → 10K+ QPS with filters (category, rating, price). Slight staleness (CDC lag ~1s) acceptable for search. Recommendation: ES for user-facing; PostGIS as source of truth synced via Debezium CDC.</p>
           </section>
         </div>
       ),

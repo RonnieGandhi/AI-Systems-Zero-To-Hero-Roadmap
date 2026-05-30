@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Feature definitions", value: "10,000" },
-  { metric: "Entities (users, items, etc.)", value: "1B" },
-  { metric: "Features per entity", value: "50-200" },
-  { metric: "Online feature retrievals / sec", value: "1M" },
-  { metric: "Online store size", value: "2 TB (fits in Redis cluster)" },
-  { metric: "Offline store size", value: "~100 TB (S3/Parquet)" },
-  { metric: "Batch ingestion (daily)", value: "2 TB" },
-  { metric: "Streaming ingestion", value: "100K events/sec → feature updates" },
+  { metric: "Feature definitions", calculation: "Given", value: "10,000" },
+  { metric: "Entities (users, items, etc.)", calculation: "Given", value: "1B" },
+  { metric: "Features per entity", calculation: "Given", value: "50-200" },
+  { metric: "Online feature retrievals / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "1M" },
+  { metric: "Online store size", calculation: "Given", value: "2 TB (fits in Redis cluster)" },
+  { metric: "Offline store size", calculation: "Given", value: "~100 TB (S3/Parquet)" },
+  { metric: "Batch ingestion (daily)", calculation: "Given", value: "2 TB" },
+  { metric: "Streaming ingestion", calculation: "Given", value: "100K events/sec → feature updates" },
 ];
 
 const trainingServingSkew = `What it is: Features computed differently in training vs serving ? model performs worse
@@ -148,6 +149,25 @@ const skewDeepDive = `Common causes of training-serving skew:
 Monitoring: Log feature values at serving time → compare distribution to training
 KS test between training and serving distributions ? alert on significant shift`;
 
+
+
+const kafkaEventDesign = `Topic: ml_feature_store-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "ml_feature_store-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: ml_feature_store-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an ML Feature Store: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("99-ml-feature-store");
 export const content: ProblemContent = {
   slug: "99-ml-feature-store",
   title: "Design an ML Feature Store",
@@ -191,7 +211,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -209,7 +229,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Training-Serving Skew — The #1 Problem</h3>
+            <h3>Training-Serving Skew: The #1 Problem</h3>
             <CodeBlock language="text" code={trainingServingSkew} />
           </section>
 
@@ -222,20 +242,33 @@ export const content: ProblemContent = {
             <h3>Feature Freshness: Batch vs Streaming vs On-Demand</h3>
             <CodeBlock language="text" code={freshness} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={featuresApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={featuresApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -295,12 +328,24 @@ Schema: entity_id, timestamp, value, created_at`} />
             <p><strong>DON'T need:</strong> &lt; 10 features, 1 model, 1 team → inline feature computation is fine. Batch-only ML → just use SQL views.</p>
             <p><strong>DO need:</strong> Real-time serving (&lt; 10ms), multiple teams sharing features, training-serving skew issues, point-in-time correctness matters, streaming features.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain offline store (batch training on historical snapshots) vs online store (low-latency serving) duality.</li>
+              <li>Cover point-in-time correct joins — features must reflect state at prediction time, not latest value.</li>
+              <li>Discuss feature versioning and lineage for reproducible training runs.</li>
+              <li>Mention materialization pipeline: batch compute → push to online KV store for serving.</li>
+              <li>Cover training-serving skew detection as a first-class monitoring concern.</li>
+              <li>Common pitfall: online serving reads latest feature value while training used historical snapshot — silent model degradation.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

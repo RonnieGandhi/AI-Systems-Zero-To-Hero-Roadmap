@@ -1,15 +1,16 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, coordinatorAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total ID generation rate", value: "10M IDs/sec (system-wide)" },
-  { metric: "Number of nodes", value: "1024 (10 bits)" },
-  { metric: "IDs per node per ms", value: "~10K" },
-  { metric: "Sequence bits (12)", value: "4096 per millisecond per node" },
-  { metric: "Epoch lifespan (41 bits)", value: "2^41 ms ≈ 69.7 years" },
-  { metric: "Storage per ID", value: "8 bytes" },
+  { metric: "Total ID generation rate", calculation: "Given", value: "10M IDs/sec (system-wide)" },
+  { metric: "Number of nodes", calculation: "Given", value: "1024 (10 bits)" },
+  { metric: "IDs per node per sec", calculation: "10M / 1024 nodes", value: "~10K" },
+  { metric: "Sequence bits (12)", calculation: "Given", value: "4096 per millisecond per node" },
+  { metric: "Epoch lifespan (41 bits)", calculation: "Given", value: "2^41 ms ≈ 69.7 years" },
+  { metric: "Storage per ID", calculation: "Given", value: "8 bytes" },
 ];
 
 const approachRows = [
@@ -113,6 +114,9 @@ const altBitRows = [
   { variant: "Long Lifespan", ts: "43", dc: "5", worker: "5", seq: "10", tradeoff: "278 years, 1K IDs/ms" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("04-unique-id-generator");
 export const content: ProblemContent = {
   slug: "04-unique-id-generator",
   category: "infrastructure",
@@ -139,7 +143,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Uniqueness</strong>: No two IDs are ever the same across all nodes and all time</li>
@@ -154,20 +158,17 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <>
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
         </>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <>
           <h3>Approaches Compared</h3>
@@ -185,7 +186,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -232,7 +233,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -244,6 +245,11 @@ export const content: ProblemContent = {
             <h3>Snowflake Implementation (Java-like pseudocode)</h3>
             <CodeBlock language="java" code={snowflakeImpl} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -291,7 +297,7 @@ Starting from 1970 would only last until ~2039.`} />
           <ContentTable
             headers={["Issue", "Solution"]}
             rows={[
-              { issue: "Single node failure", solution: "No impact on other nodes — each generates IDs independently" },
+              { issue: "Single node failure", solution: "No impact on other nodes: each generates IDs independently" },
               { issue: "No SPOF", solution: "ID generation is decentralized; no central service needed at runtime" },
               { issue: "Worker ID reuse", solution: "ZooKeeper ephemeral nodes auto-cleanup; new instance gets a fresh ID" },
             ]}
@@ -313,7 +319,7 @@ Starting from 1970 would only last until ~2039.`} />
             <h4>2. Sequence Exhaustion (&gt; 4096 IDs in 1ms)</h4>
             <ul>
               <li><strong>Solution</strong>: Spin-wait until the next millisecond (waitNextMillis)</li>
-              <li>In practice, 4096/ms = 4M IDs/sec per node — rarely a bottleneck</li>
+              <li>In practice, 4096/ms = 4M IDs/sec per node: rarely a bottleneck</li>
               <li>If needed: Use 13 sequence bits (8192/ms) by reducing worker bits</li>
             </ul>
           </section>
@@ -395,7 +401,7 @@ Starting from 1970 would only last until ~2039.`} />
           <section>
             <h3>Embedding Metadata in IDs</h3>
             <CodeBlock language="text" code={`| Timestamp | Service Type (4 bits) | Shard ID (8 bits) | Sequence |`} />
-            <p>This allows routing a request to the correct shard just by looking at the ID — no separate lookup needed.</p>
+            <p>This allows routing a request to the correct shard just by looking at the ID: no separate lookup needed.</p>
           </section>
 
           <section>
@@ -407,13 +413,26 @@ Starting from 1970 would only last until ~2039.`} />
               <li>Dashboard showing worker ID assignments across datacenters</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start by comparing ID approaches — UUID v4, DB auto-increment, range allocation — and justify Snowflake for 64-bit, time-ordered, coordination-free IDs.</li>
+              <li>Draw the 64-bit layout (timestamp, datacenter ID, worker ID, sequence) and show Back-of-the-Envelope Estimation: 12 sequence bits = 4096 IDs/ms per worker.</li>
+              <li>Explain worker ID assignment via ZooKeeper/etcd coordination service — each machine gets a unique (datacenter, worker) pair at startup.</li>
+              <li>Address clock synchronization: NTP drift, wait-if-clock-moves-backward logic, and why leap seconds matter for monotonicity.</li>
+              <li>Discuss sortability benefits: B-tree index locality in databases, time-range queries without a separate created_at column.</li>
+              <li>Cover failure modes: worker crash (ID reuse risk if not deregistered), datacenter failover (worker ID pool exhaustion).</li>
+              <li>Common pitfall: using system clock without backward-clock handling — duplicate IDs after NTP correction can corrupt primary keys silently.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

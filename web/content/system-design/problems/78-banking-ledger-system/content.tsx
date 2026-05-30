@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Accounts", value: "100M" },
-  { metric: "Ledger entries / day", value: "1B" },
-  { metric: "Balance queries / sec", value: "100K" },
-  { metric: "Posting requests / sec", value: "12K" },
-  { metric: "Storage / day", value: "500 GB" },
-  { metric: "Storage / year", value: "~180 TB" },
+  { metric: "Accounts", calculation: "Given", value: "100M" },
+  { metric: "Ledger entries / day", calculation: "Given (assumption documented in value)", value: "1B" },
+  { metric: "Balance queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
+  { metric: "Posting requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "12K" },
+  { metric: "Storage / day", calculation: "1B entries × ~500 bytes", value: "500 GB" },
+  { metric: "Storage / year", calculation: "Given", value: "~180 TB" },
 ];
 
 const ftRows = [
@@ -21,6 +22,9 @@ const ftRows = [
   { concern: "Regulatory audit", solution: "7-year retention; partitioned tables with cold storage" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("78-banking-ledger-system");
 export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
   title: "Design a Distributed Banking Ledger System",
@@ -51,7 +55,7 @@ export const content: ProblemContent = {
         <ul>
           <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
           <li><strong>Immutability</strong>: Ledger entries are append-only; no UPDATE or DELETE ever</li>
-          <li><strong>Exactly-once</strong>: No duplicate postings; idempotent by design</li>
+          <li><strong>Effectively-once posting</strong>: Double-entry invariants + idempotency keys: duplicate requests return the same ledger entry</li>
           <li><strong>Auditability</strong>: Complete history for regulatory compliance (7+ years retention)</li>
           <li><strong>Scale</strong>: 1B+ ledger entries/day, 100M+ accounts</li>
           <li><strong>Low Latency</strong>: Balance check &lt; 10 ms; posting &lt; 100 ms</li>
@@ -63,7 +67,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -99,7 +103,7 @@ Atomic posting (PostgreSQL transaction):
   COMMIT;`} />
           </section>
           <section>
-            <h3>Balance Computation — Running Balance vs Calculated</h3>
+            <h3>Balance Computation: Running Balance vs Calculated</h3>
             <CodeBlock language="text" code={`Approach 1: Calculated (sum all entries) - slow for old accounts
 Approach 2: Running balance in separate table - O(1), < 1ms
 Approach 3: Periodic checkpoint + delta - nightly batch
@@ -107,7 +111,7 @@ Approach 3: Periodic checkpoint + delta - nightly batch
 We use Approach 2 (running balance) for real-time + Approach 3 for reconciliation.`} />
           </section>
           <section>
-            <h3>Immutability — How to "Fix" Errors</h3>
+            <h3>Immutability: How to "Fix" Errors</h3>
             <CodeBlock language="text" code={`Entry is wrong. Cannot UPDATE or DELETE. How to correct?
 Reversal: post a new entry that reverses the original.
 
@@ -128,10 +132,12 @@ Correct posting:
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`POST /api/v1/ledger/post
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`POST /api/v1/ledger/post
 Idempotency-Key: "txn-uuid-123"
 {
   "transaction_id": "txn-123",
@@ -148,6 +154,12 @@ GET /api/v1/accounts/{account_id}/balance
 
 GET /api/v1/accounts/{account_id}/statement?from=2026-03-01&to=2026-03-14
 -> { "entries": [...], "opening_balance": 2950.00, "closing_balance": 2450.00 }`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -157,7 +169,7 @@ GET /api/v1/accounts/{account_id}/statement?from=2026-03-01&to=2026-03-14
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Ledger (Partitioned by Month)</h3>
+            <h3>PostgreSQL: Ledger (Partitioned by Month)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE ledger_entries (
     entry_id UUID PRIMARY KEY, transaction_id UUID NOT NULL,
     account_id UUID NOT NULL, entry_type ENUM('debit','credit') NOT NULL,
@@ -186,6 +198,27 @@ CREATE TABLE account_balances (
       icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with double-entry bookkeeping: every transaction produces balanced debit and credit entries — the sum of all entries is always zero.</li>
+              <li>Explain append-only ledger_entries as immutable source of truth; account_balances is a derived cache updated in the same transaction.</li>
+              <li>Walk through idempotent posting: check idempotency_key → insert processed_requests → post entries + update balance atomically.</li>
+              <li>Cover cross-shard transfers via saga with suspense accounts — each shard posts a self-balanced transaction, ops reconciles if a shard fails.</li>
+              <li>Mention pessimistic locking (<code>SELECT ... FOR UPDATE</code>) plus CHECK (balance &gt;= 0) for concurrent withdrawal race conditions.</li>
+              <li>Discuss hot-account aggregation: batch merchant deposits in Redis, flush as a single ledger entry every 5 seconds to reduce row contention.</li>
+              <li>Common pitfall: storing only the balance column without an append-only ledger — disputes and audits have no transaction history to reconstruct.</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {
@@ -223,7 +256,7 @@ Solution: Saga Pattern with suspense accounts
   Every major payment company (Stripe, Square, PayPal) uses this pattern.`} />
           </section>
           <section>
-            <h3>Idempotent Posting — Preventing Double Charges</h3>
+            <h3>Idempotent Posting: Preventing Double Charges</h3>
             <CodeBlock language="text" code={`Flow:
   1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
   2. INSERT INTO processed_requests -> UNIQUE constraint prevents duplicates

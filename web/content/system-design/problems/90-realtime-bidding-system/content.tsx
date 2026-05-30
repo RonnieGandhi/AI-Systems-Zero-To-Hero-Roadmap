@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Auctions / sec", value: "10M" },
-  { metric: "DSPs per auction", value: "5Ã¢€“20" },
-  { metric: "Bid requests / sec (outbound)", value: "100M" },
-  { metric: "Bid response time SLA", value: "< 50ms" },
-  { metric: "Win notifications / sec", value: "5M" },
-  { metric: "Impressions / day", value: "432B" },
-  { metric: "Auction log size / day", value: "~864 TB/day" },
+  { metric: "Auctions / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10M" },
+  { metric: "DSPs per auction", calculation: "Given", value: "5–20" },
+  { metric: "Bid requests / sec (outbound)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100M" },
+  { metric: "Bid response time SLA", calculation: "Given", value: "< 50ms" },
+  { metric: "Win notifications / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5M" },
+  { metric: "Impressions / day", calculation: "5M wins/sec × 86400", value: "432B" },
+  { metric: "Auction log size / day", calculation: "864B auctions × ~1 KB", value: "~864 TB/day" },
 ];
 
 const ftRows = [
@@ -22,6 +23,25 @@ const ftRows = [
   { technique: "Budget reconciliation", application: "Daily reconcile catches any tracking drift" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: realtime_bidding_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "realtime_bidding_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: realtime_bidding_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Real-Time Bidding System (Ad Tech): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("90-realtime-bidding-system");
 export const content: ProblemContent = {
   slug: "90-realtime-bidding-system",
   title: "Design a Real-Time Bidding System (Ad Tech)",
@@ -66,7 +86,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -118,12 +138,17 @@ Tier 3 (daily reconciliation):
 
 Overspend tolerance: ~2-5% (industry standard, contractually agreed)`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -157,12 +182,17 @@ Overspend tolerance: ~2-5% (industry standard, contractually agreed)`} />
 POST /api/campaigns/{id}/pause     -> Pause bidding for campaign
 GET  /api/analytics/spend?campaign=...&date=...  -> Spend analytics`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -231,6 +261,18 @@ ORDER BY (publisher_id, timestamp);`} />
 6. Select creative: pick best ad for user/context (2ms)
 7. Return bid response (1ms)`} />
           </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>State the hard constraint first: 100ms total auction deadline with ~50ms for the DSP bidder — every millisecond must be budgeted and pre-computed.</li>
+              <li>Walk through OpenRTB flow: SSP sends bid request → parallel fan-out to N DSPs → collect responses → run auction → return ad in &lt; 100ms total.</li>
+              <li>Redis hot path: user segments, frequency caps, and budget checks in sub-ms — no database calls during the auction window.</li>
+              <li>Budget slicing across edge servers: divide daily budget locally every 30s to avoid coordination races without per-bid network calls.</li>
+              <li>Apply Circuit Breaker on consistently timing-out DSPs — skip them and reallocate the timeout budget to responsive bidders.</li>
+              <li>Explain second-price vs first-price auction mechanics and why bid-shaping ML models matter under first-price (industry default since ~2019).</li>
+              <li>Common pitfall: centralized budget check per bid at auction time — adds network latency and creates a coordination bottleneck at millions of auctions/sec.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -241,7 +283,7 @@ ORDER BY (publisher_id, timestamp);`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Second-Price Auction Ã¢€” How the Winner Is Selected</h3>
+            <h3>Second-Price Auction — How the Winner Is Selected</h3>
             <CodeBlock language="text" code={`Bid request goes to 5 DSPs. Responses:
   DSP A: $3.20, DSP B: $2.80, DSP C: no-bid, DSP D: $4.10, DSP E: $1.50
 
@@ -256,7 +298,7 @@ Second-price auction:
     Most exchanges are now first-price -> DSPs use bid-shaping ML models`} />
           </section>
           <section>
-            <h3>Budget Pacing Ã¢€” Don't Spend Everything by Noon</h3>
+            <h3>Budget Pacing — Don't Spend Everything by Noon</h3>
             <CodeBlock language="text" code={`Target hourly spend = daily_budget / 24
 
 Pacing algorithm:
@@ -271,7 +313,7 @@ Implementation: probabilistic throttling
 Why this matters: $100M annual spend with 5% pacing inefficiency = $5M wasted`} />
           </section>
           <section>
-            <h3>Budget Race Condition Ã¢€” Budget Slicing</h3>
+            <h3>Budget Race Condition — Budget Slicing</h3>
             <CodeBlock language="text" code={`Problem: Campaign budget = $5,000/day, 10 edge servers each bidding
   Without coordination: all 10 edges see $5,000 -> 10x overspend
 

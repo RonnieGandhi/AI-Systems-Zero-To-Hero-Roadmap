@@ -1,5 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import {
   architectureAscii,
@@ -9,14 +10,14 @@ import {
 } from "./ascii";
 
 const capacityRows = [
-  { metric: "Indexed pages", value: "100B" },
-  { metric: "Avg page size (compressed)", value: "100 KB" },
-  { metric: "Raw index size", value: "100B × 100 KB = 10 PB" },
-  { metric: "Inverted index size", value: "~10% of raw = 1 PB" },
-  { metric: "Queries / day", value: "10B" },
-  { metric: "Queries / sec", value: "~115K (peak ~500K)" },
-  { metric: "Index servers (1TB per server)", value: "~1,000 index servers" },
-  { metric: "Crawl rate", value: "1B pages/day" },
+  { metric: "Indexed pages", calculation: "Given (assumption documented in value)", value: "100B" },
+  { metric: "Avg page size (compressed)", calculation: "Given (typical workload assumption)", value: "100 KB" },
+  { metric: "Raw index size", calculation: "100B × 100 KB", value: "10 PB" },
+  { metric: "Inverted index size", calculation: "~10% of raw", value: "1 PB" },
+  { metric: "Queries / day", calculation: "Given", value: "10B" },
+  { metric: "Queries / sec", calculation: "10B ÷ 86400", value: "~115K (peak ~500K)" },
+  { metric: "Index servers (1TB per server)", calculation: "Given", value: "~1,000 index servers" },
+  { metric: "Crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
 ];
 
 const ftRows = [
@@ -27,6 +28,9 @@ const ftRows = [
   { concern: "Crawler politeness", solution: "Respect robots.txt, rate limit per domain (see #13)" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("12-search-engine");
 export const content: ProblemContent = {
   slug: "12-search-engine",
   category: "search",
@@ -56,7 +60,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Results in &lt; 500 ms (ideally &lt; 200 ms)</li>
@@ -71,12 +75,9 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -104,7 +105,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
-            <h3>Inverted Index — Core Data Structure</h3>
+            <h3>Inverted Index: Core Data Structure</h3>
             <p>An inverted index maps terms → list of documents containing that term.</p>
             <CodeBlock language="text" code={"\"system\"     → [doc1:3, doc5:1, doc15:7, doc22:2, ...]   (doc_id:term_frequency)\n\"design\"     → [doc1:2, doc3:5, doc15:4, ...]\n\"interview\"  → [doc1:1, doc15:3, doc42:2, ...]"} />
             <p><strong>Index Structure per term (posting list)</strong>:</p>
@@ -113,11 +114,11 @@ export const content: ProblemContent = {
             <p><strong>Index Compression</strong>: Posting lists are compressed using Variable-Byte Encoding or PForDelta. Doc IDs are delta-encoded: [1, 5, 15, 22] → [1, 4, 10, 7] (smaller values compress better). Reduces index size by 5-10x.</p>
           </section>
           <section>
-            <h3>Ranking Service — The Scoring Pipeline</h3>
-            <p><strong>Stage 1: Initial Retrieval</strong> (cheap, coarse) — Boolean matching: Find documents containing ALL query terms (AND query). Use inverted index to intersect posting lists efficiently. Return candidate set (e.g., top 10,000 documents).</p>
-            <p><strong>Stage 2: Scoring (TF-IDF / BM25)</strong> — BM25 (Best Matching 25) is the industry standard text relevance formula using term frequency, document length, and inverse document frequency.</p>
-            <p><strong>Stage 3: PageRank (Link Analysis)</strong> — Measures page importance based on incoming links. Computed offline via iterative MapReduce (20-50 iterations until convergence). Stored per document, used as a static quality signal.</p>
-            <p><strong>Stage 4: ML Re-ranking</strong> (expensive, precise) — Learning-to-Rank model (LambdaMART, neural models). Features: BM25 score, PageRank, click-through rate, freshness, domain authority, user location. Re-ranks top 1,000 candidates from previous stages. Returns top 10 for display.</p>
+            <h3>Ranking Service: The Scoring Pipeline</h3>
+            <p><strong>Stage 1: Initial Retrieval</strong> (cheap, coarse): Boolean matching: Find documents containing ALL query terms (AND query). Use inverted index to intersect posting lists efficiently. Return candidate set (e.g., top 10,000 documents).</p>
+            <p><strong>Stage 2: Scoring (TF-IDF / BM25)</strong>: BM25 (Best Matching 25) is the industry standard text relevance formula using term frequency, document length, and inverse document frequency.</p>
+            <p><strong>Stage 3: PageRank (Link Analysis)</strong>: Measures page importance based on incoming links. Computed offline via iterative MapReduce (20-50 iterations until convergence). Stored per document, used as a static quality signal.</p>
+            <p><strong>Stage 4: ML Re-ranking</strong> (expensive, precise): Learning-to-Rank model (LambdaMART, neural models). Features: BM25 score, PageRank, click-through rate, freshness, domain authority, user location. Re-ranks top 1,000 candidates from previous stages. Returns top 10 for display.</p>
           </section>
           <section>
             <h3>Snippet Generator</h3>
@@ -133,10 +134,18 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={"GET /api/v1/search?q=system+design+interview&page=1&lang=en&country=US\nResponse: 200 OK\n{\n  \"query\": \"system design interview\",\n  \"spell_correction\": null,\n  \"results_count\": 125000000,\n  \"results\": [\n    {\n      \"title\": \"System Design Interview Guide - ByteByteGo\",\n      \"url\": \"https://bytebytego.com/system-design\",\n      \"snippet\": \"A comprehensive guide to <b>system design interview</b> preparation...\",\n      \"favicon\": \"https://bytebytego.com/favicon.ico\",\n      \"cached_url\": \"...\",\n      \"rank\": 1\n    },\n    ...\n  ],\n  \"related_searches\": [\"system design interview questions\", \"system design primer\"],\n  \"knowledge_panel\": null,\n  \"pagination\": {\"page\": 1, \"total_pages\": 100}\n}"} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={"GET /api/v1/search?q=system+design+interview&page=1&lang=en&country=US\nResponse: 200 OK\n{\n  \"query\": \"system design interview\",\n  \"spell_correction\": null,\n  \"results_count\": 125000000,\n  \"results\": [\n    {\n      \"title\": \"System Design Interview Guide - ByteByteGo\",\n      \"url\": \"https://bytebytego.com/system-design\",\n      \"snippet\": \"A comprehensive guide to <b>system design interview</b> preparation...\",\n      \"favicon\": \"https://bytebytego.com/favicon.ico\",\n      \"cached_url\": \"...\",\n      \"rank\": 1\n    },\n    ...\n  ],\n  \"related_searches\": [\"system design interview questions\", \"system design primer\"],\n  \"knowledge_panel\": null,\n  \"pagination\": {\"page\": 1, \"total_pages\": 100}\n}"} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -175,11 +184,11 @@ export const content: ProblemContent = {
             rows={ftRows}
           />
           <section>
-            <h3>Specific: Index Serving Architecture — Index Tiers</h3>
+            <h3>Specific: Index Serving Architecture: Index Tiers</h3>
             <ul>
-              <li>Tier 0: Most important pages (top 1B) — always searched</li>
-              <li>Tier 1: Important pages (top 10B) — searched if Tier 0 insufficient</li>
-              <li>Tier 2: Long tail (100B) — searched only for rare queries</li>
+              <li>Tier 0: Most important pages (top 1B): always searched</li>
+              <li>Tier 1: Important pages (top 10B): searched if Tier 0 insufficient</li>
+              <li>Tier 2: Long tail (100B): searched only for rare queries</li>
               <li>Tiering reduces latency: most queries are answered by Tier 0 alone</li>
             </ul>
           </section>
@@ -228,26 +237,40 @@ export const content: ProblemContent = {
               <li>Hybrid: BM25 keyword matching + semantic similarity → combined score</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Sketch the three-stage pipeline first — crawl, index, query — so the interviewer sees you understand the full lifecycle, not just the query box.</li>
+              <li>Center the deep dive on the inverted index: term → posting list of (doc_id, positions, frequency) — this is the core data structure.</li>
+              <li>Shard the index by document ID using Sharding and Partitioning; scatter-gather queries across shards in parallel with a strict latency budget.</li>
+              <li>Allocate your 200 ms query budget explicitly: query parsing (10 ms), shard fan-out (5 ms), per-shard top-K (25 ms), merge + rerank (50 ms).</li>
+              <li>Apply Caching Patterns to popular queries — roughly 25% of searches repeat within an hour, making result caching high-impact.</li>
+              <li>Describe the ranking stack: BM25 for recall, then ML reranking on the top 1,000 candidates for precision.</li>
+              <li>Mention incremental indexing (supplement index merged periodically) to handle fresh content without full rebuilds.</li>
+              <li>Common pitfall: proposing to run <code>LIKE '%keyword%'</code> scans on a relational DB — interviewers expect an inverted index.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇄",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>End-to-End Query Execution Flow with Timing Budget</h3>
             <p>To serve search queries within an ultra-strict <strong>&lt; 200 ms total budget</strong>, Google structures execution across parallel stages with fine-grained millisecond caps:</p>
             <ul>
-              <li><strong>Step 1: Query Understanding (10 ms)</strong> — Tokenization, spell-checking, synonym query expansion (e.g. <i>"NYC"</i> → <i>"New York City"</i>), and intent classification.</li>
-              <li><strong>Step 2: Scatter to Index Shards (5 ms network)</strong> — Stateless Query Coordinator broadcasts query to 100 document-sharded Tier-0 servers in parallel. Enforces a 150 ms deadline before skipping tardy nodes.</li>
-              <li><strong>Step 3: Per-Shard Processing (25 ms)</strong> — Each shard performs compressed posting-list intersection (using fast two-pointer merges on sorted lists) + initial BM25 local scoring and local Top-100 heap selection.</li>
-              <li><strong>Step 4: Gather + Merge (5 ms)</strong> — Coordinator receives up to 10,000 local candidates and performs a fast K-Way min-heap merge to fetch the global top 1,000.</li>
-              <li><strong>Step 5: ML Re-ranking (50 ms)</strong> — Evaluates the top 1,000 candidates across hundreds of features (CTR, freshness, domain authority, PageRank) using LambdaMART + heavy BERT cross-encoders for the top 200.</li>
-              <li><strong>Step 6: Snippet Generation (10 ms)</strong> — Fetches high-density passages for the final top 10 documents, highlights matching terms, and truncates snippets.</li>
-              <li><strong>Step 7: Response Assembly (5 ms)</strong> — Inject related search queries, dynamic knowledge cards, and serialize the JSON payload.</li>
+              <li><strong>Step 1: Query Understanding (10 ms)</strong>: Tokenization, spell-checking, synonym query expansion (e.g. <i>"NYC"</i> → <i>"New York City"</i>), and intent classification.</li>
+              <li><strong>Step 2: Scatter to Index Shards (5 ms network)</strong>: Stateless Query Coordinator broadcasts query to 100 document-sharded Tier-0 servers in parallel. Enforces a 150 ms deadline before skipping tardy nodes.</li>
+              <li><strong>Step 3: Per-Shard Processing (25 ms)</strong>: Each shard performs compressed posting-list intersection (using fast two-pointer merges on sorted lists) + initial BM25 local scoring and local Top-100 heap selection.</li>
+              <li><strong>Step 4: Gather + Merge (5 ms)</strong>: Coordinator receives up to 10,000 local candidates and performs a fast K-Way max-heap merge to fetch the global top 1,000.</li>
+              <li><strong>Step 5: ML Re-ranking (50 ms)</strong>: Evaluates the top 1,000 candidates across hundreds of features (CTR, freshness, domain authority, PageRank) using LambdaMART + heavy BERT cross-encoders for the top 200.</li>
+              <li><strong>Step 6: Snippet Generation (10 ms)</strong>: Fetches high-density passages for the final top 10 documents, highlights matching terms, and truncates snippets.</li>
+              <li><strong>Step 7: Response Assembly (5 ms)</strong>: Inject related search queries, dynamic knowledge cards, and serialize the JSON payload.</li>
             </ul>
             <p><strong>Timing Summary:</strong> 10 + 5 + 25 + 5 + 50 + 10 + 5 = <strong>110 ms total</strong>, well within target limits.</p>
             <AsciiDiagram diagram={queryExecutionFlowAscii} />
@@ -313,7 +336,7 @@ export const content: ProblemContent = {
             <h4>K-Way Merge Algorithm:</h4>
             <p>With 100 shards returning their local Top-100 results sorted by score descending, the coordinator must merge 10,000 candidates:</p>
             <ol>
-              <li>Create a <strong>Min-Heap of size 100</strong> (containing one entry per shard).</li>
+              <li>Create a <strong>Max-Heap of size 100</strong> (containing one entry per shard).</li>
               <li>Insert the first (highest scoring) result from each of the 100 shards into the heap.</li>
               <li>Pop the maximum item from the heap → this is the global #1 result.</li>
               <li>Push the next highest scoring result from that popped shard into the heap.</li>

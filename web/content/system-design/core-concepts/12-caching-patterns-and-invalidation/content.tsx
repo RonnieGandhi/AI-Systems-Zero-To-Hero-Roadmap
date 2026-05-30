@@ -265,6 +265,20 @@ export const content: ConceptContent = {
             <li>The cache now stores stale value $V1$ indefinitely until the next TTL or write.</li>
           </ol>
           <p className="text-sm"><strong>Mitigation:</strong> Enforce short TTL values as a safety net, or use transactional locking layers (e.g., MySQL locks or Redis locks) during cache recomputation.</p>
+
+          <h3>Multi-Layer Cache Stack</h3>
+          <p className="text-sm">Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack layers — each with different TTL, invalidation cost, and hit ratio:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li><strong>Client / browser cache</strong>: HTTP Cache-Control headers for static assets and idempotent GET responses — zero server load on repeat visits.</li>
+            <li><strong>CDN edge</strong>: Geo-distributed cache for images, video segments, and public API GETs with short TTL — see CDN &amp; Edge Delivery.</li>
+            <li><strong>In-process (local) cache</strong>: Caffeine/Guava map inside each app pod — microsecond reads for config and hot keys; invalidated via pub/sub on change.</li>
+            <li><strong>Distributed cache (Redis/Memcached)</strong>: Shared across pods; survives pod restarts; handles hot keys with replication or key splitting.</li>
+            <li><strong>Database buffer pool</strong>: OS/page cache and InnoDB buffer — last line before disk; not a substitute for application-level design.</li>
+          </ol>
+          <p className="text-sm">Interview signal: walk the read path top-down — &quot;CDN miss → Redis miss → read replica → primary&quot; — and state where each layer adds value vs complexity.</p>
+
+          <h3>Hot Key Mitigation</h3>
+          <p className="text-sm">A viral post or celebrity profile concentrates reads on one cache key. A single Redis node serving that key becomes a bottleneck. Mitigations: replicate the hot key across Redis nodes with random read selection, local in-process caching on app servers for ultra-hot keys, or pre-warm CDN/edge caches before traffic spikes.</p>
         </div>
       )
     }

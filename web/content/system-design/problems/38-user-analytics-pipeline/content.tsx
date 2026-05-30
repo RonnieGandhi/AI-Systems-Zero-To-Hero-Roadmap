@@ -1,16 +1,17 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Events / day", "Value": "100 Billion" },
-  { "Metric": "Events / sec", "Value": "~1.2 Million" },
-  { "Metric": "Avg event size", "Value": "500 bytes" },
-  { "Metric": "Ingestion throughput", "Value": "600 MB/s" },
-  { "Metric": "Storage / day (raw)", "Value": "50 TB" },
-  { "Metric": "Storage / 90 days", "Value": "4.5 PB" },
-  { "Metric": "Unique users tracked", "Value": "1 Billion" }
+  { metric: "Events / day", calculation: "Given (typical workload assumption)", value: "100 Billion" },
+  { metric: "Events / sec", calculation: "From Events / day ÷ 86400 (+ peak factor in value)", value: "~1.2 Million" },
+  { metric: "Avg event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Ingestion throughput", calculation: "Derived", value: "600 MB/s" },
+  { metric: "Storage / day (raw)", calculation: "Derived from upstream throughput × size", value: "50 TB" },
+  { metric: "Storage / 90 days", calculation: "Derived", value: "4.5 PB" },
+  { metric: "Unique users tracked", calculation: "Derived", value: "1 Billion" },
 ];
 
 const ftTableRows = [
@@ -210,6 +211,25 @@ Cookie-Less Tracking Strategies:
 - Server-Side Collection: Forward analytics through an active server backend rather than direct browser endpoints (bypasses ad blockers).
 - Plausible/Fathom Aggregate Analytics: Track raw pageview volumes without collecting any unique client fingerprint identifiers (no consent required).`;
 
+
+
+const kafkaEventDesign = `Topic: user_analytics_pipeline-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "user_analytics_pipeline-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: user_analytics_pipeline-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a User Analytics Pipeline (like Google Analytics): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("38-user-analytics-pipeline");
 export const content: ProblemContent = {
   slug: "38-user-analytics-pipeline",
   category: "data-engineering",
@@ -253,10 +273,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 - Global Ingestion rate: 100,000,000,000 events / 86,400 sec = ~1,157,400 events/sec average.
 - Network Bandwidth: 1.2M events/sec × 500 bytes = 600 MB/s network ingestion rate.
@@ -273,9 +290,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Web and Mobile SDKs batch and forward events to a geo-distributed **Edge Collector Cluster** (which executes validation, GeoIP enrichment, 
-            and bot filtering). Enriched events pass through **Kafka** queues. **Apache Flink** aggregates real-time metrics (writing to Redis), 
-            while **Spark** jobs build session models and load columnar **ClickHouse** databases for historical OLAP queries.
+            Web and Mobile SDKs batch and forward events to a geo-distributed <strong>Edge Collector Cluster</strong> (which executes validation, GeoIP enrichment, 
+            and bot filtering). Enriched events pass through <strong>Kafka</strong> queues. <strong>Apache Flink</strong> aggregates real-time metrics (writing to Redis), 
+            while <strong>Spark</strong> jobs build session models and load columnar <strong>ClickHouse</strong> databases for historical OLAP queries.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -325,12 +342,17 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="sql" code={clickhouseSchemaCode} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -343,6 +365,11 @@ export const content: ProblemContent = {
             <h3>2. Query Real-Time & Historical Reports</h3>
             <CodeBlock language="http" code={queryApiCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -426,6 +453,20 @@ export const content: ProblemContent = {
               This presents a challenge when dealing with immutable files in S3:
             </p>
             <CodeBlock language="text" code={gdprCode} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate the ingest path (client SDK → Kafka) from the query path (ClickHouse OLAP) — they have opposite optimization needs.</li>
+              <li>Use <code>navigator.sendBeacon()</code> and local-storage buffering so page-unload events are not lost when the browser closes.</li>
+              <li>Apply Lambda architecture: Redis speed layer for real-time counters, ClickHouse batch layer for historical funnel analysis.</li>
+              <li>Stitch sessions with Flink session windows (30-minute inactivity gap) and watermarks for late-arriving mobile events.</li>
+              <li>Choose event time over processing time for accuracy — display a 5-minute settling window so dashboard numbers don't shift retroactively.</li>
+              <li>Use HyperLogLog for unique visitor counts: 12 KB per site regardless of cardinality, with ~0.81% error.</li>
+              <li>Plan GDPR erasure with pseudonymization at ingest — deleting from immutable S3 parquet files requires tombstone markers, not row deletes.</li>
+              <li>Common pitfall: counting raw pageview events as unique users without deduplication — DAU inflates by 2–5× from repeat visits.</li>
+            </ul>
           </section>
         </div>
       ),

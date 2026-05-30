@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 
 const capacityRows = [
   { metric: "Events ingested / sec", calculation: "", value: "50M" },
@@ -612,35 +612,32 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Event-to-output in &lt; 100ms (p99) for real-time use cases</li>
           <li><strong>High Throughput</strong>: 10M+ events/sec per job; cluster handles 100M+ events/sec</li>
-          <li><strong>Exactly-Once</strong>: No duplicates, no data loss — even during TaskManager crashes</li>
-          <li><strong>Scalability</strong>: Horizontal scaling — add TaskManagers to increase parallelism</li>
+          <li><strong>Exactly-Once</strong>: No duplicates, no data loss: even during TaskManager crashes</li>
+          <li><strong>Scalability</strong>: Horizontal scaling: add TaskManagers to increase parallelism</li>
           <li><strong>Fault Tolerance</strong>: Automatic recovery from TaskManager failures within seconds</li>
           <li><strong>Stateful at Scale</strong>: Support TB-scale keyed state per job (via RocksDB)</li>
           <li><strong>Elastic Scaling</strong>: Scale up/down without losing state (reactive mode)</li>
-          <li><strong>Backpressure Handling</strong>: Credit-based flow control — no data loss under slow consumers</li>
+          <li><strong>Backpressure Handling</strong>: Credit-based flow control: no data loss under slow consumers</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Calculation", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -648,16 +645,16 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>JobManager — The Brain</h3>
+            <h3>JobManager: The Brain</h3>
             <CodeBlock language="text" code={jmDesc} />
           </section>
 
           <section>
-            <h3>TaskManager — The Muscle</h3>
+            <h3>TaskManager: The Muscle</h3>
             <CodeBlock language="text" code={tmDesc} />
           </section>
 
@@ -687,7 +684,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Checkpointing — Exactly-Once Guarantee (Deep Dive)</h3>
+            <h3>Checkpointing: Exactly-Once Guarantee (Deep Dive)</h3>
             <CodeBlock language="text" code={checkpointing} />
           </section>
         </div>
@@ -695,7 +692,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -716,12 +713,12 @@ export const content: ProblemContent = {
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>State Backend — RocksDB Internal Structure</h3>
+            <h3>State Backend: RocksDB Internal Structure</h3>
             <CodeBlock language="text" code={rocksdbStructure} />
           </section>
           <section>
@@ -758,7 +755,7 @@ export const content: ProblemContent = {
     },
     {
       type: "additional-considerations",
-      title: "Additional Considerations & Deep Dives",
+      title: "Additional Considerations",
       icon: "◎",
       content: (
         <div className="stack-md">
@@ -782,7 +779,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Backpressure — Credit-Based Flow Control</h3>
+            <h3>Backpressure: Credit-Based Flow Control</h3>
             <CodeBlock language="text" code={backpressure} />
           </section>
 
@@ -800,13 +797,26 @@ export const content: ProblemContent = {
             <h3>Common Anti-Patterns</h3>
             <CodeBlock language="text" code={antiPatterns} />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with event-time vs processing-time — watermarks and late-arriving data are the first depth signal interviewers expect.</li>
+              <li>Draw source → Kafka → stream processor → sink and label which stages need at-least-once vs exactly-once semantics.</li>
+              <li>Explain checkpointing and idempotent sinks as the practical path to exactly-once without two-phase commit everywhere.</li>
+              <li>Compare tumbling, sliding, and session windows with a concrete use case for each (billing, metrics, user sessions).</li>
+              <li>Mention backpressure and credit-based flow control when downstream sinks (DB, API) cannot keep pace with ingress.</li>
+              <li>Cover state store sizing with RocksDB and changelog topics for fault-tolerant keyed state.</li>
+              <li>Common pitfall: treating stream processing as batch-with-smaller-files — unbounded state and out-of-order events need explicit handling.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

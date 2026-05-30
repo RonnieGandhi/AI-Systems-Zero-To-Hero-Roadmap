@@ -1,18 +1,19 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, playbackRoyaltyAscii, rangeRequestsAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total users", value: "500M" },
-  { metric: "DAU", value: "200M" },
-  { metric: "Total songs", value: "100M" },
-  { metric: "Avg song size", value: "5 MB (compressed @ 256 kbps)" },
-  { metric: "Total music storage", value: "100M × 5 MB = 500 TB" },
-  { metric: "Concurrent listeners", value: "50M" },
-  { metric: "Bandwidth (256 kbps per listener)", value: "50M × 256 Kbps = 12.8 Tbps" },
-  { metric: "Songs played / day", value: "2B (10 per user)" },
-  { metric: "Streams / sec", value: "~23K" },
+  { metric: "Total users", calculation: "Given (product assumption)", value: "500M" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "200M" },
+  { metric: "Total songs", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "Avg song size", calculation: "Given (typical workload assumption)", value: "5 MB (compressed @ 256 kbps)" },
+  { metric: "Total music storage", calculation: "100M × 5 MB", value: "500 TB" },
+  { metric: "Concurrent listeners", calculation: "Given (peak load assumption)", value: "50M" },
+  { metric: "Bandwidth (256 kbps per listener)", calculation: "50M × 256 Kbps", value: "12.8 Tbps" },
+  { metric: "Songs played / day", calculation: "200M DAU × 10", value: "2B (10 per user)" },
+  { metric: "Streams / sec", calculation: "2B ÷ 86400", value: "~23K" },
 ];
 
 const getTrackExample = `GET /api/v1/tracks/{track_id}
@@ -269,6 +270,25 @@ Race condition in deduplication:
   Key: session_id changes on device switch → separate sessions → both count
   (This is correct: user deliberately chose to listen on two devices)`;
 
+
+
+const kafkaEventDesign = `Topic: music_streaming-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "music_streaming-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: music_streaming-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Music Streaming Service (Spotify): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("18-music-streaming");
 export const content: ProblemContent = {
   slug: "18-music-streaming",
   category: "media-streaming",
@@ -280,7 +300,7 @@ export const content: ProblemContent = {
     {
       type: "functional-requirements",
       title: "Functional Requirements",
-      icon: "\u2726",
+      icon: "✦",
       content: (
         <ul>
           <li><strong>Stream music</strong>: Play songs on-demand with continuous playback</li>
@@ -299,7 +319,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "\u25C8",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Song starts playing in &lt; 200 ms (buffer first 5 seconds)</li>
@@ -315,15 +335,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "\u229E",
+      icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "\u2B21",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -331,7 +351,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "\u21CC",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -372,12 +392,12 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
-            <h3>Recommendation Engine — Deep Dive</h3>
+            <h3>Recommendation Engine: Deep Dive</h3>
             <p><strong>Collaborative Filtering</strong>:</p>
             <ul>
               <li>User-user: "Users with similar listening habits liked song X"</li>
               <li>Item-item: "Users who listened to song A also listened to song B"</li>
-              <li>Matrix factorization (ALS — Alternating Least Squares) on user-song interaction matrix</li>
+              <li>Matrix factorization (ALS: Alternating Least Squares) on user-song interaction matrix</li>
             </ul>
             <p><strong>Content-Based Filtering</strong>:</p>
             <ul>
@@ -427,7 +447,7 @@ export const content: ProblemContent = {
                 <ul>
                   <li><strong>Deduplication</strong>: Same user + same track + same timestamp → drop duplicate (client retry)</li>
                   <li><strong>Validation</strong>: Duration ≥ 30 seconds to count as a "stream" (industry standard for royalty)</li>
-                  <li><strong>Fraud filtering</strong>: Bot detection — inhuman patterns (1000 plays/hour, zero skip rate, same track on loop from fresh accounts)</li>
+                  <li><strong>Fraud filtering</strong>: Bot detection: inhuman patterns (1000 plays/hour, zero skip rate, same track on loop from fresh accounts)</li>
                   <li><strong>Enrichment</strong>: Join with track metadata (artist_id, label_id, territory)</li>
                 </ul>
               </li>
@@ -436,6 +456,11 @@ export const content: ProblemContent = {
             </ol>
             <AsciiDiagram diagram={playbackRoyaltyAscii} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -469,36 +494,41 @@ export const content: ProblemContent = {
             <h3>Get Historical Rankings</h3>
             <CodeBlock language="http" code={"GET /api/v1/rankings/history?category=pop&date=2026-03-01&limit=10"} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
       title: "Data Model",
-      icon: "\u25EB",
+      icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Song Metadata</h3>
+            <h3>MySQL: Song Metadata</h3>
             <CodeBlock language="sql" code={tracksSchema} />
           </section>
           <section>
-            <h3>Cassandra — User Library & Listen History</h3>
+            <h3>Cassandra: User Library & Listen History</h3>
             <CodeBlock language="sql" code={userLibrarySchema} />
           </section>
           <section>
-            <h3>Cassandra — Playlists</h3>
+            <h3>Cassandra: Playlists</h3>
             <CodeBlock language="sql" code={playlistsSchema} />
           </section>
           <section>
-            <h3>S3 — Audio Files</h3>
+            <h3>S3: Audio Files</h3>
             <CodeBlock language="text" code={`Bucket: spotify-audio
 Path:   /{track_id}/
 Files:  24.ogg, 96.ogg, 160.ogg, 320.ogg
         preview.mp3 (30-second preview)`} />
           </section>
           <section>
-            <h3>Redis — Recommendation Cache</h3>
+            <h3>Redis: Recommendation Cache</h3>
             <CodeBlock language="text" code={`Key:    reco:{user_id}:discover_weekly
 Value:  List of track_ids
 TTL:    604800 (7 days, until next Monday)`} />
@@ -537,7 +567,7 @@ TTL:    604800 (7 days, until next Monday)`} />
     {
       type: "additional-considerations",
       title: "Additional Considerations",
-      icon: "\u25CE",
+      icon: "◎",
       content: (
         <div className="stack-md">
           <section>
@@ -569,7 +599,7 @@ TTL:    604800 (7 days, until next Monday)`} />
             <ul>
               <li>Encrypted audio files stored on device</li>
               <li>License check every 30 days (must connect to internet)</li>
-              <li>DRM: Widevine (Android) / FairPlay (iOS) — prevent extraction of audio files</li>
+              <li>DRM: Widevine (Android) / FairPlay (iOS): prevent extraction of audio files</li>
               <li>Storage management: Auto-remove downloaded songs not played in 30 days</li>
             </ul>
           </section>
@@ -581,17 +611,29 @@ TTL:    604800 (7 days, until next Monday)`} />
               <li>When switching devices (Spotify Connect), transfer the entire playback state</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate discovery/browse (read-heavy, cacheable) from playback (latency-sensitive streaming) using Interview Patterns.</li>
+              <li>Explain chunked audio delivery via CDN with range requests and adaptive bitrate for mobile vs desktop.</li>
+              <li>Cover playlist and listening history as write-light, read-heavy data stored in a KV store with Caching Patterns.</li>
+              <li>Discuss royalty stream counting: async event pipeline with deduplication (30-second rule) rather than per-play DB writes.</li>
+              <li>Mention recommendation as offline batch + online re-ranking — don&apos;t block playback on ML inference.</li>
+              <li>Common pitfall: storing full audio files on app servers — origin must be Blob Storage + CDN, never the API tier.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "\u21C6",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Audio Streaming — How Chunks Are Delivered</h3>
+            <h3>Audio Streaming: How Chunks Are Delivered</h3>
             <CodeBlock language="text" code={rangeRequestsExplain} />
             <AsciiDiagram diagram={rangeRequestsAscii} />
           </section>
@@ -600,11 +642,11 @@ TTL:    604800 (7 days, until next Monday)`} />
             <CodeBlock language="text" code={adaptiveBitrateExplain} />
           </section>
           <section>
-            <h3>Shuffle Algorithm — Why Naive Random Is Wrong</h3>
+            <h3>Shuffle Algorithm: Why Naive Random Is Wrong</h3>
             <CodeBlock language="text" code={shuffleAlgorithmExplain} />
           </section>
           <section>
-            <h3>Collaborative Playlist — Concurrency Challenges</h3>
+            <h3>Collaborative Playlist: Concurrency Challenges</h3>
             <CodeBlock language="text" code={collaborativePlaylistExplain} />
           </section>
           <section>

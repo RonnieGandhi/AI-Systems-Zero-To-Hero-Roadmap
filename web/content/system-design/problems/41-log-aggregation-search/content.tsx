@@ -1,16 +1,17 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Log lines / sec", value: "1M" },
-  { metric: "Avg log line size", value: "500 bytes" },
-  { metric: "Ingestion throughput", value: "500 MB/s" },
-  { metric: "Storage / day (raw)", value: "43 TB" },
-  { metric: "With compression (~10x)", value: "4.3 TB/day" },
-  { metric: "30-day retention", value: "~130 TB" },
-  { metric: "1-year (with tiering)", value: "~400 TB" },
+  { metric: "Log lines / sec", calculation: "From Log lines / day ÷ 86400 (+ peak factor in value)", value: "1M" },
+  { metric: "Avg log line size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Ingestion throughput", calculation: "Given (assumption documented in value)", value: "500 MB/s" },
+  { metric: "Storage / day (raw)", calculation: "Derived from upstream throughput × size", value: "43 TB" },
+  { metric: "With compression (~10x)", calculation: "Given (assumption documented in value)", value: "4.3 TB/day" },
+  { metric: "30-day retention", calculation: "Given", value: "~130 TB" },
+  { metric: "1-year (with tiering)", calculation: "Given", value: "~400 TB" },
 ];
 
 const storageComparisonRows = [
@@ -55,6 +56,25 @@ const faultToleranceRows = [
   { concern: "Disk full", solution: "ILM auto-deletes oldest indices; alert on disk usage > 80%" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: log_aggregation_search-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "log_aggregation_search-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: log_aggregation_search-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Log Aggregation and Search System (like Splunk / ELK): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("41-log-aggregation-search");
 export const content: ProblemContent = {
   slug: "41-log-aggregation-search",
   title: "Design a Log Aggregation and Search System (like Splunk / ELK)",
@@ -87,7 +107,7 @@ export const content: ProblemContent = {
           <li><strong>Low Latency Search</strong>: Query results in &lt; 5 seconds for last 24 hours</li>
           <li><strong>Scalability</strong>: Petabytes of logs, thousands of data sources</li>
           <li><strong>Durability</strong>: Ingested logs must not be lost</li>
-          <li><strong>Cost Efficient</strong>: Storage costs are the dominant expense — compress and tier aggressively</li>
+          <li><strong>Cost Efficient</strong>: Storage costs are the dominant expense: compress and tier aggressively</li>
           <li><strong>High Availability</strong>: 99.99%</li>
         </ul>
       ),
@@ -102,10 +122,7 @@ export const content: ProblemContent = {
             At scale, storage costs and physical input/output throughput dominate the design. 
             Aggressive compression and smart data lifecycle tiering are required.
           </p>
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
         </div>
       ),
     },
@@ -129,93 +146,22 @@ export const content: ProblemContent = {
       title: "Component Deep Dives",
       icon: "⇌",
       content: (
-        <div className="stack-lg">
+        <div className="stack-md">
           <section>
-            <h3>Log Collection Agents</h3>
-            <p><strong>Why agents on every host?</strong></p>
-            <ul>
-              <li>Applications write logs to stdout/files → agent tails and ships asynchronously.</li>
-              <li>Decouples logging throughput from application thread latency.</li>
-              <li>Agent handles batching, compression, local disk buffering (backpressure), and retry with exponential backoff.</li>
-              <li><strong>Agent options</strong>: <strong>Vector</strong> (high performance, written in Rust, minimal CPU/memory footprint), <strong>Filebeat</strong> (lightweight log harvester), or <strong>Fluentd</strong> (extensive plugin ecosystem).</li>
-            </ul>
-            <p><strong>Log Ingestion Pipeline</strong>:</p>
-            <CodeBlock language="text" code={`Application → stdout → Container runtime captures → Agent tails →
-  → Parse (JSON/regex) → Enrich (add hostname, service name, env) →
-  → Buffer locally (in case Kafka is slow) → Send to Kafka`} />
-          </section>
-
-          <section>
-            <h3>Log Parsing and Transformation</h3>
-            <p>
-              To make unstructured text logs searchable and filterable, they must be parsed into key-value documents.
-            </p>
-            <CodeBlock language="text" code={`Raw log: "2026-03-14T10:00:00.123Z ERROR [user-service] Failed to process payment: timeout after 5000ms"
-
-After parsing:
-{
-  "timestamp": "2026-03-14T10:00:00.123Z",
-  "level": "ERROR",
-  "service": "user-service",
-  "message": "Failed to process payment: timeout after 5000ms",
-  "host": "user-svc-pod-abc",
-  "env": "production",
-  "cluster": "us-east-1"
-}`} />
-            <p><strong>Common parsing approaches</strong>:</p>
-            <ul>
-              <li><strong>JSON logs</strong>: Zero-cost parsing (native structure, no regex overhead).</li>
-              <li><strong>Grok patterns</strong>: Regex-based parsing for legacy log files (syslog, web server access logs).</li>
-              <li><strong>Multiline handling</strong>: Aggregates multiline application stack traces into a single logical log entry.</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Storage Engines: Elasticsearch vs Loki vs ClickHouse</h3>
-            <p>
-              Choosing the right storage engine dictates storage efficiency, cost, and query execution models.
-            </p>
-            <ContentTable
-              headers={["Feature", "Elasticsearch", "Grafana Loki", "ClickHouse"]}
-              rows={storageComparisonRows}
-            />
-            <p style={{ marginTop: "0.8rem" }}>
-              <strong>Recommendation</strong>: 
-            </p>
-            <ul>
-              <li>Use <strong>Loki</strong> for cost-efficient, label-based log aggregation (Kubernetes-native environments).</li>
-              <li>Use <strong>Elasticsearch</strong> for intensive, ad-hoc full-text search across unstructured log lines (Splunk alternative).</li>
-              <li>Use <strong>ClickHouse</strong> for structured/semi-structured analytical dashboards and SQL-based log queries.</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Storage Tiering</h3>
-            <p>
-              Because log access rates decay exponentially over time, data must be continuously moved to cheaper storage tiers:
-            </p>
-            <CodeBlock language="text" code={`Hot tier (0-48 hours): Elasticsearch / Loki local storage
-  → Full inverted indexing, fastest search queries
-  → SSD-backed for high IOPS
-
-Warm tier (2-30 days): S3 with compressed Parquet files
-  → Loki/Elasticsearch can query S3 directly via metadata lookup (slower)
-  → Cost: ~$0.023/GB/month (vs $0.10/GB on hot SSD storage)
-
-Cold tier (30+ days): S3 Glacier
-  → Used primarily for compliance/audit purposes
-  → Cost: ~$0.004/GB/month
-  → Access latency: minutes to hours`} />
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <div className="stack-lg">
+        <div className="stack-md">
+          <section>
+            <div className="stack-lg">
           <section>
             <h3>Search Logs</h3>
             <p>
@@ -252,6 +198,12 @@ Cold tier (30+ days): S3 Glacier
     "message": "Gateway timeout: Stripe API failed to respond"
   }
 }`} />
+          </section>
+        </div>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
           </section>
         </div>
       ),
@@ -304,7 +256,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Scale Challenges",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-lg">
@@ -317,7 +269,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
           />
 
           <section>
-            <h3>1. Log Volume Spike — Cascading Failure Floods Logs</h3>
+            <h3>1. Log Volume Spike: Cascading Failure Floods Logs</h3>
             <p>
               <strong>The Problem</strong>: An application encounters an error (e.g., database connection timeout), 
               logs it, retries immediately, and logs it again. In a cluster of 500 pods, this can suddenly flood the logging 
@@ -334,7 +286,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
           </section>
 
           <section>
-            <h3>2. Multi-Line Log Parsing — Stack Traces</h3>
+            <h3>2. Multi-Line Log Parsing: Stack Traces</h3>
             <p>
               <strong>The Problem</strong>: Multi-line runtime exceptions (e.g., Java stack traces) are printed on separate lines. 
               If parsed naively, a single stack trace gets split into 10 separate log entries, making it impossible to search or debug.
@@ -348,7 +300,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
           </section>
 
           <section>
-            <h3>3. Index Management — The Elasticsearch Scale Problem</h3>
+            <h3>3. Index Management: The Elasticsearch Scale Problem</h3>
             <p>
               <strong>The Problem</strong>: A cluster ingesting 4.3 TB/day of compressed logs across 50 distinct services 
               will produce thousands of shards. If every service creates a daily index, the sheer count of active shards 
@@ -363,7 +315,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
           </section>
 
           <section>
-            <h3>4. Live Tail Scaling — Streaming Matching Logs to Users</h3>
+            <h3>4. Live Tail Scaling: Streaming Matching Logs to Users</h3>
             <p>
               <strong>The Problem</strong>: Users tailing logs expect real-time logs in their console. 
               Polling Elasticsearch every second is expensive and causes severe search cluster load. 
@@ -380,7 +332,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-lg">
@@ -416,7 +368,7 @@ Label-only indexing (Grafana Loki):
       content: (
         <div className="stack-lg">
           <section>
-            <h3>PII Redaction — Preventing Sensitive Data in Logs</h3>
+            <h3>PII Redaction: Preventing Sensitive Data in Logs</h3>
             <p>
               Developers frequently log sensitive customer details by accident (such as emails, passwords, SSNs, credit cards). 
               Leaving these in raw text violates security audits and data protection laws (GDPR, CCPA). 
@@ -437,7 +389,7 @@ Label-only indexing (Grafana Loki):
           </section>
 
           <section>
-            <h3>Structured vs Unstructured Logging — Why JSON Wins</h3>
+            <h3>Structured vs Unstructured Logging: Why JSON Wins</h3>
             <p>
               Unstructured logs require complex, fragile Grok/Regex regex processing pipelines, which fail easily on format drift:
             </p>
@@ -455,7 +407,7 @@ Structured JSON log line:
           </section>
 
           <section>
-            <h3>Log-Trace-Metric Correlation — The Observability Triangle</h3>
+            <h3>Log-Trace-Metric Correlation: The Observability Triangle</h3>
             <p>
               Tracing a user request failure across multiple microservices is challenging without system-wide correlation.
             </p>
@@ -469,7 +421,7 @@ Structured JSON log line:
           </section>
 
           <section>
-            <h3>Cost Optimization — Calculations & Levers</h3>
+            <h3>Cost Optimization: Calculations & Levers</h3>
             <p>
               At 43 TB/day raw, naive SSD storage in Elasticsearch costs <strong>$1.57M / year</strong>. 
               Applying an aggressive tiering lifecycle architecture shrinks this expenditure dramatically:
@@ -488,6 +440,20 @@ Structured JSON log line:
             <ul>
               <li><strong>Intelligent Sampling</strong>: Retain 100% of <code>ERROR</code> and <code>WARN</code> logs, but sample only 10% of high-volume <code>INFO</code> and <code>DEBUG</code> lines, slashing log ingestion volume by 70%.</li>
               <li><strong>Heartbeat/Health Filtering</strong>: Filter out constant, redundant health check logs at the agent level before they ever hit the network.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Draw the pipeline: app → local agent (buffer + redact) → Kafka → indexer → hot/warm/cold storage tiers.</li>
+              <li>Mandate structured JSON logging — unstructured Grok parsing breaks on format drift and adds ingest latency.</li>
+              <li>Redact PII at the agent layer (regex + tokenization vault) before logs leave the host — retrospective deletion at petabyte scale is impossible.</li>
+              <li>Tier storage lifecycle: hot Elasticsearch (2 days) → warm HDD (28 days) → cold S3 (335 days) for 76% cost reduction.</li>
+              <li>Inject <code>trace_id</code> from OpenTelemetry into every log line to enable one-click jump from error log → trace waterfall → metrics.</li>
+              <li>Sample INFO/DEBUG at 10%, retain 100% of ERROR/WARN — cuts ingest volume ~70% with minimal observability loss.</li>
+              <li>Quantify scale: 500K logs/sec × 2 KB ≈ 1 GB/s ingest — agents must batch and compress before network upload.</li>
+              <li>Common pitfall: indexing all logs in hot Elasticsearch indefinitely — storage cost reaches ~$1.5M/year at 43 TB/day raw volume.</li>
             </ul>
           </section>
         </div>

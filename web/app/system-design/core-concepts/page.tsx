@@ -6,7 +6,7 @@ import { getAllCoreConcepts } from "@/lib/content";
 export const metadata: Metadata = {
   title: "Core Concepts – System Design Foundations",
   description:
-    "30 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, and more.",
+    "33 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, metrics storage, interview patterns, and more.",
 };
 
 export default function SystemDesignCoreConceptsPage() {

@@ -1,6 +1,6 @@
 export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
   "01-url-shortener": {
-    "tripsPeopleUp": "Key generation service (KGS), base62 vs hashing, 301 vs 302, cache-aside with Redis, Cassandra partitioning ΓÇö the \"simple\" problem where interviewers go **very deep** on trade-offs"
+    "tripsPeopleUp": "Key generation service (KGS), base62 vs hashing, 301 vs 302, cache-aside with Redis, Cassandra partitioning — the \"simple\" problem where interviewers go **very deep** on trade-offs"
   },
   "02-api-rate-limiter": {
     "tripsPeopleUp": "Token bucket vs sliding window log vs sliding window counter, distributed rate limiting with Redis + Lua, race conditions in `GET-then-SET`, rate limiting at API gateway vs application layer"
@@ -9,10 +9,10 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Consistent hashing with virtual nodes, eviction policies (LRU/LFU internals), cache stampede / thundering herd, write-through vs write-behind vs write-around, hot key mitigation"
   },
   "31-distributed-worker-queue": {
-    "tripsPeopleUp": "Partitioning & consumer groups, exactly-once semantics, ISR replication, offset management, dead-letter queues, backpressure ΓÇö **foundational** for half the other problems"
+    "tripsPeopleUp": "Partitioning & consumer groups, exactly-once semantics, ISR replication, offset management, dead-letter queues, backpressure — **foundational** for half the other problems"
   },
   "32-distributed-message-broker": {
-    "tripsPeopleUp": "Append-only log, offset-based consumer tracking, consumer groups, message replay, pull-based consumption, log compaction, schema evolution ΓÇö **contrast with Worker Queue (31_1)**"
+    "tripsPeopleUp": "Append-only log, offset-based consumer tracking, consumer groups, message replay, pull-based consumption, log compaction, schema evolution — **contrast with Worker Queue (31_1)**"
   },
   "06-news-feed-system": {
     "tripsPeopleUp": "Fan-out on write vs read vs **hybrid**, celebrity problem, feed ranking with ML, precomputed timelines in Redis, sharding social graph"
@@ -24,13 +24,13 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Multi-channel delivery (push/SMS/email), priority queues, deduplication, rate limiting per user, template rendering, delivery guarantees vs best-effort"
   },
   "04-unique-id-generator": {
-    "tripsPeopleUp": "Snowflake ID, UUID trade-offs, clock skew handling, database ticket servers, k-sortable IDs ΓÇö tiny problem but the **depth of clock reasoning** catches people"
+    "tripsPeopleUp": "Snowflake ID, UUID trade-offs, clock skew handling, database ticket servers, k-sortable IDs — tiny problem but the **depth of clock reasoning** catches people"
   },
   "03-key-value-store": {
     "tripsPeopleUp": "LSM trees vs B-trees, WAL, compaction strategies, consistent hashing, vector clocks for conflict resolution, tunable consistency (quorum reads/writes)"
   },
   "12-search-engine": {
-    "tripsPeopleUp": "Inverted index construction, TF-IDF / BM25 scoring, index sharding & replication, query parsing & spell correction, ranking pipeline (retrieval ΓåÆ re-ranking), snippet generation"
+    "tripsPeopleUp": "Inverted index construction, TF-IDF / BM25 scoring, index sharding & replication, query parsing & spell correction, ranking pipeline (retrieval → re-ranking), snippet generation"
   },
   "11-typeahead-autocomplete": {
     "tripsPeopleUp": "Trie with frequency, precomputed top-K per prefix, data collection pipeline, sampling for scale, prefix-based sharding, Zookeeper for trie updates"
@@ -45,13 +45,13 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Exactly-once execution, task deduplication, priority scheduling, cron expression parsing, fault-tolerant task pickup with distributed locks, job DAGs"
   },
   "24-payment-gateway": {
-    "tripsPeopleUp": "Idempotency keys, two-phase payment (authorize ΓåÆ capture), PSP integration, reconciliation, ledger design, PCI compliance, handling partial failures"
+    "tripsPeopleUp": "Idempotency keys, two-phase payment (authorize → capture), PSP integration, reconciliation, ledger design, PCI compliance, handling partial failures"
   },
   "15-video-streaming-platform": {
     "tripsPeopleUp": "Adaptive bitrate streaming (HLS/DASH), video transcoding pipeline, CDN edge caching, pre-signed URLs, chunked upload with resume, view count aggregation"
   },
   "17-cdn": {
-    "tripsPeopleUp": "PoP architecture, cache hierarchies (edge ΓåÆ shield ΓåÆ origin), cache invalidation strategies, consistent hashing for origin shielding, TLS termination, geo-routing"
+    "tripsPeopleUp": "PoP architecture, cache hierarchies (edge → shield → origin), cache invalidation strategies, consistent hashing for origin shielding, TLS termination, geo-routing"
   },
   "25-dropbox-google-drive": {
     "tripsPeopleUp": "File chunking & deduplication, delta sync (rsync), conflict resolution, block-level storage, metadata DB design, notification of changes across devices"
@@ -60,13 +60,13 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Span propagation (context injection), sampling strategies (head vs tail), trace assembly from distributed spans, storage in columnar DBs, trace ID correlation"
   },
   "41-log-aggregation-search": {
-    "tripsPeopleUp": "Agent ΓåÆ collector ΓåÆ indexer pipeline, structured logging, index rotation & retention, full-text search at scale, hot-warm-cold tiering, log-based alerting"
+    "tripsPeopleUp": "Agent → collector → indexer pipeline, structured logging, index rotation & retention, full-text search at scale, hot-warm-cold tiering, log-based alerting"
   },
   "34-event-sourcing-system": {
     "tripsPeopleUp": "Event log as source of truth, CQRS pattern, projections/materialized views, snapshot optimization, saga pattern for distributed transactions, temporal queries"
   },
   "22-ecommerce-platform": {
-    "tripsPeopleUp": "Catalog service, cart Γåö inventory reservation, order state machine, search with faceted filtering, payment orchestration, seller/buyer split architecture"
+    "tripsPeopleUp": "Catalog service, cart ↔ inventory reservation, order state machine, search with faceted filtering, payment orchestration, seller/buyer split architecture"
   },
   "23-ticketing-system": {
     "tripsPeopleUp": "Seat locking with TTL, distributed transactions for booking, double-booking prevention, pessimistic vs optimistic locking, waiting queue fairness"
@@ -87,7 +87,7 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Two-tower model, candidate generation (ANN search), ranking stage, feature store, cold start, exploration vs exploitation, A/B testing integration"
   },
   "84-distributed-consensus-raft-paxos": {
-    "tripsPeopleUp": "Leader election, log replication, safety guarantees, membership changes, split-brain prevention ΓÇö **the theoretical backbone** interviewers expect staff engineers to articulate"
+    "tripsPeopleUp": "Leader election, log replication, safety guarantees, membership changes, split-brain prevention — **the theoretical backbone** interviewers expect staff engineers to articulate"
   },
   "30-load-balancer": {
     "tripsPeopleUp": "L4 vs L7, consistent hashing, health checks, connection draining, sticky sessions, global server load balancing (GSLB), direct server return"
@@ -120,7 +120,7 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Lambda vs Kappa architecture, event schema evolution, data warehouse star schema, ETL vs ELT, data lake partitioning"
   },
   "61-live-streaming-platform": {
-    "tripsPeopleUp": "Ingest ΓåÆ transcode ΓåÆ distribute pipeline, WebRTC vs RTMP, low-latency HLS, chat overlay at scale, DVR functionality"
+    "tripsPeopleUp": "Ingest → transcode → distribute pipeline, WebRTC vs RTMP, low-latency HLS, chat overlay at scale, DVR functionality"
   },
   "60-video-transcoding-pipeline": {
     "tripsPeopleUp": "DAG-based job orchestration, GPU worker pools, codec selection, chunk-level parallelism, retry & poison pill handling"
@@ -144,7 +144,7 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "SFU vs MCU media servers, WebRTC data channels, bandwidth estimation (REMB/TWCC), simulcast/SVC layers, screen sharing, recording pipeline"
   },
   "85-circuit-breaker": {
-    "tripsPeopleUp": "State machine (closed ΓåÆ open ΓåÆ half-open), failure rate thresholds, bulkhead pattern, fallback strategies, integration with service mesh"
+    "tripsPeopleUp": "State machine (closed → open → half-open), failure rate thresholds, bulkhead pattern, fallback strategies, integration with service mesh"
   },
   "88-service-discovery": {
     "tripsPeopleUp": "Client-side vs server-side discovery, health check mechanisms, DNS-based vs registry (Consul/etcd), self-registration, stale entry eviction"
@@ -183,13 +183,13 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Piece selection (rarest first), peer discovery (DHT/tracker), tit-for-tat incentive, NAT traversal (STUN/TURN), swarm management"
   },
   "102-cdc-pipeline": {
-    "tripsPeopleUp": "Log-based CDC (WAL/binlog), replication slots, outbox pattern, schema evolution, initial snapshot + streaming, exactly-once via idempotent sinks ΓÇö **the pattern that enables microservice decomposition and CQRS**"
+    "tripsPeopleUp": "Log-based CDC (WAL/binlog), replication slots, outbox pattern, schema evolution, initial snapshot + streaming, exactly-once via idempotent sinks — **the pattern that enables microservice decomposition and CQRS**"
   },
   "103-workflow-orchestration-temporal": {
-    "tripsPeopleUp": "Durable execution via event-sourced replay, saga pattern with compensation, activity idempotency, workflow versioning, long-running timers, orchestration vs choreography ΓÇö **the answer to \"how do you coordinate multi-step distributed transactions?\"**"
+    "tripsPeopleUp": "Durable execution via event-sourced replay, saga pattern with compensation, activity idempotency, workflow versioning, long-running timers, orchestration vs choreography — **the answer to \"how do you coordinate multi-step distributed transactions?\"**"
   },
   "26-pastebin": {
-    "tripsPeopleUp": "Simpler variant of URL Shortener ΓÇö blob storage, TTL, access control. Good warm-up."
+    "tripsPeopleUp": "Simpler variant of URL Shortener — blob storage, TTL, access control. Good warm-up."
   },
   "18-music-streaming": {
     "tripsPeopleUp": "Audio streaming protocols, playlist service, offline sync, codec selection, CDN delivery"
@@ -258,7 +258,7 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "Two-stage retrieval + ranking (variant of Batch 1 #28), user/item embeddings, real-time feature updates, diversity injection"
   },
   "67-shopping-cart-system": {
-    "tripsPeopleUp": "Guest vs logged-in cart merge, cart Γåö inventory sync, pricing at checkout, session management"
+    "tripsPeopleUp": "Guest vs logged-in cart merge, cart ↔ inventory sync, pricing at checkout, session management"
   },
   "66-inventory-management-system": {
     "tripsPeopleUp": "Reserved vs available stock, warehouse distribution, eventual consistency, oversell protection"
@@ -288,13 +288,13 @@ export const PROBLEMS_METADATA: Record<string, { tripsPeopleUp: string }> = {
     "tripsPeopleUp": "SMTP relay, mailbox storage, search indexing, spam filtering (Bayesian + ML), threading, attachment storage"
   },
   "94-cryptocurrency-exchange": {
-    "tripsPeopleUp": "Variant of stock exchange + wallet ΓÇö hot/cold wallet, blockchain confirmation, order matching"
+    "tripsPeopleUp": "Variant of stock exchange + wallet — hot/cold wallet, blockchain confirmation, order matching"
   },
   "95-leaderboard-system": {
     "tripsPeopleUp": "Redis sorted sets, rank queries, sharded leaderboards, time-scoped boards, tie-breaking"
   },
   "96-hotel-booking-system": {
-    "tripsPeopleUp": "Variant of ticketing ΓÇö room availability calendar, overbooking policy, cancellation, price optimization"
+    "tripsPeopleUp": "Variant of ticketing — room availability calendar, overbooking policy, cancellation, price optimization"
   },
   "97-backup-disaster-recovery": {
     "tripsPeopleUp": "RPO/RTO definitions, incremental backups, cross-region replication, failover orchestration, DR drills"

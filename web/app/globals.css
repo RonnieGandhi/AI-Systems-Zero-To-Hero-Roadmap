@@ -10,6 +10,11 @@
   --accent: #c64b2b;
   --accent-2: #0c8f8b;
   --shadow: rgba(23, 34, 45, 0.08);
+  /* Problem page reading typography */
+  --problem-text-size: 1.125rem;
+  --problem-text-leading: 1.82;
+  --problem-heading-size: 1.2rem;
+  --problem-subheading-size: 1.05rem;
 }
 
 @theme inline {
@@ -1535,6 +1540,10 @@ p {
   transform: rotate(180deg);
 }
 
+.prose-section-body-collapsed {
+  display: none !important;
+}
+
 .prose-section-body {
   padding: 1.1rem 1.25rem 1.3rem;
 }
@@ -2327,6 +2336,24 @@ p {
     font-size: 0.84rem !important;
     line-height: 1.6 !important;
   }
+
+  /* Problem pages: keep readable size on mobile (override generic prose shrink) */
+  .problem-content-layout .prose-section-body p,
+  .problem-content-layout .prose-section-body ul,
+  .problem-content-layout .prose-section-body ol,
+  .problem-content-layout .prose-section-body li,
+  .problem-content-layout .prose-section-body td {
+    font-size: 1.0625rem !important;
+    line-height: 1.78 !important;
+  }
+
+  .problem-content-layout .prose-section-body h3 {
+    font-size: 1.125rem !important;
+  }
+
+  .problem-content-layout .prose-section-body h4 {
+    font-size: 1rem !important;
+  }
 }
 
 @media (max-width: 480px) {
@@ -2618,19 +2645,95 @@ p {
 .problem-content-layout {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.1rem;
+  font-family: var(--font-prose), Georgia, "Times New Roman", serif;
+  font-size: var(--problem-text-size);
+  line-height: var(--problem-text-leading);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.problem-content-layout .prose-section-heading {
+  font-family: var(--font-sora), sans-serif;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.problem-content-layout .prose-section-body {
+  font-family: var(--font-prose), Georgia, "Times New Roman", serif;
+  padding: 1.35rem 1.5rem 1.5rem;
+}
+
+.problem-content-layout .prose-section-body p,
+.problem-content-layout .prose-section-body li,
+.problem-content-layout .prose-section-body ol,
+.problem-content-layout .prose-section-body td,
+.problem-content-layout .prose-section-body blockquote {
+  font-size: var(--problem-text-size);
+  line-height: var(--problem-text-leading);
+  letter-spacing: 0.005em;
+  color: color-mix(in srgb, var(--fg), transparent 4%);
+}
+
+.problem-content-layout .prose-section-body ul,
+.problem-content-layout .prose-section-body ol {
+  width: 100%;
+  max-width: none;
+}
+
+.problem-content-layout .prose-section-body p + p {
+  margin-top: 1rem;
+}
+
+.problem-content-layout .prose-section-body h3 {
+  font-family: var(--font-sora), sans-serif;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  font-size: var(--problem-heading-size);
+  font-weight: 700;
+  color: var(--fg);
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-top: 1.5rem;
+  margin-bottom: 0.65rem;
+  line-height: 1.35;
+  max-width: none;
+}
+
+.problem-content-layout .prose-section-body h4 {
+  font-family: var(--font-sora), sans-serif;
+  font-size: var(--problem-subheading-size);
+  font-weight: 700;
+  line-height: 1.4;
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
+  max-width: none;
+}
+
+.problem-content-layout .prose-section-body th {
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.92em;
+}
+
+.problem-content-layout .prose-section-body td {
+  font-size: var(--problem-text-size);
+  line-height: var(--problem-text-leading);
 }
 
 /* Beautiful custom section wrapper styles */
 .problem-section-wrapper {
   transition: all 0.3s ease;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 /* 1. Functional Requirements: Custom left border with bright coral highlight and soft premium backdrop */
 .problem-section-functional {
   border-left: 4px solid var(--accent);
   background: color-mix(in srgb, var(--accent), var(--bg-panel) 95%);
-  padding: 1.25rem;
+  padding: 1.35rem 1.4rem;
   border-radius: 0 12px 12px 0;
   box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.01);
 }
@@ -2639,14 +2742,14 @@ p {
   content: "✓";
   color: var(--accent);
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: 0.95em;
 }
 
 /* 2. Non-Functional Requirements: Clean deep-teal sidebar with badge accents */
 .problem-section-non-functional {
   border-left: 4px solid var(--accent-2);
   background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 95%);
-  padding: 1.25rem;
+  padding: 1.35rem 1.4rem;
   border-radius: 0 12px 12px 0;
 }
 
@@ -2663,7 +2766,7 @@ p {
   padding: 0.15rem 0.4rem;
   border-radius: 6px;
   font-family: var(--font-plex-mono), monospace;
-  font-size: 0.8rem;
+  font-size: 0.82em;
   margin-right: 0.3rem;
   display: inline-block;
 }
@@ -2708,16 +2811,16 @@ p {
 }
 
 .problem-content-layout .prose-section-body section h3 {
-  font-family: var(--font-sans), sans-serif;
-  font-size: 1.05rem;
+  font-family: var(--font-sora), sans-serif;
+  font-size: var(--problem-heading-size);
   font-weight: 700;
   color: var(--fg);
   text-transform: none;
-  letter-spacing: normal;
+  letter-spacing: -0.015em;
   border-bottom: 2px solid color-mix(in srgb, var(--accent-2), transparent 75%);
-  padding-bottom: 0.4rem;
+  padding-bottom: 0.45rem;
   margin-top: 0;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.85rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2725,7 +2828,7 @@ p {
 
 .problem-content-layout .prose-section-body section h3::before {
   content: "⚙️";
-  font-size: 0.9rem;
+  font-size: 1em;
 }
 
 /* 5. Fault Tolerance: Orange protection border with shield points */
@@ -2761,18 +2864,179 @@ p {
   top: 0.35em;
 }
 
+/* Senior / Staff depth sections */
+.problem-section-preamble {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.5rem;
+}
+
+.problem-section-senior-probes {
+  background: color-mix(in srgb, var(--accent), transparent 96%);
+  border-radius: 12px;
+  padding: 0.25rem 0.5rem;
+}
+
+.problem-section-design-evolution .senior-evolution-phase {
+  border-left: 2px solid var(--line);
+  padding-left: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.problem-section-operational {
+  background: color-mix(in srgb, var(--bg-panel), var(--accent) 3%);
+  border-radius: 12px;
+}
+
+.senior-section-lead {
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.6;
+  margin-bottom: 1rem;
+}
+
+.senior-sheet-guidance {
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.senior-scope-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
+@media (max-width: 768px) {
+  .senior-scope-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.senior-scope-grid h4 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+/* Standardized content building blocks */
+.content-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.content-deep-dive-section h3 {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+  font-size: var(--problem-heading-size);
+}
+
+.content-deep-dive-section + .content-deep-dive-section {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
 /* 7. General UI Polish within problem contents */
 .problem-content-layout .prose-section-body :not(pre)>code {
   background: color-mix(in srgb, var(--accent), transparent 90%);
   color: var(--accent);
-  padding: 0.15rem 0.3rem;
+  padding: 0.12rem 0.35rem;
   border-radius: 4px;
-  font-size: 0.82rem;
+  font-size: 0.88em;
   font-family: var(--font-plex-mono), monospace;
 }
 
 .problem-content-layout .prose-section-body code a {
   color: inherit;
+}
+
+.content-meta-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.375rem 1rem;
+  width: fit-content;
+  max-width: 100%;
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.06));
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+  cursor: pointer;
+}
+
+.content-meta-header:hover {
+  border-color: var(--accent-2);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fg);
+}
+
+.content-meta-header:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.content-meta-header-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.content-meta-header-author {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.content-meta-header:hover .content-meta-header-author,
+.content-meta-header:hover .content-meta-header-read {
+  color: var(--accent-2);
+}
+
+.content-meta-header-read {
+  font-weight: 500;
+  color: var(--accent-2);
+}
+
+.content-meta-header-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  opacity: 0.8;
+}
+
+.content-meta-header-dot {
+  color: var(--line);
+  user-select: none;
+}
+
+.content-internal-link {
+  color: var(--accent-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent-2), transparent 45%);
+  text-underline-offset: 0.15em;
+  font-weight: 600;
+  transition: color 120ms ease, text-decoration-color 120ms ease;
+}
+
+.content-internal-link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+.problem-content-layout .prose-section-body strong {
+  font-weight: 700;
+  color: var(--fg);
 }
 
 /* Accordion Toggle Floating Button Styles */
@@ -3362,13 +3626,23 @@ p {
   display: flex;
   align-items: flex-start;
   gap: 0.8rem;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .search-result-title {
   font-size: 0.96rem;
   font-weight: 600;
   color: var(--fg);
+}
+
+.search-result-match {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2), transparent 88%);
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  white-space: nowrap;
 }
 
 .search-result-summary {

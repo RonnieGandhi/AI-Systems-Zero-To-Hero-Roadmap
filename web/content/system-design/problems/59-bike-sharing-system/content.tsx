@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total bikes", value: "50,000" },
-  { metric: "Total stations", value: "5,000" },
-  { metric: "Docks per station", value: "10-40 (avg 15)" },
-  { metric: "Daily trips", value: "500K" },
-  { metric: "Trips / sec peak", value: "~50 (rush hour)" },
-  { metric: "Active rides concurrently", value: "~25,000" },
-  { metric: "Station status updates / sec", value: "~100" },
-  { metric: "Bike heartbeat (e-bikes)", value: "~1,700/sec" },
+  { metric: "Total bikes", calculation: "Given", value: "50,000" },
+  { metric: "Total stations", calculation: "Given", value: "5,000" },
+  { metric: "Docks per station", calculation: "Given", value: "10-40 (avg 15)" },
+  { metric: "Daily trips", calculation: "Given", value: "500K" },
+  { metric: "Trips / sec peak", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~50 (rush hour)" },
+  { metric: "Active rides concurrently", calculation: "Given", value: "~25,000" },
+  { metric: "Station status updates / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~100" },
+  { metric: "Bike heartbeat (e-bikes)", calculation: "Given", value: "~1,700/sec" },
 ];
 
 const rentApi = `POST /api/v1/trips/start
@@ -64,9 +65,9 @@ const pgSchema = `CREATE TABLE stations (
     station_id UUID PRIMARY KEY,
     name VARCHAR(255), lat DECIMAL(10,7), lng DECIMAL(10,7),
     total_docks SMALLINT, status ENUM('active','maintenance','closed'),
-    geometry GEOMETRY(Point, 4326),
-    SPATIAL INDEX idx_location (geometry)
+    geometry GEOMETRY(Point, 4326)
 );
+CREATE INDEX idx_location ON stations USING GIST(geometry);
 
 CREATE TABLE bikes (
     bike_id UUID PRIMARY KEY,
@@ -106,6 +107,9 @@ const clickhouseSchema = `CREATE TABLE trip_analytics (
 PARTITION BY toYYYYMM(started_at)
 ORDER BY (start_station, started_at);`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("59-bike-sharing-system");
 export const content: ProblemContent = {
   slug: "59-bike-sharing-system",
   title: "Design a Bike Sharing System like Citi Bike",
@@ -136,10 +140,10 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Consistency</strong>: Bike checkout MUST be exactly-once</li>
+          <li><strong>Effectively-once checkout</strong>: Reservation lock + idempotency key: duplicate checkout requests return the same reservation</li>
           <li><strong>Low Latency</strong>: Bike unlock in &lt; 3 seconds</li>
           <li><strong>Real-time Station Data</strong>: Updates within 10 seconds</li>
-          <li><strong>Availability</strong>: 99.9% — downtime means stranded riders</li>
+          <li><strong>Availability</strong>: 99.9%: downtime means stranded riders</li>
           <li><strong>Scalability</strong>: 50K+ bikes, 5K+ stations, 500K+ daily trips</li>
           <li><strong>Durability</strong>: Trip records for billing must never be lost</li>
           <li><strong>Fault Tolerant</strong>: Bikes unlockable during partial outages</li>
@@ -151,7 +155,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -169,7 +173,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Bike Checkout (Rent) Flow — The Critical Path</h3>
+            <h3>Bike Checkout (Rent) Flow: The Critical Path</h3>
             <CodeBlock language="text" code={`User taps "Unlock Bike" at Station 42, Dock 7:
 
 Step 1: Validate user (auth, membership, balance, no active ride)
@@ -201,7 +205,7 @@ Total latency: 2-3 seconds`} />
 6. E-bikes: start battery charging`} />
           </section>
           <section>
-            <h3>Station Rebalancing — The Operational Challenge</h3>
+            <h3>Station Rebalancing: The Operational Challenge</h3>
             <CodeBlock language="text" code={`Commuters ride from residential to business districts.
 By 9 AM: residential EMPTY, business FULL.
 
@@ -219,7 +223,7 @@ Rebalancing Service (every 5 min):
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -227,6 +231,11 @@ Rebalancing Service (every 5 min):
           <section><h3>Return a Bike</h3><CodeBlock language="http" code={returnApi} /></section>
           <section><h3>Get Nearby Stations</h3><CodeBlock language="http" code={nearbyStations} /></section>
           <section><h3>Reserve a Bike</h3><CodeBlock language="http" code={reserveBike} /></section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -238,7 +247,7 @@ Rebalancing Service (every 5 min):
         <div className="stack-md">
           <section><h3>PostgreSQL</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis — Real-time State</h3>
+            <h3>Redis: Real-time State</h3>
             <CodeBlock language="text" code={`station:{id}:bikes_available → INT
 station:{id}:docks_available → INT
 station:{id}:ebikes_available → INT
@@ -277,7 +286,19 @@ stations:geo → Sorted Set (GEOADD for nearby queries)`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Dock Sensor Failure — "Ghost Bikes"</h3>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the physical-digital boundary: unlocking a dock solenoid is as critical as the API — plan for hardware failure modes upfront.</li>
+              <li>Walk through rent flow: find nearby stations (PostGIS) → atomic trip start (lock bike, decrement dock count, open trip record) in one PostgreSQL transaction.</li>
+              <li>Explain station inventory as the source of truth: dock sensors + e-bike GPS heartbeats, with confidence scores when sensors disagree.</li>
+              <li>Cover return flow: validate dock availability, compute fare from duration/plan, release lock — again ACID across trips and station tables.</li>
+              <li>Discuss rebalancing as an async ops problem: predict empty/full stations and dispatch trucks without blocking the rent/return hot path.</li>
+              <li>Mention MQTT to station controllers for lock commands with local fallback (member card auth) when cellular is down.</li>
+              <li>Common pitfall: treating station bike counts as eventually consistent — a race between two users renting the last bike causes double-unlock or angry riders.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Dock Sensor Failure: "Ghost Bikes"</h3>
             <CodeBlock language="text" code={`Detection: user reports + GPS check (e-bikes report real location)
 Mitigation: show "reported" count, under-report, confidence scores
 Opposite: "Phantom docks" — kiosk override + maintenance alert`} />

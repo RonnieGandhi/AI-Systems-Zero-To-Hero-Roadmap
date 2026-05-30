@@ -6,6 +6,49 @@ import { diagram1 } from "./ascii";
 export const title = "Back-of-the-Envelope Estimation";
 export const summary = "Evaluators do not expect exact numbers; they want proof that you can connect dynamic system scale to physical hardware constraints quickly.";
 
+const tableHardwareLimits = [
+  {
+    "metric": "RAM Random Access",
+    "value": "~100 ns",
+    "use": "In-memory cache lookups; L1/L2 cache hits are ~1–10 ns"
+  },
+  {
+    "metric": "SSD Sequential Read",
+    "value": "~500 MB/s",
+    "use": "Disk I/O budget for log replay, SSTable scans, cold storage reads"
+  },
+  {
+    "metric": "Same-Datacenter RTT",
+    "value": "~0.5–1 ms",
+    "use": "Microservice hop budget; 10 chained RPCs ≈ 5–10 ms overhead"
+  },
+  {
+    "metric": "Cross-Region RTT",
+    "value": "~50–150 ms",
+    "use": "Justifies async replication, regional read replicas, and CDN edge caching"
+  },
+  {
+    "metric": "Single App Server Throughput",
+    "value": "~1,000 QPS (typical)",
+    "use": "1M QPS ÷ 1K QPS/server ≈ 1,000 servers before caching and batching"
+  },
+  {
+    "metric": "Seconds in a Day",
+    "value": "86,400",
+    "use": "Convert daily volume to average QPS (always state peak multiplier separately)"
+  },
+  {
+    "metric": "1 Million Requests/Day",
+    "value": "~12 QPS avg",
+    "use": "Small-scale sanity check: 1M / 86,400 ≈ 12; a single node handles this easily"
+  },
+  {
+    "metric": "1 Billion Requests/Day",
+    "value": "~11,574 QPS avg",
+    "use": "Forces load balancer + horizontal scaling; peak (5x) ≈ 58K QPS"
+  }
+];
+
 const tableAnchors = [
   {
     "metric": "Seconds in a Day",
@@ -148,6 +191,10 @@ export const content: ConceptContent = {
             <li><strong>The Core Numerical Anchors</strong>: Approximate approximations to maintain high calculations velocity:</li>
           </ul>
           <ContentTable headers={["Metric", "Approximation Value", "System Design Use Case"]} rows={tableAnchors} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
+            <li><strong>Modern Hardware Limits (Interview Cheat Sheet)</strong>: Round numbers that anchor latency and capacity math on the whiteboard:</li>
+          </ul>
+          <ContentTable headers={["Metric", "Approximation Value", "System Design Use Case"]} rows={tableHardwareLimits} />
         </div>
       )
     },
@@ -177,6 +224,12 @@ export const content: ConceptContent = {
             <span className="text-sm font-bold text-accent">🛑 The Average-Load Delusion</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Designing systems solely to handle average QPS guarantees a total system crash during peak hours (e.g. game release or morning feeds check).</p>
             <p className="text-xs"><strong>Mitigation:</strong> Always calculate Peak QPS using a multiplier (3x to 10x avg QPS) and design your queues to absorb this jitter.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">🧩 Premature Sharding from Estimation Panic</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Candidates see a large DAU number and immediately propose 64 database shards before doing the math. A 10M-user social app with 5 writes/user/day is only ~580 avg write QPS — a single PostgreSQL primary with read replicas handles this comfortably.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Always compute QPS and storage first. Shard only when a single node&apos;s write throughput, disk I/O, or RAM ceiling is provably exceeded — not because the user count sounds big.</p>
           </div>
         </div>
       )

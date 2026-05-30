@@ -235,6 +235,10 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
+          <h3>Why Modulo Hashing Fails First</h3>
+          <p className="text-sm">The naive approach maps key K to server <strong>hash(K) mod N</strong>. It works until N changes. Add one cache node (N=4 → N=5) and roughly <strong>80% of keys remap</strong> to different servers — a cache stampede and thundering herd on the database. Remove a failed node and the same catastrophe repeats in reverse.</p>
+          <p className="text-sm">Consistent hashing exists because elastic infrastructure <strong>changes N constantly</strong> — auto-scaling, rolling deploys, spot instance preemption. With a hash ring, adding or removing one physical node remaps only about <strong>1/N</strong> of keys on average. That is the entire reason interviewers expect you to graduate from modulo to a ring when discussing distributed caches or Dynamo-style partitions.</p>
+
           <h3>Hash Ring Array Search Mechanics</h3>
           <p className="text-sm">In production systems (e.g., Libketama, Cassandra), the hash ring is represented in memory as a sorted array of virtual node hashes mapped to physical server addresses. When a request arrives with key K:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">

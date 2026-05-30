@@ -1,5 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
+import fs from "fs";
+import path from "path";
 
 const METADATA_PATH = path.join(process.cwd(), "content/machine-coding/problems/metadata.ts");
 

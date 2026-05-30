@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "ETA requests / sec", value: "500K peak" },
-  { metric: "Single ETA latency target", value: "< 100 ms" },
-  { metric: "Batch ETA (20 pairs) target", value: "< 500 ms" },
-  { metric: "Active road segments tracked", value: "50M globally" },
-  { metric: "Traffic updates / sec", value: "10M GPS data points" },
-  { metric: "Road graph size (in-memory)", value: "~300 GB globally" },
-  { metric: "ETA model features", value: "~50 per query" },
-  { metric: "ETA cache hit rate", value: "~30%" },
+  { metric: "ETA requests / sec", calculation: "From ETA requests / day ÷ 86400 (+ peak factor in value)", value: "500K peak" },
+  { metric: "Single ETA latency target", calculation: "Given (assumption documented in value)", value: "< 100 ms" },
+  { metric: "Batch ETA (20 pairs) target", calculation: "Given (assumption documented in value)", value: "< 500 ms" },
+  { metric: "Active road segments tracked", calculation: "Given (assumption documented in value)", value: "50M globally" },
+  { metric: "Traffic updates / sec", calculation: "From Traffic updates / day ÷ 86400 (+ peak factor in value)", value: "10M GPS data points" },
+  { metric: "Road graph size (in-memory)", calculation: "Given", value: "~300 GB globally" },
+  { metric: "ETA model features", calculation: "Given", value: "~50 per query" },
+  { metric: "ETA cache hit rate", calculation: "Given", value: "~30%" },
 ];
 
 const singleEta = `GET /api/v1/eta?origin_lat=37.7749&origin_lng=-122.4194&dest_lat=37.3382&dest_lng=-121.8863&mode=driving&departure_time=now
@@ -75,6 +76,25 @@ const clickhouseSchema = `CREATE TABLE completed_trips (
 PARTITION BY toYYYYMM(created_at)
 ORDER BY (origin_h3, dest_h3, departure_hour, day_of_week);`;
 
+
+
+const kafkaEventDesign = `Topic: eta_calculation_service-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "eta_calculation_service-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: eta_calculation_service-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an ETA Calculation Service: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("57-eta-calculation-service");
 export const content: ProblemContent = {
   slug: "57-eta-calculation-service",
   title: "Design an ETA Calculation Service",
@@ -102,7 +122,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Accuracy</strong>: ETA within Â±10% of actual travel time</li>
+          <li><strong>Accuracy</strong>: ETA within ±10% of actual travel time</li>
           <li><strong>Low Latency</strong>: Single ETA in &lt; 100 ms; batch of 20 in &lt; 500 ms</li>
           <li><strong>High Throughput</strong>: 500K ETA requests/sec peak</li>
           <li><strong>Freshness</strong>: Traffic conditions reflected within 60 seconds</li>
@@ -117,7 +137,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -135,7 +155,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>ETA Calculation Pipeline — Three-Layer Architecture</h3>
+            <h3>ETA Calculation Pipeline: Three-Layer Architecture</h3>
             <CodeBlock language="text" code={`Layer 1: Route Engine ETA (physics-based)
   Find route via Contraction Hierarchies (< 1 ms)
   For each segment: time = distance / speed (min of speed_limit, traffic_speed)
@@ -149,7 +169,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
   Gradient Boosted Trees (XGBoost/LightGBM)
   Features: route, traffic, temporal, weather, historical, spatial
   Output: correction_factor
-  Final ETA = route_engine_ETA Ã— correction_factor`} />
+  Final ETA = route_engine_ETA × correction_factor`} />
           </section>
           <section>
             <h3>Traffic Aggregation Pipeline</h3>
@@ -159,27 +179,32 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
    avg_speed = median(speeds), confidence = min(1.0, sample_count / 10)
 4. Store in Redis: HSET traffic:{segment_id} speed {s} confidence {c}
    TTL: 120 seconds
-5. Fallback hierarchy: real-time → recent → historical → speed_limit Ã— 0.7`} />
+5. Fallback hierarchy: real-time → recent → historical → speed_limit × 0.7`} />
           </section>
           <section>
-            <h3>Batch ETA — Matching System Integration</h3>
+            <h3>Batch ETA: Matching System Integration</h3>
             <CodeBlock language="text" code={`Many-to-One Routing:
   Reverse Dijkstra from destination → find all 20 origins
   ~5 ms for 20 origins (vs 20 ms for separate queries)
 
 ETA Matrix (pre-computed):
   H3 cells (resolution 9 ≈ 175m), pre-compute cell-to-cell ETAs within 30 km
-  ~500M pairs Ã— 4 bytes = 2 GB per city → O(1) lookup
-  Accuracy Â±2-3 min, good enough for initial matching
+  ~500M pairs × 4 bytes = 2 GB per city → O(1) lookup
+  Accuracy ±2-3 min, good enough for initial matching
 
 Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -187,6 +212,11 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
           <section><h3>Batch ETA</h3><CodeBlock language="http" code={batchEta} /></section>
           <section><h3>ETA Matrix</h3><CodeBlock language="http" code={etaMatrix} /></section>
           <section><h3>Live ETA Update (WebSocket)</h3><CodeBlock language="json" code={etaWs} /></section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -197,7 +227,7 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Live Traffic + ETA Cache</h3>
+            <h3>Redis: Live Traffic + ETA Cache</h3>
             <CodeBlock language="text" code={`traffic:{segment_id} → Hash { speed, confidence, updated_at } (TTL: 120s)
 eta_matrix:{origin_h3}:{dest_h3} → INT (eta_seconds) (TTL: 300s)
 eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} → INT (TTL: 300s)
@@ -239,11 +269,23 @@ hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Live ETA Updates — Smoothing</h3>
-            <CodeBlock language="text" code={`displayed_eta = 0.7 Ã— previous + 0.3 Ã— raw
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with the latency budget: sub-100 ms single ETA and sub-500 ms batch — every design choice must justify its place in that envelope.</li>
+              <li>Describe a three-tier pipeline: Haversine filter → Contraction Hierarchies road distance → full routing with live traffic and ML correction.</li>
+              <li>Explain the traffic ingestion path: GPS probes → Flink aggregation → Redis segment speeds with TTL-based staleness fallbacks.</li>
+              <li>Cover batch and matrix APIs for driver matching — pre-compute H3-cell ETA matrices for hot corridors to avoid redundant routing work.</li>
+              <li>Mention caching with singleflight to prevent thundering herd on identical origin-destination pairs during rush hour.</li>
+              <li>Discuss display smoothing and percentile ETAs (P50 for riders, P90 for delivery promises) to manage user trust when raw estimates jitter.</li>
+              <li>Common pitfall: computing full routing for every candidate driver in a pool of 50 without the Haversine/CH pre-filter — latency blows past the SLA.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Live ETA Updates: Smoothing</h3>
+            <CodeBlock language="text" code={`displayed_eta = 0.7 × previous + 0.3 × raw
 Only show change when delta > 2 min or > 10%
 
-Why: GPS jitter → ETA fluctuates Â±1 min
+Why: GPS jitter → ETA fluctuates ±1 min
 Without smoothing: "17 min" → "18 min" → "17 min" → confusing`} />
           </section>
           <section>
@@ -279,9 +321,9 @@ Quantile regression: p10, p50, p90 models
             <ContentTable
               headers={["Level", "Method", "Time", "Accuracy", "Use Case"]}
               rows={[
-                { level: "1", method: "Haversine", time: "< 1 Î¼s", accuracy: "50-200% off", use: "Initial filter (5 km)" },
+                { level: "1", method: "Haversine", time: "< 1 μs", accuracy: "50-200% off", use: "Initial filter (5 km)" },
                 { level: "2", method: "Road Distance (CH)", time: "< 1 ms", accuracy: "Distance correct, time rough", use: "Rank top 20" },
-                { level: "3", method: "Routing ETA + Traffic + ML", time: "10-50 ms", accuracy: "Â±10%", use: "Final ETA to user" },
+                { level: "3", method: "Routing ETA + Traffic + ML", time: "10-50 ms", accuracy: "±10%", use: "Final ETA to user" },
               ]}
             />
           </section>

@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "DAU", value: "100M" },
-  { metric: "Questions asked / day", value: "500K" },
-  { metric: "Answers posted / day", value: "2M" },
-  { metric: "Votes / day", value: "50M" },
-  { metric: "Feed views / sec", value: "~30K" },
-  { metric: "Search queries / sec", value: "~10K" },
-  { metric: "Avg answer size", value: "2 KB" },
-  { metric: "Total content storage", value: "1 TB questions + 4 TB answers" },
+  { metric: "DAU", calculation: "Given", value: "100M" },
+  { metric: "Questions asked / day", calculation: "Given", value: "500K" },
+  { metric: "Answers posted / day", calculation: "Given", value: "2M" },
+  { metric: "Votes / day", calculation: "Given", value: "50M" },
+  { metric: "Feed views / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~30K" },
+  { metric: "Search queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~10K" },
+  { metric: "Avg answer size", calculation: "Given", value: "2 KB" },
+  { metric: "Total content storage", calculation: "Given", value: "1 TB questions + 4 TB answers" },
 ];
 
 const askQuestionApi = `POST /api/v1/questions
@@ -79,6 +80,9 @@ const ftRows = [
   { concern: "Answer quality", solution: "ML spam classifier + community flagging + moderator review queue" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("47-quora");
 export const content: ProblemContent = {
   slug: "47-quora",
   title: "Design Quora (Q&A Platform)",
@@ -110,7 +114,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Feed and search in &lt; 500 ms</li>
-          <li><strong>SEO Friendly</strong>: Questions/answers are the core value — must be crawlable and indexable</li>
+          <li><strong>SEO Friendly</strong>: Questions/answers are the core value: must be crawlable and indexable</li>
           <li><strong>Scalability</strong>: 300M+ MAU, 500M+ questions</li>
           <li><strong>Quality Ranking</strong>: Best answers surfaced at top (not just newest)</li>
           <li><strong>Availability</strong>: 99.99%</li>
@@ -122,11 +126,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -152,7 +156,7 @@ Wilson Score Interval ⭐ (Reddit's approach):
   High confidence (many votes, high upvote ratio) → ranks higher
   
   Formula (lower bound of 95% confidence interval):
-  score = (p + zÂ²/2n - z√(p(1-p)/n + zÂ²/4nÂ²)) / (1 + zÂ²/n)
+  score = (p + z²/2n - z√(p(1-p)/n + z²/4n²)) / (1 + z²/n)
   where p = upvotes/total, n = total votes, z = 1.96 (95% CI)`} />
       ),
     },
@@ -207,7 +211,9 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Ask Question</h4>
           <CodeBlock code={askQuestionApi} />
           <h4>Post Answer</h4>
@@ -215,6 +221,12 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
           <h4>Vote</h4>
           <CodeBlock code={voteApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -223,7 +235,7 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
       icon: "◫",
       content: (
         <>
-          <h4>MySQL (Vitess) — Core Data</h4>
+          <h4>MySQL (Vitess): Core Data</h4>
           <CodeBlock code={pgQuora} />
           <h4>Redis</h4>
           <CodeBlock code={redisQuora} />
@@ -248,6 +260,28 @@ Solution: Atomic increment
   Then: async job recomputes wilson_score from (upvotes, downvotes)
   Wilson score recomputation batched every 30 seconds (not per vote)`} />
         </>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Anchor on Q&A core entities: questions, answers, topics, votes — clarify read-heavy (browse/search) vs write-light (post/vote) ratio.</li>
+              <li>Rank answers with Wilson score, not raw upvote count — a 1-upvote/0-downvote answer must not beat a 500-upvote/50-downvote expert answer.</li>
+              <li>Mandate server-side rendering (Next.js) for SEO — Google crawlers need full HTML; CSR SPAs lose 50%+ organic traffic.</li>
+              <li>Shard MySQL with Vitess by question_id; cache hot question pages at CDN edge with 5-minute TTL.</li>
+              <li>Build feeds with hybrid push/pull: pull recent activity from followed topics on load; fan-out for prolific authors with &lt;10K followers.</li>
+              <li>Use Elasticsearch for full-text search across questions and answers with topic/tag filters.</li>
+              <li>Handle votes with atomic <code>UPDATE upvotes = upvotes + 1</code> and async Wilson score recomputation every 30 seconds.</li>
+              <li>Common pitfall: ranking by simple upvote minus downvote — controversial high-traffic answers dominate over high-confidence expert responses.</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {
@@ -289,11 +323,11 @@ MongoDB:
 Pipeline:
   1. Elasticsearch query: match title + body with BM25 relevance
   2. Re-rank results using engagement signals:
-     search_score = w1 Ã— text_relevance (BM25)
-                  + w2 Ã— answer_quality (avg Wilson score of answers)
-                  + w3 Ã— view_count (popularity)
-                  + w4 Ã— recency (newer questions slightly boosted)
-                  + w5 Ã— follow_count (more followed = more relevant)
+     search_score = w1 × text_relevance (BM25)
+                  + w2 × answer_quality (avg Wilson score of answers)
+                  + w3 × view_count (popularity)
+                  + w4 × recency (newer questions slightly boosted)
+                  + w5 × follow_count (more followed = more relevant)
   3. Filter: exclude closed/merged/spam questions
   4. Return top 20 results with best-answer snippet`} />
         </>

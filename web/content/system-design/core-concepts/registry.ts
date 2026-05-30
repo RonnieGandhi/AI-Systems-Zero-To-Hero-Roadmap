@@ -28,6 +28,9 @@ import * as concept_27_merkle_tree from "./27-merkle-tree";
 import * as concept_28_gossip_protocol from "./28-gossip-protocol";
 import * as concept_29_observability_and_distributed_tracing from "./29-observability-and-distributed-tracing";
 import * as concept_30_microservices_patterns_strangler_saga_outbox from "./30-microservices-patterns-strangler-saga-outbox";
+import * as concept_31_system_design_interview_patterns from "./31-system-design-interview-patterns";
+import * as concept_32_api_contract_and_integration_design from "./32-api-contract-and-integration-design";
+import * as concept_33_time_series_and_metrics_storage from "./33-time-series-and-metrics-storage";
 
 import type { ConceptContent } from "@/content/content-types";
 
@@ -63,6 +66,9 @@ registry.set("27-merkle-tree", concept_27_merkle_tree);
 registry.set("28-gossip-protocol", concept_28_gossip_protocol);
 registry.set("29-observability-and-distributed-tracing", concept_29_observability_and_distributed_tracing);
 registry.set("30-microservices-patterns-strangler-saga-outbox", concept_30_microservices_patterns_strangler_saga_outbox);
+registry.set("31-system-design-interview-patterns", concept_31_system_design_interview_patterns);
+registry.set("32-api-contract-and-integration-design", concept_32_api_contract_and_integration_design);
+registry.set("33-time-series-and-metrics-storage", concept_33_time_series_and_metrics_storage);
 
 export function getConcept(slug: string) {
   return registry.get(slug);

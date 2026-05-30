@@ -1,17 +1,18 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "500M" },
-  { metric: "Posts / day", value: "100M (avg 0.2 posts per user/day)" },
-  { metric: "Feed reads / day", value: "5B (avg 10 feed views per user/day)" },
-  { metric: "Avg followers per user", value: "200" },
-  { metric: "Avg post size (metadata)", value: "1 KB" },
-  { metric: "Feed size per user", value: "500 posts × 1 KB = 500 KB" },
-  { metric: "Fan-out writes/day (push model, avg)", value: "100M × 200 = 20B writes" },
-  { metric: "Fan-out writes/sec", value: "~230K" },
+  { metric: "DAU", calculation: "Given (500M DAU)", value: "500M" },
+  { metric: "Posts / day", calculation: "500M × 0.2 posts/user/day", value: "100M (avg 0.2 posts per user/day)" },
+  { metric: "Feed reads / day", calculation: "500M × 10 views/user/day", value: "5B (avg 10 feed views per user/day)" },
+  { metric: "Avg followers per user", calculation: "Given (200 followers avg)", value: "200" },
+  { metric: "Avg post size (metadata)", calculation: "Given (1 KB per post record)", value: "1 KB" },
+  { metric: "Feed size per user", calculation: "500 posts × 1 KB", value: "500 KB" },
+  { metric: "Fan-out writes/day (push model, avg)", calculation: "100M × 200", value: "20B writes" },
+  { metric: "Fan-out writes/sec", calculation: "Given", value: "~230K" },
 ];
 
 const createPostExample = `POST /api/v1/posts
@@ -76,6 +77,25 @@ const kafkaSchema = `{
   "follower_count": 200
 }`;
 
+
+
+const kafkaEventDesign = `Topic: news_feed_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "news_feed_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: news_feed_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a News Feed System (Facebook / Instagram): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("06-news-feed-system");
 export const content: ProblemContent = {
   slug: "06-news-feed-system",
   category: "social",
@@ -103,7 +123,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Feed loads in &lt; 200 ms (p99)</li>
@@ -118,18 +138,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <>
           <AsciiDiagram diagram={architectureAscii} />
@@ -160,7 +177,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -185,7 +202,7 @@ export const content: ProblemContent = {
                 </ol>
               </li>
               <li><strong>Scaling</strong>: Kafka consumer group with many workers; each worker handles fan-out for assigned partitions</li>
-              <li><strong>Rate</strong>: For a post by a user with 200 followers, fan-out is 200 Redis writes — trivial. For 10K followers, still manageable</li>
+              <li><strong>Rate</strong>: For a post by a user with 200 followers, fan-out is 200 Redis writes: trivial. For 10K followers, still manageable</li>
             </ul>
           </section>
 
@@ -239,12 +256,17 @@ export const content: ProblemContent = {
               <li><strong>Read</strong>: <code>ZREVRANGEBYSCORE feed:{'\u007b'}user_id{'\u007d'} +inf -inf LIMIT 0 20</code> → latest 20 posts</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -261,6 +283,11 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={`POST /api/v1/users/{user_id}/follow
 DELETE /api/v1/users/{user_id}/follow`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -271,15 +298,15 @@ DELETE /api/v1/users/{user_id}/follow`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL (Sharded by user_id) — Posts</h3>
+            <h3>MySQL (Sharded by user_id): Posts</h3>
             <CodeBlock language="sql" code={postsSchema} />
           </section>
           <section>
-            <h3>Cassandra — User Timeline (author's own posts)</h3>
+            <h3>Cassandra: User Timeline (author's own posts)</h3>
             <CodeBlock language="sql" code={userTimelineSchema} />
           </section>
           <section>
-            <h3>Redis — Pre-computed Feed</h3>
+            <h3>Redis: Pre-computed Feed</h3>
             <CodeBlock language="text" code={`Key:    feed:{user_id}
 Type:   Sorted Set
 Members: post_id (as string)
@@ -287,7 +314,7 @@ Scores:  timestamp (epoch ms)
 Max:     500 entries (ZREMRANGEBYRANK to trim)`} />
           </section>
           <section>
-            <h3>Redis / Cassandra — Social Graph</h3>
+            <h3>Redis / Cassandra: Social Graph</h3>
             <CodeBlock language="text" code={`Redis:
   Key: following:{user_id}  → SET of followed user_ids
   Key: followers:{user_id}  → SET of follower user_ids
@@ -325,7 +352,7 @@ Cassandra (backup/overflow):`} />
             <h4>1. Celebrity Fan-Out Storm</h4>
             <ul>
               <li>A celebrity with 50M followers posts → 50M writes would take minutes</li>
-              <li><strong>Solution</strong>: Hybrid model — celebrities use fan-out on read, not write. No storm</li>
+              <li><strong>Solution</strong>: Hybrid model: celebrities use fan-out on read, not write. No storm</li>
             </ul>
           </section>
 
@@ -341,7 +368,7 @@ Cassandra (backup/overflow):`} />
             <h4>3. Stale Feed after Unfollow</h4>
             <ul>
               <li>User unfollows someone but their posts are still in the feed cache</li>
-              <li><strong>Solution</strong>: Lazy deletion — when feed is fetched, filter out posts from unfollowed users. Periodically rebuild feed cache in background</li>
+              <li><strong>Solution</strong>: Lazy deletion: when feed is fetched, filter out posts from unfollowed users. Periodically rebuild feed cache in background</li>
             </ul>
           </section>
 
@@ -356,7 +383,7 @@ Cassandra (backup/overflow):`} />
           <section>
             <h4>5. Ranking Service Failure</h4>
             <ul>
-              <li><strong>Solution</strong>: Graceful degradation — serve reverse-chronological feed (no ranking). User still gets a feed, just less personalized</li>
+              <li><strong>Solution</strong>: Graceful degradation: serve reverse-chronological feed (no ranking). User still gets a feed, just less personalized</li>
             </ul>
           </section>
         </div>
@@ -389,7 +416,7 @@ Cassandra (backup/overflow):`} />
             <h3>Push Notifications for Feed</h3>
             <ul>
               <li>When a close friend posts, send a push notification</li>
-              <li>Don't notify for every post — use a "close friends" heuristic based on interaction frequency</li>
+              <li>Don't notify for every post: use a "close friends" heuristic based on interaction frequency</li>
             </ul>
           </section>
 
@@ -400,13 +427,27 @@ Cassandra (backup/overflow):`} />
               <li>Client can then pull the latest feed</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with the fan-out decision — push (write on post) vs pull (read on request) — because it drives every downstream choice in this problem.</li>
+              <li>Introduce the hybrid model for celebrity accounts: fan-out on write for normal users, fan-out on read for users with millions of followers.</li>
+              <li>Apply Caching Patterns to store precomputed feed timelines in Redis sorted sets keyed by <code>user_id</code>.</li>
+              <li>Insist on cursor-based pagination over <code>OFFSET</code> — interviewers expect you to know why deep pagination degrades.</li>
+              <li>Clarify ranking requirements upfront: pure chronological vs engagement-weighted; ranking adds a scoring pipeline on top of fan-out.</li>
+              <li>Partition feeds and social graph edges using Sharding and Partitioning by <code>user_id</code> to keep hot users isolated.</li>
+              <li>Use Back-of-the-Envelope Estimation on write amplification: a celebrity post × 50M followers = 50M cache writes — quantify before committing to push-only.</li>
+              <li>Common pitfall: fan-out on write for every user without a celebrity threshold, causing write storms that stall the posting path.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -485,7 +526,7 @@ user feed — trivial.`} />
               <li>MySQL can't handle 100B fan-out writes/day (write bottleneck)</li>
               <li>Cassandra can't serve ranked feeds in &lt; 200ms (no in-memory sorted access)</li>
               <li>Redis can't store 10B posts durably (volatile, expensive at that scale)</li>
-              <li><strong>Polyglot persistence</strong> — each DB for what it does best</li>
+              <li><strong>Polyglot persistence</strong>: each DB for what it does best</li>
             </ul>
           </section>
 

@@ -1,109 +1,58 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1, diagram2, diagram3 } from "./ascii";
+import { diagram1 } from "./ascii";
 
-export const title = "Time Series & Metrics Storage";
-export const summary =
-  "Operational metrics are append-only time-stamped samples keyed by metric name and labels—ingested at high volume, downsampled for retention, and queried for dashboards, SLOs, and alerts.";
+export const title = "Time-Series & Metrics Storage";
+export const summary = "Purpose-built storage for timestamped measurements — counters, gauges, and histograms — with append-only ingestion, label cardinality discipline, rollup tiers, and retention policies tuned for observability and IoT workloads.";
 
-const tableModel = [
+const tableMetricTypes = [
   {
-    concept: "Metric name",
-    mechanic: "Logical measure (http_requests_total, cache_hit_ratio).",
-    role: "Groups all series for one measure; must stay low-cardinality.",
+    type: "Counter",
+    behavior: "Monotonically increases (requests_total)",
+    query: "rate() over window → requests per second",
   },
   {
-    concept: "Labels (dimensions)",
-    mechanic: "Key-value tags (service, region, status_code).",
-    role: "Slice and filter; each unique combination is a new series—cardinality driver.",
+    type: "Gauge",
+    behavior: "Up or down (queue_depth, CPU %)",
+    query: "Instant value or avg over window",
   },
   {
-    concept: "Sample",
-    mechanic: "Numeric value + Unix timestamp (sometimes histogram buckets).",
-    role: "Point-in-time observation; stored in compressed columnar blocks.",
-  },
-];
-
-const tableStorageTiers = [
-  {
-    tier: "Hot (raw)",
-    retention: "Hours to ~15 days",
-    resolution: "10s–1m",
-    use: "Real-time alerts, incident triage, autoscaling signals",
-  },
-  {
-    tier: "Warm (rollups)",
-    retention: "30–90 days",
-    resolution: "5m–1h aggregates",
-    use: "Weekly SLO reviews, capacity planning",
-  },
-  {
-    tier: "Cold (object store)",
-    retention: "Years",
-    resolution: "Daily or pre-aggregated",
-    use: "Compliance, long-term trend analysis, ML feature backfill",
-  },
-];
-
-const tableUsage = [
-  {
-    system: "API gateway SLOs",
-    stack: "Prometheus scrape + Alertmanager",
-    rationale: "Track p99 latency and 5xx rate per route; burn-rate alerts on multi-window SLOs.",
-  },
-  {
-    system: "Kubernetes cluster health",
-    stack: "DaemonSet agent → remote write → TSDB",
-    rationale: "Pod CPU/memory saturation metrics drive HPA and node pool scaling.",
-  },
-  {
-    system: "Business KPI dashboards",
-    stack: "Event stream → rollup job → OLAP / TSDB",
-    rationale: "Orders-per-minute by region needs downsampled series, not raw clickstream logs.",
+    type: "Histogram",
+    behavior: "Distribution of values (latency buckets)",
+    query: "p50/p99 from cumulative bucket counts",
   },
 ];
 
 const tableTradeoffs = [
   {
-    benefit:
-      "**Fast incident detection** (sub-minute alerts on golden signals: latency, traffic, errors, saturation)",
-    cost: "**Cardinality explosions** (unbounded label values like user_id destroy TSDB performance)",
+    benefit: "**Write-optimized ingestion** — millions of samples/sec via append-only paths and batch compression",
+    cost: "**Poor fit for OLTP** — no arbitrary UPDATE/DELETE; point lookups by primary key are awkward",
   },
   {
-    benefit:
-      "**Cheap long retention via rollups** (keep years of trends at 1h resolution)",
-    cost: "**Loss of drill-down precision** (raw points discarded—cannot recompute rare spikes)",
-  },
-  {
-    benefit:
-      "**Uniform query language** (PromQL-style rates, histogram quantiles across services)",
-    cost: "**Ingestion pipeline ops** (agents, remote write backpressure, compaction jobs)",
+    benefit: "**Cheap long retention** — rollups and columnar cold storage keep years of trends affordable",
+    cost: "**Query flexibility limits** — ad-hoc joins across high-cardinality labels explode memory",
   },
 ];
 
-const promqlExamples = `# Request rate (5m window)
-sum(rate(http_requests_total{service="checkout"}[5m])) by (status_code)
-
-# p99 latency from histogram
-histogram_quantile(0.99,
-  sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
-)
-
-# SLO burn: elevated 5xx share
-sum(rate(http_requests_total{status_code=~"5.."}[1h]))
-/
-sum(rate(http_requests_total[1h])) > 0.01`;
-
-const cardinalityRules = `SAFE labels (low cardinality):
-  service, region, env, http_route_template, status_class
-
-DANGEROUS labels (avoid on high-QPS metrics):
-  user_id, request_id, email, unbounded URL paths
-
-Rule of thumb:
-  series_count ≈ metrics × product(label cardinalities)
-  50 metrics × 2k pods × 10 routes = 1M active series (plan shards)`;
+const tableUsage = [
+  {
+    problem: "Service monitoring dashboard",
+    usage: "Prometheus scrape + Grafana; 15-day hot retention, remote write to long-term store",
+  },
+  {
+    problem: "IoT sensor fleet",
+    usage: "Per-device timestamped readings; downsample raw 1s → 1min aggregates after 48 hours",
+  },
+  {
+    problem: "Ad impression analytics",
+    usage: "Counter + label dimensions (campaign, region); cardinality caps on user_id labels",
+  },
+  {
+    problem: "SLO error budget tracking",
+    usage: "Histogram of request latency; burn-rate alerts on 5m and 1h windows",
+  },
+];
 
 export const content: ConceptContent = {
   slug: "33-time-series-and-metrics-storage",
@@ -120,23 +69,15 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">
-                A time-series database (TSDB) stores numeric measurements indexed by time and dimensional labels,
-                optimized for append-heavy writes and range queries—not OLTP transactions.
-              </p>
+              <p className="text-sm mt-1">A storage and query engine optimized for time-ordered numeric samples — each point is a metric name, value, timestamp, and optional label set (tags).</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">
-                Power observability: live dashboards, alerting, capacity planning, and SLO/error-budget tracking.
-              </p>
+              <p className="text-sm mt-1">Ingest high-volume measurements cheaply, aggregate them over time windows, and alert when trends cross thresholds — without treating metrics like relational rows.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">
-                Infrastructure monitoring (Prometheus ecosystem), APM metrics, IoT telemetry, and business KPI
-                time series.
-              </p>
+              <p className="text-sm mt-1">Infrastructure monitoring, application APM, IoT telemetry, business KPI dashboards, and capacity planning — not general user profile storage.</p>
             </div>
           </div>
         </div>
@@ -148,27 +89,19 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about metrics in architecture diagrams?</p>
+          <p className="text-sm text-muted mb-2">Think in three dimensions:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📊 Metrics ≠ logs</p>
-              <p className="text-xs mt-1">
-                Metrics are pre-aggregated numbers over time; logs are discrete events. Use metrics for “is it
-                bad?” and logs/traces for “why?”
-              </p>
+              <p className="text-xs font-bold mt-1">⏱ Time</p>
+              <p className="text-xs mt-1">Every sample is anchored to a timestamp; queries are range scans, not primary-key lookups.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🏷️ Labels are schema</p>
-              <p className="text-xs mt-1">
-                Every new label value creates storage and query cost. Treat label design as schema design with
-                cardinality budgets.
-              </p>
+              <p className="text-xs font-bold mt-1">🏷 Labels</p>
+              <p className="text-xs mt-1">Dimensions like <code>service=api</code>, <code>region=us-east</code> — cardinality of label combinations drives memory cost.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📉 Rollups are mandatory</p>
-              <p className="text-xs mt-1">
-                Raw retention is expensive; production systems tier data into coarser resolutions automatically.
-              </p>
+              <p className="text-xs font-bold mt-1">📈 Aggregation</p>
+              <p className="text-xs mt-1">Raw points are rarely queried forever; rollups (sum, avg, max) at 1m/5m/1h tiers shrink storage and query cost.</p>
             </div>
           </div>
         </div>
@@ -183,22 +116,15 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">
-                You promise availability/latency SLOs, run autoscaling, or operate multi-tenant platforms where
-                blind spots cause outages.
-              </p>
+              <p className="text-xs mt-1">Problems mention dashboards, SLIs/SLOs, metrics pipelines, IoT sensors, or &quot;billions of events per day&quot; with time-range queries.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">
-                Guessing capacity, alert fatigue from log greps, and TSDB meltdown from high-cardinality labels.
-              </p>
+              <p className="text-xs mt-1">Storing every CPU sample in PostgreSQL rows — INSERT storms and index bloat kill the database.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">
-                Fast range queries, efficient compression, and deterministic alert rules on golden signals.
-              </p>
+              <p className="text-xs mt-1">Write throughput and time-range aggregation — not ACID transactions or complex JOINs.</p>
             </div>
           </div>
         </div>
@@ -210,12 +136,8 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">End-to-end metrics path:</p>
+          <p className="text-sm">Agents or services emit samples → hot TSDB serves real-time queries → background jobs downsample into warm/cold tiers:</p>
           <AsciiDiagram diagram={diagram1} />
-          <p className="text-sm text-muted">Why cardinality matters:</p>
-          <AsciiDiagram diagram={diagram2} />
-          <p className="text-sm text-muted">Retention ladder:</p>
-          <AsciiDiagram diagram={diagram3} />
         </div>
       ),
     },
@@ -225,14 +147,13 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Concept", "Mechanic", "Role"]} rows={tableModel} />
-          <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
-            <li><strong>Storage tiers</strong>:</li>
+          <ContentTable headers={["Metric Type", "Behavior", "Typical Query"]} rows={tableMetricTypes} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>Append-only writes</strong> — samples are inserted, rarely updated in place.</li>
+            <li><strong>Compression</strong> — delta encoding and Gorilla-style algorithms exploit sequential timestamps.</li>
+            <li><strong>Retention policies</strong> — raw 7–15 days, aggregated months/years at coarser resolution.</li>
+            <li><strong>Pull vs push</strong> — Prometheus pulls from /metrics endpoints; Influx/Telegraf often push via HTTP.</li>
           </ul>
-          <ContentTable
-            headers={["Tier", "Typical retention", "Resolution", "Primary use"]}
-            rows={tableStorageTiers}
-          />
         </div>
       ),
     },
@@ -253,37 +174,21 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">💥 Cardinality Storm</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Engineer adds <code>user_id</code> label to a high-QPS counter—series
-              count explodes, ingestion lag grows, queries timeout.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Label allow-lists in CI, recording rules that aggregate away unsafe
-              dimensions, and per-tenant series quotas.
-            </p>
+            <span className="text-sm font-bold text-accent">🏷 Label Cardinality Explosion</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A developer adds <code>user_id</code> as a metric label on HTTP requests. One million users → one million active time series; TSDB memory exhausts.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Cap label dimensions in code review; use logs or traces for high-cardinality IDs; aggregate before export; drop or hash labels at collection agent.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">📥 Ingestion Backpressure</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Traffic spike doubles sample rate; remote-write queue drops samples—alerts
-              show false negatives during the incident you needed them most.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Horizontal ingesters, headroom on write path, and critical alerts on
-              scrape failures / lag metrics.
-            </p>
+            <span className="text-sm font-bold text-accent">📊 Querying Raw at Scale</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Dashboard queries 90 days of 1-second CPU samples per pod — billions of points scanned per refresh.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Pre-aggregate to 1m/5m rollups; query hot tier for recent detail, warm tier for historical trends; cache dashboard query results.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">⏱️ Misleading Aggregates</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Alert on <code>avg</code> latency hides tail spikes; SLO appears green while
-              users suffer p99 regressions.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Use histograms + quantiles; alert on burn rates and tail latencies, not
-              means alone.
-            </p>
+            <span className="text-sm font-bold text-accent">⏰ Clock Skew &amp; Late Data</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> IoT devices with wrong clocks write samples into the future or distant past, corrupting rollups.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Reject samples outside acceptable window; use ingestion-time bucketing; reconcile with NTP on edge gateways.</p>
           </div>
         </div>
       ),
@@ -294,7 +199,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["System", "Typical stack", "Rationale"]} rows={tableUsage} />
+          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       ),
     },
@@ -305,18 +210,18 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Add TSDB to your HLD when:</span>
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Reach for time-series storage when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You define SLOs (availability, latency) that must be measured continuously.</li>
-              <li>Autoscaling or paging depends on real-time saturation signals.</li>
-              <li>Operators need sub-minute detection—not post-hoc log analysis.</li>
+              <li>Queries always include a <strong>time range</strong> (last 1h, last 30d).</li>
+              <li>Data is <strong>immutable measurements</strong>, not mutable entity state.</li>
+              <li>Aggregations (sum, rate, percentile) matter more than fetching one row by ID.</li>
+              <li>Write volume exceeds what a relational DB index can sustain on timestamp columns.</li>
             </ul>
-          </div>
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent block mb-2">⏭️ Defer dedicated TSDB when:</span>
+            <span className="text-sm font-bold text-accent block mt-3 mb-2">🚫 Prefer OLTP or columnar analytics when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>Early prototype with negligible traffic—cloud provider basic metrics may suffice briefly.</li>
-              <li>Workload is batch-only with no online serving path to protect.</li>
+              <li>You need UPDATE/DELETE on individual business records.</li>
+              <li>Queries join many entity types with arbitrary filters unrelated to time.</li>
+              <li>Exact row-level audit trails matter — use event logs or OLTP, not downsampled metrics.</li>
             </ul>
           </div>
         </div>
@@ -329,10 +234,11 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Observability & Distributed Tracing</strong>: Metrics are one pillar; traces/logs complete the story.</li>
-            <li><strong>Back-of-the-Envelope Estimation</strong>: Size ingestion QPS and retention storage before picking TSDB scale.</li>
-            <li><strong>Kafka Architecture and Guarantees</strong>: Metrics pipelines often land on buses before TSDB write.</li>
-            <li><strong>Circuit Breaker, Retries, and Bulkheads</strong>: Alerting should fire when failure isolation degrades.</li>
+            <li><strong>Stream Processing Basics</strong> — real-time aggregation before samples land in TSDB.</li>
+            <li><strong>Kafka Architecture &amp; Guarantees</strong> — durable buffer between emitters and metrics consumers.</li>
+            <li><strong>Observability &amp; Distributed Tracing</strong> — metrics complement traces and structured logs in the three pillars.</li>
+            <li><strong>Back-of-the-Envelope Estimation</strong> — sizing ingestion QPS, retention TB, and cardinality budgets.</li>
+            <li><strong>Probabilistic Data Structures</strong> — HyperLogLog for approximate unique counts when exact TSDB cardinality is too expensive.</li>
           </ul>
         </div>
       ),
@@ -343,14 +249,30 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>PromQL-Style Query Patterns</h3>
-          <p className="text-sm">
-            In interviews, naming <code>rate()</code>, <code>histogram_quantile</code>, and label aggregation shows
-            you have operated real monitoring—not just drawn a Grafana box.
-          </p>
-          <CodeBlock language="text" code={promqlExamples} />
-          <h3>Cardinality Budget Checklist</h3>
-          <CodeBlock language="text" code={cardinalityRules} />
+          <h3>Rollup Tier Design</h3>
+          <p className="text-sm">Production systems rarely keep raw 1-second resolution forever. A typical tier ladder:</p>
+          <CodeBlock language="text" code={`Raw (1s resolution)     → retain 7 days   → SSD hot tier
+Rollup 1 (1min avg/max) → retain 90 days  → SSD warm tier
+Rollup 2 (1h avg/max)   → retain 2 years  → object storage / columnar
+Rollup 3 (1d avg/max)   → retain 5+ years → cold archive (Parquet)`} />
+          <p className="text-sm">Background compaction jobs merge raw blocks into coarser buckets. Queries auto-select the finest tier that satisfies the requested time range — dashboards for &quot;last 6 months&quot; hit hourly rollups, not raw samples.</p>
+
+          <h3>Prometheus Pull Model vs Push Gateway</h3>
+          <p className="text-sm">Prometheus scrapes HTTP <code>/metrics</code> endpoints on a fixed interval (typically 15s). This gives uniform sampling and service discovery integration. Short-lived batch jobs cannot be scraped — they push to a <strong>Pushgateway</strong>, which Prometheus then scrapes. Interview pitfall: pushing every sample from every pod creates a single point of failure; pull is preferred for long-running services.</p>
+
+          <h3>Histograms and Percentile Estimation</h3>
+          <p className="text-sm">Storing every request latency as a raw sample is expensive at billions of QPS. Histograms bucket values (<code>le=0.1</code>, <code>le=0.5</code>, <code>le=1.0</code> seconds) and increment counters per bucket. Percentiles are estimated from cumulative bucket counts — not exact, but stable under load. Choose bucket boundaries to match SLO thresholds (e.g., 100ms, 300ms, 1s for API latency).</p>
+
+          <h3>TSDB vs Columnar Warehouse vs Search Index</h3>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>TSDB (Prometheus, InfluxDB, M3)</strong>: low-latency range queries on metrics; weak at ad-hoc SQL joins.</li>
+            <li><strong>ClickHouse / BigQuery</strong>: excellent for analytics over event tables with time partition; higher query latency, cheaper at petabyte scale.</li>
+            <li><strong>Elasticsearch</strong>: full-text log search with time filters; not a replacement for numeric metric rollups at Prometheus scale.</li>
+          </ul>
+          <p className="text-sm">In interviews, metrics dashboards → TSDB; business analytics over click events → Kafka + columnar warehouse; grep-able logs → search index. Many production stacks use all three with clear boundaries.</p>
+
+          <h3>Capacity Sketch</h3>
+          <p className="text-sm">10k pods × 500 metrics × 1 sample/15s ≈ 333k samples/sec. At ~2 bytes compressed per sample (optimistic), that is ~600 MB/min raw — retention and cardinality multiply this quickly. Always estimate <strong>active series count</strong> (unique metric+label combinations), not just sample rate.</p>
         </div>
       ),
     },

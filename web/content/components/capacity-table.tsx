@@ -1,50 +1,20 @@
-type CapacityRowInput = {
-  metric?: string;
-  calculation?: string;
-  value?: string;
-  Metric?: string;
-  Calculation?: string;
-  Value?: string;
-};
+import { ContentTable } from "./content-table";
+import { HLD_CAPACITY_HEADERS } from "@/content/system-design/hld-section-meta";
+
+type Row = Record<string, string | number>;
 
 type Props = {
-  rows: CapacityRowInput[];
+  rows: Row[];
   caption?: string;
 };
 
-function normalizeRow(row: CapacityRowInput) {
-  return {
-    metric: row.metric ?? row.Metric ?? "—",
-    calculation: row.calculation ?? row.Calculation ?? "",
-    value: row.value ?? row.Value ?? "—",
-  };
-}
-
+/** Capacity table with consistent 3-column layout across all HLD problems */
 export function CapacityTable({ rows, caption }: Props) {
   return (
-    <div className="problem-table-wrap">
-      <table className="problem-table">
-        {caption ? <caption>{caption}</caption> : null}
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th>Calculation</th>
-            <th>Value</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => {
-            const normalized = normalizeRow(row);
-            return (
-              <tr key={i}>
-                <td>{normalized.metric}</td>
-                <td>{normalized.calculation || "—"}</td>
-                <td>{normalized.value}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ContentTable
+      headers={[...HLD_CAPACITY_HEADERS]}
+      rows={rows}
+      caption={caption}
+    />
   );
 }

@@ -1,117 +1,68 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1, diagram2, diagram3 } from "./ascii";
+import { diagram1 } from "./ascii";
 
 export const title = "API Contract & Integration Design";
-export const summary =
-  "Stable service boundaries need versioned contracts, predictable error models, idempotent mutations, and deliberate sync-vs-async integration—so teams can ship independently without silent breakage.";
+export const summary = "How to shape the surface between services and clients — structured errors, idempotent mutations, pagination contracts, webhooks, long-running job APIs, auth scopes, and versioning policy — independent of whether you choose REST, GraphQL, or gRPC on the wire.";
 
-const tableContractTypes = [
+const tableErrorCodes = [
   {
-    style: "REST + OpenAPI",
-    mechanic: "Resource-oriented HTTP with JSON schemas published as versioned specs.",
-    role: "Broad compatibility, easy debugging; watch for over-fetching and ambiguous status codes.",
+    status: "400 Bad Request",
+    when: "Client sent malformed JSON or violated field constraints",
+    clientAction: "Fix payload; do not retry blindly",
   },
   {
-    style: "gRPC + Protobuf",
-    mechanic: "Strongly typed RPC with binary payloads and backward-compatible field numbers.",
-    role: "Low-latency internal mesh; requires codegen and load-balancer awareness (HTTP/2).",
+    status: "401 / 403",
+    when: "Missing token vs authenticated but forbidden",
+    clientAction: "Refresh credentials or request elevated scope",
   },
   {
-    style: "Events (AsyncAPI / Avro)",
-    mechanic: "Immutable facts on a bus with schema registry and consumer-driven contracts.",
-    role: "Loose coupling and replay; harder to trace and debug than sync calls.",
-  },
-];
-
-const tableVersioning = [
-  {
-    strategy: "Additive schema changes",
-    when: "New optional fields, new endpoints",
-    risk: "Low if clients ignore unknown fields",
+    status: "409 Conflict",
+    when: "Optimistic lock version mismatch or duplicate resource",
+    clientAction: "Fetch latest state and merge or surface to user",
   },
   {
-    strategy: "Parallel major versions (/v1, /v2)",
-    when: "Semantic behavior change",
-    risk: "Ops overhead maintaining two stacks",
+    status: "429 Too Many Requests",
+    when: "Rate or quota limit exceeded",
+    clientAction: "Honor Retry-After header; exponential backoff",
   },
   {
-    strategy: "Expand–contract (dual write/read)",
-    when: "Migrating field semantics or storage",
-    risk: "Temporary complexity; must metric old version traffic",
-  },
-];
-
-const tableUsage = [
-  {
-    system: "Checkout orchestration",
-    integration: "Sync order API + async payment events",
-    rationale:
-      "User needs immediate order ID (sync); payment settlement and inventory react to events with retries.",
-  },
-  {
-    system: "Partner webhook delivery",
-    integration: "Signed callbacks + idempotent receiver",
-    rationale:
-      "Partners retry aggressively; your handler must dedupe by event_id and return stable 2xx.",
-  },
-  {
-    system: "Mobile app + BFF",
-    integration: "Versioned REST + feature flags",
-    rationale:
-      "Old app versions linger for months; additive JSON fields and explicit min-client-version headers avoid forced upgrades.",
+    status: "503 Service Unavailable",
+    when: "Overload or dependency outage; may be transient",
+    clientAction: "Retry with jitter; circuit-break after N failures",
   },
 ];
 
 const tableTradeoffs = [
   {
-    benefit:
-      "**Independent team velocity** (consumers compile against explicit contracts, not tribal knowledge)",
-    cost: "**Contract governance overhead** (reviews, compatibility tests, deprecation windows)",
+    benefit: "**Explicit contracts** — clients and services agree on error shapes, pagination tokens, and webhook signatures before code ships",
+    cost: "**Documentation debt** — contracts drift unless OpenAPI/schema checks run in CI",
   },
   {
-    benefit:
-      "**Idempotent mutations** (safe retries from gateways, mobile clients, and message consumers)",
-    cost: "**Storage + TTL management** for idempotency keys and dedupe tables",
-  },
-  {
-    benefit:
-      "**Async decoupling** (spikes absorbed by queues; consumers scale independently)",
-    cost: "**Distributed debugging** (need correlation IDs across bus and HTTP boundaries)",
+    benefit: "**Integration resilience** — idempotency keys and signed webhooks survive network retries without duplicate side effects",
+    cost: "**Storage overhead** — idempotency records and webhook delivery logs consume Redis/DB capacity",
   },
 ];
 
-const errorEnvelope = `// Standard error shape (all public REST APIs)
-{
-  "error": {
-    "code": "INSUFFICIENT_INVENTORY",
-    "message": "Only 2 units available for SKU-9912",
-    "request_id": "req_8f2c1a",
-    "details": [{ "field": "quantity", "issue": "max_available", "value": 2 }]
-  }
-}
-
-// HTTP mapping discipline
-// 400 = client mistake (validation)
-// 401/403 = authz
-// 404 = missing resource (not "hide existence" for security-sensitive IDs)
-// 409 = conflict / duplicate idempotency replay with different body
-// 429 = rate limit + Retry-After
-// 5xx = server fault (retryable with backoff)`;
-
-const idempotencyExample = `POST /v1/transfers
-Idempotency-Key: 7b3e9f2a-4c1d-4e8a-9f0a-2d8c1e5a6b7f
-Content-Type: application/json
-
-{ "from_account": "A1", "to_account": "B9", "amount_cents": 2500 }
-
-// Server logic (pseudocode)
-if store.exists(key):
-    return store.get_response(key)  // same status + body as first success
-result = ledger.transfer(...)
-store.save(key, snapshot=result, ttl=24h)
-return result`;
+const tableUsage = [
+  {
+    problem: "Payment checkout API",
+    usage: "Idempotency-Key header, structured 402/409 errors, webhook on settlement",
+  },
+  {
+    problem: "Partner B2B integration",
+    usage: "OAuth2 client-credentials scopes, rate-limit response headers, versioned base path",
+  },
+  {
+    problem: "Video transcoding job",
+    usage: "202 Accepted + job_id, GET /jobs/{id} polling or callback URL on completion",
+  },
+  {
+    problem: "Bulk user import",
+    usage: "Batch POST with per-row error array; partial success without failing entire upload",
+  },
+];
 
 export const content: ConceptContent = {
   slug: "32-api-contract-and-integration-design",
@@ -128,24 +79,15 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">
-                API contract design is the set of rules, schemas, and lifecycle practices that define how
-                services expose capabilities and integrate—across HTTP, RPC, and event streams.
-              </p>
+              <p className="text-sm mt-1">The set of conventions that define how callers interact with your system beyond transport choice — request/response shapes, failure semantics, auth boundaries, and evolution rules.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">
-                Prevent integration drift: breaking changes, ambiguous errors, unsafe retries, and “works on my
-                machine” coupling between teams.
-              </p>
+              <p className="text-sm mt-1">Make integrations predictable for humans and machines: clients know how to retry, paginate, authenticate, and handle partial failures without tribal knowledge.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">
-                Public product APIs, internal microservice meshes, partner integrations, and event-driven
-                pipelines.
-              </p>
+              <p className="text-sm mt-1">Public REST/GraphQL products, B2B partner APIs, payment and booking flows, async job platforms, and webhook-driven event notifications.</p>
             </div>
           </div>
         </div>
@@ -157,28 +99,19 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about contracts in system design?</p>
+          <p className="text-sm text-muted mb-2">Separate three layers in every API discussion:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📜 Contract is the product</p>
-              <p className="text-xs mt-1">
-                The OpenAPI/Proto file is what other teams ship against—not your internal class names. Version
-                and document it like a release artifact.
-              </p>
+              <p className="text-xs font-bold mt-1">📡 Transport</p>
+              <p className="text-xs mt-1">HTTP/2, gRPC, WebSocket — how bytes move. Covered in Network Protocols.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🔁 Retries need semantics</p>
-              <p className="text-xs mt-1">
-                Only idempotent operations can be blindly retried. Mutations require idempotency keys or natural
-                keys (dedupe by business ID).
-              </p>
+              <p className="text-xs font-bold mt-1">📜 Contract</p>
+              <p className="text-xs mt-1">Resources, fields, error codes, pagination tokens, idempotency rules — what callers may depend on.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🧭 Sync for queries, async for facts</p>
-              <p className="text-xs mt-1">
-                Read current state synchronously when the user waits; broadcast state changes asynchronously when
-                latency and decoupling matter more than immediacy.
-              </p>
+              <p className="text-xs font-bold mt-1">🔌 Integration</p>
+              <p className="text-xs mt-1">Webhooks, batch imports, OAuth scopes, SLA headers — how external systems stay in sync over time.</p>
             </div>
           </div>
         </div>
@@ -193,21 +126,15 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">
-                Multiple clients (web, mobile, partners) or services evolve on different release trains.
-              </p>
+              <p className="text-xs mt-1">Multiple clients (web, mobile, partners) consume the same backend, or money-moving operations require exactly-once business semantics.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">
-                Silent JSON breakage, double-charge on retries, unbounded coupling, and undebuggable event chains.
-              </p>
+              <p className="text-xs mt-1">Ambiguous 500 errors, duplicate charges on retry, and breaking mobile apps silently when response fields disappear.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">
-                Safe evolution, clear SLAs per endpoint, and operability (SLOs per dependency).
-              </p>
+              <p className="text-xs mt-1">Operability — on-call engineers and partner developers can debug from logs and documented error codes alone.</p>
             </div>
           </div>
         </div>
@@ -219,12 +146,8 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Layered contracts from edge to async consumers:</p>
+          <p className="text-sm">Public clients hit a gateway that enforces auth, rate limits, and contract validation. Internal services speak stricter schemas; integration events exit via signed webhooks:</p>
           <AsciiDiagram diagram={diagram1} />
-          <p className="text-sm text-muted">Version sunset path:</p>
-          <AsciiDiagram diagram={diagram2} />
-          <p className="text-sm text-muted">Idempotent mutation path:</p>
-          <AsciiDiagram diagram={diagram3} />
         </div>
       ),
     },
@@ -234,11 +157,13 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["Contract style", "Mechanic", "Best fit"]} rows={tableContractTypes} />
-          <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
-            <li><strong>Versioning strategies</strong>:</li>
+          <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Structured errors</strong> — machine-readable codes plus human messages; never expose stack traces publicly.</li>
+            <li><strong>Safe retries</strong> — idempotency keys on POST; GET/PUT/DELETE documented as naturally idempotent where applicable.</li>
+            <li><strong>Stable pagination</strong> — cursor tokens over deep offset scans; document sort order guarantees.</li>
+            <li><strong>Explicit auth scopes</strong> — least-privilege tokens; separate read vs write vs admin capabilities.</li>
+            <li><strong>Versioned evolution</strong> — deprecation headers, sunset dates, parallel /v1 and /v2 routes during migration.</li>
           </ul>
-          <ContentTable headers={["Strategy", "When to use", "Risk"]} rows={tableVersioning} />
         </div>
       ),
     },
@@ -259,37 +184,21 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">💸 Double-Apply on Retry</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Client retries POST after timeout; server already committed payment—user
-              charged twice.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Require idempotency keys; store response snapshot; return 409 if same
-              key arrives with different body hash.
-            </p>
+            <span className="text-sm font-bold text-accent">🔁 Retry Storms Without Idempotency</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A mobile client retries a failed payment POST three times. Without an idempotency key, the gateway creates three charges.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Require Idempotency-Key on mutating endpoints; store key → response mapping in Redis with 24-hour TTL; return cached response on duplicate key.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🧩 Schema Drift on Events</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Producer adds required field; old consumers deserialize fail and stall
-              partition processing.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Schema registry with compatibility checks; only additive Avro/Proto
-              changes in hot paths.
-            </p>
+            <span className="text-sm font-bold text-accent">📬 Webhook Delivery Gaps</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Partner endpoint is down for 10 minutes; order-shipped events are lost with fire-and-forget POST.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Persist outbound events in a queue; exponential backoff retries; expose GET /events for manual replay; sign payloads with HMAC so partners verify authenticity.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌊 Thundering Herd on Version Cutover</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Forced client upgrade on deadline spikes traffic to new cluster without
-              warm caches.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Gradual rollout, dual-run period, and cache pre-warm jobs before
-              deprecating v1.
-            </p>
+            <span className="text-sm font-bold text-accent">📄 Offset Pagination Cliff</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Admin dashboard requests page 5000 with offset=100000; database scans and discards 100k rows per request.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Cursor pagination keyed on indexed columns; document that arbitrary page jumps are unsupported for large datasets.</p>
           </div>
         </div>
       ),
@@ -300,7 +209,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <ContentTable headers={["System", "Integration pattern", "Rationale"]} rows={tableUsage} />
+          <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       ),
     },
@@ -311,18 +220,13 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Invest in formal contracts when:</span>
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Design contract details when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>More than one independent consumer team integrates with your API.</li>
-              <li>Mobile or partner clients cannot ship synchronously with your backend.</li>
-              <li>Financial or inventory mutations require provably safe retries.</li>
-            </ul>
-          </div>
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent block mb-2">⏭️ Keep contracts lightweight when:</span>
-            <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>Single deployable monolith with one client—internal modules suffice.</li>
-              <li>Prototype phase where schema churn is intentional (still document error codes early).</li>
+              <li><strong>Money or inventory</strong> moves — idempotency and conflict codes are non-negotiable.</li>
+              <li><strong>Third parties integrate</strong> — publish OpenAPI, webhook schemas, and sandbox environments.</li>
+              <li><strong>Jobs exceed 2 seconds</strong> — return 202 + job resource instead of blocking HTTP connection.</li>
+              <li><strong>Lists exceed 10k rows</strong> — cursor pagination and optional export-to-file async endpoints.</li>
+              <li><strong>Breaking changes ship</strong> — version bump, deprecation header, minimum 90-day sunset for public APIs.</li>
             </ul>
           </div>
         </div>
@@ -335,10 +239,11 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Network Protocols (HTTP, gRPC, WebSocket, DNS)</strong>: Transport choices under the contract.</li>
-            <li><strong>Message Queues Fundamentals</strong>: Async leg of integration design.</li>
-            <li><strong>Distributed Transactions: 2PC vs Saga</strong>: Cross-service consistency beyond a single API call.</li>
-            <li><strong>Microservices Patterns (Strangler, Saga, Outbox)</strong>: Reliable event publication after writes.</li>
+            <li><strong>Network Protocols (HTTP, gRPC, WebSocket, DNS)</strong> — transport and wire-format choices beneath the contract.</li>
+            <li><strong>Proxy &amp; Reverse Proxy Patterns</strong> — gateway terminates TLS, routes /v1 vs /v2, enforces rate limits.</li>
+            <li><strong>Redis Patterns for Interview Systems</strong> — idempotency key storage and rate-limit counters.</li>
+            <li><strong>Circuit Breaker, Retries &amp; Bulkheads</strong> — client-side retry policy aligned with server error semantics.</li>
+            <li><strong>Distributed Transactions: 2PC vs Saga</strong> — multi-step flows that surface as composite API operations.</li>
           </ul>
         </div>
       ),
@@ -349,14 +254,57 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>Standard Error Envelope</h3>
-          <p className="text-sm">
-            Interviewers notice when every service invents its own error JSON. A shared envelope simplifies
-            client SDKs and observability (index <code>error.code</code> in logs).
-          </p>
-          <CodeBlock language="json" code={errorEnvelope} />
-          <h3>Idempotency Key Flow</h3>
-          <CodeBlock language="http" code={idempotencyExample} />
+          <h3>Structured Error Envelopes</h3>
+          <p className="text-sm">Avoid returning plain text or generic <code>{`{"error": "something went wrong"}`}</code>. Production APIs expose a stable machine code, a safe human message, optional field-level validation details, and a correlation ID for support:</p>
+          <CodeBlock language="json" code={`{
+  "error": {
+    "code": "INSUFFICIENT_FUNDS",
+    "message": "Account balance too low for this transfer.",
+    "request_id": "req_8f3a2b",
+    "details": [{ "field": "amount", "issue": "exceeds_available_balance" }]
+  }
+}`} />
+          <p className="text-sm">Map HTTP status to retry semantics explicitly in docs — 4xx generally non-retryable except 429; 5xx and 503 retryable with backoff. Interviewers notice when you distinguish <strong>401</strong> (who are you?) from <strong>403</strong> (I know you, but you cannot do this).</p>
+
+          <h3>Long-Running Operations: 202 Accepted Pattern</h3>
+          <p className="text-sm">When work exceeds HTTP timeout budgets (video transcode, report generation), accept the request synchronously and process asynchronously:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li><strong>POST /exports</strong> → <strong>202 Accepted</strong> with <code>Location: /jobs/abc123</code> and body <code>{`{"status":"queued"}`}</code>.</li>
+            <li>Client polls <strong>GET /jobs/abc123</strong> until status is <code>completed</code> or <code>failed</code>.</li>
+            <li>Alternatively, client supplies <code>callback_url</code>; server POSTs signed webhook on terminal state.</li>
+          </ol>
+          <p className="text-sm">Never hold a TCP connection open for minutes — load balancers and mobile networks will kill it.</p>
+
+          <h3>Batch APIs with Partial Success</h3>
+          <p className="text-sm">Importing 500 users in one request should not fail entirely because row 237 has an invalid email. Return <strong>207 Multi-Status</strong> or 200 with a per-item result array:</p>
+          <CodeBlock language="json" code={`{
+  "succeeded": 498,
+  "failed": 2,
+  "results": [
+    { "index": 236, "status": "ok", "id": "usr_991" },
+    { "index": 237, "status": "error", "code": "INVALID_EMAIL" }
+  ]
+}`} />
+          <p className="text-sm">Cap batch size server-side (e.g., max 100 items) and document throughput limits so clients chunk large imports themselves.</p>
+
+          <h3>Webhook Security &amp; Delivery Guarantees</h3>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>HMAC signature</strong>: Include <code>X-Signature: sha256=...</code> over raw body; partners verify with shared secret.</li>
+            <li><strong>Idempotent delivery</strong>: Each event carries unique <code>event_id</code>; receivers dedupe in a 72-hour window.</li>
+            <li><strong>At-least-once delivery</strong>: Retry with backoff; document that partners must handle duplicates.</li>
+            <li><strong>Replay endpoint</strong>: GET /webhooks/events?since=timestamp for partners to backfill after outage.</li>
+          </ul>
+
+          <h3>Rate Limit Transparency</h3>
+          <p className="text-sm">When returning 429, include headers so clients self-throttle without guessing:</p>
+          <CodeBlock language="text" code={`X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1717084800
+Retry-After: 42`} />
+          <p className="text-sm">Differentiate per-API-key quotas from per-IP throttling — B2B partners expect contractual limits, not surprise blocks.</p>
+
+          <h3>HTTP Status Quick Reference</h3>
+          <ContentTable headers={["Status", "When", "Client Action"]} rows={tableErrorCodes} />
         </div>
       ),
     },

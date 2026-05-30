@@ -1,31 +1,144 @@
-import Link from "next/link";
-import type { ReactNode } from "react";
-import { INTERNAL_LINK_TARGETS } from "./manifest";
+"use client";
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+import Link from "next/link";
+import React, { type ReactNode } from "react";
+import { buildLinkRegex, getInternalLinkEntries, type InternalLinkEntry } from "./registry";
+import { useInternalLinkContext } from "./context";
+
+type TextMatch = {
+  start: number;
+  end: number;
+  href: string;
+  label: string;
+};
+
+type OrderHref = { href: string; slug?: string };
+
+let orderHrefCache: Map<number, OrderHref> | null = null;
+
+function getOrderHrefMap(): Map<number, OrderHref> {
+  if (orderHrefCache) return orderHrefCache;
+  orderHrefCache = new Map();
+  for (const entry of getInternalLinkEntries()) {
+    const m = /^#(\d+)$/.exec(entry.text);
+    if (m) orderHrefCache.set(parseInt(m[1], 10), { href: entry.href, slug: entry.slug });
+  }
+  return orderHrefCache;
+}
+
+/** Descriptive label + (#N) — e.g. "Full payment processing (#24)" */
+const PHRASE_WITH_REF =
+  /([A-Za-z](?:[^\n(]|\/(?!#\d))(?:[^(\n]|\/(?!#\d))*?)\s*\(#(\d+)\)(?!\s*,\s*#)/g;
+
+/** Parenthetical ref — e.g. "(#24)" or the (#N) tail after bold text */
+const PAREN_REF = /\(#(\d+)\)(?!\s*,\s*#)/g;
+
+function findProblemReferenceMatches(text: string, excludeSlug?: string): TextMatch[] {
+  const orderMap = getOrderHrefMap();
+  const raw: TextMatch[] = [];
+
+  for (const match of text.matchAll(PHRASE_WITH_REF)) {
+    if (match.index === undefined) continue;
+    const order = parseInt(match[2], 10);
+    const info = orderMap.get(order);
+    if (!info || info.slug === excludeSlug) continue;
+    raw.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      href: info.href,
+      label: match[0],
+    });
+  }
+
+  for (const match of text.matchAll(PAREN_REF)) {
+    if (match.index === undefined) continue;
+    const order = parseInt(match[1], 10);
+    const info = orderMap.get(order);
+    if (!info || info.slug === excludeSlug) continue;
+    raw.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      href: info.href,
+      label: match[0],
+    });
+  }
+
+  return raw;
+}
+
+function findRegistryMatches(text: string, entries: InternalLinkEntry[], excludeSlug?: string): TextMatch[] {
+  const raw: TextMatch[] = [];
+
+  for (const entry of entries) {
+    if (entry.slug && entry.slug === excludeSlug) continue;
+
+    const regex = buildLinkRegex(entry);
+    regex.lastIndex = 0;
+    for (const match of text.matchAll(regex)) {
+      if (match.index === undefined) continue;
+      raw.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        href: entry.href,
+        label: match[0],
+      });
+    }
+  }
+
+  return raw;
+}
+
+function pickNonOverlapping(raw: TextMatch[]): TextMatch[] {
+  raw.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+
+  const picked: TextMatch[] = [];
+  for (const m of raw) {
+    const overlaps = picked.some((p) => !(m.end <= p.start || m.start >= p.end));
+    if (!overlaps) picked.push(m);
+  }
+
+  picked.sort((a, b) => a.start - b.start);
+  return picked;
+}
+
+function findMatches(text: string, entries: InternalLinkEntry[], excludeSlug?: string): TextMatch[] {
+  const raw = [
+    ...findProblemReferenceMatches(text, excludeSlug),
+    ...findRegistryMatches(text, entries, excludeSlug),
+  ];
+  return pickNonOverlapping(raw);
 }
 
 export function linkifyPlainText(text: string, excludeSlug?: string): ReactNode {
-  const targets = INTERNAL_LINK_TARGETS.filter((t) => t.slug !== excludeSlug);
-  if (targets.length === 0) return text;
+  if (!text) return text;
 
-  const sorted = [...targets].sort((a, b) => b.label.length - a.label.length);
-  const pattern = new RegExp(
-    `(${sorted.map((t) => escapeRegex(t.label)).join("|")})`,
-    "gi",
-  );
+  const entries = getInternalLinkEntries();
+  const matches = findMatches(text, entries, excludeSlug);
+  if (matches.length === 0) return text;
 
-  const parts = text.split(pattern);
-  if (parts.length === 1) return text;
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
 
-  return parts.map((part, i) => {
-    const match = sorted.find((t) => t.label.toLowerCase() === part.toLowerCase());
-    if (!match) return part;
-    return (
-      <Link key={`${match.href}-${i}`} href={match.href} className="content-internal-link">
-        {part}
-      </Link>
+  for (const m of matches) {
+    if (m.start > cursor) nodes.push(text.slice(cursor, m.start));
+    nodes.push(
+      <Link
+        key={`${m.start}-${m.href}`}
+        href={m.href}
+        className="content-internal-link"
+        title={`Go to ${m.label}`}
+      >
+        {m.label}
+      </Link>,
     );
-  });
+    cursor = m.end;
+  }
+
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes.length === 1 ? nodes[0] : <React.Fragment>{nodes}</React.Fragment>;
+}
+
+export function useLinkifyPlainText(text: string): ReactNode {
+  const { excludeSlug } = useInternalLinkContext();
+  return linkifyPlainText(text, excludeSlug);
 }

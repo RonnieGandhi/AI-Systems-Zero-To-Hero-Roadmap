@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 
-type Props = {
-  children: ReactNode;
-  className?: string;
-};
-
-export function ContentStack({ children, className }: Props) {
-  return <div className={className ? `stack-md ${className}` : "stack-md"}>{children}</div>;
+/** Standard vertical spacing wrapper for multi-block section content */
+export function ContentStack({ children }: { children: ReactNode }) {
+  return <div className="stack-md content-stack">{children}</div>;
 }

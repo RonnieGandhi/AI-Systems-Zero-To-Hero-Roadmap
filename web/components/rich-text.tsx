@@ -1,17 +1,11 @@
 "use client";
 
-import { type ReactNode, useContext } from "react";
+import type { ReactNode } from "react";
+import { useInternalLinkContext } from "@/lib/internal-links";
 import { parseContentRichText } from "@/lib/react-parser";
-import { InternalLinkContext } from "@/lib/internal-links";
 
-type Props = {
-  children: ReactNode;
-};
-
-export function RichText({ children }: Props) {
-  const ctx = useContext(InternalLinkContext);
-  return parseContentRichText(children, {
-    excludeSlug: ctx?.excludeSlug,
-    linkify: ctx?.linkify !== false,
-  });
+/** Renders problem/concept body text with bold, code, and internal links */
+export function RichText({ children }: { children: ReactNode }) {
+  const { excludeSlug } = useInternalLinkContext();
+  return parseContentRichText(children, { excludeSlug });
 }

@@ -1,117 +1,68 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1, diagram2, diagram3 } from "./ascii";
+import { diagram1 } from "./ascii";
 
 export const title = "System Design Interview Patterns";
-export const summary =
-  "A repeatable interview loop—clarify scope, estimate scale, sketch one coherent HLD, then deep-dive bottlenecks with explicit trade-offs, failure modes, and clear communication.";
+export const summary = "Seven reusable architectural patterns that appear across most HLD interviews — real-time delivery, async workers, contention control, read/write scaling, blob uploads, and multi-step workflows — plus a practical time budget for a 45-minute session.";
 
-const tablePhases = [
+const tablePatterns = [
   {
-    phase: "Clarify & Scope",
-    mechanic: "List functional requirements, non-functional targets, and explicit assumptions before drawing boxes.",
-    role: "Prevents designing the wrong system; shows product thinking under ambiguity.",
+    pattern: "Real-Time Updates",
+    mechanic: "WebSocket, SSE, or long-poll with pub/sub fan-out to connected clients.",
+    role: "Push live state (chat, bids, dashboards) without polling every resource.",
   },
   {
-    phase: "Back-of-the-Envelope",
-    mechanic: "Derive QPS, storage, bandwidth, and cache size from DAU/MAU and read:write ratios.",
-    role: "Grounds architecture in physical limits; justifies sharding, CDN, and async layers.",
+    pattern: "Long-Running Tasks",
+    mechanic: "Enqueue work to a durable queue; stateless workers process asynchronously.",
+    role: "Keep API latency low for transcoding, email, reports, and batch jobs.",
   },
   {
-    phase: "HLD Sketch",
-    mechanic: "One diagram: clients → gateway → services → storage/queues with labeled read/write paths.",
-    role: "Gives the interviewer a map to probe; anchors the rest of the session.",
+    pattern: "Contention Control",
+    mechanic: "Distributed locks, compare-and-swap (CAS), or single-writer queues.",
+    role: "Prevent double-booking, overselling inventory, or duplicate payments.",
   },
   {
-    phase: "Deep Dives",
-    mechanic: "Pick 2–3 hot spots: partitioning, caching, consistency, fan-out, or failure recovery.",
-    role: "Demonstrates senior depth beyond generic boxes-and-arrows.",
+    pattern: "Scaling Reads",
+    mechanic: "Read replicas, layered cache, and CDN edge delivery.",
+    role: "Absorb read-heavy traffic without overloading primary databases.",
+  },
+  {
+    pattern: "Scaling Writes",
+    mechanic: "Sharding, write batching, and pre-aggregation counters.",
+    role: "Spread write load and reduce hot-row pressure on a single node.",
+  },
+  {
+    pattern: "Large Blob Handling",
+    mechanic: "Presigned multipart upload directly to object storage.",
+    role: "Offload multi-GB files from application servers and API gateways.",
+  },
+  {
+    pattern: "Multi-Step Processes",
+    mechanic: "Saga compensations or workflow orchestrators (Temporal-style).",
+    role: "Coordinate checkout, booking, and onboarding across multiple services.",
   },
 ];
 
-const tableSignals = [
-  {
-    signal: "Requirements discipline",
-    strong: "Separates FR vs NFR; states assumptions (DAU, retention, geo scope).",
-    weak: "Jumps to databases without defining what the system must do.",
-  },
-  {
-    signal: "Estimation linkage",
-    strong: "Numbers drive design (e.g., 20 GB/s egress → CDN + precompute).",
-    weak: "Random “millions of users” with no QPS or storage follow-through.",
-  },
-  {
-    signal: "Trade-off narration",
-    strong: "Names consistency, cost, and ops trade-offs when choosing SQL vs NoSQL, sync vs async.",
-    weak: "Lists technologies without explaining why they fit this problem.",
-  },
-];
-
-const tableUsage = [
-  {
-    scenario: "45-minute product HLD (e.g., news feed)",
-    pattern: "Clarify → Estimate fan-out → HLD → deep-dive ranking/caching",
-    rationale: "Fan-out math often dominates; interviewers expect push vs pull and hot-user mitigation.",
-  },
-  {
-    scenario: "60-minute infra-heavy (e.g., rate limiter)",
-    pattern: "Clarify → Estimate QPS → HLD → deep-dive Redis/token bucket + HA",
-    rationale: "Low-latency path and correctness under multi-region failure are the scoring center.",
-  },
-  {
-    scenario: "Staff loop with probing",
-    pattern: "Shorter HLD, longer deep dives on evolution and operations",
-    rationale: "Senior loops test how the design behaves at 10× scale and during incidents.",
-  },
+const tableTiming = [
+  { phase: "Requirements & scope", duration: "~5 min", focus: "Functional vs non-functional, scale assumptions, in/out of scope" },
+  { phase: "Entities & relationships", duration: "~2 min", focus: "Core nouns, ownership boundaries, read vs write paths" },
+  { phase: "API surface", duration: "~5 min", focus: "Key endpoints, idempotency keys, pagination, error contracts" },
+  { phase: "High-level design", duration: "~15 min", focus: "Boxes-and-arrows diagram, data flow, bottleneck callouts" },
+  { phase: "Deep dives", duration: "~10 min", focus: "Interviewer-chosen topics: sharding, fan-out, failure modes" },
+  { phase: "Buffer / trade-offs", duration: "~8 min", focus: "Explicit trade-offs, evolution path, monitoring hooks" },
 ];
 
 const tableTradeoffs = [
   {
-    benefit:
-      "**Structured narrative** (interviewer can follow your reasoning and coach in real time)",
-    cost: "**Time pressure** (over-clarifying can leave no room for deep dives—balance with checkpoints)",
+    benefit: "**Pattern reuse** — once you recognize the shape (feed, chat, checkout), you spend less time inventing from scratch",
+    cost: "**Over-application** — forcing WebSockets or sharding when a simple REST + cache design suffices loses credibility",
   },
   {
-    benefit:
-      "**Estimation credibility** (shows you can connect product scale to hardware and cost)",
-    cost: "**Precision trap** (spending 15 minutes on math when the bottleneck is already obvious)",
-  },
-  {
-    benefit:
-      "**Focused deep dives** (demonstrates real engineering judgment on one hard problem)",
-    cost: "**Tunnel vision** (ignoring API, data model, or ops if you only talk about caching)",
+    benefit: "**Structured pacing** — a time budget prevents drowning in API details before drawing architecture",
+    cost: "**Rigid scripts** — interviewers may jump to deep dives early; adapt while keeping scope explicit",
   },
 ];
-
-const interviewChecklist = `FUNCTIONAL (5 min)
-- Core user actions (create, read, update, delete)
-- Who are the actors? (users, admins, other services)
-- Out of scope items (explicitly list 2–3)
-
-NON-FUNCTIONAL (3 min)
-- Latency target (p99)
-- Availability / consistency preference
-- Scale anchors (DAU, items/day, retention)
-
-ASSUMPTIONS (write on board)
-- Read:write ratio
-- Average payload size
-- Geographic distribution
-
-ESTIMATION (5 min)
-- QPS (avg + peak multiplier)
-- Storage/year
-- Cache working set (if read-heavy)
-
-HLD (12 min)
-- One diagram, numbered components
-- Separate read path vs write path
-
-DEEP DIVES (pick 2)
-- Hot key / partitioning
-- Cache + invalidation
-- Failure: retries, idempotency, degradation`;
 
 export const content: ConceptContent = {
   slug: "31-system-design-interview-patterns",
@@ -128,24 +79,15 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">
-                A time-boxed communication and problem-solving framework for system design interviews—not a
-                single algorithm, but how you run the session end to end.
-              </p>
+              <p className="text-sm mt-1">A catalog of recurring solution shapes and a delivery rhythm for 45-minute system design interviews.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">
-                Demonstrate structured thinking: scope control, quantitative grounding, coherent architecture,
-                and depth on the riskiest components.
-              </p>
+              <p className="text-sm mt-1">Recognize which pattern applies, name it confidently, and allocate time so the interviewer sees requirements, architecture, and depth — not just one area.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">
-                SDE2–Staff HLD rounds, architecture reviews, and internal design doc walkthroughs that mirror
-                interview format.
-              </p>
+              <p className="text-sm mt-1">Product systems (feeds, chat, commerce), infra-adjacent designs (queues, storage), and any problem where the same building blocks reappear with different nouns.</p>
             </div>
           </div>
         </div>
@@ -157,28 +99,19 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside interview rooms?</p>
+          <p className="text-sm text-muted mb-2">Most interview problems reduce to one or two of these axes:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🎯 One narrative thread</p>
-              <p className="text-xs mt-1">
-                Every box on the board should trace back to a requirement or a number you wrote earlier. If it
-                does not, cut it.
-              </p>
+              <p className="text-xs font-bold mt-1">📡 Push vs Pull</p>
+              <p className="text-xs mt-1">Does the client need live updates? If yes, plan fan-out and connection management. If no, cache + pagination on pull is enough.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">📐 Estimation gates design</p>
-              <p className="text-xs mt-1">
-                QPS and storage are not trivia—they decide whether you need sharding, CDN, async pipelines, or
-                can stay monolithic.
-              </p>
+              <p className="text-xs font-bold mt-1">⚡ Sync vs Async</p>
+              <p className="text-xs mt-1">Can the user wait? Short requests stay on the API path. Anything over ~200 ms of CPU or I/O belongs on a queue with status polling or webhooks.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🔬 Deep dive = risk</p>
-              <p className="text-xs mt-1">
-                Spend depth where the system breaks: hot keys, split brain, cache stampede, not on naming every
-                microservice.
-              </p>
+              <p className="text-xs font-bold mt-1">📈 Read vs Write Hot</p>
+              <p className="text-xs mt-1">Identify the hot dimension first. Read-heavy → replicas and CDN. Write-heavy → shard keys, batch writes, or aggregate counters.</p>
             </div>
           </div>
         </div>
@@ -193,23 +126,15 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">
-                Any timed design round where the prompt is intentionally underspecified (feed, chat, payments,
-                storage).
-              </p>
+              <p className="text-xs mt-1">You have 45 minutes and must show structured thinking — not a laundry list of technologies.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">
-                Technology laundry lists, diagrams disconnected from scale, and silent whiteboarding that
-                loses the interviewer.
-              </p>
+              <p className="text-xs mt-1">Spending 20 minutes on APIs with no diagram, or jumping to Kafka before clarifying scale and consistency needs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">
-                Signal per minute: clarity, judgment, and ability to adapt when probed on failures or 10× growth.
-              </p>
+              <p className="text-xs mt-1">Signal density — interviewers score pattern recognition, trade-off articulation, and communication under time pressure.</p>
             </div>
           </div>
         </div>
@@ -221,11 +146,8 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Typical session flow and where depth should concentrate:</p>
+          <p className="text-sm">A typical interview design layers sync APIs, async workers, read scaling, and orchestration. Not every box appears in every problem — omit what the requirements do not need:</p>
           <AsciiDiagram diagram={diagram1} />
-          <AsciiDiagram diagram={diagram2} />
-          <p className="text-sm text-muted">After HLD is stable, selective deep dives:</p>
-          <AsciiDiagram diagram={diagram3} />
         </div>
       ),
     },
@@ -236,16 +158,9 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Interview phase map</strong>—what each segment must produce:</li>
+            <li><strong>Seven recurring patterns</strong> — map the problem statement to one or two before choosing databases:</li>
           </ul>
-          <ContentTable
-            headers={["Phase", "What You Produce", "Why It Scores"]}
-            rows={tablePhases}
-          />
-          <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
-            <li><strong>Interviewer signal matrix</strong>—strong vs weak behaviors:</li>
-          </ul>
-          <ContentTable headers={["Signal", "Strong", "Weak"]} rows={tableSignals} />
+          <ContentTable headers={["Pattern", "Core Mechanic", "Primary Role"]} rows={tablePatterns} />
         </div>
       ),
     },
@@ -266,36 +181,21 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🕳️ The Premature Deep Dive</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Candidate spends 20 minutes on Redis internals before defining read:write
-              ratio or consistency needs—interviewer cannot assess fit to the problem.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Checkpoint aloud: “I will assume 100:1 reads, strong consistency on
-              writes—does that match your intent?” then proceed.
-            </p>
+            <span className="text-sm font-bold text-accent">🔌 WebSocket Connection Storms</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A celebrity goes live and millions of clients open WebSocket connections to a single region. Connection memory and fan-out CPU saturate before application logic runs.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Regional connection gateways, connection limits per user, SSE for one-way feeds where bidirectional channels are unnecessary, and shard fan-out by topic or room ID.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">📉 Estimation Without Conclusion</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Correct arithmetic but no design impact (“10 GB/s” with no CDN, queue, or
-              partitioning called out).
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> End every estimation block with “Therefore we need…” linking numbers
-              to components.
-            </p>
+            <span className="text-sm font-bold text-accent">🔒 Lock Contention Under Flash Traffic</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A flash sale uses a global distributed lock on inventory rows. Lock wait queues grow; P99 latency spikes and checkout times out.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Pre-decrement counters in Redis with CAS, partition inventory by SKU shard, or serialize purchases per SKU via a single-partition queue instead of coarse global locks.</p>
           </div>
+
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🔇 Silent Drawing</span>
-            <p className="text-xs text-muted mt-1 mb-2">
-              <strong>Problem:</strong> Interviewer loses context; cannot steer when you go off track.
-            </p>
-            <p className="text-xs">
-              <strong>Mitigation:</strong> Narrate arrows as you draw: “Write path hits API → validator → partition
-              by user_id.”
-            </p>
+            <span className="text-sm font-bold text-accent">📦 Multipart Upload Orphans</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Clients start multipart uploads but never complete them. Incomplete parts accumulate storage cost and clutter lifecycle policies.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Short-lived presigned URLs, lifecycle rules to abort incomplete uploads after 24 hours, and server-side finalize webhooks that validate checksum before marking the object visible.</p>
           </div>
         </div>
       ),
@@ -307,9 +207,10 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <ContentTable
-            headers={["Interview shape", "Recommended pattern", "Rationale"]}
-            rows={tableUsage}
+            headers={["Interview Phase", "Time Budget", "What to Cover"]}
+            rows={tableTiming}
           />
+          <p className="text-sm text-muted mt-2">Treat the table as a default — senior interviewers often allocate more time to deep dives if your HLD is crisp. Always leave ~2 minutes to summarize trade-offs and next evolution steps.</p>
         </div>
       ),
     },
@@ -320,18 +221,15 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Use this framework when:</span>
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Reach for these patterns when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>The prompt is open-ended and you have 45–60 minutes total.</li>
-              <li>You need to show both breadth (full HLD) and depth (one hard component).</li>
-              <li>The interviewer is probing “what if traffic 10×” or “what breaks first.”</li>
-            </ul>
-          </div>
-          <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent block mb-2">⏭️ Skip or shorten when:</span>
-            <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>The round is explicitly coding-only or narrow (e.g., “design only the rate limiter API”).</li>
-              <li>Requirements are fully specified—move faster to deep dive on the given bottleneck.</li>
+              <li><strong>Real-time:</strong> &quot;Users see updates within seconds&quot; → WebSocket/SSE + pub/sub fan-out.</li>
+              <li><strong>Async work:</strong> &quot;Video processing takes minutes&quot; → queue + workers + job status API.</li>
+              <li><strong>Contention:</strong> &quot;Only one seat left&quot; or &quot;exactly once charge&quot; → CAS, idempotency keys, or saga.</li>
+              <li><strong>Read scale:</strong> &quot;Millions of reads, few writes&quot; → cache-aside + read replicas + CDN.</li>
+              <li><strong>Write scale:</strong> &quot;Billions of events per day&quot; → shard by user/time, batch inserts, counter aggregation.</li>
+              <li><strong>Large files:</strong> &quot;Upload 5 GB video&quot; → presigned multipart to object storage.</li>
+              <li><strong>Multi-step:</strong> &quot;Reserve, pay, ship — any step can fail&quot; → saga or workflow engine.</li>
             </ul>
           </div>
         </div>
@@ -344,10 +242,12 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Back-of-the-Envelope Estimation</strong>: Quantitative grounding before HLD.</li>
-            <li><strong>CAP Theorem and Consistency Models</strong>: Trade-offs interviewers probe after your first data store choice.</li>
-            <li><strong>Caching Patterns & Invalidation</strong>: Frequent deep-dive topic on read-heavy systems.</li>
-            <li><strong>Observability & Distributed Tracing</strong>: Operational maturity signal for Staff-level loops.</li>
+            <li><strong>Network Protocols (HTTP, gRPC, WebSocket, DNS)</strong> — choosing the right transport for sync vs push workloads.</li>
+            <li><strong>Message Queues Fundamentals</strong> — backbone for async workers and decoupled fan-out.</li>
+            <li><strong>Distributed Transactions: 2PC vs Saga</strong> — consistency model for multi-step checkout and booking flows.</li>
+            <li><strong>Caching Patterns &amp; Invalidation</strong> — first lever for read scaling before adding replicas.</li>
+            <li><strong>CDN &amp; Edge Delivery</strong> — static and media read path at global scale.</li>
+            <li><strong>API Contract &amp; Integration Design</strong> — error contracts, webhooks, and async job APIs at the gateway boundary.</li>
           </ul>
         </div>
       ),
@@ -358,20 +258,27 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <h3>Whiteboard Checklist (Copy Mental Template)</h3>
-          <p className="text-sm">
-            Use this as a silent guide—do not read it verbatim. Adapt sections to the problem; skip irrelevant
-            blocks.
-          </p>
-          <CodeBlock language="text" code={interviewChecklist} />
-          <h3>Handling “Scale 10×” Probes</h3>
-          <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>Identify the first saturated resource (DB connections, partition leader, egress bandwidth).</li>
-            <li>State one horizontal scale lever (shards, replicas, workers) and one efficiency lever (batching, cache, denormalization).</li>
-            <li>Mention operational cost: more nodes, rebalance, or consistency relaxation—pick explicitly.</li>
+          <h3>Pattern Composition: A Live Auction Example</h3>
+          <p className="text-sm">Real interviews rarely isolate a single pattern. An ad auction or flash sale typically composes four at once:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-2">
+            <li><strong>Real-time bids</strong> arrive over WebSocket; a regional gateway publishes to a partitioned Kafka topic keyed by auction ID.</li>
+            <li><strong>Contention</strong> on the winning bid uses CAS in Redis — only increment if the new bid exceeds the current high by the minimum tick.</li>
+            <li><strong>Read scaling</strong> serves auction catalog pages from CDN + edge cache; bid history reads come from read replicas lagging ~100 ms behind the leader.</li>
+            <li><strong>Settlement</strong> after auction close triggers a saga: lock funds → record winner → notify loser wallets with compensating releases on failure.</li>
           </ol>
+          <p className="text-sm">Walking through this composition in ~3 minutes demonstrates pattern fluency without drawing every box — a strong signal at senior level.</p>
+
+          <h3>Geographic Proximity Routing</h3>
+          <p className="text-sm">Location-aware products — ride matching, food delivery, nearby friends, edge CDN selection — share a pattern distinct from generic read scaling:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-2">
+            <li><strong>Index by geography</strong>: Store entities in geohash, S2, or H3 cells so &quot;nearby drivers&quot; becomes a bounded cell lookup, not a full table scan.</li>
+            <li><strong>Regional partitioning</strong>: Route users to the datacenter closest to their coordinates; cross-region queries only when the search radius spans boundaries.</li>
+            <li><strong>Freshness vs accuracy</strong>: Driver GPS updates every 3–5 seconds via WebSocket; matchmaking reads a slightly stale position cache — strong consistency on exact lat/lng is unnecessary, but results must refresh within one tick.</li>
+            <li><strong>Fallback hierarchy</strong>: Expand search radius or adjacent geohash cells when supply is thin — product logic layered on top of spatial indexing.</li>
+          </ol>
+          <p className="text-sm">Name this pattern when problems mention Uber, Yelp, Tinder radius, or &quot;find nearest X&quot; — it combines real-time updates, spatial data structures, and regional sharding without over-sharding on day one.</p>
         </div>
-      ),
+      )
     },
   ],
 };

@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
 
-type Props = {
-  title: string;
-  children: ReactNode;
-};
-
-export function DeepDiveSection({ title, children }: Props) {
+/** Standard subsection inside Component Deep Dives */
+export function DeepDiveSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section>
+    <section className="content-deep-dive-section">
       <h3>{title}</h3>
       {children}
     </section>

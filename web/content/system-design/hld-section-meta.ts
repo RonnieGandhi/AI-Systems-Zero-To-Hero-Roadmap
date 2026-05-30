@@ -1,5 +1,12 @@
 import type { SectionType } from "@/content/content-types";
 
+/**
+ * Canonical presentation for HLD problem sections — single source of truth.
+ *
+ * defaultOpen follows interview-prep reading order: open only the sections that
+ * orient the reader (scope + architecture diagram). Everything else stays
+ * collapsed to reduce scroll fatigue and invite deliberate exploration.
+ */
 export type HldSectionMeta = {
   title: string;
   icon: string;
@@ -8,12 +15,12 @@ export type HldSectionMeta = {
   wrapperClass: string;
 };
 
-export const HLD_SECTION_META: Record<SectionType, HldSectionMeta> = {
+export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
   preamble: {
-    title: "Overview",
-    icon: "◎",
+    title: "Interview Setup",
+    icon: "◉",
     order: 0,
-    defaultOpen: true,
+    defaultOpen: false,
     wrapperClass: "problem-section-preamble",
   },
   "functional-requirements": {
@@ -72,29 +79,36 @@ export const HLD_SECTION_META: Record<SectionType, HldSectionMeta> = {
     defaultOpen: false,
     wrapperClass: "problem-section-fault-tolerance",
   },
-  "trade-offs": {
-    title: "Trade-offs & Deep Dives",
-    icon: "⇌",
-    order: 90,
-    defaultOpen: false,
-    wrapperClass: "problem-section-trade-offs",
-  },
   "additional-considerations": {
     title: "Additional Considerations",
     icon: "◎",
+    order: 90,
+    defaultOpen: false,
+    wrapperClass: "problem-section-additional",
+  },
+  "trade-offs": {
+    title: "Engineering Trade-offs",
+    icon: "⇆",
     order: 100,
     defaultOpen: false,
-    wrapperClass: "problem-section-default",
+    wrapperClass: "problem-section-trade-offs",
+  },
+  "related-concepts": {
+    title: "Related Core Concepts",
+    icon: "🔗",
+    order: 105,
+    defaultOpen: false,
+    wrapperClass: "problem-section-related-concepts",
   },
   "senior-probes": {
-    title: "Senior / Staff Probes",
-    icon: "◆",
+    title: "Senior & Staff Probes",
+    icon: "◈",
     order: 110,
     defaultOpen: false,
     wrapperClass: "problem-section-senior-probes",
   },
   "design-evolution": {
-    title: "Design Evolution",
+    title: "Design Evolution (MVP → Production)",
     icon: "↗",
     order: 120,
     defaultOpen: false,
@@ -102,77 +116,23 @@ export const HLD_SECTION_META: Record<SectionType, HldSectionMeta> = {
   },
   "operational-reality": {
     title: "Operational Reality",
-    icon: "⚙",
+    icon: "⛭",
     order: 130,
     defaultOpen: false,
     wrapperClass: "problem-section-operational",
   },
-  "related-concepts": {
-    title: "Related Core Concepts",
-    icon: "🔗",
-    order: 140,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "requirements-scope": {
-    title: "Requirements & Scope",
-    icon: "✦",
-    order: 10,
-    defaultOpen: true,
-    wrapperClass: "problem-section-default",
-  },
-  "class-diagram": {
-    title: "Class Diagram",
-    icon: "⬡",
-    order: 20,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "design-patterns": {
-    title: "Design Patterns",
-    icon: "◇",
-    order: 30,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "execution-workflows": {
-    title: "Execution Workflows",
-    icon: "→",
-    order: 40,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "concurrency-strategy": {
-    title: "Concurrency Strategy",
-    icon: "⟳",
-    order: 50,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "code-blueprint": {
-    title: "Code Blueprint",
-    icon: "{ }",
-    order: 60,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
-  "interactive-simulator": {
-    title: "Interactive Simulator",
-    icon: "▶",
-    order: 70,
-    defaultOpen: false,
-    wrapperClass: "problem-section-default",
-  },
 };
+
+export const HLD_CAPACITY_HEADERS = ["Metric", "Calculation", "Value"] as const;
 
 export function getHldSectionOrder(type: SectionType): number {
   return HLD_SECTION_META[type]?.order ?? 999;
 }
 
-export function getHldSectionDefaultOpen(type: SectionType): boolean {
-  return HLD_SECTION_META[type]?.defaultOpen ?? false;
-}
-
 export function getHldSectionWrapperClass(type: SectionType): string {
   return HLD_SECTION_META[type]?.wrapperClass ?? "problem-section-default";
+}
+
+export function getHldSectionDefaultOpen(type: SectionType): boolean {
+  return HLD_SECTION_META[type]?.defaultOpen ?? false;
 }

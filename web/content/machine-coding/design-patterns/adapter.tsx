@@ -23,6 +23,49 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Adapter Variants",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Variant", "How", "When" ]}
+            rows={[
+            {
+              "Variant": "**Class Adapter**",
+              "How": "Multiple inheritance (Java: implementing interface while extending adaptee)",
+              "When": "When adaptee's interface is fixed and you control the adapter class"
+            },
+            {
+              "Variant": "**Object Adapter**",
+              "How": "Composition (adapter holds a reference to adaptee)",
+              "When": "More flexible, preferred"
+            },
+            {
+              "Variant": "**Two-Way Adapter**",
+              "How": "Adapter works as both target and adaptee",
+              "When": "Unusual, rarely needed"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Adapter Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Payment Gateway</strong> (#16): Adapter for Stripe, Razorpay, PayPal — all implement <code>PaymentProcessor</code></li>
+            <li><strong>External API integration</strong> in any problem: wrap legacy or third-party interfaces</li>
+            <li><strong>DB connection</strong>: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -146,49 +189,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Adapter Variants",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Variant", "How", "When" ]}
-            rows={[
-            {
-              "Variant": "**Class Adapter**",
-              "How": "Multiple inheritance (Java: implementing interface while extending adaptee)",
-              "When": "When adaptee's interface is fixed and you control the adapter class"
-            },
-            {
-              "Variant": "**Object Adapter**",
-              "How": "Composition (adapter holds a reference to adaptee)",
-              "When": "More flexible, preferred"
-            },
-            {
-              "Variant": "**Two-Way Adapter**",
-              "How": "Adapter works as both target and adaptee",
-              "When": "Unusual, rarely needed"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Adapter Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Payment Gateway</strong> (#16): Adapter for Stripe, Razorpay, PayPal — all implement <code>PaymentProcessor</code></li>
-            <li><strong>External API integration</strong> in any problem: wrap legacy or third-party interfaces</li>
-            <li><strong>DB connection</strong>: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
-          </ul>
         </div>
       ),
     }

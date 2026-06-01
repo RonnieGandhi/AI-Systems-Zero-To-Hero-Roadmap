@@ -23,6 +23,55 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Decorator vs Inheritance",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Inheritance", "Decorator" ]}
+            rows={[
+            {
+              "Aspect": "**Number of classes**",
+              "Inheritance": "2^N combinators (explosive)",
+              "Decorator": "N decorators + 1 component"
+            },
+            {
+              "Aspect": "**Flexibility**",
+              "Inheritance": "Static (compile-time)",
+              "Decorator": "Dynamic (runtime-composable)"
+            },
+            {
+              "Aspect": "**Stacking**",
+              "Inheritance": "Can't stack multiple features",
+              "Decorator": "Stack any combination"
+            },
+            {
+              "Aspect": "**Transparency**",
+              "Inheritance": "New subclass per variant",
+              "Decorator": "Same interface, transparent wrapping"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Decorator Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Logger</strong> (#15): Add timestamp, log level, JSON format, encryption — stack decorators</li>
+            <li><strong>Notification</strong> (#18): Add retry, batching, throttling, encryption as decorators around base channel</li>
+            <li><strong>Middleware</strong> (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
+            <li><strong>Pizza/Coffee customization</strong> (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -146,55 +195,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Decorator vs Inheritance",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Inheritance", "Decorator" ]}
-            rows={[
-            {
-              "Aspect": "**Number of classes**",
-              "Inheritance": "2^N combinators (explosive)",
-              "Decorator": "N decorators + 1 component"
-            },
-            {
-              "Aspect": "**Flexibility**",
-              "Inheritance": "Static (compile-time)",
-              "Decorator": "Dynamic (runtime-composable)"
-            },
-            {
-              "Aspect": "**Stacking**",
-              "Inheritance": "Can't stack multiple features",
-              "Decorator": "Stack any combination"
-            },
-            {
-              "Aspect": "**Transparency**",
-              "Inheritance": "New subclass per variant",
-              "Decorator": "Same interface, transparent wrapping"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Decorator Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Logger</strong> (#15): Add timestamp, log level, JSON format, encryption — stack decorators</li>
-            <li><strong>Notification</strong> (#18): Add retry, batching, throttling, encryption as decorators around base channel</li>
-            <li><strong>Middleware</strong> (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
-            <li><strong>Pizza/Coffee customization</strong> (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
-          </ul>
         </div>
       ),
     }

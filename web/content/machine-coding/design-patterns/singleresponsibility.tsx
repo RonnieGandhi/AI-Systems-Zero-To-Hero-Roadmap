@@ -33,6 +33,45 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Interview Checklist",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Identify class responsibilities explicitly — what CAN change?</li>
+            <li>Extract at "change-rate boundaries" — things that change differently belong in different classes</li>
+            <li>Keep orchestration thin — the orchestrator knows everything but does nothing complex</li>
+            <li>Every class becomes independently testable</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Common Trap",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <p>Over-splitting too early. Start with 2–3 clear seams, then split where change pressure is real.</p>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where This Appears",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Parking Lot</strong> (#1): extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
+            <li><strong>Splitwise</strong> (#5): extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
+            <li><strong>Elevator</strong> (#3): extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "The Fix",
       icon: "💻",
@@ -155,45 +194,6 @@ public class Main {
             />
           </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Interview Checklist",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Identify class responsibilities explicitly — what CAN change?</li>
-            <li>Extract at "change-rate boundaries" — things that change differently belong in different classes</li>
-            <li>Keep orchestration thin — the orchestrator knows everything but does nothing complex</li>
-            <li>Every class becomes independently testable</li>
-          </ol>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Common Trap",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <p>Over-splitting too early. Start with 2–3 clear seams, then split where change pressure is real.</p>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where This Appears",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Parking Lot</strong> (#1): extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
-            <li><strong>Splitwise</strong> (#5): extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Elevator</strong> (#3): extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
-          </ul>
-        </div>
       ),
     }
   ],

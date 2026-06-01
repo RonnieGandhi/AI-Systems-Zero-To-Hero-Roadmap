@@ -23,6 +23,55 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Builder vs Constructor",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Constructor / Telescoping", "Builder" ]}
+            rows={[
+            {
+              "Aspect": "**Readability**",
+              "Constructor / Telescoping": "Positional — easy to misorder params",
+              "Builder": "Named methods — self-documenting"
+            },
+            {
+              "Aspect": "**Optional params**",
+              "Constructor / Telescoping": "Many overloads (explosive)",
+              "Builder": "Only set what you need"
+            },
+            {
+              "Aspect": "**Immutability**",
+              "Constructor / Telescoping": "Yes (final fields)",
+              "Builder": "Yes (build() creates immutable object)"
+            },
+            {
+              "Aspect": "**Validation**",
+              "Constructor / Telescoping": "At construction",
+              "Builder": "In `build()` method"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Builder Appears in LLD",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Hotel Booking</strong> (#16): Search filters (city, dates, guests, amenities, price range)</li>
+            <li><strong>Email</strong> (#57): <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
+            <li><strong>Logger Config</strong> (#15): <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
+            <li><strong>Search</strong> (#25): Query builder with filters, sorting, pagination</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -165,55 +214,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Builder vs Constructor",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Constructor / Telescoping", "Builder" ]}
-            rows={[
-            {
-              "Aspect": "**Readability**",
-              "Constructor / Telescoping": "Positional — easy to misorder params",
-              "Builder": "Named methods — self-documenting"
-            },
-            {
-              "Aspect": "**Optional params**",
-              "Constructor / Telescoping": "Many overloads (explosive)",
-              "Builder": "Only set what you need"
-            },
-            {
-              "Aspect": "**Immutability**",
-              "Constructor / Telescoping": "Yes (final fields)",
-              "Builder": "Yes (build() creates immutable object)"
-            },
-            {
-              "Aspect": "**Validation**",
-              "Constructor / Telescoping": "At construction",
-              "Builder": "In `build()` method"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Builder Appears in LLD",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Hotel Booking</strong> (#16): Search filters (city, dates, guests, amenities, price range)</li>
-            <li><strong>Email</strong> (#57): <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
-            <li><strong>Logger Config</strong> (#15): <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
-            <li><strong>Search</strong> (#25): Query builder with filters, sorting, pagination</li>
-          </ul>
         </div>
       ),
     }

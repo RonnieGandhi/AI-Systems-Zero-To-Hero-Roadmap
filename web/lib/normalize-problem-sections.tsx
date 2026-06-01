@@ -94,10 +94,15 @@ export function applySectionMeta(sections: Section[]): Section[] {
   });
 }
 
-export function normalizeProblemSections(sections: Section[]): NormalizedSection[] {
-  const sorted = sortProblemSections(sections);
+export function normalizeProblemSections(
+  sections: Section[],
+  options?: { isSystemDesign?: boolean }
+): NormalizedSection[] {
+  const isSystemDesign = options?.isSystemDesign ?? true;
+
+  const sorted = isSystemDesign ? sortProblemSections(sections) : sections;
   const grouped = groupComponentDeepDives(sorted);
-  const withMeta = applySectionMeta(grouped);
+  const withMeta = isSystemDesign ? applySectionMeta(grouped) : grouped;
 
   return withMeta.map((section) => ({
     ...section,

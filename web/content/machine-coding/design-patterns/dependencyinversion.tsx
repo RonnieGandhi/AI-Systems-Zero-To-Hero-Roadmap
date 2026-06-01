@@ -33,6 +33,75 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "How This Plays in an Interview",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <p>Interviewer: "What if we switch from Stripe to Razorpay?"</p>
+          <ul>
+            <li>Without DIP: "Let me modify <code>BookingService</code> to call Razorpay instead of Stripe."</li>
+            <li>With DIP: "I implement <code>RazorpayPayment implements PaymentPort</code>. The <code>BookingService</code> doesn't change. I just inject a different implementation at startup."</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "When to Apply DIP in LLD Problems",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "What's the Port?", "What Implements It?" ]}
+            rows={[
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "What's the Port?": "`PricingStrategy`",
+              "What Implements It?": "HourlyPricing, WeekendPricing, SeasonalPricing"
+            },
+            {
+              "Problem": "**Splitwise** (#5)",
+              "What's the Port?": "`ExpenseStorage`",
+              "What Implements It?": "InMemoryStore, SQLiteStore, CloudSyncStore"
+            },
+            {
+              "Problem": "**Vending Machine** (#7)",
+              "What's the Port?": "`PaymentHandler`",
+              "What Implements It?": "CoinPayment, CardPayment, UPIPayment"
+            },
+            {
+              "Problem": "**Notification** (#18)",
+              "What's the Port?": "`NotificationChannel`",
+              "What Implements It?": "EmailChannel, SMSPush, WebSocketPush"
+            },
+            {
+              "Problem": "**Cache** (#31)",
+              "What's the Port?": "`EvictionPolicy`",
+              "What Implements It?": "LRUEviction, LFUEviction, TTLEviction"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Interview Checklist",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Identify external dependencies (DB, payment, APIs, filesystem, notifications)</li>
+            <li>Define boundary interfaces (PORTS) from the HIGH-LEVEL module's perspective</li>
+            <li>Implement ADAPTORS as low-level classes</li>
+            <li>Wire everything at composition root (never in the high-level module)</li>
+            <li>Test high-level logic with fake/mock adaptors</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "The Fix",
       icon: "💻",
@@ -144,75 +213,6 @@ public class Main {
           />
         </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "How This Plays in an Interview",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <p>Interviewer: "What if we switch from Stripe to Razorpay?"</p>
-          <ul>
-            <li>Without DIP: "Let me modify <code>BookingService</code> to call Razorpay instead of Stripe."</li>
-            <li>With DIP: "I implement <code>RazorpayPayment implements PaymentPort</code>. The <code>BookingService</code> doesn't change. I just inject a different implementation at startup."</li>
-          </ul>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "When to Apply DIP in LLD Problems",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "What's the Port?", "What Implements It?" ]}
-            rows={[
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "What's the Port?": "`PricingStrategy`",
-              "What Implements It?": "HourlyPricing, WeekendPricing, SeasonalPricing"
-            },
-            {
-              "Problem": "**Splitwise** (#5)",
-              "What's the Port?": "`ExpenseStorage`",
-              "What Implements It?": "InMemoryStore, SQLiteStore, CloudSyncStore"
-            },
-            {
-              "Problem": "**Vending Machine** (#7)",
-              "What's the Port?": "`PaymentHandler`",
-              "What Implements It?": "CoinPayment, CardPayment, UPIPayment"
-            },
-            {
-              "Problem": "**Notification** (#18)",
-              "What's the Port?": "`NotificationChannel`",
-              "What Implements It?": "EmailChannel, SMSPush, WebSocketPush"
-            },
-            {
-              "Problem": "**Cache** (#31)",
-              "What's the Port?": "`EvictionPolicy`",
-              "What Implements It?": "LRUEviction, LFUEviction, TTLEviction"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Interview Checklist",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Identify external dependencies (DB, payment, APIs, filesystem, notifications)</li>
-            <li>Define boundary interfaces (PORTS) from the HIGH-LEVEL module's perspective</li>
-            <li>Implement ADAPTORS as low-level classes</li>
-            <li>Wire everything at composition root (never in the high-level module)</li>
-            <li>Test high-level logic with fake/mock adaptors</li>
-          </ol>
-        </div>
       ),
     }
   ],

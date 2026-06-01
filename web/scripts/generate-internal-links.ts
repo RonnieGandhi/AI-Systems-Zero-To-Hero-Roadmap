@@ -12,6 +12,13 @@ const OUT = path.join(ROOT, "lib/internal-links/data.generated.ts");
 async function main() {
   const { getAllSlugs, getContent } = await import("../content/registry");
   const { getAllConcepts } = await import("../content/system-design/core-concepts/registry");
+  const { getAllProblems: getAllMachineCodingProblems } = await import(
+    "../content/machine-coding/problems/registry"
+  );
+  const { getAllPatterns: getAllDesignPatterns } = await import(
+    "../content/machine-coding/design-patterns/registry"
+  );
+  const { problemsMetadata } = await import("../content/machine-coding/problems/metadata");
 
   type Entry = {
     text: string;
@@ -107,7 +114,20 @@ async function main() {
       .join(" ");
   }
 
-  const entries: Entry[] = [...SHEET_LINKS, ...PAGE_LINKS];
+  // Shared links (sheets, top-level pages, core concepts) are valid on every page.
+  const conceptEntries: Entry[] = [];
+  for (const concept of getAllConcepts()) {
+    const href = `/core-concepts/${concept.slug}`;
+    const aliases = new Set<string>([concept.title, ...titleVariants(concept.title), slugToTitle(concept.slug)]);
+    for (const text of aliases) {
+      conceptEntries.push({ text, href, slug: concept.slug, wordBoundary: true, priority: 4 + Math.min(text.length, 40) });
+    }
+  }
+
+  const sharedEntries: Entry[] = [...SHEET_LINKS, ...PAGE_LINKS, ...conceptEntries];
+
+  // ─── System-design entries (used on HLD problem / concept pages) ────────────
+  const entries: Entry[] = [...sharedEntries];
 
   for (const slug of getAllSlugs()) {
     const content = getContent(slug);
@@ -124,15 +144,49 @@ async function main() {
     entries.push({ text: `#${content.order}`, href, slug, wordBoundary: false, priority: 20 });
   }
 
-  for (const concept of getAllConcepts()) {
-    const href = `/core-concepts/${concept.slug}`;
-    const aliases = new Set<string>([concept.title, ...titleVariants(concept.title), slugToTitle(concept.slug)]);
+  // ─── Machine-coding entries (used on machine-coding problem / pattern pages) ─
+  // `#N` references in machine-coding & design-pattern content point to the
+  // machine-coding problem whose slug is prefixed with N (e.g. `#7` →
+  // `07-vending-machine`), NOT the system-design problem with order N.
+  const mcEntries: Entry[] = [...sharedEntries];
+
+  for (const problem of getAllMachineCodingProblems()) {
+    const slug = problem.slug;
+    const href = `/machine-coding/problems/${slug}`;
+    const meta = problemsMetadata[slug];
+    const title = meta?.title ?? (typeof problem.title === "string" ? problem.title : "");
+    const aliases = new Set<string>([
+      ...(title ? titleVariants(title) : []),
+      slugToTitle(slug),
+    ]);
     for (const text of aliases) {
-      entries.push({ text, href, slug: concept.slug, wordBoundary: true, priority: 4 + Math.min(text.length, 40) });
+      mcEntries.push({ text, href, slug, wordBoundary: true, priority: 5 + Math.min(text.length, 40) });
+    }
+    const prefix = /^(\d+)-/.exec(slug);
+    if (prefix) {
+      mcEntries.push({ text: `#${parseInt(prefix[1], 10)}`, href, slug, wordBoundary: false, priority: 20 });
     }
   }
 
-  entries.sort((a, b) => b.text.length - a.text.length || b.priority - a.priority);
+  for (const pattern of getAllDesignPatterns()) {
+    const href = `/machine-coding/design-patterns/${pattern.slug}`;
+    // Only the full title (e.g. "State Pattern") — bare words like "State" or
+    // "Command" are common English and would produce false-positive links.
+    if (pattern.title && pattern.title.length >= 4) {
+      mcEntries.push({
+        text: pattern.title,
+        href,
+        slug: pattern.slug,
+        wordBoundary: true,
+        priority: 5 + Math.min(pattern.title.length, 40),
+      });
+    }
+  }
+
+  const sortEntries = (list: Entry[]) =>
+    list.sort((a, b) => b.text.length - a.text.length || b.priority - a.priority);
+  sortEntries(entries);
+  sortEntries(mcEntries);
 
   const body = `/** AUTO-GENERATED — run: npx tsx scripts/generate-internal-links.ts */
 export type InternalLinkEntry = {
@@ -144,10 +198,14 @@ export type InternalLinkEntry = {
 };
 
 export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(entries, null, 2)};
+
+export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(mcEntries, null, 2)};
 `;
 
   fs.writeFileSync(OUT, body, "utf8");
-  console.log(`Generated ${entries.length} internal link entries → lib/internal-links/data.generated.ts`);
+  console.log(
+    `Generated ${entries.length} system-design + ${mcEntries.length} machine-coding internal link entries → lib/internal-links/data.generated.ts`,
+  );
 }
 
 main().catch((err) => {

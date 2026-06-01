@@ -52,6 +52,118 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "State vs Strategy",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "State", "Strategy" ]}
+            rows={[
+            {
+              "Aspect": "**Purpose**",
+              "State": "Object behaves differently based on its internal state",
+              "Strategy": "Client picks an algorithm"
+            },
+            {
+              "Aspect": "**Who changes**",
+              "State": "Context transitions automatically",
+              "Strategy": "Client chooses explicitly"
+            },
+            {
+              "Aspect": "**States share**",
+              "State": "They know about each other (transitions)",
+              "Strategy": "They're independent"
+            },
+            {
+              "Aspect": "**When to use**",
+              "State": "Finite state machine (order, vending machine, elevator)",
+              "Strategy": "Plugin algorithms (pricing, split, ranking)"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Common Interview Traps",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Trap", "Why", "Fix" ]}
+            rows={[
+            {
+              "Trap": "Giant `if/else` or `switch` on state",
+              "Why": "Hard to extend, easy to miss a transition",
+              "Fix": "Extract each state into its own class"
+            },
+            {
+              "Trap": "Forgetting to define all transitions",
+              "Why": "Some states have invalid transitions that silently do nothing",
+              "Fix": "Every method in every state should handle its transition explicitly (even if it's a no-op)"
+            },
+            {
+              "Trap": "State classes holding context references",
+              "Why": "Circular dependency",
+              "Fix": "Pass context as method parameter, not constructor dependency"
+            },
+            {
+              "Trap": "Too few states",
+              "Why": "\"IDLE\" and \"BUSY\" aren't enough for complex workflows",
+              "Fix": "List all meaningful states from requirements"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where State Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Context", "States" ]}
+            rows={[
+            {
+              "Problem": "**Vending Machine** (#7)",
+              "Context": "VendingMachine",
+              "States": "Idle, HasMoney, Dispensing, SoldOut"
+            },
+            {
+              "Problem": "**Elevator** (#3)",
+              "Context": "Elevator",
+              "States": "Idle, Moving, DoorOpen, Overloaded, Maintenance"
+            },
+            {
+              "Problem": "**Order Management** (#68)",
+              "Context": "Order",
+              "States": "Created, Paid, Processing, Shipped, Delivered, Cancelled"
+            },
+            {
+              "Problem": "**ATM** (#13)",
+              "Context": "ATMSession",
+              "States": "Idle, CardInserted, PinVerified, Transaction, Ejecting"
+            },
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Context": "EntryGate",
+              "States": "Available, Occupied, Reserved, OutOfService"
+            },
+            {
+              "Problem": "**Chess** (#14)",
+              "Context": "Game",
+              "States": "WhiteTurn, BlackTurn, Check, Checkmate, Draw"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -201,118 +313,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "State vs Strategy",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "State", "Strategy" ]}
-            rows={[
-            {
-              "Aspect": "**Purpose**",
-              "State": "Object behaves differently based on its internal state",
-              "Strategy": "Client picks an algorithm"
-            },
-            {
-              "Aspect": "**Who changes**",
-              "State": "Context transitions automatically",
-              "Strategy": "Client chooses explicitly"
-            },
-            {
-              "Aspect": "**States share**",
-              "State": "They know about each other (transitions)",
-              "Strategy": "They're independent"
-            },
-            {
-              "Aspect": "**When to use**",
-              "State": "Finite state machine (order, vending machine, elevator)",
-              "Strategy": "Plugin algorithms (pricing, split, ranking)"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where State Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Context", "States" ]}
-            rows={[
-            {
-              "Problem": "**Vending Machine** (#7)",
-              "Context": "VendingMachine",
-              "States": "Idle, HasMoney, Dispensing, SoldOut"
-            },
-            {
-              "Problem": "**Elevator** (#3)",
-              "Context": "Elevator",
-              "States": "Idle, Moving, DoorOpen, Overloaded, Maintenance"
-            },
-            {
-              "Problem": "**Order Management** (#68)",
-              "Context": "Order",
-              "States": "Created, Paid, Processing, Shipped, Delivered, Cancelled"
-            },
-            {
-              "Problem": "**ATM** (#13)",
-              "Context": "ATMSession",
-              "States": "Idle, CardInserted, PinVerified, Transaction, Ejecting"
-            },
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Context": "EntryGate",
-              "States": "Available, Occupied, Reserved, OutOfService"
-            },
-            {
-              "Problem": "**Chess** (#14)",
-              "Context": "Game",
-              "States": "WhiteTurn, BlackTurn, Check, Checkmate, Draw"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Common Interview Traps",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Trap", "Why", "Fix" ]}
-            rows={[
-            {
-              "Trap": "Giant `if/else` or `switch` on state",
-              "Why": "Hard to extend, easy to miss a transition",
-              "Fix": "Extract each state into its own class"
-            },
-            {
-              "Trap": "Forgetting to define all transitions",
-              "Why": "Some states have invalid transitions that silently do nothing",
-              "Fix": "Every method in every state should handle its transition explicitly (even if it's a no-op)"
-            },
-            {
-              "Trap": "State classes holding context references",
-              "Why": "Circular dependency",
-              "Fix": "Pass context as method parameter, not constructor dependency"
-            },
-            {
-              "Trap": "Too few states",
-              "Why": "\"IDLE\" and \"BUSY\" aren't enough for complex workflows",
-              "Fix": "List all meaningful states from requirements"
-            }
             ]}
           />
         </div>

@@ -33,6 +33,66 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "When to Split",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Signal", "Action"]}
+            rows={[
+              {
+                "Signal": "Interface has \"and\" in its name",
+                "Action": "`UserReadAndWriteAndAudit` → split"
+              },
+              {
+                "Signal": "A method is only used by 20% of consumers",
+                "Action": "That method belongs in a separate interface"
+              },
+              {
+                "Signal": "Changes to one method require recompiling many consumers",
+                "Action": "That consumer needs a narrower contract"
+              },
+              {
+                "Signal": "`throw new UnsupportedOperationException` in any implementation",
+                "Action": "The interface is too broad for that implementor"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Interview Checklist",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Start from USE CASES (what each client needs), not ENTITIES</li>
+            <li>Design narrow interfaces around workflows</li>
+            <li>Inject the smallest required contract in each service</li>
+            <li>Combine interfaces only in concrete implementations (they implement multiple small interfaces)</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where This Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Splitwise</strong> (#5): <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
+            <li><strong>ATM</strong> (#13): <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
+            <li><strong>Library Management</strong> (#12): <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
+            <li><strong>Cab Sharing</strong> (#23): <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "The Fix",
       icon: "💻",
@@ -154,66 +214,6 @@ public class Main {
             />
           </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "When to Split",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Signal", "Action"]}
-            rows={[
-              {
-                "Signal": "Interface has \"and\" in its name",
-                "Action": "`UserReadAndWriteAndAudit` → split"
-              },
-              {
-                "Signal": "A method is only used by 20% of consumers",
-                "Action": "That method belongs in a separate interface"
-              },
-              {
-                "Signal": "Changes to one method require recompiling many consumers",
-                "Action": "That consumer needs a narrower contract"
-              },
-              {
-                "Signal": "`throw new UnsupportedOperationException` in any implementation",
-                "Action": "The interface is too broad for that implementor"
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Interview Checklist",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Start from USE CASES (what each client needs), not ENTITIES</li>
-            <li>Design narrow interfaces around workflows</li>
-            <li>Inject the smallest required contract in each service</li>
-            <li>Combine interfaces only in concrete implementations (they implement multiple small interfaces)</li>
-          </ol>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where This Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Splitwise</strong> (#5): <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
-            <li><strong>ATM</strong> (#13): <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
-            <li><strong>Library Management</strong> (#12): <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Cab Sharing</strong> (#23): <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
-          </ul>
-        </div>
       ),
     }
   ],

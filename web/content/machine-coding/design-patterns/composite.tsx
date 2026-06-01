@@ -23,6 +23,21 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Composite Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>File System</strong> (#20): The entire problem IS a composite pattern — files (leaf) and directories (composite)</li>
+            <li><strong>Organization Hierarchy</strong>: Employee (leaf) and Department (composite) with common <code>getSalary()</code> or <code>getHeadcount()</code></li>
+            <li><strong>Menu System</strong>: MenuItem (leaf) and Menu (composite with sub-menus)</li>
+            <li><strong>HTML DOM</strong>: HTML elements form a composite tree</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -156,21 +171,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Composite Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>File System</strong> (#20): The entire problem IS a composite pattern — files (leaf) and directories (composite)</li>
-            <li><strong>Organization Hierarchy</strong>: Employee (leaf) and Department (composite) with common <code>getSalary()</code> or <code>getHeadcount()</code></li>
-            <li><strong>Menu System</strong>: MenuItem (leaf) and Menu (composite with sub-menus)</li>
-            <li><strong>HTML DOM</strong>: HTML elements form a composite tree</li>
-          </ul>
         </div>
       ),
     }

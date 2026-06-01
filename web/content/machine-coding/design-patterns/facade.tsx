@@ -23,6 +23,20 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Facade Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Hotel Booking</strong> (#16): Facade combining search → pricing → booking → payment → confirmation</li>
+            <li><strong>Ecommerce</strong> (#61): Facade for add-to-cart → checkout → payment → shipping → notification</li>
+            <li><strong>Cab Sharing</strong> (#23): Facade for find-ride → match-driver → start-trip → complete → payment</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -140,20 +154,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Facade Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Hotel Booking</strong> (#16): Facade combining search → pricing → booking → payment → confirmation</li>
-            <li><strong>Ecommerce</strong> (#61): Facade for add-to-cart → checkout → payment → shipping → notification</li>
-            <li><strong>Cab Sharing</strong> (#23): Facade for find-ride → match-driver → start-trip → complete → payment</li>
-          </ul>
         </div>
       ),
     }

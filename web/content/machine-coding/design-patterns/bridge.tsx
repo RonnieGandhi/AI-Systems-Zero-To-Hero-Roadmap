@@ -23,6 +23,35 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Bridge vs Adapter",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Bridge", "Adapter" ]}
+            rows={[
+            {
+              "Aspect": "**Purpose**",
+              "Bridge": "Decouple abstraction from implementation",
+              "Adapter": "Make incompatible interfaces work together"
+            },
+            {
+              "Aspect": "**When**",
+              "Bridge": "Designed upfront to allow variation on both sides",
+              "Adapter": "Used to integrate existing/legacy code"
+            },
+            {
+              "Aspect": "**Structure**",
+              "Bridge": "Abstraction HAS-A implementation",
+              "Adapter": "Client expects Target, Adapter wraps Adaptee"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -149,35 +178,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Bridge vs Adapter",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Bridge", "Adapter" ]}
-            rows={[
-            {
-              "Aspect": "**Purpose**",
-              "Bridge": "Decouple abstraction from implementation",
-              "Adapter": "Make incompatible interfaces work together"
-            },
-            {
-              "Aspect": "**When**",
-              "Bridge": "Designed upfront to allow variation on both sides",
-              "Adapter": "Used to integrate existing/legacy code"
-            },
-            {
-              "Aspect": "**Structure**",
-              "Bridge": "Abstraction HAS-A implementation",
-              "Adapter": "Client expects Target, Adapter wraps Adaptee"
-            }
             ]}
           />
         </div>

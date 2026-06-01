@@ -33,6 +33,75 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "How to Show This in an Interview",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Interviewer says "add NetBanking payment."</li>
+            <li>Naive: "I'll add a case in the switch."</li>
+            <li>Better: "With OCP, I already have a stable <code>PaymentHandler</code> interface. I add one new class <code>NetBankingPaymentHandler</code>, implement <code>process()</code>, and register it in the router."</li>
+            <li>Say: "Zero existing code modified. Just one new file added."</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where OCP Applies in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Extension Point", "Pattern to Use" ]}
+            rows={[
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Extension Point": "Add new pricing strategy (weekend surcharge, seasonal)",
+              "Pattern to Use": "Strategy (or a new PricingStrategy impl)"
+            },
+            {
+              "Problem": "**Splitwise** (#5)",
+              "Extension Point": "Add new split type (ratio, adjustment)",
+              "Pattern to Use": "Strategy"
+            },
+            {
+              "Problem": "**Vending Machine** (#7)",
+              "Extension Point": "Add new payment method (coins, card, UPI)",
+              "Pattern to Use": "Strategy"
+            },
+            {
+              "Problem": "**Notification Service** (#18)",
+              "Extension Point": "Add new channel (SMS, push, email)",
+              "Pattern to Use": "Strategy / Observer"
+            },
+            {
+              "Problem": "**Elevator** (#3)",
+              "Extension Point": "Add new scheduling algorithm (FCFS, SCAN, shortest seek)",
+              "Pattern to Use": "Strategy"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Interview Checklist",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Locate variation points — "what new thing could they ask me to add?"</li>
+            <li>Model as interface / abstract class with stable contract</li>
+            <li>Keep the resolver/registry simple (map lookup)</li>
+            <li>Show ONE extension path as proof — "adding a new type is one new class + one line registration"</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "The Fix (Plugin-Style Handlers)",
       icon: "💻",
@@ -119,75 +188,6 @@ public class Main {
           />
         </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "How to Show This in an Interview",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Interviewer says "add NetBanking payment."</li>
-            <li>Naive: "I'll add a case in the switch."</li>
-            <li>Better: "With OCP, I already have a stable <code>PaymentHandler</code> interface. I add one new class <code>NetBankingPaymentHandler</code>, implement <code>process()</code>, and register it in the router."</li>
-            <li>Say: "Zero existing code modified. Just one new file added."</li>
-          </ol>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where OCP Applies in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Extension Point", "Pattern to Use" ]}
-            rows={[
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Extension Point": "Add new pricing strategy (weekend surcharge, seasonal)",
-              "Pattern to Use": "Strategy (or a new PricingStrategy impl)"
-            },
-            {
-              "Problem": "**Splitwise** (#5)",
-              "Extension Point": "Add new split type (ratio, adjustment)",
-              "Pattern to Use": "Strategy"
-            },
-            {
-              "Problem": "**Vending Machine** (#7)",
-              "Extension Point": "Add new payment method (coins, card, UPI)",
-              "Pattern to Use": "Strategy"
-            },
-            {
-              "Problem": "**Notification Service** (#18)",
-              "Extension Point": "Add new channel (SMS, push, email)",
-              "Pattern to Use": "Strategy / Observer"
-            },
-            {
-              "Problem": "**Elevator** (#3)",
-              "Extension Point": "Add new scheduling algorithm (FCFS, SCAN, shortest seek)",
-              "Pattern to Use": "Strategy"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Interview Checklist",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Locate variation points — "what new thing could they ask me to add?"</li>
-            <li>Model as interface / abstract class with stable contract</li>
-            <li>Keep the resolver/registry simple (map lookup)</li>
-            <li>Show ONE extension path as proof — "adding a new type is one new class + one line registration"</li>
-          </ol>
-        </div>
       ),
     }
   ],

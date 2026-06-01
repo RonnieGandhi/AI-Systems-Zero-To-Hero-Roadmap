@@ -13,7 +13,7 @@ import {
   getHldSectionWrapperClass,
   HLD_SECTION_META,
 } from "@/content/system-design/hld-section-meta";
-import { InternalLinkProvider } from "@/lib/internal-links";
+import { InternalLinkProvider, type LinkSection } from "@/lib/internal-links";
 import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
 import { RichText } from "@/components/rich-text";
 
@@ -21,13 +21,17 @@ type Props = {
   content: ProblemContent;
   graph?: ProblemGraph;
   allowRelatedConcepts?: boolean;
+  /** Controls how `#N` references resolve (defaults to system-design). */
+  section?: LinkSection;
 };
 
-export function TSXProblemContent({ content, allowRelatedConcepts = true }: Props) {
+export function TSXProblemContent({ content, allowRelatedConcepts = true, section = "system-design" }: Props) {
   const seniorDepth = getSeniorDepth(content.slug);
   const seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
   const merged = mergeWithSeniorDepth(content.sections, seniorSections);
-  let sections = normalizeProblemSections(merged);
+  let sections = normalizeProblemSections(merged, {
+    isSystemDesign: section === "system-design",
+  });
 
   const relatedSlugs = allowRelatedConcepts ? getRelatedConceptSlugs(content.slug) : [];
   if (relatedSlugs.length > 0) {
@@ -50,7 +54,7 @@ export function TSXProblemContent({ content, allowRelatedConcepts = true }: Prop
   }
 
   return (
-    <InternalLinkProvider excludeSlug={content.slug}>
+    <InternalLinkProvider excludeSlug={content.slug} section={section}>
       <div className="prose-layout problem-content-layout">
         {sections.map((section, i) => (
           <ContentSection

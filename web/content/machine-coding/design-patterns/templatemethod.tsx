@@ -23,6 +23,40 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Template Method vs Strategy",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Aspect", "Template Method", "Strategy"]}
+            rows={[
+              {
+                "Aspect": "**Scope**",
+                "Template Method": "Algorithm skeleton with fixed steps",
+                "Strategy": "Entire algorithm interchangeable"
+              },
+              {
+                "Aspect": "**Control**",
+                "Template Method": "Base class controls the sequence",
+                "Strategy": "Context delegates entire algorithm"
+              },
+              {
+                "Aspect": "**Variation**",
+                "Template Method": "Override specific steps",
+                "Strategy": "Replace entire algorithm"
+              },
+              {
+                "Aspect": "**Inheritance**",
+                "Template Method": "Yes (subclass overrides)",
+                "Strategy": "No (composition)"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -134,40 +168,6 @@ public class Main {
         maker.makeBeverage();
     }
 }`
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Template Method vs Strategy",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Aspect", "Template Method", "Strategy"]}
-            rows={[
-              {
-                "Aspect": "**Scope**",
-                "Template Method": "Algorithm skeleton with fixed steps",
-                "Strategy": "Entire algorithm interchangeable"
-              },
-              {
-                "Aspect": "**Control**",
-                "Template Method": "Base class controls the sequence",
-                "Strategy": "Context delegates entire algorithm"
-              },
-              {
-                "Aspect": "**Variation**",
-                "Template Method": "Override specific steps",
-                "Strategy": "Replace entire algorithm"
-              },
-              {
-                "Aspect": "**Inheritance**",
-                "Template Method": "Yes (subclass overrides)",
-                "Strategy": "No (composition)"
               }
             ]}
           />

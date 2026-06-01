@@ -2,12 +2,15 @@
 
 import React, { type ReactNode } from "react";
 import { linkifyPlainText } from "@/lib/internal-links/linkify";
+import type { LinkSection } from "@/lib/internal-links/registry";
 
 export type ParseContentOptions = {
   /** Skip linking to the page the reader is already on */
   excludeSlug?: string;
   /** Auto-link problems, sheets, and core concepts (default: true) */
   linkify?: boolean;
+  /** Content area being rendered — controls how `#N` refs resolve */
+  section?: LinkSection;
 };
 
 /**
@@ -64,7 +67,7 @@ export const parseMarkdownBold = parseContentRichText;
 function parseRichString(text: string, options: ParseContentOptions): ReactNode {
   const enableLinks = options.linkify !== false;
   if (!text.includes("**") && !text.includes("`")) {
-    return enableLinks ? linkifyPlainText(text, options.excludeSlug) : text;
+    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
   }
 
   const boldParts = text.split("**");
@@ -94,7 +97,7 @@ function parseRichString(text: string, options: ParseContentOptions): ReactNode 
 function parseCodeSegments(text: string, options: ParseContentOptions): ReactNode {
   const enableLinks = options.linkify !== false;
   if (!text.includes("`")) {
-    return enableLinks ? linkifyPlainText(text, options.excludeSlug) : text;
+    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
   }
 
   const codeParts = text.split("`");
@@ -109,7 +112,7 @@ function parseCodeSegments(text: string, options: ParseContentOptions): ReactNod
     } else if (codePart) {
       elements.push(
         <React.Fragment key={j}>
-          {enableLinks ? linkifyPlainText(codePart, options.excludeSlug) : codePart}
+          {enableLinks ? linkifyPlainText(codePart, options.excludeSlug, options.section) : codePart}
         </React.Fragment>,
       );
     }

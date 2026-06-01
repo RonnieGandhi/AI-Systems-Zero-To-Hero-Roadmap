@@ -23,6 +23,54 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Shallow vs Deep Copy",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Shallow", "Deep" ]}
+            rows={[
+            {
+              "Aspect": "**Copies**",
+              "Shallow": "References only",
+              "Deep": "Creates new independent objects"
+            },
+            {
+              "Aspect": "**Risk**",
+              "Shallow": "Mutations affect both original and clone",
+              "Deep": "Safe — independent"
+            },
+            {
+              "Aspect": "**Performance**",
+              "Shallow": "Fast",
+              "Deep": "Slower for deep graphs"
+            },
+            {
+              "Aspect": "**Use when**",
+              "Shallow": "Immutable children, or read-only shared state",
+              "Deep": "Full isolation needed"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Prototype Appears in LLD",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Cache</strong> (#31): Clone a cached response instead of re-fetching</li>
+            <li><strong>Document Editor</strong> (not in problems, but common): Duplicate shapes/objects</li>
+            <li><strong>Config</strong> (#15): Clone default config, modify specific values</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -152,54 +200,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Shallow vs Deep Copy",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Shallow", "Deep" ]}
-            rows={[
-            {
-              "Aspect": "**Copies**",
-              "Shallow": "References only",
-              "Deep": "Creates new independent objects"
-            },
-            {
-              "Aspect": "**Risk**",
-              "Shallow": "Mutations affect both original and clone",
-              "Deep": "Safe — independent"
-            },
-            {
-              "Aspect": "**Performance**",
-              "Shallow": "Fast",
-              "Deep": "Slower for deep graphs"
-            },
-            {
-              "Aspect": "**Use when**",
-              "Shallow": "Immutable children, or read-only shared state",
-              "Deep": "Full isolation needed"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Prototype Appears in LLD",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li><strong>Cache</strong> (#31): Clone a cached response instead of re-fetching</li>
-            <li><strong>Document Editor</strong> (not in problems, but common): Duplicate shapes/objects</li>
-            <li><strong>Config</strong> (#15): Clone default config, modify specific values</li>
-          </ul>
         </div>
       ),
     }

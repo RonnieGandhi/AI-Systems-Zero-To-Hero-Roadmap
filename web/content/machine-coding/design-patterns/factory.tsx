@@ -38,6 +38,113 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
       ),
     },
     {
+      type: "trade-offs",
+      title: "Simple Factory vs Factory Method",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Simple Factory", "Factory Method" ]}
+            rows={[
+            {
+              "Aspect": "**Structure**",
+              "Simple Factory": "One factory class with a switch/registry",
+              "Factory Method": "Abstract creator with subclass per product"
+            },
+            {
+              "Aspect": "**When to use**",
+              "Simple Factory": "Few product types, stable creation",
+              "Factory Method": "Creation varies per product type"
+            },
+            {
+              "Aspect": "**Extension**",
+              "Simple Factory": "Add to the switch/registry",
+              "Factory Method": "Add a new Creator subclass"
+            },
+            {
+              "Aspect": "**Interview fit**",
+              "Simple Factory": "90% of LLD problems",
+              "Factory Method": "Use when different types need different setup"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Common Interview Traps",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Trap", "Why", "Fix" ]}
+            rows={[
+            {
+              "Trap": "Factory returns `null` on unknown type",
+              "Why": "Client forgets null check → NPE",
+              "Fix": "Throw explicit exception or return Optional"
+            },
+            {
+              "Trap": "Factory depends on concrete types",
+              "Why": "Violates DIP — factory knows all types",
+              "Fix": "Registry-based factory avoids switch"
+            },
+            {
+              "Trap": "Factory does too much",
+              "Why": "Mixes validation, creation, and caching",
+              "Fix": "Factory should only create. Keep it thin."
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Factory Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Product", "Factory" ]}
+            rows={[
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Product": "ParkingSpot",
+              "Factory": "`ParkingSpotFactory.createSpot(type, id)`"
+            },
+            {
+              "Problem": "**Chess** (#9)",
+              "Product": "ChessPiece",
+              "Factory": "`ChessPieceFactory.createPiece(type, color)`"
+            },
+            {
+              "Problem": "**Vending Machine** (#7)",
+              "Product": "Product / Payment",
+              "Factory": "`ProductFactory`, `PaymentHandlerFactory`"
+            },
+            {
+              "Problem": "**Elevator** (#3)",
+              "Product": "Command",
+              "Factory": "`CommandFactory.create(type, params)`"
+            },
+            {
+              "Problem": "**Splitwise** (#5)",
+              "Product": "Split Strategy",
+              "Factory": "`SplitStrategyFactory.create(type, amounts)`"
+            },
+            {
+              "Problem": "**Notification** (#18)",
+              "Product": "Channel",
+              "Factory": "`NotificationChannelFactory.create(channelType)`"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "With Factory — DO",
       icon: "💻",
@@ -144,113 +251,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Simple Factory vs Factory Method",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Simple Factory", "Factory Method" ]}
-            rows={[
-            {
-              "Aspect": "**Structure**",
-              "Simple Factory": "One factory class with a switch/registry",
-              "Factory Method": "Abstract creator with subclass per product"
-            },
-            {
-              "Aspect": "**When to use**",
-              "Simple Factory": "Few product types, stable creation",
-              "Factory Method": "Creation varies per product type"
-            },
-            {
-              "Aspect": "**Extension**",
-              "Simple Factory": "Add to the switch/registry",
-              "Factory Method": "Add a new Creator subclass"
-            },
-            {
-              "Aspect": "**Interview fit**",
-              "Simple Factory": "90% of LLD problems",
-              "Factory Method": "Use when different types need different setup"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Factory Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Product", "Factory" ]}
-            rows={[
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Product": "ParkingSpot",
-              "Factory": "`ParkingSpotFactory.createSpot(type, id)`"
-            },
-            {
-              "Problem": "**Chess** (#9)",
-              "Product": "ChessPiece",
-              "Factory": "`ChessPieceFactory.createPiece(type, color)`"
-            },
-            {
-              "Problem": "**Vending Machine** (#7)",
-              "Product": "Product / Payment",
-              "Factory": "`ProductFactory`, `PaymentHandlerFactory`"
-            },
-            {
-              "Problem": "**Elevator** (#3)",
-              "Product": "Command",
-              "Factory": "`CommandFactory.create(type, params)`"
-            },
-            {
-              "Problem": "**Splitwise** (#5)",
-              "Product": "Split Strategy",
-              "Factory": "`SplitStrategyFactory.create(type, amounts)`"
-            },
-            {
-              "Problem": "**Notification** (#18)",
-              "Product": "Channel",
-              "Factory": "`NotificationChannelFactory.create(channelType)`"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Common Interview Traps",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Trap", "Why", "Fix" ]}
-            rows={[
-            {
-              "Trap": "Factory returns `null` on unknown type",
-              "Why": "Client forgets null check → NPE",
-              "Fix": "Throw explicit exception or return Optional"
-            },
-            {
-              "Trap": "Factory depends on concrete types",
-              "Why": "Violates DIP — factory knows all types",
-              "Fix": "Registry-based factory avoids switch"
-            },
-            {
-              "Trap": "Factory does too much",
-              "Why": "Mixes validation, creation, and caching",
-              "Fix": "Factory should only create. Keep it thin."
-            }
             ]}
           />
         </div>

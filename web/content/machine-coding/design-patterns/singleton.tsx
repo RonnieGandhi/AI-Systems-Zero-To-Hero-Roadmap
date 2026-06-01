@@ -23,6 +23,102 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Common Interview Traps",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Trap", "Why", "Fix" ]}
+            rows={[
+            {
+              "Trap": "Forgetting `volatile` in Java",
+              "Why": "A thread may see a partially constructed instance",
+              "Fix": "Use `volatile` + double-checked locking, or the holder-pattern idiom"
+            },
+            {
+              "Trap": "Creating a new instance in `getInstance()` every time",
+              "Why": "Breaks the singleton guarantee",
+              "Fix": "Use `static final` field or `__new__` override"
+            },
+            {
+              "Trap": "Making singleton a God class",
+              "Why": "Singleton has too many responsibilities",
+              "Fix": "Singleton only ensures single instance — it's still SRP"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Singleton Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Singleton Class", "Why" ]}
+            rows={[
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Singleton Class": "`ParkingSpotManager`",
+              "Why": "Central spot allocation across all entry gates"
+            },
+            {
+              "Problem": "**Logger** (#15)",
+              "Singleton Class": "`LogManager` / `Logger`",
+              "Why": "Single log queue to avoid interleaving"
+            },
+            {
+              "Problem": "**Cache** (#31)",
+              "Singleton Class": "`CacheManager`",
+              "Why": "Consistent eviction state across consumers"
+            },
+            {
+              "Problem": "**Config** (many)",
+              "Singleton Class": "`AppConfig` / `Environment`",
+              "Why": "Loaded once from file/env"
+            },
+            {
+              "Problem": "**Notification** (#18)",
+              "Singleton Class": "`NotificationQueue`",
+              "Why": "Single queue of pending sends"
+            },
+            {
+              "Problem": "**Job Scheduler** (#32)",
+              "Singleton Class": "`Scheduler`",
+              "Why": "One scheduler loop managing all timers"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "How to Present in an Interview",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <p>"If this class is instantiated multiple times, we'd get [inconsistent state / duplicate threads / wasted memory]. I'll make it a singleton. For thread safety, I'll use double-checked locking with a volatile field (Java) or a module-level instance (Python). The class uses a private constructor so no one else can instantiate it."</p>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "When NOT to Use Singleton",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li>Singleton makes unit testing harder (you can't inject a mock). If testability matters, pass instances via dependency injection instead.</li>
+            <li>If you need multiple instances later (multi-tenant config), Singleton is wrong.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation Flavors",
       icon: "💻",
@@ -176,102 +272,6 @@ public class Main {
           />
         </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Singleton Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Singleton Class", "Why" ]}
-            rows={[
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Singleton Class": "`ParkingSpotManager`",
-              "Why": "Central spot allocation across all entry gates"
-            },
-            {
-              "Problem": "**Logger** (#15)",
-              "Singleton Class": "`LogManager` / `Logger`",
-              "Why": "Single log queue to avoid interleaving"
-            },
-            {
-              "Problem": "**Cache** (#31)",
-              "Singleton Class": "`CacheManager`",
-              "Why": "Consistent eviction state across consumers"
-            },
-            {
-              "Problem": "**Config** (many)",
-              "Singleton Class": "`AppConfig` / `Environment`",
-              "Why": "Loaded once from file/env"
-            },
-            {
-              "Problem": "**Notification** (#18)",
-              "Singleton Class": "`NotificationQueue`",
-              "Why": "Single queue of pending sends"
-            },
-            {
-              "Problem": "**Job Scheduler** (#32)",
-              "Singleton Class": "`Scheduler`",
-              "Why": "One scheduler loop managing all timers"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "How to Present in an Interview",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <p>"If this class is instantiated multiple times, we'd get [inconsistent state / duplicate threads / wasted memory]. I'll make it a singleton. For thread safety, I'll use double-checked locking with a volatile field (Java) or a module-level instance (Python). The class uses a private constructor so no one else can instantiate it."</p>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "When NOT to Use Singleton",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ul>
-            <li>Singleton makes unit testing harder (you can't inject a mock). If testability matters, pass instances via dependency injection instead.</li>
-            <li>If you need multiple instances later (multi-tenant config), Singleton is wrong.</li>
-          </ul>
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Common Interview Traps",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Trap", "Why", "Fix" ]}
-            rows={[
-            {
-              "Trap": "Forgetting `volatile` in Java",
-              "Why": "A thread may see a partially constructed instance",
-              "Fix": "Use `volatile` + double-checked locking, or the holder-pattern idiom"
-            },
-            {
-              "Trap": "Creating a new instance in `getInstance()` every time",
-              "Why": "Breaks the singleton guarantee",
-              "Fix": "Use `static final` field or `__new__` override"
-            },
-            {
-              "Trap": "Making singleton a God class",
-              "Why": "Singleton has too many responsibilities",
-              "Fix": "Singleton only ensures single instance — it's still SRP"
-            }
-            ]}
-          />
-        </div>
       ),
     }
   ],

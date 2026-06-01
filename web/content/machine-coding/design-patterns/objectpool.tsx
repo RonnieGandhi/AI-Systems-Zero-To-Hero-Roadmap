@@ -23,6 +23,32 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "When to Use",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Signal", "Pool Pattern" ]}
+            rows={[
+            {
+              "Signal": "Object creation takes > 10 ms",
+              "Pool Pattern": "Reuse across requests"
+            },
+            {
+              "Signal": "Object wraps an external resource (socket, DB handle)",
+              "Pool Pattern": "Pool manages lifespan"
+            },
+            {
+              "Signal": "Peak load >> average load",
+              "Pool Pattern": "Pre-warm minimum, grow on demand"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -168,32 +194,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "When to Use",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Signal", "Pool Pattern" ]}
-            rows={[
-            {
-              "Signal": "Object creation takes > 10 ms",
-              "Pool Pattern": "Reuse across requests"
-            },
-            {
-              "Signal": "Object wraps an external resource (socket, DB handle)",
-              "Pool Pattern": "Pool manages lifespan"
-            },
-            {
-              "Signal": "Peak load >> average load",
-              "Pool Pattern": "Pre-warm minimum, grow on demand"
-            }
             ]}
           />
         </div>

@@ -23,6 +23,32 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Visitor Trade-offs",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Pro", "Con"]}
+            rows={[
+              {
+                "Pro": "Adding new operation = new Visitor class (OCP)",
+                "Con": "Adding new element type = update ALL visitors"
+              },
+              {
+                "Pro": "Related operations grouped in one class",
+                "Con": "Visitor methods break encapsulation (access element internals)"
+              },
+              {
+                "Pro": "Elements don't need to know about operations",
+                "Con": "Double dispatch can be confusing"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -193,32 +219,6 @@ public class Main {
         System.out.println("Total price with tax: " + book.accept(calc));
     }
 }`
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Visitor Trade-offs",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Pro", "Con"]}
-            rows={[
-              {
-                "Pro": "Adding new operation = new Visitor class (OCP)",
-                "Con": "Adding new element type = update ALL visitors"
-              },
-              {
-                "Pro": "Related operations grouped in one class",
-                "Con": "Visitor methods break encapsulation (access element internals)"
-              },
-              {
-                "Pro": "Elements don't need to know about operations",
-                "Con": "Double dispatch can be confusing"
               }
             ]}
           />

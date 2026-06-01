@@ -23,6 +23,40 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Mediator vs Observer",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Aspect", "Mediator", "Observer"]}
+            rows={[
+              {
+                "Aspect": "**Communication**",
+                "Mediator": "Many-to-one (all peers through mediator)",
+                "Observer": "One-to-many (subject to observers)"
+              },
+              {
+                "Aspect": "**Direction**",
+                "Mediator": "Bidirectional",
+                "Observer": "Unidirectional (subject → observer)"
+              },
+              {
+                "Aspect": "**Control**",
+                "Mediator": "Centralized in mediator",
+                "Observer": "Distributed"
+              },
+              {
+                "Aspect": "**Coupling**",
+                "Mediator": "Peers don't know each other",
+                "Observer": "Subject knows observers (at interface level)"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -165,40 +199,6 @@ public class Main {
         u1.send("Hello everyone!");
     }
 }`
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Mediator vs Observer",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Aspect", "Mediator", "Observer"]}
-            rows={[
-              {
-                "Aspect": "**Communication**",
-                "Mediator": "Many-to-one (all peers through mediator)",
-                "Observer": "One-to-many (subject to observers)"
-              },
-              {
-                "Aspect": "**Direction**",
-                "Mediator": "Bidirectional",
-                "Observer": "Unidirectional (subject → observer)"
-              },
-              {
-                "Aspect": "**Control**",
-                "Mediator": "Centralized in mediator",
-                "Observer": "Distributed"
-              },
-              {
-                "Aspect": "**Coupling**",
-                "Mediator": "Peers don't know each other",
-                "Observer": "Subject knows observers (at interface level)"
               }
             ]}
           />

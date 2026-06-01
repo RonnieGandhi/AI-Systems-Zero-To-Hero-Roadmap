@@ -23,12 +23,56 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Abstract Factory vs Factory Method",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Factory Method", "Abstract Factory" ]}
+            rows={[
+            {
+              "Aspect": "**Creates**",
+              "Factory Method": "One product type",
+              "Abstract Factory": "A family of products"
+            },
+            {
+              "Aspect": "**Interface**",
+              "Factory Method": "Single `create()` method",
+              "Abstract Factory": "Multiple creation methods"
+            },
+            {
+              "Aspect": "**Extension**",
+              "Factory Method": "New subclass for new product",
+              "Abstract Factory": "New factory for new family"
+            },
+            {
+              "Aspect": "**Use in LLD**",
+              "Factory Method": "Parking spot, chess piece",
+              "Abstract Factory": "UI toolkit, cross-platform widgets"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "additional-considerations",
       title: "When Simple Factory Isn't Enough",
       icon: "✦",
       content: (
         <div className="stack-md">
           <p>Simple Factory creates one product. Abstract Factory creates a PRODUCT FAMILY (multiple related products).</p>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where This Appears in LLD",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Rare in typical machine coding. Use it when a problem explicitly asks for "themes," "skins," "cross-platform support," or "multiple rendering styles."</p>
         </div>
       ),
     },
@@ -165,50 +209,6 @@ public class Main {
               }
             ]}
           />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Abstract Factory vs Factory Method",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Factory Method", "Abstract Factory" ]}
-            rows={[
-            {
-              "Aspect": "**Creates**",
-              "Factory Method": "One product type",
-              "Abstract Factory": "A family of products"
-            },
-            {
-              "Aspect": "**Interface**",
-              "Factory Method": "Single `create()` method",
-              "Abstract Factory": "Multiple creation methods"
-            },
-            {
-              "Aspect": "**Extension**",
-              "Factory Method": "New subclass for new product",
-              "Abstract Factory": "New factory for new family"
-            },
-            {
-              "Aspect": "**Use in LLD**",
-              "Factory Method": "Parking spot, chess piece",
-              "Abstract Factory": "UI toolkit, cross-platform widgets"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where This Appears in LLD",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <p>Rare in typical machine coding. Use it when a problem explicitly asks for "themes," "skins," "cross-platform support," or "multiple rendering styles."</p>
         </div>
       ),
     }

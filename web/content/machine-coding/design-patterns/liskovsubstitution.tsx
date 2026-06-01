@@ -33,6 +33,89 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "LSP Rules for Interviews",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Rule", "Meaning", "Violation Example" ]}
+            rows={[
+            {
+              "Rule": "**Preconditions cannot be stronger**",
+              "Meaning": "Child method accepts narrower input than parent",
+              "Violation Example": "Parent accepts any ID, child only accepts UUID format"
+            },
+            {
+              "Rule": "**Postconditions cannot be weaker**",
+              "Meaning": "Child returns weaker guarantee than parent",
+              "Violation Example": "Parent returns non-null, child returns null"
+            },
+            {
+              "Rule": "**Exceptions cannot be broader**",
+              "Meaning": "Child throws more exception types",
+              "Violation Example": "Parent throws IOException, child throws Exception"
+            },
+            {
+              "Rule": "**Invariants must be preserved**",
+              "Meaning": "Base class constraints hold in subtype",
+              "Violation Example": "Base ensures `speed >= 0`, child returns negative speed"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Interview Checklist",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ol>
+            <li>Start with capability interfaces (not deep inheritance)</li>
+            <li>Never throw <code>UnsupportedOperationException</code> in a subtype — that's the #1 LSP signal</li>
+            <li>Prefer composition: <code>Car has-an Engine</code> instead of <code>Car extends Vehicle</code> with no-op methods</li>
+            <li>If you see "is-a" that breaks a base assumption, extract focused interfaces</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where This Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Avoid This", "Do This Instead" ]}
+            rows={[
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Avoid This": "`Vehicle` with `refuel()` — e-scooter can't",
+              "Do This Instead": "`Startable`, `Refuelable`, `Rechargeable`"
+            },
+            {
+              "Problem": "**Chess** (#9)",
+              "Avoid This": "`ChessPiece` with `enPassant()` — king can't",
+              "Do This Instead": "`Promotable`, `EnPassantCapable` interfaces"
+            },
+            {
+              "Problem": "**Vending Machine** (#7)",
+              "Avoid This": "`Item` with `cook()` — cold drinks can't",
+              "Do This Instead": "`Cookable`, `Refrigeratable` capability interfaces"
+            },
+            {
+              "Problem": "**File System** (#20)",
+              "Avoid This": "`FileSystemNode` with `read()` — directory can't",
+              "Do This Instead": "`Readable` for files, `Listable` for directories"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "The Fix",
       icon: "💻",
@@ -115,89 +198,6 @@ public class Main {
           />
         </div>
         </>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "LSP Rules for Interviews",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Rule", "Meaning", "Violation Example" ]}
-            rows={[
-            {
-              "Rule": "**Preconditions cannot be stronger**",
-              "Meaning": "Child method accepts narrower input than parent",
-              "Violation Example": "Parent accepts any ID, child only accepts UUID format"
-            },
-            {
-              "Rule": "**Postconditions cannot be weaker**",
-              "Meaning": "Child returns weaker guarantee than parent",
-              "Violation Example": "Parent returns non-null, child returns null"
-            },
-            {
-              "Rule": "**Exceptions cannot be broader**",
-              "Meaning": "Child throws more exception types",
-              "Violation Example": "Parent throws IOException, child throws Exception"
-            },
-            {
-              "Rule": "**Invariants must be preserved**",
-              "Meaning": "Base class constraints hold in subtype",
-              "Violation Example": "Base ensures `speed >= 0`, child returns negative speed"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Interview Checklist",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ol>
-            <li>Start with capability interfaces (not deep inheritance)</li>
-            <li>Never throw <code>UnsupportedOperationException</code> in a subtype — that's the #1 LSP signal</li>
-            <li>Prefer composition: <code>Car has-an Engine</code> instead of <code>Car extends Vehicle</code> with no-op methods</li>
-            <li>If you see "is-a" that breaks a base assumption, extract focused interfaces</li>
-          </ol>
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where This Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Avoid This", "Do This Instead" ]}
-            rows={[
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Avoid This": "`Vehicle` with `refuel()` — e-scooter can't",
-              "Do This Instead": "`Startable`, `Refuelable`, `Rechargeable`"
-            },
-            {
-              "Problem": "**Chess** (#9)",
-              "Avoid This": "`ChessPiece` with `enPassant()` — king can't",
-              "Do This Instead": "`Promotable`, `EnPassantCapable` interfaces"
-            },
-            {
-              "Problem": "**Vending Machine** (#7)",
-              "Avoid This": "`Item` with `cook()` — cold drinks can't",
-              "Do This Instead": "`Cookable`, `Refrigeratable` capability interfaces"
-            },
-            {
-              "Problem": "**File System** (#20)",
-              "Avoid This": "`FileSystemNode` with `read()` — directory can't",
-              "Do This Instead": "`Readable` for files, `Listable` for directories"
-            }
-            ]}
-          />
-        </div>
       ),
     }
   ],

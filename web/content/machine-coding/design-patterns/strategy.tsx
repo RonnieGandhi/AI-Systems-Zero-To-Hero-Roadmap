@@ -23,6 +23,94 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Strategy vs State",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Aspect", "Strategy", "State" ]}
+            rows={[
+            {
+              "Aspect": "**Purpose**",
+              "Strategy": "Choose an algorithm",
+              "State": "Change behavior when state changes"
+            },
+            {
+              "Aspect": "**Who changes**",
+              "Strategy": "Client (explicitly picks)",
+              "State": "Context (internal state transitions)"
+            },
+            {
+              "Aspect": "**Number of implementations**",
+              "Strategy": "Many, stable over problem",
+              "State": "Few, transition between them"
+            },
+            {
+              "Aspect": "**Example**",
+              "Strategy": "Split strategy (equal, percent)",
+              "State": "Vending machine (idle, has-money, dispensing)"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Strategy in LLD Problems",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Strategy Interface", "Strategies" ]}
+            rows={[
+            {
+              "Problem": "**Splitwise** (#5)",
+              "Strategy Interface": "`SplitStrategy`",
+              "Strategies": "`EqualSplit`, `PercentSplit`, `ExactSplit`, `RatioSplit`"
+            },
+            {
+              "Problem": "**Parking Lot** (#1)",
+              "Strategy Interface": "`PricingStrategy`",
+              "Strategies": "`HourlyPricing`, `DailyPricing`, `WeekendSurcharge`, `SeasonalPricing`"
+            },
+            {
+              "Problem": "**Payment** (#16)",
+              "Strategy Interface": "`PaymentMethod`",
+              "Strategies": "`CreditCard`, `UPI`, `Wallet`, `NetBanking`"
+            },
+            {
+              "Problem": "**Notification** (#18)",
+              "Strategy Interface": "`NotificationChannel`",
+              "Strategies": "`EmailChannel`, `SMSChannel`, `PushChannel`"
+            },
+            {
+              "Problem": "**Cache** (#31)",
+              "Strategy Interface": "`EvictionPolicy`",
+              "Strategies": "`LRUPolicy`, `LFUPolicy`, `TTLPolicy`"
+            },
+            {
+              "Problem": "**Search** (#25)",
+              "Strategy Interface": "`RankingStrategy`",
+              "Strategies": "`RelevanceRanking`, `DateRanking`, `PopularityRanking`"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "How to Present in an Interview",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <p>"As you can see, adding a new pricing strategy means one new class implementing <code>PricingStrategy</code>. The <code>ParkingFeeCalculator</code> never changes. The factory registers the new strategy. OCP preserved, testable in isolation."</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -130,94 +218,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Strategy in LLD Problems",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Strategy Interface", "Strategies" ]}
-            rows={[
-            {
-              "Problem": "**Splitwise** (#5)",
-              "Strategy Interface": "`SplitStrategy`",
-              "Strategies": "`EqualSplit`, `PercentSplit`, `ExactSplit`, `RatioSplit`"
-            },
-            {
-              "Problem": "**Parking Lot** (#1)",
-              "Strategy Interface": "`PricingStrategy`",
-              "Strategies": "`HourlyPricing`, `DailyPricing`, `WeekendSurcharge`, `SeasonalPricing`"
-            },
-            {
-              "Problem": "**Payment** (#16)",
-              "Strategy Interface": "`PaymentMethod`",
-              "Strategies": "`CreditCard`, `UPI`, `Wallet`, `NetBanking`"
-            },
-            {
-              "Problem": "**Notification** (#18)",
-              "Strategy Interface": "`NotificationChannel`",
-              "Strategies": "`EmailChannel`, `SMSChannel`, `PushChannel`"
-            },
-            {
-              "Problem": "**Cache** (#31)",
-              "Strategy Interface": "`EvictionPolicy`",
-              "Strategies": "`LRUPolicy`, `LFUPolicy`, `TTLPolicy`"
-            },
-            {
-              "Problem": "**Search** (#25)",
-              "Strategy Interface": "`RankingStrategy`",
-              "Strategies": "`RelevanceRanking`, `DateRanking`, `PopularityRanking`"
-            }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "How to Present in an Interview",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <p>"As you can see, adding a new pricing strategy means one new class implementing <code>PricingStrategy</code>. The <code>ParkingFeeCalculator</code> never changes. The factory registers the new strategy. OCP preserved, testable in isolation."</p>
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Strategy vs State",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Aspect", "Strategy", "State" ]}
-            rows={[
-            {
-              "Aspect": "**Purpose**",
-              "Strategy": "Choose an algorithm",
-              "State": "Change behavior when state changes"
-            },
-            {
-              "Aspect": "**Who changes**",
-              "Strategy": "Client (explicitly picks)",
-              "State": "Context (internal state transitions)"
-            },
-            {
-              "Aspect": "**Number of implementations**",
-              "Strategy": "Many, stable over problem",
-              "State": "Few, transition between them"
-            },
-            {
-              "Aspect": "**Example**",
-              "Strategy": "Split strategy (equal, percent)",
-              "State": "Vending machine (idle, has-money, dispensing)"
-            }
             ]}
           />
         </div>

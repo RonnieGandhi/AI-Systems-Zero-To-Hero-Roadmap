@@ -23,6 +23,79 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Proxy vs Decorator",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Aspect", "Proxy", "Decorator"]}
+            rows={[
+              {
+                "Aspect": "**Purpose**",
+                "Proxy": "Control access, manage lifecycle",
+                "Decorator": "Add behavior"
+              },
+              {
+                "Aspect": "**Creates real object?**",
+                "Proxy": "Usually (virtual proxy)",
+                "Decorator": "No (receives it)"
+              },
+              {
+                "Aspect": "**Interface**",
+                "Proxy": "Same as real subject",
+                "Decorator": "Same as wrapped component"
+              },
+              {
+                "Aspect": "**Transparency**",
+                "Proxy": "Client may or may not know it's a proxy",
+                "Decorator": "Client usually doesn't know"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Proxy Types",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Type", "What It Does", "LLD Use"]}
+            rows={[
+              {
+                "Type": "**Virtual Proxy**",
+                "What It Does": "Lazy initialization — defers expensive object creation",
+                "LLD Use": "Large images, DB connections"
+              },
+              {
+                "Type": "**Protection Proxy**",
+                "What It Does": "Controls access based on permissions",
+                "LLD Use": "Auth/Access Control"
+              },
+              {
+                "Type": "**Logging Proxy**",
+                "What It Does": "Logs every call to the real object",
+                "LLD Use": "Debugging, auditing"
+              },
+              {
+                "Type": "**Caching Proxy**",
+                "What It Does": "Caches results of expensive operations",
+                "LLD Use": "Cache aside pattern"
+              },
+              {
+                "Type": "**Remote Proxy**",
+                "What It Does": "Represents an object in a different address space",
+                "LLD Use": "RPC, gRPC stubs"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -157,79 +230,6 @@ public class Main {
         userProxy.requestResource();
     }
 }`
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Proxy Types",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Type", "What It Does", "LLD Use"]}
-            rows={[
-              {
-                "Type": "**Virtual Proxy**",
-                "What It Does": "Lazy initialization — defers expensive object creation",
-                "LLD Use": "Large images, DB connections"
-              },
-              {
-                "Type": "**Protection Proxy**",
-                "What It Does": "Controls access based on permissions",
-                "LLD Use": "Auth/Access Control"
-              },
-              {
-                "Type": "**Logging Proxy**",
-                "What It Does": "Logs every call to the real object",
-                "LLD Use": "Debugging, auditing"
-              },
-              {
-                "Type": "**Caching Proxy**",
-                "What It Does": "Caches results of expensive operations",
-                "LLD Use": "Cache aside pattern"
-              },
-              {
-                "Type": "**Remote Proxy**",
-                "What It Does": "Represents an object in a different address space",
-                "LLD Use": "RPC, gRPC stubs"
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Proxy vs Decorator",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Aspect", "Proxy", "Decorator"]}
-            rows={[
-              {
-                "Aspect": "**Purpose**",
-                "Proxy": "Control access, manage lifecycle",
-                "Decorator": "Add behavior"
-              },
-              {
-                "Aspect": "**Creates real object?**",
-                "Proxy": "Usually (virtual proxy)",
-                "Decorator": "No (receives it)"
-              },
-              {
-                "Aspect": "**Interface**",
-                "Proxy": "Same as real subject",
-                "Decorator": "Same as wrapped component"
-              },
-              {
-                "Aspect": "**Transparency**",
-                "Proxy": "Client may or may not know it's a proxy",
-                "Decorator": "Client usually doesn't know"
               }
             ]}
           />

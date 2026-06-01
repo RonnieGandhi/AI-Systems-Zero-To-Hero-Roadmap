@@ -6,6 +6,6 @@ import { parseContentRichText } from "@/lib/react-parser";
 
 /** Renders problem/concept body text with bold, code, and internal links */
 export function RichText({ children }: { children: ReactNode }) {
-  const { excludeSlug } = useInternalLinkContext();
-  return parseContentRichText(children, { excludeSlug });
+  const { excludeSlug, section } = useInternalLinkContext();
+  return parseContentRichText(children, { excludeSlug, section });
 }

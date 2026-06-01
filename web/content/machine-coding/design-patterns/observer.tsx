@@ -23,6 +23,153 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "trade-offs",
+      title: "Observer vs Pub-Sub",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Aspect", "Observer", "Pub-Sub"]}
+            rows={[
+              {
+                "Aspect": "**Coupling**",
+                "Observer": "Subject knows observers (via interface)",
+                "Pub-Sub": "Publisher and subscriber don't know each other"
+              },
+              {
+                "Aspect": "**Delivery**",
+                "Observer": "Direct (in-process)",
+                "Pub-Sub": "Via broker (Kafka, Redis, in-memory bus)"
+              },
+              {
+                "Aspect": "**Failure**",
+                "Observer": "One slow observer blocks others",
+                "Pub-Sub": "Async queue decouples"
+              },
+              {
+                "Aspect": "**LLD fit**",
+                "Observer": "In-process notification, small scale",
+                "Pub-Sub": "Cross-service, large scale"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Common Interview Traps",
+      icon: "⚖",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Trap", "Why", "Fix"]}
+            rows={[
+              {
+                "Trap": "Forgetting observer removal",
+                "Why": "Memory leak (observer holds reference to subject)",
+                "Fix": "Provide `removeObserver`; weak references"
+              },
+              {
+                "Trap": "Blocking in observer callback",
+                "Why": "Slow observer delays all others",
+                "Fix": "Use async notification (event queue)"
+              },
+              {
+                "Trap": "Notification order dependency",
+                "Why": "Observers assume specific order",
+                "Fix": "Observers should be order-independent"
+              },
+              {
+                "Trap": "Observing the same subject twice",
+                "Why": "Double processing",
+                "Fix": "Check before adding"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Observer Variants",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Variant", "How", "When"]}
+            rows={[
+              {
+                "Variant": "**Pull**",
+                "How": "Subject notifies \"something changed\"; observers call back to get data",
+                "When": "Observers need different data subsets"
+              },
+              {
+                "Variant": "**Push**",
+                "How": "Subject sends full data with notification",
+                "When": "Observers need the same data"
+              },
+              {
+                "Variant": "**Async (Event Bus)**",
+                "How": "Uses a message queue between subject and observers",
+                "When": "Decouple in time, not just space (Kafka/Redis pub/sub)"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Observer Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Problem", "Subject", "Observers", "Notification Trigger"]}
+            rows={[
+              {
+                "Problem": "**Notification Service** (#18)",
+                "Subject": "NotificationManager",
+                "Observers": "EmailHandler, SMSHandler, PushHandler",
+                "Notification Trigger": "New notification created"
+              },
+              {
+                "Problem": "**Live Comments** (#73)",
+                "Subject": "CommentStream",
+                "Observers": "WebSocketPush, CacheUpdater, AnalyticsTracker",
+                "Notification Trigger": "New comment posted"
+              },
+              {
+                "Problem": "**Stock Brokerage** (#29)",
+                "Subject": "StockMarket",
+                "Observers": "MobileApp, EmailAlert, TradingBot",
+                "Notification Trigger": "Price change"
+              },
+              {
+                "Problem": "**Pub-Sub** (#11)",
+                "Subject": "Topic/PubSubManager",
+                "Observers": "RegisteredSubscriber instances",
+                "Notification Trigger": "Message published"
+              },
+              {
+                "Problem": "**Chat** (#37)",
+                "Subject": "ChatRoom",
+                "Observers": "UserConnections",
+                "Notification Trigger": "New message in room"
+              },
+              {
+                "Problem": "**Metrics** (#75)",
+                "Subject": "MetricCollector",
+                "Observers": "DashboardUpdater, AlertEvaluator, LogWriter",
+                "Notification Trigger": "Metric recorded"
+              }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -146,153 +293,6 @@ public class Main {
         em.triggerEvent("Disk_Full");
     }
 }`
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Observer Variants",
-      icon: "✦",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Variant", "How", "When"]}
-            rows={[
-              {
-                "Variant": "**Pull**",
-                "How": "Subject notifies \"something changed\"; observers call back to get data",
-                "When": "Observers need different data subsets"
-              },
-              {
-                "Variant": "**Push**",
-                "How": "Subject sends full data with notification",
-                "When": "Observers need the same data"
-              },
-              {
-                "Variant": "**Async (Event Bus)**",
-                "How": "Uses a message queue between subject and observers",
-                "When": "Decouple in time, not just space (Kafka/Redis pub/sub)"
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Observer Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Problem", "Subject", "Observers", "Notification Trigger"]}
-            rows={[
-              {
-                "Problem": "**Notification Service** (#18)",
-                "Subject": "NotificationManager",
-                "Observers": "EmailHandler, SMSHandler, PushHandler",
-                "Notification Trigger": "New notification created"
-              },
-              {
-                "Problem": "**Live Comments** (#73)",
-                "Subject": "CommentStream",
-                "Observers": "WebSocketPush, CacheUpdater, AnalyticsTracker",
-                "Notification Trigger": "New comment posted"
-              },
-              {
-                "Problem": "**Stock Brokerage** (#29)",
-                "Subject": "StockMarket",
-                "Observers": "MobileApp, EmailAlert, TradingBot",
-                "Notification Trigger": "Price change"
-              },
-              {
-                "Problem": "**Pub-Sub** (#11)",
-                "Subject": "Topic/PubSubManager",
-                "Observers": "RegisteredSubscriber instances",
-                "Notification Trigger": "Message published"
-              },
-              {
-                "Problem": "**Chat** (#37)",
-                "Subject": "ChatRoom",
-                "Observers": "UserConnections",
-                "Notification Trigger": "New message in room"
-              },
-              {
-                "Problem": "**Metrics** (#75)",
-                "Subject": "MetricCollector",
-                "Observers": "DashboardUpdater, AlertEvaluator, LogWriter",
-                "Notification Trigger": "Metric recorded"
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Observer vs Pub-Sub",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Aspect", "Observer", "Pub-Sub"]}
-            rows={[
-              {
-                "Aspect": "**Coupling**",
-                "Observer": "Subject knows observers (via interface)",
-                "Pub-Sub": "Publisher and subscriber don't know each other"
-              },
-              {
-                "Aspect": "**Delivery**",
-                "Observer": "Direct (in-process)",
-                "Pub-Sub": "Via broker (Kafka, Redis, in-memory bus)"
-              },
-              {
-                "Aspect": "**Failure**",
-                "Observer": "One slow observer blocks others",
-                "Pub-Sub": "Async queue decouples"
-              },
-              {
-                "Aspect": "**LLD fit**",
-                "Observer": "In-process notification, small scale",
-                "Pub-Sub": "Cross-service, large scale"
-              }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "trade-offs",
-      title: "Common Interview Traps",
-      icon: "⚖",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={["Trap", "Why", "Fix"]}
-            rows={[
-              {
-                "Trap": "Forgetting observer removal",
-                "Why": "Memory leak (observer holds reference to subject)",
-                "Fix": "Provide `removeObserver`; weak references"
-              },
-              {
-                "Trap": "Blocking in observer callback",
-                "Why": "Slow observer delays all others",
-                "Fix": "Use async notification (event queue)"
-              },
-              {
-                "Trap": "Notification order dependency",
-                "Why": "Observers assume specific order",
-                "Fix": "Observers should be order-independent"
-              },
-              {
-                "Trap": "Observing the same subject twice",
-                "Why": "Double processing",
-                "Fix": "Check before adding"
               }
             ]}
           />

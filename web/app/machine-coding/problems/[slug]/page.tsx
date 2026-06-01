@@ -6,6 +6,7 @@ import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { InternalLinkProvider } from "@/lib/internal-links";
 import {
   getAllMachineCodingProblems,
   getMachineCodingProblemBySlug,
@@ -105,9 +106,11 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
 
         <article>
           {isTsx ? (
-            <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} />
+            <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} section="machine-coding" />
           ) : (
-            <ProblemRenderer markdown={rawProblem ? rawProblem.content : ""} />
+            <InternalLinkProvider section="machine-coding" excludeSlug={slug}>
+              <ProblemRenderer markdown={rawProblem ? rawProblem.content : ""} />
+            </InternalLinkProvider>
           )}
         </article>
 

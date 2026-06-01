@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import React, { type ReactNode } from "react";
-import { buildLinkRegex, getInternalLinkEntries, type InternalLinkEntry } from "./registry";
+import { buildLinkRegex, getInternalLinkEntries, type InternalLinkEntry, type LinkSection } from "./registry";
 import { useInternalLinkContext } from "./context";
 
 type TextMatch = {
@@ -14,16 +14,18 @@ type TextMatch = {
 
 type OrderHref = { href: string; slug?: string };
 
-let orderHrefCache: Map<number, OrderHref> | null = null;
+const orderHrefCacheBySection = new Map<LinkSection, Map<number, OrderHref>>();
 
-function getOrderHrefMap(): Map<number, OrderHref> {
-  if (orderHrefCache) return orderHrefCache;
-  orderHrefCache = new Map();
-  for (const entry of getInternalLinkEntries()) {
+function getOrderHrefMap(section: LinkSection): Map<number, OrderHref> {
+  const cached = orderHrefCacheBySection.get(section);
+  if (cached) return cached;
+  const map = new Map<number, OrderHref>();
+  for (const entry of getInternalLinkEntries(section)) {
     const m = /^#(\d+)$/.exec(entry.text);
-    if (m) orderHrefCache.set(parseInt(m[1], 10), { href: entry.href, slug: entry.slug });
+    if (m) map.set(parseInt(m[1], 10), { href: entry.href, slug: entry.slug });
   }
-  return orderHrefCache;
+  orderHrefCacheBySection.set(section, map);
+  return map;
 }
 
 /** Descriptive label + (#N) — e.g. "Full payment processing (#24)" */
@@ -33,8 +35,8 @@ const PHRASE_WITH_REF =
 /** Parenthetical ref — e.g. "(#24)" or the (#N) tail after bold text */
 const PAREN_REF = /\(#(\d+)\)(?!\s*,\s*#)/g;
 
-function findProblemReferenceMatches(text: string, excludeSlug?: string): TextMatch[] {
-  const orderMap = getOrderHrefMap();
+function findProblemReferenceMatches(text: string, section: LinkSection, excludeSlug?: string): TextMatch[] {
+  const orderMap = getOrderHrefMap(section);
   const raw: TextMatch[] = [];
 
   for (const match of text.matchAll(PHRASE_WITH_REF)) {
@@ -101,19 +103,23 @@ function pickNonOverlapping(raw: TextMatch[]): TextMatch[] {
   return picked;
 }
 
-function findMatches(text: string, entries: InternalLinkEntry[], excludeSlug?: string): TextMatch[] {
+function findMatches(text: string, entries: InternalLinkEntry[], section: LinkSection, excludeSlug?: string): TextMatch[] {
   const raw = [
-    ...findProblemReferenceMatches(text, excludeSlug),
+    ...findProblemReferenceMatches(text, section, excludeSlug),
     ...findRegistryMatches(text, entries, excludeSlug),
   ];
   return pickNonOverlapping(raw);
 }
 
-export function linkifyPlainText(text: string, excludeSlug?: string): ReactNode {
+export function linkifyPlainText(
+  text: string,
+  excludeSlug?: string,
+  section: LinkSection = "system-design",
+): ReactNode {
   if (!text) return text;
 
-  const entries = getInternalLinkEntries();
-  const matches = findMatches(text, entries, excludeSlug);
+  const entries = getInternalLinkEntries(section);
+  const matches = findMatches(text, entries, section, excludeSlug);
   if (matches.length === 0) return text;
 
   const nodes: ReactNode[] = [];
@@ -139,6 +145,6 @@ export function linkifyPlainText(text: string, excludeSlug?: string): ReactNode 
 }
 
 export function useLinkifyPlainText(text: string): ReactNode {
-  const { excludeSlug } = useInternalLinkContext();
-  return linkifyPlainText(text, excludeSlug);
+  const { excludeSlug, section } = useInternalLinkContext();
+  return linkifyPlainText(text, excludeSlug, section);
 }

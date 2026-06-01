@@ -23,6 +23,35 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Chain of Responsibility Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={[ "Problem", "Chain", "Handlers" ]}
+            rows={[
+            {
+              "Problem": "**Logger** (#15)",
+              "Chain": "LogHandler chain",
+              "Handlers": "DEBUG → INFO → ERROR"
+            },
+            {
+              "Problem": "**Notification** (#18)",
+              "Chain": "PriorityChannel chain",
+              "Handlers": "High → Medium → Low priority handlers"
+            },
+            {
+              "Problem": "**Fraud Detection** (#49)",
+              "Chain": "Rule chain",
+              "Handlers": "Amount check → Location check → Velocity check → Block"
+            }
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -141,45 +170,6 @@ public class Main {
     }
 }`
               }
-            ]}
-          />
-        </div>
-      ),
-    },
-    {
-      type: "additional-considerations",
-      title: "Where Chain of Responsibility Appears in LLD Problems",
-      icon: "🧩",
-      content: (
-        <div className="stack-md">
-          <ContentTable
-            headers={[ "Problem", "Chain", "Handlers" ]}
-            rows={[
-            {
-              "Problem": "**Logger** (#15)",
-              "Chain": "LogHandler chain",
-              "Handlers": "DEBUG → INFO → ERROR"
-            },
-            {
-              "Problem": "**Notification** (#18)",
-              "Chain": "PriorityChannel chain",
-              "Handlers": "High → Medium → Low priority handlers"
-            },
-            {
-              "Problem": "**Fraud Detection** (#49)",
-              "Chain": "Rule chain",
-              "Handlers": "Amount check → Location check → Velocity check → Block"
-            },
-            {
-              "Problem": "**Validation** (many)",
-              "Chain": "Validator chain",
-              "Handlers": "NotNull → Format → Uniqueness → Business rules"
-            },
-            {
-              "Problem": "**Moderation** (#80)",
-              "Chain": "Content check chain",
-              "Handlers": "Text filter → Image scan → Human review"
-            }
             ]}
           />
         </div>

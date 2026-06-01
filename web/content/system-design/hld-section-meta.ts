@@ -134,5 +134,8 @@ export function getHldSectionWrapperClass(type: SectionType): string {
 }
 
 export function getHldSectionDefaultOpen(type: SectionType): boolean {
+  if (type === "code-blueprint" || type === "requirements-scope") {
+    return true;
+  }
   return HLD_SECTION_META[type]?.defaultOpen ?? false;
 }

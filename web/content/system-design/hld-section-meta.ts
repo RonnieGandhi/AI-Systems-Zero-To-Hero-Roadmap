@@ -96,7 +96,7 @@ export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
   "related-concepts": {
     title: "Related Core Concepts",
     icon: "🔗",
-    order: 105,
+    order: 5,
     defaultOpen: false,
     wrapperClass: "problem-section-related-concepts",
   },

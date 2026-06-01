@@ -24,7 +24,7 @@ export function seniorDepthToSections(depth: SeniorDepth): Section[] {
         <PreambleContent {...depth.preamble} />
       </>,
     ),
-    sectionFromMeta("senior-probes", <SeniorProbesContent probes={depth.probes} />),
+    // sectionFromMeta("senior-probes", <SeniorProbesContent probes={depth.probes} />),
     sectionFromMeta("design-evolution", <EvolutionContent phases={depth.evolution} />),
     sectionFromMeta(
       "operational-reality",

@@ -105,7 +105,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
 
         <article>
           {isTsx ? (
-            <TSXProblemContent content={rawProblem.content} />
+            <TSXProblemContent content={rawProblem.content} allowRelatedConcepts={false} />
           ) : (
             <ProblemRenderer markdown={rawProblem ? rawProblem.content : ""} />
           )}

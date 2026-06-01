@@ -83,7 +83,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
 
         <article>
           {isTsx ? (
-            <TSXProblemContent content={rawPattern.content} />
+            <TSXProblemContent content={rawPattern.content} allowRelatedConcepts={false} />
           ) : (
             <div className="markdown">
               <CodeTabsRenderer markdown={markdown} />

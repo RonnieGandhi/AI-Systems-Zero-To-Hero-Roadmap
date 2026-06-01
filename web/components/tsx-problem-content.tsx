@@ -20,15 +20,16 @@ import { RichText } from "@/components/rich-text";
 type Props = {
   content: ProblemContent;
   graph?: ProblemGraph;
+  allowRelatedConcepts?: boolean;
 };
 
-export function TSXProblemContent({ content }: Props) {
+export function TSXProblemContent({ content, allowRelatedConcepts = true }: Props) {
   const seniorDepth = getSeniorDepth(content.slug);
   const seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
   const merged = mergeWithSeniorDepth(content.sections, seniorSections);
   let sections = normalizeProblemSections(merged);
 
-  const relatedSlugs = getRelatedConceptSlugs(content.slug);
+  const relatedSlugs = allowRelatedConcepts ? getRelatedConceptSlugs(content.slug) : [];
   if (relatedSlugs.length > 0) {
     const meta = HLD_SECTION_META["related-concepts"]!;
     const relatedSection: NormalizedSection = {

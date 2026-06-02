@@ -79,9 +79,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: "Invalid progress map payload" }, { status: 400 });
     }
 
+    const { data: existingData, error: fetchError } = await supabase
+      .from("users")
+      .select("progress")
+      .eq("id", userId)
+      .single();
+
+    if (fetchError) {
+      console.error("❌ Failed to fetch existing user progress in Supabase:", fetchError.message);
+      return NextResponse.json({ success: false, message: fetchError.message }, { status: 500 });
+    }
+
+    const existingProgress = existingData?.progress || {};
+    const mergedProgress = { ...existingProgress, ...progress };
+
     const { error } = await supabase
       .from("users")
-      .update({ progress })
+      .update({ progress: mergedProgress })
       .eq("id", userId);
 
     if (error) {

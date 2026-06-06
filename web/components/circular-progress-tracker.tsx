@@ -137,6 +137,28 @@ export function CircularProgressTracker() {
     setAnyOpen(shouldOpen);
   };
 
+  useEffect(() => {
+    if (!showToggleBtn) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+E or Cmd+E to toggle expand/collapse
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "e") {
+        // Ignore if user is typing in an input/textarea
+        if (["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)) return;
+        
+        e.preventDefault();
+        const openCount = document.querySelectorAll(".prose-section-open").length;
+        const shouldOpen = openCount === 0;
+        const event = new CustomEvent("toggle-all-sections", {
+          detail: { open: shouldOpen },
+        });
+        window.dispatchEvent(event);
+        setAnyOpen(shouldOpen);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showToggleBtn]);
+
   const handleFeedbackClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     setShowFeedbackModal(true);
@@ -239,7 +261,7 @@ export function CircularProgressTracker() {
       <div
         className="accordion-toggle-wrap"
         onClick={toggleAll}
-        title={anyOpen ? "Collapse All Sections" : "Expand All Sections"}
+        title={anyOpen ? "Collapse All Sections (Ctrl+E)" : "Expand All Sections (Ctrl+E)"}
         aria-label={anyOpen ? "Collapse all sections" : "Expand all sections"}
         style={{
           bottom: showScrollTracker ? "5.75rem" : "1.5rem",

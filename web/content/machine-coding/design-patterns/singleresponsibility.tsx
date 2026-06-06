@@ -64,9 +64,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Parking Lot</strong> (#1): extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
-            <li><strong>Splitwise</strong> (#5): extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Elevator</strong> (#3): extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
+            <li><strong>Parking Lot (#1)</strong>: extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
+            <li><strong>Splitwise (#5)</strong>: extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
+            <li><strong>Elevator (#3)</strong>: extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
           </ul>
         </div>
       ),

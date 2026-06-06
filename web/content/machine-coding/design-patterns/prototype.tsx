@@ -63,9 +63,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Cache</strong> (#31): Clone a cached response instead of re-fetching</li>
+            <li><strong>Cache (#31)</strong>: Clone a cached response instead of re-fetching</li>
             <li><strong>Document Editor</strong> (not in problems, but common): Duplicate shapes/objects</li>
-            <li><strong>Config</strong> (#15): Clone default config, modify specific values</li>
+            <li><strong>Config (#15)</strong>: Clone default config, modify specific values</li>
           </ul>
         </div>
       ),

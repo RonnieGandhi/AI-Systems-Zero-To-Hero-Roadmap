@@ -32,17 +32,17 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Chain", "Handlers" ]}
             rows={[
             {
-              "Problem": "**Logger** (#15)",
+              "Problem": "**Logger (#15)**",
               "Chain": "LogHandler chain",
               "Handlers": "DEBUG → INFO → ERROR"
             },
             {
-              "Problem": "**Notification** (#18)",
+              "Problem": "**Notification (#18)**",
               "Chain": "PriorityChannel chain",
               "Handlers": "High → Medium → Low priority handlers"
             },
             {
-              "Problem": "**Fraud Detection** (#49)",
+              "Problem": "**Fraud Detection (#49)**",
               "Chain": "Rule chain",
               "Handlers": "Amount check → Location check → Velocity check → Block"
             }

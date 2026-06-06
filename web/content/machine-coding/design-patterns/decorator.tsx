@@ -63,8 +63,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Logger</strong> (#15): Add timestamp, log level, JSON format, encryption — stack decorators</li>
-            <li><strong>Notification</strong> (#18): Add retry, batching, throttling, encryption as decorators around base channel</li>
+            <li><strong>Logger (#15)</strong>: Add timestamp, log level, JSON format, encryption — stack decorators</li>
+            <li><strong>Notification (#18)</strong>: Add retry, batching, throttling, encryption as decorators around base channel</li>
             <li><strong>Middleware</strong> (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
             <li><strong>Pizza/Coffee customization</strong> (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
           </ul>

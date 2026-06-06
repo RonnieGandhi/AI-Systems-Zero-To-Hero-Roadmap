@@ -57,27 +57,27 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Extension Point", "Pattern to Use" ]}
             rows={[
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Extension Point": "Add new pricing strategy (weekend surcharge, seasonal)",
               "Pattern to Use": "Strategy (or a new PricingStrategy impl)"
             },
             {
-              "Problem": "**Splitwise** (#5)",
+              "Problem": "**Splitwise (#5)**",
               "Extension Point": "Add new split type (ratio, adjustment)",
               "Pattern to Use": "Strategy"
             },
             {
-              "Problem": "**Vending Machine** (#7)",
+              "Problem": "**Vending Machine (#7)**",
               "Extension Point": "Add new payment method (coins, card, UPI)",
               "Pattern to Use": "Strategy"
             },
             {
-              "Problem": "**Notification Service** (#18)",
+              "Problem": "**Notification Service (#18)**",
               "Extension Point": "Add new channel (SMS, push, email)",
               "Pattern to Use": "Strategy / Observer"
             },
             {
-              "Problem": "**Elevator** (#3)",
+              "Problem": "**Elevator (#3)**",
               "Extension Point": "Add new scheduling algorithm (FCFS, SCAN, shortest seek)",
               "Pattern to Use": "Strategy"
             }

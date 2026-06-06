@@ -56,27 +56,27 @@ export const content: ProblemContent = {
             headers={[ "Problem", "What's the Port?", "What Implements It?" ]}
             rows={[
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "What's the Port?": "`PricingStrategy`",
               "What Implements It?": "HourlyPricing, WeekendPricing, SeasonalPricing"
             },
             {
-              "Problem": "**Splitwise** (#5)",
+              "Problem": "**Splitwise (#5)**",
               "What's the Port?": "`ExpenseStorage`",
               "What Implements It?": "InMemoryStore, SQLiteStore, CloudSyncStore"
             },
             {
-              "Problem": "**Vending Machine** (#7)",
+              "Problem": "**Vending Machine (#7)**",
               "What's the Port?": "`PaymentHandler`",
               "What Implements It?": "CoinPayment, CardPayment, UPIPayment"
             },
             {
-              "Problem": "**Notification** (#18)",
+              "Problem": "**Notification (#18)**",
               "What's the Port?": "`NotificationChannel`",
               "What Implements It?": "EmailChannel, SMSPush, WebSocketPush"
             },
             {
-              "Problem": "**Cache** (#31)",
+              "Problem": "**Cache (#31)**",
               "What's the Port?": "`EvictionPolicy`",
               "What Implements It?": "LRUEviction, LFUEviction, TTLEviction"
             }

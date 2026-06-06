@@ -29,23 +29,23 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ContentTable
-            headers={[ "Variant", "How", "When" ]}
+            headers={["Variant", "How", "When"]}
             rows={[
-            {
-              "Variant": "**Class Adapter**",
-              "How": "Multiple inheritance (Java: implementing interface while extending adaptee)",
-              "When": "When adaptee's interface is fixed and you control the adapter class"
-            },
-            {
-              "Variant": "**Object Adapter**",
-              "How": "Composition (adapter holds a reference to adaptee)",
-              "When": "More flexible, preferred"
-            },
-            {
-              "Variant": "**Two-Way Adapter**",
-              "How": "Adapter works as both target and adaptee",
-              "When": "Unusual, rarely needed"
-            }
+              {
+                "Variant": "**Class Adapter**",
+                "How": "Multiple inheritance (Java: implementing interface while extending adaptee)",
+                "When": "When adaptee's interface is fixed and you control the adapter class"
+              },
+              {
+                "Variant": "**Object Adapter**",
+                "How": "Composition (adapter holds a reference to adaptee)",
+                "When": "More flexible, preferred"
+              },
+              {
+                "Variant": "**Two-Way Adapter**",
+                "How": "Adapter works as both target and adaptee",
+                "When": "Unusual, rarely needed"
+              }
             ]}
           />
         </div>
@@ -58,7 +58,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Payment Gateway</strong> (#16): Adapter for Stripe, Razorpay, PayPal — all implement <code>PaymentProcessor</code></li>
+            <li><strong>Notification Service</strong>: Adapter for Twilio, SendGrid, APNS — all implement <code>NotificationChannel</code></li>
             <li><strong>External API integration</strong> in any problem: wrap legacy or third-party interfaces</li>
             <li><strong>DB connection</strong>: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
           </ul>
@@ -78,73 +78,59 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An XML-only analytics dashboard displaying weather forecasts retrieved from
-// a third-party JSON API.
+// A generic notification system integrating a legacy third-party SMS API.
 //
 // WHERE THE PATTERN FITS IN:
-// WeatherAdapter is the Adapter. It implements the target client interface
-// XmlWeatherReporter and wraps the Adaptee JsonWeatherService.
+// TwilioAdapter is the Adapter. It implements the target client interface
+// NotificationChannel and wraps the Adaptee TwilioService.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Target interface (what the client expects) ---
-interface PaymentProcessor {
-    boolean pay(String userId, double amount);
-    boolean refund(String transactionId);
+interface NotificationChannel {
+    boolean send(String recipient, String message);
 }
 
 // --- Adaptee (incompatible third-party library) ---
-class StripeAPI {
-    public String charge(String sourceToken, double amountUSD) {
-        System.out.println("  [Stripe] Charge source=" + sourceToken + " amount=" + amountUSD);
-        return "txn_" + System.currentTimeMillis();
-    }
-
-    public String reverse(String chargeId) {
-        System.out.println("  [Stripe] Reverse charge=" + chargeId);
-        return chargeId;
+class TwilioService {
+    public String dispatchSms(String phoneNumber, String text) {
+        System.out.println("  [Twilio] Dispatching to " + phoneNumber + ": " + text);
+        return "msg_" + System.currentTimeMillis();
     }
 }
 
 // --- Adapter ---
-class StripeAdapter implements PaymentProcessor {
-    private final StripeAPI stripeApi;
-    private final String sourceToken;
+class TwilioAdapter implements NotificationChannel {
+    private final TwilioService twilioService;
 
-    public StripeAdapter(StripeAPI stripeApi, String sourceToken) {
-        this.stripeApi = stripeApi;
-        this.sourceToken = sourceToken;
+    public TwilioAdapter(TwilioService twilioService) {
+        this.twilioService = twilioService;
     }
 
-    public boolean pay(String userId, double amount) {
-        String txnId = stripeApi.charge(sourceToken, amount);
-        return txnId != null;
-    }
-
-    public boolean refund(String transactionId) {
-        String result = stripeApi.reverse(transactionId);
-        return result != null;
+    public boolean send(String recipient, String message) {
+        String msgId = twilioService.dispatchSms(recipient, message);
+        return msgId != null;
     }
 }
 
 // --- Client ---
-class CheckoutService {
-    private final PaymentProcessor paymentProcessor;
+class NotificationService {
+    private final NotificationChannel channel;
 
-    public CheckoutService(PaymentProcessor paymentProcessor) {
-        this.paymentProcessor = paymentProcessor;
+    public NotificationService(NotificationChannel channel) {
+        this.channel = channel;
     }
 
-    public void checkout(String userId, double amount) {
-        if (paymentProcessor.pay(userId, amount)) {
-            System.out.println("  Checkout successful for " + userId);
+    public void alert(String recipient, String message) {
+        if (channel.send(recipient, message)) {
+            System.out.println("  Alert sent successfully to " + recipient);
         }
     }
 }
 
 public class Main {
     public static void main(String[] args) {
-        PaymentProcessor processor = new StripeAdapter(new StripeAPI(), "tok_visa");
-        CheckoutService checkout = new CheckoutService(processor);
-        checkout.checkout("user-42", 99.99);
+        NotificationChannel adapter = new TwilioAdapter(new TwilioService());
+        NotificationService service = new NotificationService(adapter);
+        service.alert("+1234567890", "System is down!");
     }
 }`
               },

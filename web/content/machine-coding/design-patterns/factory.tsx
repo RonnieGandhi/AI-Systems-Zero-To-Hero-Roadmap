@@ -110,32 +110,32 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
             headers={[ "Problem", "Product", "Factory" ]}
             rows={[
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Product": "ParkingSpot",
               "Factory": "`ParkingSpotFactory.createSpot(type, id)`"
             },
             {
-              "Problem": "**Chess** (#9)",
+              "Problem": "**Chess (#9)**",
               "Product": "ChessPiece",
               "Factory": "`ChessPieceFactory.createPiece(type, color)`"
             },
             {
-              "Problem": "**Vending Machine** (#7)",
+              "Problem": "**Vending Machine (#7)**",
               "Product": "Product / Payment",
               "Factory": "`ProductFactory`, `PaymentHandlerFactory`"
             },
             {
-              "Problem": "**Elevator** (#3)",
+              "Problem": "**Elevator (#3)**",
               "Product": "Command",
               "Factory": "`CommandFactory.create(type, params)`"
             },
             {
-              "Problem": "**Splitwise** (#5)",
+              "Problem": "**Splitwise (#5)**",
               "Product": "Split Strategy",
               "Factory": "`SplitStrategyFactory.create(type, amounts)`"
             },
             {
-              "Problem": "**Notification** (#18)",
+              "Problem": "**Notification (#18)**",
               "Product": "Channel",
               "Factory": "`NotificationChannelFactory.create(channelType)`"
             }

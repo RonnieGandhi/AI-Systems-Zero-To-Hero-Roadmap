@@ -129,37 +129,37 @@ export const content: ProblemContent = {
             headers={["Problem", "Subject", "Observers", "Notification Trigger"]}
             rows={[
               {
-                "Problem": "**Notification Service** (#18)",
+                "Problem": "**Notification Service (#18)**",
                 "Subject": "NotificationManager",
                 "Observers": "EmailHandler, SMSHandler, PushHandler",
                 "Notification Trigger": "New notification created"
               },
               {
-                "Problem": "**Live Comments** (#73)",
+                "Problem": "**Live Comments (#73)**",
                 "Subject": "CommentStream",
                 "Observers": "WebSocketPush, CacheUpdater, AnalyticsTracker",
                 "Notification Trigger": "New comment posted"
               },
               {
-                "Problem": "**Stock Brokerage** (#29)",
+                "Problem": "**Stock Brokerage (#29)**",
                 "Subject": "StockMarket",
                 "Observers": "MobileApp, EmailAlert, TradingBot",
                 "Notification Trigger": "Price change"
               },
               {
-                "Problem": "**Pub-Sub** (#11)",
+                "Problem": "**Pub-Sub (#11)**",
                 "Subject": "Topic/PubSubManager",
                 "Observers": "RegisteredSubscriber instances",
                 "Notification Trigger": "Message published"
               },
               {
-                "Problem": "**Chat** (#37)",
+                "Problem": "**Chat (#37)**",
                 "Subject": "ChatRoom",
                 "Observers": "UserConnections",
                 "Notification Trigger": "New message in room"
               },
               {
-                "Problem": "**Metrics** (#75)",
+                "Problem": "**Metrics (#75)**",
                 "Subject": "MetricCollector",
                 "Observers": "DashboardUpdater, AlertEvaluator, LogWriter",
                 "Notification Trigger": "Metric recorded"

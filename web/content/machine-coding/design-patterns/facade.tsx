@@ -29,9 +29,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Hotel Booking</strong> (#16): Facade combining search → pricing → booking → payment → confirmation</li>
-            <li><strong>Ecommerce</strong> (#61): Facade for add-to-cart → checkout → payment → shipping → notification</li>
-            <li><strong>Cab Sharing</strong> (#23): Facade for find-ride → match-driver → start-trip → complete → payment</li>
+            <li><strong>Hotel Booking (#16)</strong>: Facade combining search → pricing → booking → payment → confirmation</li>
+            <li><strong>Ecommerce (#61)</strong>: Facade for add-to-cart → checkout → payment → shipping → notification</li>
+            <li><strong>Cab Sharing (#23)</strong>: Facade for find-ride → match-driver → start-trip → complete → payment</li>
           </ul>
         </div>
       ),

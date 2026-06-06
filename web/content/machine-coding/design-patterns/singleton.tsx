@@ -61,17 +61,17 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Singleton Class", "Why" ]}
             rows={[
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Singleton Class": "`ParkingSpotManager`",
               "Why": "Central spot allocation across all entry gates"
             },
             {
-              "Problem": "**Logger** (#15)",
+              "Problem": "**Logger (#15)**",
               "Singleton Class": "`LogManager` / `Logger`",
               "Why": "Single log queue to avoid interleaving"
             },
             {
-              "Problem": "**Cache** (#31)",
+              "Problem": "**Cache (#31)**",
               "Singleton Class": "`CacheManager`",
               "Why": "Consistent eviction state across consumers"
             },
@@ -81,12 +81,12 @@ export const content: ProblemContent = {
               "Why": "Loaded once from file/env"
             },
             {
-              "Problem": "**Notification** (#18)",
+              "Problem": "**Notification (#18)**",
               "Singleton Class": "`NotificationQueue`",
               "Why": "Single queue of pending sends"
             },
             {
-              "Problem": "**Job Scheduler** (#32)",
+              "Problem": "**Job Scheduler (#32)**",
               "Singleton Class": "`Scheduler`",
               "Why": "One scheduler loop managing all timers"
             }

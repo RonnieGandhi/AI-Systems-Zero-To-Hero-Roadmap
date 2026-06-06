@@ -63,10 +63,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Hotel Booking</strong> (#16): Search filters (city, dates, guests, amenities, price range)</li>
-            <li><strong>Email</strong> (#57): <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
-            <li><strong>Logger Config</strong> (#15): <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
-            <li><strong>Search</strong> (#25): Query builder with filters, sorting, pagination</li>
+            <li><strong>Hotel Booking (#16)</strong>: Search filters (city, dates, guests, amenities, price range)</li>
+            <li><strong>Email (#57)</strong>: <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
+            <li><strong>Logger Config (#15)</strong>: <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
+            <li><strong>Search (#25)</strong>: Query builder with filters, sorting, pagination</li>
           </ul>
         </div>
       ),

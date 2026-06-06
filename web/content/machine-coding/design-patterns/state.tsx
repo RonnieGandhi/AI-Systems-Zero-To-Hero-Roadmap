@@ -129,32 +129,32 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Context", "States" ]}
             rows={[
             {
-              "Problem": "**Vending Machine** (#7)",
+              "Problem": "**Vending Machine (#7)**",
               "Context": "VendingMachine",
               "States": "Idle, HasMoney, Dispensing, SoldOut"
             },
             {
-              "Problem": "**Elevator** (#3)",
+              "Problem": "**Elevator (#3)**",
               "Context": "Elevator",
               "States": "Idle, Moving, DoorOpen, Overloaded, Maintenance"
             },
             {
-              "Problem": "**Order Management** (#68)",
+              "Problem": "**Order Management (#68)**",
               "Context": "Order",
               "States": "Created, Paid, Processing, Shipped, Delivered, Cancelled"
             },
             {
-              "Problem": "**ATM** (#13)",
+              "Problem": "**ATM (#13)**",
               "Context": "ATMSession",
               "States": "Idle, CardInserted, PinVerified, Transaction, Ejecting"
             },
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Context": "EntryGate",
               "States": "Available, Occupied, Reserved, OutOfService"
             },
             {
-              "Problem": "**Chess** (#14)",
+              "Problem": "**Chess (#14)**",
               "Context": "Game",
               "States": "WhiteTurn, BlackTurn, Check, Checkmate, Draw"
             }

@@ -66,32 +66,32 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Strategy Interface", "Strategies" ]}
             rows={[
             {
-              "Problem": "**Splitwise** (#5)",
+              "Problem": "**Splitwise (#5)**",
               "Strategy Interface": "`SplitStrategy`",
               "Strategies": "`EqualSplit`, `PercentSplit`, `ExactSplit`, `RatioSplit`"
             },
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Strategy Interface": "`PricingStrategy`",
               "Strategies": "`HourlyPricing`, `DailyPricing`, `WeekendSurcharge`, `SeasonalPricing`"
             },
             {
-              "Problem": "**Payment** (#16)",
+              "Problem": "**Payment (#16)**",
               "Strategy Interface": "`PaymentMethod`",
               "Strategies": "`CreditCard`, `UPI`, `Wallet`, `NetBanking`"
             },
             {
-              "Problem": "**Notification** (#18)",
+              "Problem": "**Notification (#18)**",
               "Strategy Interface": "`NotificationChannel`",
               "Strategies": "`EmailChannel`, `SMSChannel`, `PushChannel`"
             },
             {
-              "Problem": "**Cache** (#31)",
+              "Problem": "**Cache (#31)**",
               "Strategy Interface": "`EvictionPolicy`",
               "Strategies": "`LRUPolicy`, `LFUPolicy`, `TTLPolicy`"
             },
             {
-              "Problem": "**Search** (#25)",
+              "Problem": "**Search (#25)**",
               "Strategy Interface": "`RankingStrategy`",
               "Strategies": "`RelevanceRanking`, `DateRanking`, `PopularityRanking`"
             }

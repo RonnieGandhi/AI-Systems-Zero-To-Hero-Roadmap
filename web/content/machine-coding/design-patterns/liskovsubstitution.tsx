@@ -91,22 +91,22 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Avoid This", "Do This Instead" ]}
             rows={[
             {
-              "Problem": "**Parking Lot** (#1)",
+              "Problem": "**Parking Lot (#1)**",
               "Avoid This": "`Vehicle` with `refuel()` — e-scooter can't",
               "Do This Instead": "`Startable`, `Refuelable`, `Rechargeable`"
             },
             {
-              "Problem": "**Chess** (#9)",
+              "Problem": "**Chess (#9)**",
               "Avoid This": "`ChessPiece` with `enPassant()` — king can't",
               "Do This Instead": "`Promotable`, `EnPassantCapable` interfaces"
             },
             {
-              "Problem": "**Vending Machine** (#7)",
+              "Problem": "**Vending Machine (#7)**",
               "Avoid This": "`Item` with `cook()` — cold drinks can't",
               "Do This Instead": "`Cookable`, `Refrigeratable` capability interfaces"
             },
             {
-              "Problem": "**File System** (#20)",
+              "Problem": "**File System (#20)**",
               "Avoid This": "`FileSystemNode` with `read()` — directory can't",
               "Do This Instead": "`Readable` for files, `Listable` for directories"
             }

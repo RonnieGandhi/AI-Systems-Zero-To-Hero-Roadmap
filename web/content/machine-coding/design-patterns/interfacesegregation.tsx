@@ -84,10 +84,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Splitwise</strong> (#5): <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
-            <li><strong>ATM</strong> (#13): <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
-            <li><strong>Library Management</strong> (#12): <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Cab Sharing</strong> (#23): <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
+            <li><strong>Splitwise (#5)</strong>: <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
+            <li><strong>ATM (#13)</strong>: <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
+            <li><strong>Library Management (#12)</strong>: <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
+            <li><strong>Cab Sharing (#23)</strong>: <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
           </ul>
         </div>
       ),

@@ -32,12 +32,12 @@ export const content: ProblemContent = {
             headers={[ "Problem", "Command", "Queues or Undo?" ]}
             rows={[
             {
-              "Problem": "**Job Scheduler** (#32)",
+              "Problem": "**Job Scheduler (#32)**",
               "Command": "ScheduleJob, CancelJob",
               "Queues or Undo?": "Queue (execute later)"
             },
             {
-              "Problem": "**Elevator** (#3)",
+              "Problem": "**Elevator (#3)**",
               "Command": "GoToFloor, OpenDoor, CloseDoor",
               "Queues or Undo?": "Queue (internal request queue)"
             },
@@ -47,12 +47,12 @@ export const content: ProblemContent = {
               "Queues or Undo?": "Undo (last action)"
             },
             {
-              "Problem": "**Text Editor** / **Excel** (#56)",
+              "Problem": "**Text Editor / Excel (#56)**",
               "Command": "InsertText, DeleteText, FormatCell",
               "Queues or Undo?": "Undo/Redo stack"
             },
             {
-              "Problem": "**Chess** (#14)",
+              "Problem": "**Chess (#14)**",
               "Command": "MovePiece, Castle, Promote",
               "Queues or Undo?": "Undo (takeback move)"
             }

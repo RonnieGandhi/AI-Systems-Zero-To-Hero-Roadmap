@@ -141,10 +141,14 @@ function AnalyticsTracker() {
         }
       }
 
+      // If it's a link, use its destination. If it's a button/accordion, 
+      // use the current page path so the label shows WHERE it was clicked.
+      const contextUrl = (urlPath && urlPath !== "#") ? urlPath : window.location.pathname;
+
       // 4. Construct the final readable event label.
       let eventLabel = primaryLabel;
-      if (urlPath && urlPath !== "#" && !eventLabel.includes(urlPath)) {
-        eventLabel = `${eventLabel} -> ${urlPath}`;
+      if (contextUrl && contextUrl !== "/" && !eventLabel.includes(contextUrl)) {
+        eventLabel = `${eventLabel} -> ${contextUrl}`;
       }
 
       const gtag = ensureGtag();

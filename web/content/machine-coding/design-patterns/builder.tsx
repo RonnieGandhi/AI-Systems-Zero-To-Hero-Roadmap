@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -62,12 +63,14 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Hotel Booking (#16)</strong>: Search filters (city, dates, guests, amenities, price range)</li>
-            <li><strong>Email (#57)</strong>: <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
-            <li><strong>Logger Config (#15)</strong>: <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
-            <li><strong>Search (#25)</strong>: Query builder with filters, sorting, pagination</li>
+          <RichText>
+            <ul>
+            <li>**Hotel Booking (#16)**: Search filters (city, dates, guests, amenities, price range)</li>
+            <li>**Email (#57)**: <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
+            <li>**Logger Config (#15)**: <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
+            <li>**Search (#25)**: Query builder with filters, sorting, pagination</li>
           </ul>
+          </RichText>
         </div>
       ),
     },

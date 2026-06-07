@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -62,12 +63,14 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Logger (#15)</strong>: Add timestamp, log level, JSON format, encryption — stack decorators</li>
-            <li><strong>Notification (#18)</strong>: Add retry, batching, throttling, encryption as decorators around base channel</li>
-            <li><strong>Middleware</strong> (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
-            <li><strong>Pizza/Coffee customization</strong> (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
+          <RichText>
+            <ul>
+            <li>**Logger (#15)**: Add timestamp, log level, JSON format, encryption — stack decorators</li>
+            <li>**Notification (#18)**: Add retry, batching, throttling, encryption as decorators around base channel</li>
+            <li>**Middleware** (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
+            <li>**Pizza/Coffee customization** (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
           </ul>
+          </RichText>
         </div>
       ),
     },

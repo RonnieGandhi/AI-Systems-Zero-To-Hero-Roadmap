@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -83,12 +84,14 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Splitwise (#5)</strong>: <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
-            <li><strong>ATM (#13)</strong>: <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
-            <li><strong>Library Management (#12)</strong>: <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Cab Sharing (#23)</strong>: <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
+          <RichText>
+            <ul>
+            <li>**Splitwise (#5)**: <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
+            <li>**ATM (#13)**: <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
+            <li>**Library Management (#12)**: <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
+            <li>**Cab Sharing (#23)**: <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
           </ul>
+          </RichText>
         </div>
       ),
     },

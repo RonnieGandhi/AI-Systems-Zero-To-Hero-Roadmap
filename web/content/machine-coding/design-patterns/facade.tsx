@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -28,11 +29,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Hotel Booking (#16)</strong>: Facade combining search → pricing → booking → payment → confirmation</li>
-            <li><strong>Ecommerce (#61)</strong>: Facade for add-to-cart → checkout → payment → shipping → notification</li>
-            <li><strong>Cab Sharing (#23)</strong>: Facade for find-ride → match-driver → start-trip → complete → payment</li>
+          <RichText>
+            <ul>
+            <li>**Hotel Booking (#16)**: Facade combining search → pricing → booking → payment → confirmation</li>
+            <li>**Ecommerce (#61)**: Facade for add-to-cart → checkout → payment → shipping → notification</li>
+            <li>**Cab Sharing (#23)**: Facade for find-ride → match-driver → start-trip → complete → payment</li>
           </ul>
+          </RichText>
         </div>
       ),
     },

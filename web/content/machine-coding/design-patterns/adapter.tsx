@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -57,11 +58,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Notification Service</strong>: Adapter for Twilio, SendGrid, APNS — all implement <code>NotificationChannel</code></li>
-            <li><strong>External API integration</strong> in any problem: wrap legacy or third-party interfaces</li>
-            <li><strong>DB connection</strong>: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
+          <RichText>
+            <ul>
+            <li>**Notification Service**: Adapter for Twilio, SendGrid, APNS — all implement <code>NotificationChannel</code></li>
+            <li>**External API integration** in any problem: wrap legacy or third-party interfaces</li>
+            <li>**DB connection**: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
           </ul>
+          </RichText>
         </div>
       ),
     },

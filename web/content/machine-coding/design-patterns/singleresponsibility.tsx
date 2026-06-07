@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
@@ -63,11 +64,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <ul>
-            <li><strong>Parking Lot (#1)</strong>: extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
-            <li><strong>Splitwise (#5)</strong>: extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
-            <li><strong>Elevator (#3)</strong>: extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
+          <RichText>
+            <ul>
+            <li>**Parking Lot (#1)**: extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
+            <li>**Splitwise (#5)**: extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
+            <li>**Elevator (#3)**: extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
           </ul>
+          </RichText>
         </div>
       ),
     },

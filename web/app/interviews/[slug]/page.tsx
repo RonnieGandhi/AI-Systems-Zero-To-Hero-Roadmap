@@ -64,12 +64,14 @@ export default async function CompanySystemDesignPage({ params }: Props) {
 
   return (
     <SiteShell>
-      <ProblemExplorer
-        problems={problems}
-        title={`${realName} System Design Interview`}
-        subtitle={`Top system design questions frequently asked in ${realName} interviews. Master these to clear the system design round.`}
-        initialCompanyFilter={realName}
-      />
+      <div style={{ marginTop: "2rem" }}>
+        <ProblemExplorer
+          problems={problems}
+          title={`${realName} System Design Interview`}
+          subtitle={`Top system design questions frequently asked in ${realName} interviews. Master these to clear the system design round.`}
+          initialCompanyFilter={realName}
+        />
+      </div>
     </SiteShell>
   );
 }

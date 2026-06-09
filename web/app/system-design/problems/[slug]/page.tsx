@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!problem) return {};
   const pageTitle = `${problem.title} – System Design Walkthrough`;
   const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
-  const pageUrl = `https://thedesignround.com/problems/${slug}`;
+  const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
   return {
     title: pageTitle,
     description: pageDesc,
@@ -107,9 +107,9 @@ export default async function ProblemDetailPage({ params }: Props) {
         </article>
 
         <FloatingContentNavigator
-          prevHref={prevProblem ? `/problems/${prevProblem.slug}` : null}
+          prevHref={prevProblem ? `/system-design/problems/${prevProblem.slug}` : null}
           prevTitle={prevProblem ? prevProblem.title : null}
-          nextHref={nextProblem ? `/problems/${nextProblem.slug}` : null}
+          nextHref={nextProblem ? `/system-design/problems/${nextProblem.slug}` : null}
           nextTitle={nextProblem ? nextProblem.title : null}
         />
       </section>

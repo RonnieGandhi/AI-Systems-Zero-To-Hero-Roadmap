@@ -88,7 +88,7 @@ function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
 }
 
 function isSystemDesignPath(pathname: string): boolean {
-  return ["/system-design", "/problems", "/sheets", "/tags", "/core-concepts"].some((prefix) =>
+  return ["/system-design", "/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts"].some((prefix) =>
     pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }

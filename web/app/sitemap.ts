@@ -8,7 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // Static core routes
   const staticRoutes = [
     "",
-    "/problems",
+    "/system-design/problems",
     "/system-design/core-concepts",
     "/machine-coding",
     "/machine-coding/design-patterns",
@@ -28,7 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   // HLD Problems
   const hldProblems = getAllProblems().map((problem) => ({
-    url: `${domain}/problems/${problem.slug}`,
+    url: `${domain}/system-design/problems/${problem.slug}`,
     lastModified: new Date(),
     changeFrequency: "weekly" as const,
     priority: 0.7,

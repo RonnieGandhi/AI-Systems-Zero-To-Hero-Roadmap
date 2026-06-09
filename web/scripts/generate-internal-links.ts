@@ -92,7 +92,7 @@ async function main() {
 
   const PAGE_LINKS: Entry[] = [
     { text: "Core Concepts", href: "/system-design/core-concepts", wordBoundary: true, priority: 8 },
-    { text: "HLD Problems", href: "/problems", wordBoundary: true, priority: 7 },
+    { text: "HLD Problems", href: "/system-design/problems", wordBoundary: true, priority: 7 },
     { text: "Machine Coding", href: "/machine-coding", wordBoundary: true, priority: 7 },
   ];
 
@@ -132,7 +132,7 @@ async function main() {
   for (const slug of getAllSlugs()) {
     const content = getContent(slug);
     if (!content) continue;
-    const href = `/problems/${slug}`;
+    const href = `/system-design/problems/${slug}`;
     const aliases = new Set<string>([
       ...titleVariants(content.title),
       slugToTitle(slug),

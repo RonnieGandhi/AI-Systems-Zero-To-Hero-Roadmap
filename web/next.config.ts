@@ -33,6 +33,16 @@ const nextConfig: NextConfig = {
         destination: "/system-design/core-concepts/:slug",
         permanent: true,
       },
+      {
+        source: "/problems",
+        destination: "/system-design/problems",
+        permanent: true,
+      },
+      {
+        source: "/problems/:slug",
+        destination: "/system-design/problems/:slug",
+        permanent: true,
+      },
     ];
   },
 };

@@ -96,14 +96,58 @@ async function main() {
     { text: "Machine Coding", href: "/machine-coding", wordBoundary: true, priority: 7 },
   ];
 
-  function titleVariants(title: string): string[] {
+  function extractBaseVariants(title: string): Set<string> {
     const variants = new Set<string>();
     variants.add(title.trim());
-    const noDesign = title.replace(/^(Design|Build)\s+(an?|the)\s+/i, "").trim();
+    
+    // Remove prefixes
+    const noDesign = title.replace(/^(Design|Build)\s+(an?|the)?\s*/i, "").trim();
     variants.add(noDesign);
-    const beforeParen = noDesign.replace(/\s*\([^)]*\)\s*$/, "").trim();
-    if (beforeParen.length >= 3) variants.add(beforeParen);
-    return [...variants].filter((v) => v.length >= 3);
+    
+    // Extract base name before parentheses
+    const baseMatch = noDesign.match(/^(.*?)\s*(?:\(|$)/);
+    if (baseMatch) {
+      variants.add(baseMatch[1].trim());
+    }
+
+    // Extract items inside parentheses
+    const parenMatch = title.match(/\(([^)]+)\)/);
+    if (parenMatch) {
+      const innerText = parenMatch[1].replace(/^like\s+/i, "").trim(); 
+      const items = innerText.split(/\s*[\/,]\s*/); 
+      for (const item of items) {
+        variants.add(item.trim());
+      }
+    }
+
+    return variants;
+  }
+
+  function expandAliases(baseAliases: Iterable<string>, type: "hld" | "lld" | "concept"): Set<string> {
+    const expanded = new Set<string>();
+    for (let alias of baseAliases) {
+      alias = alias.trim();
+      if (alias.length < 3) continue;
+      
+      expanded.add(alias);
+      
+      const lower = alias.toLowerCase();
+      if (type === "hld") {
+        if (!lower.includes("system design") && !lower.includes("architecture")) {
+          expanded.add(`${alias} System Design`);
+          expanded.add(`${alias} Architecture`);
+          if (!lower.startsWith("design ")) expanded.add(`Design ${alias}`);
+        }
+      } else if (type === "lld") {
+        if (!lower.includes("machine coding") && !lower.includes("lld") && !lower.includes("low level design")) {
+          expanded.add(`${alias} Machine Coding`);
+          expanded.add(`${alias} LLD`);
+          expanded.add(`${alias} Low Level Design`);
+          if (!lower.startsWith("design ")) expanded.add(`Design ${alias}`);
+        }
+      }
+    }
+    return expanded;
   }
 
   function slugToTitle(slug: string): string {
@@ -118,7 +162,8 @@ async function main() {
   const conceptEntries: Entry[] = [];
   for (const concept of getAllConcepts()) {
     const href = `/system-design/core-concepts/${concept.slug}`;
-    const aliases = new Set<string>([concept.title, ...titleVariants(concept.title), slugToTitle(concept.slug)]);
+    const baseAliases = new Set<string>([...extractBaseVariants(concept.title), slugToTitle(concept.slug)]);
+    const aliases = expandAliases(baseAliases, "concept");
     for (const text of aliases) {
       conceptEntries.push({ text, href, slug: concept.slug, wordBoundary: true, priority: 4 + Math.min(text.length, 40) });
     }
@@ -133,11 +178,12 @@ async function main() {
     const content = getContent(slug);
     if (!content) continue;
     const href = `/system-design/problems/${slug}`;
-    const aliases = new Set<string>([
-      ...titleVariants(content.title),
+    const baseAliases = new Set<string>([
+      ...extractBaseVariants(content.title),
       slugToTitle(slug),
       ...(EXTRA_ALIASES[slug] ?? []),
     ]);
+    const aliases = expandAliases(baseAliases, "hld");
     for (const text of aliases) {
       entries.push({ text, href, slug, wordBoundary: true, priority: 5 + Math.min(text.length, 40) });
     }
@@ -155,10 +201,11 @@ async function main() {
     const href = `/machine-coding/problems/${slug}`;
     const meta = problemsMetadata[slug];
     const title = meta?.title ?? (typeof problem.title === "string" ? problem.title : "");
-    const aliases = new Set<string>([
-      ...(title ? titleVariants(title) : []),
+    const baseAliases = new Set<string>([
+      ...(title ? extractBaseVariants(title) : []),
       slugToTitle(slug),
     ]);
+    const aliases = expandAliases(baseAliases, "lld");
     for (const text of aliases) {
       mcEntries.push({ text, href, slug, wordBoundary: true, priority: 5 + Math.min(text.length, 40) });
     }
@@ -189,6 +236,7 @@ async function main() {
   sortEntries(mcEntries);
 
   const body = `/** AUTO-GENERATED — run: npx tsx scripts/generate-internal-links.ts */
+// @ts-nocheck
 export type InternalLinkEntry = {
   text: string;
   href: string;

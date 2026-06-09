@@ -35,7 +35,12 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/problems",
-        destination: "/system-design/problems",
+        destination: "/system-design/sheets/archAll",
+        permanent: true,
+      },
+      {
+        source: "/system-design/problems",
+        destination: "/system-design/sheets/archAll",
         permanent: true,
       },
       {

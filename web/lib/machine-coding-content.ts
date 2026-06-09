@@ -20,6 +20,7 @@ export type MachineCodingItem = {
   sourcePath: string;
   order: number;
   creationDate?: string;
+  isoDate?: string;
   author?: string;
   readTime?: number;
   sheets?: MachineCodingSheetKey[];

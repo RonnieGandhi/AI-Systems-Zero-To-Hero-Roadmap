@@ -8,7 +8,8 @@ import path from "path";
 const ROOT = process.cwd();
 const OUT = path.join(ROOT, "lib/internal-links/data.generated.ts");
 
-// Import after path setup — loads full content registry once at generation time
+import { extractBaseVariants, expandAliases } from "../lib/seo";
+
 async function main() {
   const { getAllSlugs, getContent } = await import("../content/registry");
   const { getAllConcepts } = await import("../content/system-design/core-concepts/registry");
@@ -96,59 +97,7 @@ async function main() {
     { text: "Machine Coding", href: "/machine-coding", wordBoundary: true, priority: 7 },
   ];
 
-  function extractBaseVariants(title: string): Set<string> {
-    const variants = new Set<string>();
-    variants.add(title.trim());
-    
-    // Remove prefixes
-    const noDesign = title.replace(/^(Design|Build)\s+(an?|the)?\s*/i, "").trim();
-    variants.add(noDesign);
-    
-    // Extract base name before parentheses
-    const baseMatch = noDesign.match(/^(.*?)\s*(?:\(|$)/);
-    if (baseMatch) {
-      variants.add(baseMatch[1].trim());
-    }
 
-    // Extract items inside parentheses
-    const parenMatch = title.match(/\(([^)]+)\)/);
-    if (parenMatch) {
-      const innerText = parenMatch[1].replace(/^like\s+/i, "").trim(); 
-      const items = innerText.split(/\s*[\/,]\s*/); 
-      for (const item of items) {
-        variants.add(item.trim());
-      }
-    }
-
-    return variants;
-  }
-
-  function expandAliases(baseAliases: Iterable<string>, type: "hld" | "lld" | "concept"): Set<string> {
-    const expanded = new Set<string>();
-    for (let alias of baseAliases) {
-      alias = alias.trim();
-      if (alias.length < 3) continue;
-      
-      expanded.add(alias);
-      
-      const lower = alias.toLowerCase();
-      if (type === "hld") {
-        if (!lower.includes("system design") && !lower.includes("architecture")) {
-          expanded.add(`${alias} System Design`);
-          expanded.add(`${alias} Architecture`);
-          if (!lower.startsWith("design ")) expanded.add(`Design ${alias}`);
-        }
-      } else if (type === "lld") {
-        if (!lower.includes("machine coding") && !lower.includes("lld") && !lower.includes("low level design")) {
-          expanded.add(`${alias} Machine Coding`);
-          expanded.add(`${alias} LLD`);
-          expanded.add(`${alias} Low Level Design`);
-          if (!lower.startsWith("design ")) expanded.add(`Design ${alias}`);
-        }
-      }
-    }
-    return expanded;
-  }
 
   function slugToTitle(slug: string): string {
     return slug

@@ -93,7 +93,7 @@ export function calculateReadTime(
 export function enrichContentItems<T extends { slug: string; order?: number }>(
   items: T[],
   contentType: ContentType,
-): (T & { creationDate: string; author: string; readTime: number })[] {
+): (T & { creationDate: string; isoDate: string; author: string; readTime: number })[] {
   // Sort items by order first
   const sorted = [...items].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
@@ -154,9 +154,12 @@ export function enrichContentItems<T extends { slug: string; order?: number }>(
 
     const readTime = calculateReadTime(fileLength, item.slug, contentType);
 
+    const isoDate = dateObj.toISOString();
+
     return {
       ...item,
       creationDate,
+      isoDate,
       author,
       readTime,
     };

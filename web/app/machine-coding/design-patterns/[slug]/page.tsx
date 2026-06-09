@@ -11,6 +11,7 @@ import {
   getMachineCodingDesignPatternBySlug,
   getMachineCodingDesignPatternMarkdown,
 } from "@/lib/machine-coding-content";
+import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -27,9 +28,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageTitle = `${item.title} Design Pattern – Clean Implementation`;
   const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java code structure, UML description, and software engineering trade-offs.`;
   const pageUrl = `https://thedesignround.com/machine-coding/design-patterns/${slug}`;
+  const keywords = generateSEOKeywords(item.title, "lld", [slug, "design pattern", "java"]);
+  
   return {
     title: pageTitle,
     description: pageDesc,
+    keywords,
     alternates: {
       canonical: pageUrl,
     },

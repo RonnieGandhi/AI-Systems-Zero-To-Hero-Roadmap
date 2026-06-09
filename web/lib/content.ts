@@ -16,6 +16,7 @@ export type CoreConcept = {
   sourcePath: string;
   order: number;
   creationDate?: string;
+  isoDate?: string;
   author?: string;
   readTime?: number;
 };

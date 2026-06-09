@@ -8,6 +8,7 @@ import { FloatingContentNavigator } from "@/components/floating-content-navigato
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
+import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -24,9 +25,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageTitle = `${problem.title} – System Design Walkthrough`;
   const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
   const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
+  const keywords = generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]);
+  
   return {
     title: pageTitle,
     description: pageDesc,
+    keywords,
     alternates: {
       canonical: pageUrl,
     },

@@ -12,6 +12,7 @@ import {
   getMachineCodingProblemBySlug,
 } from "@/lib/machine-coding-content";
 import { getProblem } from "@/content/machine-coding/problems/registry";
+import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -28,9 +29,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageTitle = `${item.title} – LLD / Machine Coding Walkthrough`;
   const pageDesc = item.summary || `${item.title} machine coding deep dive — Object-Oriented OOP design, class diagram, design pattern application, API interface, and clean runnable code implementation.`;
   const pageUrl = `https://thedesignround.com/machine-coding/problems/${slug}`;
+  const keywords = generateSEOKeywords(item.title, "lld", [slug, ...(item.tags || [])]);
+  
   return {
     title: pageTitle,
     description: pageDesc,
+    keywords,
     alternates: {
       canonical: pageUrl,
     },

@@ -36,6 +36,7 @@ export interface Problem {
   sheets: SheetKey[];
   companies?: string[];
   creationDate?: string;
+  isoDate?: string;
   author?: string;
   readTime?: number;
 }

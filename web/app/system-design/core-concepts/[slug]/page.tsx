@@ -6,6 +6,7 @@ import { TSXConceptContent } from "@/components/tsx-concept-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
+import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -22,9 +23,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageTitle = `${concept.title} – System Design Core Concept`;
   const pageDesc = concept.summary || `${concept.title} system design core concepts and fundamental architecture details.`;
   const pageUrl = `https://thedesignround.com/system-design/core-concepts/${slug}`;
+  const keywords = generateSEOKeywords(concept.title, "concept", [slug]);
+  
   return {
     title: pageTitle,
     description: pageDesc,
+    keywords,
     alternates: {
       canonical: pageUrl,
     },

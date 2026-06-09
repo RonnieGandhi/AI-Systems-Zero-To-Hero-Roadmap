@@ -30,7 +30,7 @@ export function CircularProgressTracker() {
     // Restrict floating controls strictly to study detail pages (skip home, sheets, list hubs)
     const isContentPage =
       pathname.match(/^\/(?:system-design\/)?core-concepts\/[^/]+$/) ||
-      pathname.match(/^\/(?:machine-coding\/)?problems\/[^/]+$/) ||
+      pathname.match(/^\/(?:system-design\/|machine-coding\/)?problems\/[^/]+$/) ||
       pathname.match(/^\/machine-coding\/design-patterns\/[^/]+$/);
 
     if (!isContentPage) {

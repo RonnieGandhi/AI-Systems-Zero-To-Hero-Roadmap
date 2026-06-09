@@ -28,7 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const hldProblems = getAllProblems().map((problem) => ({
     url: `${domain}/system-design/problems/${problem.slug}`,
     lastModified: problem.isoDate ? new Date(problem.isoDate) : new Date(),
-    changeFrequency: "weekly" as const,
+    changeFrequency: "monthly" as const,
     priority: 0.7,
   }));
 
@@ -37,7 +37,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const coreConceptsSystemDesign = getAllCoreConcepts().map((concept) => ({
     url: `${domain}/system-design/core-concepts/${concept.slug}`,
     lastModified: concept.isoDate ? new Date(concept.isoDate) : new Date(),
-    changeFrequency: "weekly" as const,
+    changeFrequency: "monthly" as const,
     priority: 0.6,
   }));
 
@@ -45,7 +45,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const lldProblems = getAllMachineCodingProblems().map((problem) => ({
     url: `${domain}/machine-coding/problems/${problem.slug}`,
     lastModified: problem.isoDate ? new Date(problem.isoDate) : new Date(),
-    changeFrequency: "weekly" as const,
+    changeFrequency: "monthly" as const,
     priority: 0.7,
   }));
 
@@ -53,7 +53,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const lldDesignPatterns = getAllMachineCodingDesignPatterns().map((pattern) => ({
     url: `${domain}/machine-coding/design-patterns/${pattern.slug}`,
     lastModified: pattern.isoDate ? new Date(pattern.isoDate) : new Date(),
-    changeFrequency: "weekly" as const,
+    changeFrequency: "monthly" as const,
     priority: 0.7,
   }));
 

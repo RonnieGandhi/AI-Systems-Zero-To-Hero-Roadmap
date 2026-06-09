@@ -57,11 +57,28 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.7,
   }));
 
+  // Company Interview Routes
+  const companiesSet = new Set<string>();
+  for (const problem of getAllProblems()) {
+    if (problem.companies) {
+      for (const c of problem.companies) {
+        companiesSet.add(c.toLowerCase().replace(/\s+/g, "-"));
+      }
+    }
+  }
+  const companyRoutes = Array.from(companiesSet).map((companySlug) => ({
+    url: `${domain}/interviews/${companySlug}-system-design`,
+    lastModified: new Date(),
+    changeFrequency: "weekly" as const,
+    priority: 0.8,
+  }));
+
   return [
     ...staticRoutes,
     ...hldProblems,
     ...coreConceptsSystemDesign,
     ...lldProblems,
     ...lldDesignPatterns,
+    ...companyRoutes,
   ];
 }

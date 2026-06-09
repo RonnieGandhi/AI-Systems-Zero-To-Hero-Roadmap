@@ -13,6 +13,7 @@ type ExplorerProps = {
   problems: Problem[];
   title: string;
   subtitle: string;
+  initialCompanyFilter?: string;
 };
 
 type ProgressMap = Record<string, boolean>;
@@ -86,10 +87,10 @@ function formatCategoryLabel(value: CategoryKey): string {
     .join(" ");
 }
 
-export function ProblemExplorer({ problems, title, subtitle }: ExplorerProps) {
+export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilter }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryKey | "all">("all");
-  const [companyFilter, setCompanyFilter] = useState<string>("all");
+  const [companyFilter, setCompanyFilter] = useState<string>(initialCompanyFilter ?? "all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");

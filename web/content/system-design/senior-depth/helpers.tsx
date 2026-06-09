@@ -14,9 +14,9 @@ import type {
 import { isGenericFallbackOutOfScope, isLegacyGenericPreamble } from "./preamble-defaults";
 
 const SHEET_HREF: Record<string, string> = {
-  "Arch 25": "/sheets/arch25",
-  "Arch 50": "/sheets/arch50",
-  "Arch 75": "/sheets/arch75",
+  "Arch 25": "/system-design/sheets/arch25",
+  "Arch 50": "/system-design/sheets/arch50",
+  "Arch 75": "/system-design/sheets/arch75",
 };
 
 export function SheetGuidanceBlock({ guidance }: { guidance: SheetGuidance }) {

@@ -19,18 +19,18 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
-        source: "/sheets/arch30",
-        destination: "/sheets/arch25",
+        source: "/sheets/:sheet",
+        destination: "/system-design/sheets/:sheet",
         permanent: true,
       },
       {
-        source: "/sheets/arch70",
-        destination: "/sheets/arch50",
+        source: "/core-concepts",
+        destination: "/system-design/core-concepts",
         permanent: true,
       },
       {
-        source: "/sheets/arch100",
-        destination: "/sheets/arch75",
+        source: "/core-concepts/:slug",
+        destination: "/system-design/core-concepts/:slug",
         permanent: true,
       },
     ];

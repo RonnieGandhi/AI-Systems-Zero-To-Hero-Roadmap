@@ -68,20 +68,20 @@ async function main() {
   };
 
   const SHEET_LINKS: Entry[] = [
-    { text: "Arch All", href: "/sheets/archAll", wordBoundary: true, priority: 10 },
-    { text: "archAll", href: "/sheets/archAll", wordBoundary: false, priority: 10 },
-    { text: "Arch 75", href: "/sheets/arch75", wordBoundary: true, priority: 10 },
-    { text: "arch75", href: "/sheets/arch75", wordBoundary: false, priority: 10 },
-    { text: "Arch 100", href: "/sheets/arch75", wordBoundary: true, priority: 9 },
-    { text: "arch100", href: "/sheets/arch75", wordBoundary: false, priority: 9 },
-    { text: "Arch 50", href: "/sheets/arch50", wordBoundary: true, priority: 10 },
-    { text: "arch50", href: "/sheets/arch50", wordBoundary: false, priority: 10 },
-    { text: "Arch 70", href: "/sheets/arch50", wordBoundary: true, priority: 9 },
-    { text: "arch70", href: "/sheets/arch50", wordBoundary: false, priority: 9 },
-    { text: "Arch 25", href: "/sheets/arch25", wordBoundary: true, priority: 10 },
-    { text: "arch25", href: "/sheets/arch25", wordBoundary: false, priority: 10 },
-    { text: "Arch 30", href: "/sheets/arch25", wordBoundary: true, priority: 9 },
-    { text: "arch30", href: "/sheets/arch25", wordBoundary: false, priority: 9 },
+    { text: "Arch All", href: "/system-design/sheets/archAll", wordBoundary: true, priority: 10 },
+    { text: "archAll", href: "/system-design/sheets/archAll", wordBoundary: false, priority: 10 },
+    { text: "Arch 75", href: "/system-design/sheets/arch75", wordBoundary: true, priority: 10 },
+    { text: "arch75", href: "/system-design/sheets/arch75", wordBoundary: false, priority: 10 },
+    { text: "Arch 100", href: "/system-design/sheets/arch75", wordBoundary: true, priority: 9 },
+    { text: "arch100", href: "/system-design/sheets/arch75", wordBoundary: false, priority: 9 },
+    { text: "Arch 50", href: "/system-design/sheets/arch50", wordBoundary: true, priority: 10 },
+    { text: "arch50", href: "/system-design/sheets/arch50", wordBoundary: false, priority: 10 },
+    { text: "Arch 70", href: "/system-design/sheets/arch50", wordBoundary: true, priority: 9 },
+    { text: "arch70", href: "/system-design/sheets/arch50", wordBoundary: false, priority: 9 },
+    { text: "Arch 25", href: "/system-design/sheets/arch25", wordBoundary: true, priority: 10 },
+    { text: "arch25", href: "/system-design/sheets/arch25", wordBoundary: false, priority: 10 },
+    { text: "Arch 30", href: "/system-design/sheets/arch25", wordBoundary: true, priority: 9 },
+    { text: "arch30", href: "/system-design/sheets/arch25", wordBoundary: false, priority: 9 },
     { text: "Maco All", href: "/machine-coding/sheets/macoAll", wordBoundary: true, priority: 10 },
     { text: "macoAll", href: "/machine-coding/sheets/macoAll", wordBoundary: false, priority: 10 },
     { text: "Maco 60", href: "/machine-coding/sheets/maco60", wordBoundary: true, priority: 10 },
@@ -91,7 +91,7 @@ async function main() {
   ];
 
   const PAGE_LINKS: Entry[] = [
-    { text: "Core Concepts", href: "/core-concepts", wordBoundary: true, priority: 8 },
+    { text: "Core Concepts", href: "/system-design/core-concepts", wordBoundary: true, priority: 8 },
     { text: "HLD Problems", href: "/problems", wordBoundary: true, priority: 7 },
     { text: "Machine Coding", href: "/machine-coding", wordBoundary: true, priority: 7 },
   ];
@@ -117,7 +117,7 @@ async function main() {
   // Shared links (sheets, top-level pages, core concepts) are valid on every page.
   const conceptEntries: Entry[] = [];
   for (const concept of getAllConcepts()) {
-    const href = `/core-concepts/${concept.slug}`;
+    const href = `/system-design/core-concepts/${concept.slug}`;
     const aliases = new Set<string>([concept.title, ...titleVariants(concept.title), slugToTitle(concept.slug)]);
     for (const text of aliases) {
       conceptEntries.push({ text, href, slug: concept.slug, wordBoundary: true, priority: 4 + Math.min(text.length, 40) });

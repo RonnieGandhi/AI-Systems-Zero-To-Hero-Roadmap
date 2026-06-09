@@ -276,7 +276,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Microservices Patterns: Strangler, Saga, & Outbox",
-    "href": "/core-concepts/30-microservices-patterns-strangler-saga-outbox",
+    "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
     "wordBoundary": true,
     "priority": 44
@@ -374,7 +374,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Network Protocols: HTTP, gRPC, WebSocket, DNS",
-    "href": "/core-concepts/03-network-protocols-http-grpc-websocket-dns",
+    "href": "/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns",
     "slug": "03-network-protocols-http-grpc-websocket-dns",
     "wordBoundary": true,
     "priority": 44
@@ -430,7 +430,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Microservices Patterns Strangler Saga Outbox",
-    "href": "/core-concepts/30-microservices-patterns-strangler-saga-outbox",
+    "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
     "wordBoundary": true,
     "priority": 44
@@ -507,7 +507,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Client-Server vs Peer-to-Peer Architecture",
-    "href": "/core-concepts/02-client-server-vs-peer-to-peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
     "wordBoundary": true,
     "priority": 44
@@ -528,7 +528,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Network Protocols Http Grpc Websocket Dns",
-    "href": "/core-concepts/03-network-protocols-http-grpc-websocket-dns",
+    "href": "/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns",
     "slug": "03-network-protocols-http-grpc-websocket-dns",
     "wordBoundary": true,
     "priority": 44
@@ -570,14 +570,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Replication, Failover, & Leader Election",
-    "href": "/core-concepts/08-replication-failover-and-leader-election",
+    "href": "/system-design/core-concepts/08-replication-failover-and-leader-election",
     "slug": "08-replication-failover-and-leader-election",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Replication Failover And Leader Election",
-    "href": "/core-concepts/08-replication-failover-and-leader-election",
+    "href": "/system-design/core-concepts/08-replication-failover-and-leader-election",
     "slug": "08-replication-failover-and-leader-election",
     "wordBoundary": true,
     "priority": 44
@@ -626,7 +626,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "CDN, Edge Caching, and Content Delivery",
-    "href": "/core-concepts/16-cdn-and-edge-delivery",
+    "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
     "wordBoundary": true,
     "priority": 43
@@ -682,7 +682,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Circuit Breakers, Retries, & Bulkheads",
-    "href": "/core-concepts/25-circuit-breaker-retries-and-bulkheads",
+    "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
     "wordBoundary": true,
     "priority": 42
@@ -717,21 +717,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Distributed Transactions: 2PC vs Saga",
-    "href": "/core-concepts/11-distributed-transactions-2pc-vs-saga",
+    "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
     "wordBoundary": true,
     "priority": 41
   },
   {
     "text": "Circuit Breaker Retries And Bulkheads",
-    "href": "/core-concepts/25-circuit-breaker-retries-and-bulkheads",
+    "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
     "wordBoundary": true,
     "priority": 41
   },
   {
     "text": "Observability And Distributed Tracing",
-    "href": "/core-concepts/29-observability-and-distributed-tracing",
+    "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
     "wordBoundary": true,
     "priority": 41
@@ -787,35 +787,35 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Distributed Transactions 2pc Vs Saga",
-    "href": "/core-concepts/11-distributed-transactions-2pc-vs-saga",
+    "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Redis Patterns for Interview Systems",
-    "href": "/core-concepts/13-redis-patterns-for-interview-systems",
+    "href": "/system-design/core-concepts/13-redis-patterns-for-interview-systems",
     "slug": "13-redis-patterns-for-interview-systems",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Redis Patterns For Interview Systems",
-    "href": "/core-concepts/13-redis-patterns-for-interview-systems",
+    "href": "/system-design/core-concepts/13-redis-patterns-for-interview-systems",
     "slug": "13-redis-patterns-for-interview-systems",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Storage Types: Block, File, & Object",
-    "href": "/core-concepts/21-storage-types-block-file-object",
+    "href": "/system-design/core-concepts/21-storage-types-block-file-object",
     "slug": "21-storage-types-block-file-object",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Distributed File Systems: GFS & HDFS",
-    "href": "/core-concepts/24-distributed-file-systems-gfs-hdfs",
+    "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
     "wordBoundary": true,
     "priority": 40
@@ -857,14 +857,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Observability & Distributed Tracing",
-    "href": "/core-concepts/29-observability-and-distributed-tracing",
+    "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
     "wordBoundary": true,
     "priority": 39
   },
   {
     "text": "Api Contract And Integration Design",
-    "href": "/core-concepts/32-api-contract-and-integration-design",
+    "href": "/system-design/core-concepts/32-api-contract-and-integration-design",
     "slug": "32-api-contract-and-integration-design",
     "wordBoundary": true,
     "priority": 39
@@ -927,14 +927,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Cap Theorem And Consistency Models",
-    "href": "/core-concepts/07-cap-theorem-and-consistency-models",
+    "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
     "wordBoundary": true,
     "priority": 38
   },
   {
     "text": "Database Sharding and Partitioning",
-    "href": "/core-concepts/09-sharding-and-partitioning",
+    "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
     "wordBoundary": true,
     "priority": 38
@@ -1025,42 +1025,42 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Caching Patterns and Invalidation",
-    "href": "/core-concepts/12-caching-patterns-and-invalidation",
+    "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Caching Patterns And Invalidation",
-    "href": "/core-concepts/12-caching-patterns-and-invalidation",
+    "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Kafka Architecture and Guarantees",
-    "href": "/core-concepts/18-kafka-architecture-and-guarantees",
+    "href": "/system-design/core-concepts/18-kafka-architecture-and-guarantees",
     "slug": "18-kafka-architecture-and-guarantees",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Kafka Architecture And Guarantees",
-    "href": "/core-concepts/18-kafka-architecture-and-guarantees",
+    "href": "/system-design/core-concepts/18-kafka-architecture-and-guarantees",
     "slug": "18-kafka-architecture-and-guarantees",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Distributed File Systems Gfs Hdfs",
-    "href": "/core-concepts/24-distributed-file-systems-gfs-hdfs",
+    "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "API Contract & Integration Design",
-    "href": "/core-concepts/32-api-contract-and-integration-design",
+    "href": "/system-design/core-concepts/32-api-contract-and-integration-design",
     "slug": "32-api-contract-and-integration-design",
     "wordBoundary": true,
     "priority": 37
@@ -1102,21 +1102,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "CAP Theorem & Consistency Models",
-    "href": "/core-concepts/07-cap-theorem-and-consistency-models",
+    "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
     "wordBoundary": true,
     "priority": 36
   },
   {
     "text": "Proxy And Reverse Proxy Patterns",
-    "href": "/core-concepts/15-proxy-and-reverse-proxy-patterns",
+    "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
     "wordBoundary": true,
     "priority": 36
   },
   {
     "text": "System Design Interview Patterns",
-    "href": "/core-concepts/31-system-design-interview-patterns",
+    "href": "/system-design/core-concepts/31-system-design-interview-patterns",
     "slug": "31-system-design-interview-patterns",
     "wordBoundary": true,
     "priority": 36
@@ -1179,42 +1179,42 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Back-of-the-Envelope Estimation",
-    "href": "/core-concepts/01-back-of-the-envelope-estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Back Of The Envelope Estimation",
-    "href": "/core-concepts/01-back-of-the-envelope-estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Indexing and Query Optimization",
-    "href": "/core-concepts/10-indexing-and-query-optimization",
+    "href": "/system-design/core-concepts/10-indexing-and-query-optimization",
     "slug": "10-indexing-and-query-optimization",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Indexing And Query Optimization",
-    "href": "/core-concepts/10-indexing-and-query-optimization",
+    "href": "/system-design/core-concepts/10-indexing-and-query-optimization",
     "slug": "10-indexing-and-query-optimization",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Storage Types Block File Object",
-    "href": "/core-concepts/21-storage-types-block-file-object",
+    "href": "/system-design/core-concepts/21-storage-types-block-file-object",
     "slug": "21-storage-types-block-file-object",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Time Series And Metrics Storage",
-    "href": "/core-concepts/33-time-series-and-metrics-storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
     "priority": 35
@@ -1242,7 +1242,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Proxy & Reverse Proxy Patterns",
-    "href": "/core-concepts/15-proxy-and-reverse-proxy-patterns",
+    "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
     "wordBoundary": true,
     "priority": 34
@@ -1319,21 +1319,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Client Server Vs Peer To Peer",
-    "href": "/core-concepts/02-client-server-vs-peer-to-peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
     "wordBoundary": true,
     "priority": 33
   },
   {
     "text": "Probabilistic Data Structures",
-    "href": "/core-concepts/26-bloom-filter",
+    "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
     "wordBoundary": true,
     "priority": 33
   },
   {
     "text": "Time-Series & Metrics Storage",
-    "href": "/core-concepts/33-time-series-and-metrics-storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
     "priority": 33
@@ -1424,7 +1424,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Message Queues Fundamentals",
-    "href": "/core-concepts/17-message-queues-fundamentals",
+    "href": "/system-design/core-concepts/17-message-queues-fundamentals",
     "slug": "17-message-queues-fundamentals",
     "wordBoundary": true,
     "priority": 31
@@ -1515,7 +1515,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Raid And Durability Basics",
-    "href": "/core-concepts/22-raid-and-durability-basics",
+    "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
     "wordBoundary": true,
     "priority": 30
@@ -1599,21 +1599,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Sharding And Partitioning",
-    "href": "/core-concepts/09-sharding-and-partitioning",
+    "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
     "wordBoundary": true,
     "priority": 29
   },
   {
     "text": "Load Balancing Algorithms",
-    "href": "/core-concepts/14-load-balancing-algorithms",
+    "href": "/system-design/core-concepts/14-load-balancing-algorithms",
     "slug": "14-load-balancing-algorithms",
     "wordBoundary": true,
     "priority": 29
   },
   {
     "text": "Write-Ahead Logging (WAL)",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 29
@@ -1725,14 +1725,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Stream Processing Basics",
-    "href": "/core-concepts/20-stream-processing-basics",
+    "href": "/system-design/core-concepts/20-stream-processing-basics",
     "slug": "20-stream-processing-basics",
     "wordBoundary": true,
     "priority": 28
   },
   {
     "text": "RAID & Durability Basics",
-    "href": "/core-concepts/22-raid-and-durability-basics",
+    "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
     "wordBoundary": true,
     "priority": 28
@@ -1837,14 +1837,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Event Sourcing And Cqrs",
-    "href": "/core-concepts/19-event-sourcing-and-cqrs",
+    "href": "/system-design/core-concepts/19-event-sourcing-and-cqrs",
     "slug": "19-event-sourcing-and-cqrs",
     "wordBoundary": true,
     "priority": 27
   },
   {
     "text": "Wal And Data Durability",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 27
@@ -1928,7 +1928,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "SQL vs NoSQL Databases",
-    "href": "/core-concepts/06-sql-vs-nosql",
+    "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
     "wordBoundary": true,
     "priority": 26
@@ -1991,28 +1991,28 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Scaling 0 to 1M Users",
-    "href": "/core-concepts/04-scaling-0-to-1m-users",
+    "href": "/system-design/core-concepts/04-scaling-0-to-1m-users",
     "slug": "04-scaling-0-to-1m-users",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Scaling 0 To 1m Users",
-    "href": "/core-concepts/04-scaling-0-to-1m-users",
+    "href": "/system-design/core-concepts/04-scaling-0-to-1m-users",
     "slug": "04-scaling-0-to-1m-users",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Cdn And Edge Delivery",
-    "href": "/core-concepts/16-cdn-and-edge-delivery",
+    "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Event Sourcing & CQRS",
-    "href": "/core-concepts/19-event-sourcing-and-cqrs",
+    "href": "/system-design/core-concepts/19-event-sourcing-and-cqrs",
     "slug": "19-event-sourcing-and-cqrs",
     "wordBoundary": true,
     "priority": 25
@@ -2194,7 +2194,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Write-Ahead Logging",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 23
@@ -2236,7 +2236,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Consistent Hashing",
-    "href": "/core-concepts/05-consistent-hashing",
+    "href": "/system-design/core-concepts/05-consistent-hashing",
     "slug": "05-consistent-hashing",
     "wordBoundary": true,
     "priority": 22
@@ -2453,7 +2453,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Gossip Protocol",
-    "href": "/core-concepts/28-gossip-protocol",
+    "href": "/system-design/core-concepts/28-gossip-protocol",
     "slug": "28-gossip-protocol",
     "wordBoundary": true,
     "priority": 19
@@ -2599,7 +2599,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Core Concepts",
-    "href": "/core-concepts",
+    "href": "/system-design/core-concepts",
     "wordBoundary": true,
     "priority": 8
   },
@@ -2675,14 +2675,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Sql Vs Nosql",
-    "href": "/core-concepts/06-sql-vs-nosql",
+    "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
     "wordBoundary": true,
     "priority": 16
   },
   {
     "text": "Bloom Filter",
-    "href": "/core-concepts/26-bloom-filter",
+    "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
     "wordBoundary": true,
     "priority": 16
@@ -2730,7 +2730,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Merkle Tree",
-    "href": "/core-concepts/27-merkle-tree",
+    "href": "/system-design/core-concepts/27-merkle-tree",
     "slug": "27-merkle-tree",
     "wordBoundary": true,
     "priority": 15
@@ -2807,7 +2807,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Arch All",
-    "href": "/sheets/archAll",
+    "href": "/system-design/sheets/archAll",
     "wordBoundary": true,
     "priority": 10
   },
@@ -2819,7 +2819,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Arch 100",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": true,
     "priority": 9
   },
@@ -2839,25 +2839,25 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "archAll",
-    "href": "/sheets/archAll",
+    "href": "/system-design/sheets/archAll",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "Arch 75",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": true,
     "priority": 10
   },
   {
     "text": "Arch 50",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": true,
     "priority": 10
   },
   {
     "text": "Arch 25",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": true,
     "priority": 10
   },
@@ -2881,19 +2881,19 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "arch100",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
     "priority": 9
   },
   {
     "text": "Arch 70",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": true,
     "priority": 9
   },
   {
     "text": "Arch 30",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": true,
     "priority": 9
   },
@@ -2934,19 +2934,19 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "arch75",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "arch50",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "arch25",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": false,
     "priority": 10
   },
@@ -2964,13 +2964,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "arch70",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": false,
     "priority": 9
   },
   {
     "text": "arch30",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": false,
     "priority": 9
   },
@@ -3756,63 +3756,63 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
 export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   {
     "text": "Microservices Patterns: Strangler, Saga, & Outbox",
-    "href": "/core-concepts/30-microservices-patterns-strangler-saga-outbox",
+    "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Network Protocols: HTTP, gRPC, WebSocket, DNS",
-    "href": "/core-concepts/03-network-protocols-http-grpc-websocket-dns",
+    "href": "/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns",
     "slug": "03-network-protocols-http-grpc-websocket-dns",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Microservices Patterns Strangler Saga Outbox",
-    "href": "/core-concepts/30-microservices-patterns-strangler-saga-outbox",
+    "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Client-Server vs Peer-to-Peer Architecture",
-    "href": "/core-concepts/02-client-server-vs-peer-to-peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Network Protocols Http Grpc Websocket Dns",
-    "href": "/core-concepts/03-network-protocols-http-grpc-websocket-dns",
+    "href": "/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns",
     "slug": "03-network-protocols-http-grpc-websocket-dns",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Replication, Failover, & Leader Election",
-    "href": "/core-concepts/08-replication-failover-and-leader-election",
+    "href": "/system-design/core-concepts/08-replication-failover-and-leader-election",
     "slug": "08-replication-failover-and-leader-election",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "Replication Failover And Leader Election",
-    "href": "/core-concepts/08-replication-failover-and-leader-election",
+    "href": "/system-design/core-concepts/08-replication-failover-and-leader-election",
     "slug": "08-replication-failover-and-leader-election",
     "wordBoundary": true,
     "priority": 44
   },
   {
     "text": "CDN, Edge Caching, and Content Delivery",
-    "href": "/core-concepts/16-cdn-and-edge-delivery",
+    "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
     "wordBoundary": true,
     "priority": 43
   },
   {
     "text": "Circuit Breakers, Retries, & Bulkheads",
-    "href": "/core-concepts/25-circuit-breaker-retries-and-bulkheads",
+    "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
     "wordBoundary": true,
     "priority": 42
@@ -3840,21 +3840,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Distributed Transactions: 2PC vs Saga",
-    "href": "/core-concepts/11-distributed-transactions-2pc-vs-saga",
+    "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
     "wordBoundary": true,
     "priority": 41
   },
   {
     "text": "Circuit Breaker Retries And Bulkheads",
-    "href": "/core-concepts/25-circuit-breaker-retries-and-bulkheads",
+    "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
     "wordBoundary": true,
     "priority": 41
   },
   {
     "text": "Observability And Distributed Tracing",
-    "href": "/core-concepts/29-observability-and-distributed-tracing",
+    "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
     "wordBoundary": true,
     "priority": 41
@@ -3868,35 +3868,35 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Distributed Transactions 2pc Vs Saga",
-    "href": "/core-concepts/11-distributed-transactions-2pc-vs-saga",
+    "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Redis Patterns for Interview Systems",
-    "href": "/core-concepts/13-redis-patterns-for-interview-systems",
+    "href": "/system-design/core-concepts/13-redis-patterns-for-interview-systems",
     "slug": "13-redis-patterns-for-interview-systems",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Redis Patterns For Interview Systems",
-    "href": "/core-concepts/13-redis-patterns-for-interview-systems",
+    "href": "/system-design/core-concepts/13-redis-patterns-for-interview-systems",
     "slug": "13-redis-patterns-for-interview-systems",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Storage Types: Block, File, & Object",
-    "href": "/core-concepts/21-storage-types-block-file-object",
+    "href": "/system-design/core-concepts/21-storage-types-block-file-object",
     "slug": "21-storage-types-block-file-object",
     "wordBoundary": true,
     "priority": 40
   },
   {
     "text": "Distributed File Systems: GFS & HDFS",
-    "href": "/core-concepts/24-distributed-file-systems-gfs-hdfs",
+    "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
     "wordBoundary": true,
     "priority": 40
@@ -3910,28 +3910,28 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Observability & Distributed Tracing",
-    "href": "/core-concepts/29-observability-and-distributed-tracing",
+    "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
     "wordBoundary": true,
     "priority": 39
   },
   {
     "text": "Api Contract And Integration Design",
-    "href": "/core-concepts/32-api-contract-and-integration-design",
+    "href": "/system-design/core-concepts/32-api-contract-and-integration-design",
     "slug": "32-api-contract-and-integration-design",
     "wordBoundary": true,
     "priority": 39
   },
   {
     "text": "Cap Theorem And Consistency Models",
-    "href": "/core-concepts/07-cap-theorem-and-consistency-models",
+    "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
     "wordBoundary": true,
     "priority": 38
   },
   {
     "text": "Database Sharding and Partitioning",
-    "href": "/core-concepts/09-sharding-and-partitioning",
+    "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
     "wordBoundary": true,
     "priority": 38
@@ -3959,63 +3959,63 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Caching Patterns and Invalidation",
-    "href": "/core-concepts/12-caching-patterns-and-invalidation",
+    "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Caching Patterns And Invalidation",
-    "href": "/core-concepts/12-caching-patterns-and-invalidation",
+    "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Kafka Architecture and Guarantees",
-    "href": "/core-concepts/18-kafka-architecture-and-guarantees",
+    "href": "/system-design/core-concepts/18-kafka-architecture-and-guarantees",
     "slug": "18-kafka-architecture-and-guarantees",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Kafka Architecture And Guarantees",
-    "href": "/core-concepts/18-kafka-architecture-and-guarantees",
+    "href": "/system-design/core-concepts/18-kafka-architecture-and-guarantees",
     "slug": "18-kafka-architecture-and-guarantees",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "Distributed File Systems Gfs Hdfs",
-    "href": "/core-concepts/24-distributed-file-systems-gfs-hdfs",
+    "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "API Contract & Integration Design",
-    "href": "/core-concepts/32-api-contract-and-integration-design",
+    "href": "/system-design/core-concepts/32-api-contract-and-integration-design",
     "slug": "32-api-contract-and-integration-design",
     "wordBoundary": true,
     "priority": 37
   },
   {
     "text": "CAP Theorem & Consistency Models",
-    "href": "/core-concepts/07-cap-theorem-and-consistency-models",
+    "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
     "wordBoundary": true,
     "priority": 36
   },
   {
     "text": "Proxy And Reverse Proxy Patterns",
-    "href": "/core-concepts/15-proxy-and-reverse-proxy-patterns",
+    "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
     "wordBoundary": true,
     "priority": 36
   },
   {
     "text": "System Design Interview Patterns",
-    "href": "/core-concepts/31-system-design-interview-patterns",
+    "href": "/system-design/core-concepts/31-system-design-interview-patterns",
     "slug": "31-system-design-interview-patterns",
     "wordBoundary": true,
     "priority": 36
@@ -4036,49 +4036,49 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Back-of-the-Envelope Estimation",
-    "href": "/core-concepts/01-back-of-the-envelope-estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Back Of The Envelope Estimation",
-    "href": "/core-concepts/01-back-of-the-envelope-estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Indexing and Query Optimization",
-    "href": "/core-concepts/10-indexing-and-query-optimization",
+    "href": "/system-design/core-concepts/10-indexing-and-query-optimization",
     "slug": "10-indexing-and-query-optimization",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Indexing And Query Optimization",
-    "href": "/core-concepts/10-indexing-and-query-optimization",
+    "href": "/system-design/core-concepts/10-indexing-and-query-optimization",
     "slug": "10-indexing-and-query-optimization",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Storage Types Block File Object",
-    "href": "/core-concepts/21-storage-types-block-file-object",
+    "href": "/system-design/core-concepts/21-storage-types-block-file-object",
     "slug": "21-storage-types-block-file-object",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Time Series And Metrics Storage",
-    "href": "/core-concepts/33-time-series-and-metrics-storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
     "priority": 35
   },
   {
     "text": "Proxy & Reverse Proxy Patterns",
-    "href": "/core-concepts/15-proxy-and-reverse-proxy-patterns",
+    "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
     "wordBoundary": true,
     "priority": 34
@@ -4092,21 +4092,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Client Server Vs Peer To Peer",
-    "href": "/core-concepts/02-client-server-vs-peer-to-peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
     "wordBoundary": true,
     "priority": 33
   },
   {
     "text": "Probabilistic Data Structures",
-    "href": "/core-concepts/26-bloom-filter",
+    "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
     "wordBoundary": true,
     "priority": 33
   },
   {
     "text": "Time-Series & Metrics Storage",
-    "href": "/core-concepts/33-time-series-and-metrics-storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
     "priority": 33
@@ -4190,7 +4190,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Message Queues Fundamentals",
-    "href": "/core-concepts/17-message-queues-fundamentals",
+    "href": "/system-design/core-concepts/17-message-queues-fundamentals",
     "slug": "17-message-queues-fundamentals",
     "wordBoundary": true,
     "priority": 31
@@ -4232,7 +4232,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Raid And Durability Basics",
-    "href": "/core-concepts/22-raid-and-durability-basics",
+    "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
     "wordBoundary": true,
     "priority": 30
@@ -4281,21 +4281,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Sharding And Partitioning",
-    "href": "/core-concepts/09-sharding-and-partitioning",
+    "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
     "wordBoundary": true,
     "priority": 29
   },
   {
     "text": "Load Balancing Algorithms",
-    "href": "/core-concepts/14-load-balancing-algorithms",
+    "href": "/system-design/core-concepts/14-load-balancing-algorithms",
     "slug": "14-load-balancing-algorithms",
     "wordBoundary": true,
     "priority": 29
   },
   {
     "text": "Write-Ahead Logging (WAL)",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 29
@@ -4344,14 +4344,14 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Stream Processing Basics",
-    "href": "/core-concepts/20-stream-processing-basics",
+    "href": "/system-design/core-concepts/20-stream-processing-basics",
     "slug": "20-stream-processing-basics",
     "wordBoundary": true,
     "priority": 28
   },
   {
     "text": "RAID & Durability Basics",
-    "href": "/core-concepts/22-raid-and-durability-basics",
+    "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
     "wordBoundary": true,
     "priority": 28
@@ -4407,14 +4407,14 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Event Sourcing And Cqrs",
-    "href": "/core-concepts/19-event-sourcing-and-cqrs",
+    "href": "/system-design/core-concepts/19-event-sourcing-and-cqrs",
     "slug": "19-event-sourcing-and-cqrs",
     "wordBoundary": true,
     "priority": 27
   },
   {
     "text": "Wal And Data Durability",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 27
@@ -4477,7 +4477,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "SQL vs NoSQL Databases",
-    "href": "/core-concepts/06-sql-vs-nosql",
+    "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
     "wordBoundary": true,
     "priority": 26
@@ -4519,28 +4519,28 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Scaling 0 to 1M Users",
-    "href": "/core-concepts/04-scaling-0-to-1m-users",
+    "href": "/system-design/core-concepts/04-scaling-0-to-1m-users",
     "slug": "04-scaling-0-to-1m-users",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Scaling 0 To 1m Users",
-    "href": "/core-concepts/04-scaling-0-to-1m-users",
+    "href": "/system-design/core-concepts/04-scaling-0-to-1m-users",
     "slug": "04-scaling-0-to-1m-users",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Cdn And Edge Delivery",
-    "href": "/core-concepts/16-cdn-and-edge-delivery",
+    "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
     "wordBoundary": true,
     "priority": 25
   },
   {
     "text": "Event Sourcing & CQRS",
-    "href": "/core-concepts/19-event-sourcing-and-cqrs",
+    "href": "/system-design/core-concepts/19-event-sourcing-and-cqrs",
     "slug": "19-event-sourcing-and-cqrs",
     "wordBoundary": true,
     "priority": 25
@@ -4680,7 +4680,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Write-Ahead Logging",
-    "href": "/core-concepts/23-wal-and-data-durability",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
     "wordBoundary": true,
     "priority": 23
@@ -4785,7 +4785,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Consistent Hashing",
-    "href": "/core-concepts/05-consistent-hashing",
+    "href": "/system-design/core-concepts/05-consistent-hashing",
     "slug": "05-consistent-hashing",
     "wordBoundary": true,
     "priority": 22
@@ -5177,7 +5177,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Gossip Protocol",
-    "href": "/core-concepts/28-gossip-protocol",
+    "href": "/system-design/core-concepts/28-gossip-protocol",
     "slug": "28-gossip-protocol",
     "wordBoundary": true,
     "priority": 19
@@ -5484,7 +5484,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Core Concepts",
-    "href": "/core-concepts",
+    "href": "/system-design/core-concepts",
     "wordBoundary": true,
     "priority": 8
   },
@@ -5546,14 +5546,14 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Sql Vs Nosql",
-    "href": "/core-concepts/06-sql-vs-nosql",
+    "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
     "wordBoundary": true,
     "priority": 16
   },
   {
     "text": "Bloom Filter",
-    "href": "/core-concepts/26-bloom-filter",
+    "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
     "wordBoundary": true,
     "priority": 16
@@ -5629,7 +5629,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Merkle Tree",
-    "href": "/core-concepts/27-merkle-tree",
+    "href": "/system-design/core-concepts/27-merkle-tree",
     "slug": "27-merkle-tree",
     "wordBoundary": true,
     "priority": 15
@@ -5678,7 +5678,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Arch All",
-    "href": "/sheets/archAll",
+    "href": "/system-design/sheets/archAll",
     "wordBoundary": true,
     "priority": 10
   },
@@ -5690,7 +5690,7 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Arch 100",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": true,
     "priority": 9
   },
@@ -5703,25 +5703,25 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "archAll",
-    "href": "/sheets/archAll",
+    "href": "/system-design/sheets/archAll",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "Arch 75",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": true,
     "priority": 10
   },
   {
     "text": "Arch 50",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": true,
     "priority": 10
   },
   {
     "text": "Arch 25",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": true,
     "priority": 10
   },
@@ -5745,37 +5745,37 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "arch100",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
     "priority": 9
   },
   {
     "text": "Arch 70",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": true,
     "priority": 9
   },
   {
     "text": "Arch 30",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": true,
     "priority": 9
   },
   {
     "text": "arch75",
-    "href": "/sheets/arch75",
+    "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "arch50",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": false,
     "priority": 10
   },
   {
     "text": "arch25",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": false,
     "priority": 10
   },
@@ -5793,13 +5793,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "arch70",
-    "href": "/sheets/arch50",
+    "href": "/system-design/sheets/arch50",
     "wordBoundary": false,
     "priority": 9
   },
   {
     "text": "arch30",
-    "href": "/sheets/arch25",
+    "href": "/system-design/sheets/arch25",
     "wordBoundary": false,
     "priority": 9
   },

@@ -9,13 +9,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticRoutes = [
     "",
     "/problems",
-    "/core-concepts",
+    "/system-design/core-concepts",
     "/machine-coding",
     "/machine-coding/design-patterns",
-    "/sheets/arch25",
-    "/sheets/arch50",
-    "/sheets/arch75",
-    "/sheets/archAll",
     "/system-design/sheets/arch25",
     "/system-design/sheets/arch50",
     "/system-design/sheets/arch75",
@@ -38,13 +34,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.7,
   }));
 
-  // Core Concepts (Direct Path)
-  const coreConceptsDirect = getAllCoreConcepts().map((concept) => ({
-    url: `${domain}/core-concepts/${concept.slug}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.6,
-  }));
 
   // Core Concepts (System Design Path)
   const coreConceptsSystemDesign = getAllCoreConcepts().map((concept) => ({
@@ -73,7 +62,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     ...staticRoutes,
     ...hldProblems,
-    ...coreConceptsDirect,
     ...coreConceptsSystemDesign,
     ...lldProblems,
     ...lldDesignPatterns,

@@ -17,11 +17,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/machine-coding/sheets/maco30",
     "/machine-coding/sheets/maco60",
     "/machine-coding/sheets/macoAll",
+    "/system-design-roadmap",
+    "/backend-engineer-roadmap",
+    "/senior-engineer-roadmap",
+    "/distributed-systems-roadmap",
+    "/software-engineering-interview-roadmap",
+    "/low-level-design-roadmap",
+    "/staff-engineer-roadmap",
+    "/database-design-roadmap",
+    "/microservices-architecture-roadmap",
   ].map((route) => ({
     url: `${domain}${route}`,
     lastModified: new Date(),
     changeFrequency: "daily" as const,
-    priority: route === "" ? 1.0 : 0.8,
+    priority: route === "" ? 1.0 : route.endsWith("-roadmap") ? 0.9 : 0.8,
   }));
 
   // HLD Problems
@@ -58,16 +67,33 @@ export default function sitemap(): MetadataRoute.Sitemap {
   }));
 
   // Company Interview Routes
-  const companiesSet = new Set<string>();
+  const hldCompanies = new Set<string>();
   for (const problem of getAllProblems()) {
     if (problem.companies) {
       for (const c of problem.companies) {
-        companiesSet.add(c.toLowerCase().replace(/\s+/g, "-"));
+        hldCompanies.add(c.toLowerCase().replace(/\s+/g, "-"));
       }
     }
   }
-  const companyRoutes = Array.from(companiesSet).map((companySlug) => ({
+  
+  const lldCompanies = new Set<string>();
+  for (const problem of getAllMachineCodingProblems()) {
+    if (problem.companies) {
+      for (const c of problem.companies) {
+        lldCompanies.add(c.toLowerCase().replace(/\s+/g, "-"));
+      }
+    }
+  }
+
+  const hldCompanyRoutes = Array.from(hldCompanies).map((companySlug) => ({
     url: `${domain}/interviews/${companySlug}-system-design`,
+    lastModified: new Date(),
+    changeFrequency: "weekly" as const,
+    priority: 0.8,
+  }));
+  
+  const lldCompanyRoutes = Array.from(lldCompanies).map((companySlug) => ({
+    url: `${domain}/interviews/${companySlug}-machine-coding`,
     lastModified: new Date(),
     changeFrequency: "weekly" as const,
     priority: 0.8,
@@ -79,6 +105,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...coreConceptsSystemDesign,
     ...lldProblems,
     ...lldDesignPatterns,
-    ...companyRoutes,
+    ...hldCompanyRoutes,
+    ...lldCompanyRoutes,
   ];
 }

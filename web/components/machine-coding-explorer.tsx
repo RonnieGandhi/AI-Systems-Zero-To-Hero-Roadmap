@@ -15,6 +15,7 @@ type ExplorerProps = {
   subtitle: string;
   hrefBase: string;
   storageKeyPrefix: string;
+  initialCompanyFilter?: string;
 };
 
 type ProgressMap = Record<string, boolean>;
@@ -58,10 +59,10 @@ function renderDifficulty(n: number): React.ReactNode {
   return <span className={`difficulty-level difficulty-${label}`}>{label.charAt(0).toUpperCase() + label.slice(1)}</span>;
 }
 
-export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storageKeyPrefix }: ExplorerProps) {
+export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storageKeyPrefix, initialCompanyFilter }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | "all">("all");
-  const [companyFilter, setCompanyFilter] = useState<string>("all");
+  const [companyFilter, setCompanyFilter] = useState<string>(initialCompanyFilter ?? "all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});

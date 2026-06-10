@@ -13,6 +13,7 @@
     "generate:internal-links": "tsx scripts/generate-internal-links.ts",
     "validate:content-structure": "tsx scripts/validate-content-structure.ts",
     "validate:senior-depth": "tsx scripts/validate-senior-depth.ts",
+    "generate:readme": "tsx scripts/generate-seo-readme.ts",
     "fix:encoding": "tsx scripts/fix-encoding.ts"
   },
   "dependencies": {

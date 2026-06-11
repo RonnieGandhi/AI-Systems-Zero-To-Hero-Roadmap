@@ -60,6 +60,7 @@ export function RoadmapLayout({ title, subtitle, steps }: RoadmapLayoutProps) {
                 {step.links.map((link, linkIndex) => (
                   <Link 
                     key={linkIndex} 
+                    prefetch={false}
                     href={link.href}
                     style={{
                       display: "flex",

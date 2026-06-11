@@ -41,10 +41,10 @@ export default function HomePage() {
             interviews. Track progress, build intuition, ship confidence.
           </p>
           <div className="home-hero-actions">
-            <Link href="/system-design/sheets/arch25" className="home-cta home-cta-primary">
+            <Link prefetch={false} href="/system-design/sheets/arch25" className="home-cta home-cta-primary">
               Start with Arch 25
             </Link>
-            <Link href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
+            <Link prefetch={false} href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
               Machine Coding
             </Link>
           </div>
@@ -86,7 +86,7 @@ export default function HomePage() {
           </header>
           <div className="home-sheet-grid">
             {hldSheets.map((sheet) => (
-              <Link key={sheet.key} href={`/system-design/sheets/${sheet.key}`} className="home-sheet-card stack-sm">
+              <Link prefetch={false} key={sheet.key} href={`/system-design/sheets/${sheet.key}`} className="home-sheet-card stack-sm">
                 <div className="home-sheet-top">
                   <p className="eyebrow">{sheet.name}</p>
                   <span className="home-sheet-count">{sheet.problemIds.length}</span>
@@ -95,7 +95,7 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
-          <Link href="/system-design/core-concepts" className="home-track-footer-link">
+          <Link prefetch={false} href="/system-design/core-concepts" className="home-track-footer-link">
             + Core Concepts ({totalConcepts} deep dives) →
           </Link>
         </section>
@@ -109,7 +109,7 @@ export default function HomePage() {
           </header>
           <div className="home-sheet-grid">
             {macoSheets.map((sheet) => (
-              <Link
+              <Link prefetch={false}
                 key={sheet.key}
                 href={`/machine-coding/sheets/${sheet.key}`}
                 className="home-sheet-card stack-sm"
@@ -123,7 +123,7 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
-          <Link href="/machine-coding/design-patterns" className="home-track-footer-link">
+          <Link prefetch={false} href="/machine-coding/design-patterns" className="home-track-footer-link">
             + Design Patterns ({totalPatterns} patterns) →
           </Link>
         </section>

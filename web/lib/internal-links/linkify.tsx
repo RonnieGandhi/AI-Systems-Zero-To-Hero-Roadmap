@@ -129,6 +129,7 @@ export function linkifyPlainText(
     if (m.start > cursor) nodes.push(text.slice(cursor, m.start));
     nodes.push(
       <Link
+        prefetch={false}
         key={`${m.start}-${m.href}`}
         href={m.href}
         className="content-internal-link"

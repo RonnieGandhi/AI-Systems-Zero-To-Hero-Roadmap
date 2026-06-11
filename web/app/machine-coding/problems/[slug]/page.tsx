@@ -84,7 +84,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
           {item.sheets && item.tags && (
             <div className="chip-row" style={{ marginTop: "0.85rem" }}>
               {item.sheets.map((sheet) => (
-                <Link key={sheet} href={`/machine-coding/sheets/${sheet}`} className="chip">
+                <Link prefetch={false} key={sheet} href={`/machine-coding/sheets/${sheet}`} className="chip">
                   {sheet}
                 </Link>
               ))}

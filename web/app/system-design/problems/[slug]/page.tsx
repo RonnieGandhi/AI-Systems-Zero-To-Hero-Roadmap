@@ -79,12 +79,12 @@ export default async function ProblemDetailPage({ params }: Props) {
           />
           <div className="chip-row" style={{ marginTop: "0.85rem" }}>
             {problem.sheets.map((sheet) => (
-              <Link key={sheet} href={`/sheets/${sheet}`} className="chip">
+              <Link prefetch={false} key={sheet} href={`/sheets/${sheet}`} className="chip">
                 {sheet}
               </Link>
             ))}
             {problem.tags.map((tag) => (
-              <Link key={tag} href={`/tags/${tag}`} className="chip">
+              <Link prefetch={false} key={tag} href={`/tags/${tag}`} className="chip">
                 {tag}
               </Link>
             ))}

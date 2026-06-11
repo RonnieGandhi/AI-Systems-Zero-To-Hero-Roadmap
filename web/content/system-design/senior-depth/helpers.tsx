@@ -37,7 +37,7 @@ export function SheetGuidanceBlock({ guidance }: { guidance: SheetGuidance }) {
         headers={["Track", "What to demonstrate"]}
         rows={rows.map((row) => ({
           track: SHEET_HREF[row.track] ? (
-            <Link href={SHEET_HREF[row.track]} className="content-internal-link">
+            <Link prefetch={false} href={SHEET_HREF[row.track]} className="content-internal-link">
               {row.track}
             </Link>
           ) : (

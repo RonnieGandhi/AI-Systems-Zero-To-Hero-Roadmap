@@ -27,6 +27,7 @@ export function RelatedConceptsBlock({ slugs }: Props) {
         {concepts.map(({ slug, title }) => (
           <li key={slug}>
             <Link
+              prefetch={false}
               href={`/core-concepts/${slug}`}
               className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-line bg-panel text-sm hover:border-accent transition-colors content-internal-link"
             >

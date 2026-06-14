@@ -4,7 +4,10 @@ import { createClient } from "@supabase/supabase-js";
 import { createHmac } from "crypto";
 
 function signSession(userId: string): string {
-  const secret = process.env.SESSION_SECRET || "dev_secret_do_not_use_in_prod";
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    throw new Error("SESSION_SECRET environment variable is missing.");
+  }
   const sig = createHmac("sha256", secret)
     .update(userId)
     .digest("hex");
@@ -106,7 +109,7 @@ export async function POST(request: Request) {
       const errorMsg = verifyError instanceof Error ? verifyError.message : String(verifyError);
 
       // Support simulated offline development bypass
-      if (credential === "mock-google-token-hld-prep") {
+      if (credential === "mock-google-token-hld-prep" && process.env.NODE_ENV !== "production") {
         const response = NextResponse.json({
           success: true,
           message: "Mock Authentication successful",

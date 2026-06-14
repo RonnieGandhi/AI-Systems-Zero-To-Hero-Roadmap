@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac, timingSafeEqual } from "crypto";
 
@@ -9,7 +9,11 @@ function verifySession(raw: string | undefined): string | null {
   if (idx === -1) return null;
   const userId = raw.slice(0, idx);
   const sig = raw.slice(idx + 1);
-  const secret = process.env.SESSION_SECRET || "dev_secret_do_not_use_in_prod";
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    console.error("SESSION_SECRET environment variable is missing.");
+    return null;
+  }
   const expected = createHmac("sha256", secret)
     .update(userId)
     .digest("hex");

@@ -126,7 +126,7 @@ export function GoogleOneTap() {
       try {
         const res = await fetch("/api/progress", {
           headers: {
-            "x-user-id": currentUserId,
+            // "x-user-id": currentUserId, // removed as auth is cookie-based
           },
         });
         if (res.status === 401) {
@@ -210,7 +210,6 @@ export function GoogleOneTap() {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "x-user-id": currentUserId,
             },
             body: JSON.stringify({ progress: mergedProgress }),
           });

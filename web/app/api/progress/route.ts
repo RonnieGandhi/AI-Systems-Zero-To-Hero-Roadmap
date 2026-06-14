@@ -8,17 +8,11 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABAS
 // Create Supabase client
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-// Helper to authenticate request using secure tdr_session cookie or x-user-id header fallback
+// Helper to authenticate request using secure tdr_session cookie
 async function getAuthUser() {
   try {
     const cookieStore = await cookies();
-    let userId = cookieStore.get("tdr_session")?.value;
-    
-    if (!userId) {
-      const headerStore = await headers();
-      userId = headerStore.get("x-user-id") || undefined;
-    }
-    
+    const userId = cookieStore.get("tdr_session")?.value;
     return userId || null;
   } catch {
     return null;

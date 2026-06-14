@@ -40,6 +40,7 @@ export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTi
     <>
       {prevHref && (
         <Link
+          prefetch={false}
           href={prevHref}
           className="floating-nav-btn prev"
           aria-label={`Previous: ${prevTitle}`}
@@ -66,6 +67,7 @@ export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTi
 
       {nextHref && (
         <Link
+          prefetch={false}
           href={nextHref}
           className="floating-nav-btn next"
           aria-label={`Next: ${nextTitle}`}

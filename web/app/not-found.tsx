@@ -19,6 +19,7 @@ export default function NotFound() {
           We couldn't find the page you were looking for. It might have been moved, renamed, or deleted.
         </p>
         <Link 
+          prefetch={false}
           href="/" 
           style={{
             display: "inline-flex",

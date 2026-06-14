@@ -281,17 +281,17 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       <header className="site-header">
-        <Link href="/" className="brand" aria-label="The Design Round home">
+        <Link prefetch={false} href="/" className="brand" aria-label="The Design Round home">
           <Image src="/logo.png" alt="TDR" width={48} height={48} priority />
           <span className="brand-name hidden md:inline">The Design Round</span>
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">
-          <Link href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+          <Link prefetch={false} href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             <span className="hidden md:inline">System Design</span>
             <span className="inline md:hidden">HLD</span>
           </Link>
-          <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+          <Link prefetch={false} href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
             <span className="hidden md:inline">Machine Coding</span>
             <span className="inline md:hidden">LLD</span>
           </Link>
@@ -416,10 +416,10 @@ export function SiteShell({
             </p>
           </div>
           <div className="footer-right">
-            <Link href="/privacy" className="footer-link">
+            <Link prefetch={false} href="/privacy" className="footer-link">
               Privacy Policy
             </Link>
-            <Link href="/terms" className="footer-link">
+            <Link prefetch={false} href="/terms" className="footer-link">
               Terms of Service
             </Link>
           </div>

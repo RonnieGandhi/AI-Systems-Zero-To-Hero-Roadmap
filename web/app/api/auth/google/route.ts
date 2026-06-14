@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { OAuth2Client } from "google-auth-library";
 import { createClient } from "@supabase/supabase-js";
+import { createHmac } from "crypto";
 
+function signSession(userId: string): string {
+  const secret = process.env.SESSION_SECRET || "dev_secret_do_not_use_in_prod";
+  const sig = createHmac("sha256", secret)
+    .update(userId)
+    .digest("hex");
+  return `${userId}.${sig}`;
+}
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
 const client = new OAuth2Client(GOOGLE_CLIENT_ID);
 
@@ -84,7 +92,7 @@ export async function POST(request: Request) {
         },
       });
 
-      response.cookies.set("tdr_session", userId, {
+      response.cookies.set("tdr_session", signSession(userId), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
@@ -110,7 +118,7 @@ export async function POST(request: Request) {
           },
         });
 
-        response.cookies.set("tdr_session", "mock-12345", {
+        response.cookies.set("tdr_session", signSession("mock-12345"), {
           httpOnly: true,
           secure: process.env.NODE_ENV === "production",
           sameSite: "lax",

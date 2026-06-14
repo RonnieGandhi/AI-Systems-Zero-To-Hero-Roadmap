@@ -278,9 +278,9 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
           </td>
           <td>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <Link prefetch={false} href={`/system-design/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+              <a href={`/system-design/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
                 {problem.title}
-              </Link>
+              </a>
               {problem.companies && problem.companies.length > 0 ? (
                 <div className="companies-list">
                   <span className="companies-label">Asked by:</span>

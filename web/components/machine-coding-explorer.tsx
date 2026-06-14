@@ -246,9 +246,9 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           </td>
           <td>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <Link prefetch={false} href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+              <a href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
                 {item.title}
-              </Link>
+              </a>
               {item.companies && item.companies.length > 0 ? (
                 <div className="companies-list">
                   <span className="companies-label">Asked by:</span>

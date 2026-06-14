@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import React, { type ReactNode } from "react";
 import { buildLinkRegex, getInternalLinkEntries, type InternalLinkEntry, type LinkSection } from "./registry";
 import { useInternalLinkContext } from "./context";

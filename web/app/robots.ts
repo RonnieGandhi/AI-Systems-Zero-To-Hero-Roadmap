@@ -26,11 +26,12 @@ export default function robots(): MetadataRoute.Robots {
           "FacebookBot",
           "Applebot-Extended",
         ],
-        disallow: "/",
+        allow: "/",
       },
       {
         userAgent: "*",
         allow: "/",
+        crawlDelay: 10,
       },
     ],
     sitemap: "https://thedesignround.com/sitemap.xml",

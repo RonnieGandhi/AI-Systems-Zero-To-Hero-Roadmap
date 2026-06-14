@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { SiteShell } from "@/components/site-shell";
 import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets } from "@/lib/machine-coding-content";

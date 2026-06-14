@@ -9,7 +9,7 @@ declare global {
     __google_gis_initialized__?: boolean;
   }
 }
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";

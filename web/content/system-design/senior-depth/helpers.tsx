@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { RichText } from "@/components/rich-text";
 import { ContentTable } from "@/content/components";
 import type {

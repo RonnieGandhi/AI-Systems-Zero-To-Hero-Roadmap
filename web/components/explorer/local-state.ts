@@ -112,13 +112,19 @@ function syncProgressWithCloud(): void {
         }
       }
 
-      await fetch("/api/progress", {
+      const res = await fetch("/api/progress", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ progress: progressMap }),
       });
+
+      if (res.status === 401) {
+        // Session expired or cookie deleted. Force local logout.
+        window.localStorage.removeItem("tdr_user");
+        window.dispatchEvent(new Event("tdr-auth-change"));
+      }
     } catch (err) {
       console.error("Failed to sync local progress map to Supabase:", err);
     }

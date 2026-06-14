@@ -125,12 +125,14 @@ export function GoogleOneTap() {
     async function pullAndMergeProgress() {
       try {
         const res = await fetch("/api/progress", {
-          headers: {
-            // "x-user-id": currentUserId, // removed as auth is cookie-based
-          },
+          headers: {},
         });
+        
         if (res.status === 401) {
-          return; // Session expired/unauthorized
+          // Session expired or cookie deleted. Force local logout.
+          localStorage.removeItem("tdr_user");
+          window.dispatchEvent(new Event("tdr-auth-change"));
+          return;
         }
         
         const data = await res.json();

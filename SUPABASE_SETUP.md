@@ -41,11 +41,6 @@ CREATE POLICY "Allow service_role full access" ON public.users
     USING (true)
     WITH CHECK (true);
 
--- Policy B: Read-only access for anonymous/authenticated visitors
-CREATE POLICY "Allow public read access" ON public.users
-    FOR SELECT
-    TO anon, authenticated
-    USING (true);
 
 -- ==========================================
 -- 4. Create the Feedbacks Table

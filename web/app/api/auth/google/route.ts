@@ -123,7 +123,7 @@ export async function POST(request: Request) {
 
         response.cookies.set("tdr_session", signSession("mock-12345"), {
           httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
+          secure: false, // We know it's not production because of the if-check above
           sameSite: "lax",
           maxAge: 60 * 60 * 24 * 30, // 30 days
           path: "/",

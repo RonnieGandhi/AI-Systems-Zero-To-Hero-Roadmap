@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/link";
 import { SiteShell } from "@/components/site-shell";
+import { StructuredData } from "@/components/structured-data";
 import { getAllCoreConcepts, getAllProblems, getAllSheets } from "@/lib/content";
 import { getAllMachineCodingDesignPatterns, getAllMachineCodingProblems, getAllMachineCodingSheets } from "@/lib/machine-coding-content";
 
@@ -28,8 +29,21 @@ export default function HomePage() {
   const totalConcepts = getAllCoreConcepts().length;
   const totalPatterns = getAllMachineCodingDesignPatterns().length;
 
+  const websiteSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "url": "https://thedesignround.com",
+    "name": "The Design Round",
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": "https://thedesignround.com/search?q={search_term_string}",
+      "query-input": "required name=search_term_string"
+    }
+  };
+
   return (
     <SiteShell showSectionSwitcher={false}>
+      <StructuredData data={websiteSchema} />
 
       {/* ── HERO ── */}
       <section className="home-hero">

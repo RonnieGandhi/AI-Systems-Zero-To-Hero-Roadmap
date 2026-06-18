@@ -6,6 +6,7 @@ import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { StructuredData } from "@/components/structured-data";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
@@ -66,8 +67,42 @@ export default async function ProblemDetailPage({ params }: Props) {
   const prevProblem = currentIndex > 0 ? allProblems[currentIndex - 1] : null;
   const nextProblem = currentIndex < allProblems.length - 1 ? allProblems[currentIndex + 1] : null;
 
+  const webpageSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": `${problem.title} – System Design Walkthrough`,
+    "url": `https://thedesignround.com/system-design/problems/${slug}`
+  };
+
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://thedesignround.com"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "System Design",
+        "item": "https://thedesignround.com/system-design"
+      },
+      {
+        "@type": "ListItem",
+        "position": 3,
+        "name": problem.title,
+        "item": `https://thedesignround.com/system-design/problems/${slug}`
+      }
+    ]
+  };
+
   return (
     <SiteShell showSectionSwitcher={false}>
+      <StructuredData data={webpageSchema} />
+      <StructuredData data={breadcrumbSchema} />
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
         <div className="stack-sm">
           <p className="eyebrow">System Design Problem</p>

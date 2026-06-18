@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MachineCodingExplorer } from "@/components/machine-coding-explorer";
 import { SiteShell } from "@/components/site-shell";
+import { StructuredData } from "@/components/structured-data";
 import {
   getAllMachineCodingSheets,
   getMachineCodingSheet,
@@ -36,8 +37,42 @@ export default async function MachineCodingSheetPage({ params }: Props) {
     notFound();
   }
 
+  const collectionSchema = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": `${current.name} – Machine Coding Sheet`,
+    "url": `https://thedesignround.com/machine-coding/sheets/${sheet}`
+  };
+
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://thedesignround.com"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Machine Coding",
+        "item": "https://thedesignround.com/machine-coding"
+      },
+      {
+        "@type": "ListItem",
+        "position": 3,
+        "name": current.name,
+        "item": `https://thedesignround.com/machine-coding/sheets/${sheet}`
+      }
+    ]
+  };
+
   return (
     <SiteShell>
+      <StructuredData data={collectionSchema} />
+      <StructuredData data={breadcrumbSchema} />
       <MachineCodingExplorer
         items={getMachineCodingSheetItems(key)}
         title={current.name}

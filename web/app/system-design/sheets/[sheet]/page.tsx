@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProblemExplorer } from "@/components/problem-explorer";
 import { SiteShell } from "@/components/site-shell";
+import { StructuredData } from "@/components/structured-data";
 import { getAllSheets, getSheet, getSheetProblems } from "@/lib/content";
 import type { SheetKey } from "@/lib/types";
 
@@ -32,8 +33,42 @@ export default async function SystemDesignSheetPage({ params }: Props) {
     notFound();
   }
 
+  const collectionSchema = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": `${current.name} – System Design Sheet`,
+    "url": `https://thedesignround.com/system-design/sheets/${sheet}`
+  };
+
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://thedesignround.com"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "System Design",
+        "item": "https://thedesignround.com/system-design"
+      },
+      {
+        "@type": "ListItem",
+        "position": 3,
+        "name": current.name,
+        "item": `https://thedesignround.com/system-design/sheets/${sheet}`
+      }
+    ]
+  };
+
   return (
     <SiteShell>
+      <StructuredData data={collectionSchema} />
+      <StructuredData data={breadcrumbSchema} />
       <ProblemExplorer
         problems={getSheetProblems(key)}
         title={current.name}

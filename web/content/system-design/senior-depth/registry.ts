@@ -132,6 +132,14 @@ import { seniorDepth as d_101_search_ranking_learning_to_rank } from "./generate
 import { seniorDepth as d_102_cdc_pipeline } from "./generated/102-cdc-pipeline";
 import { seniorDepth as d_103_workflow_orchestration_temporal } from "./generated/103-workflow-orchestration-temporal";
 
+import { seniorDepth as d_104_online_judge_leetcode } from "./generated/104-online-judge-leetcode";
+import { seniorDepth as d_105_relational_database_postgresql } from "./generated/105-relational-database-postgresql";
+import { seniorDepth as d_106_distributed_coordination_zookeeper } from "./generated/106-distributed-coordination-zookeeper";
+import { seniorDepth as d_107_code_hosting_platform_github } from "./generated/107-code-hosting-platform-github";
+import { seniorDepth as d_108_llm_chat_application_chatgpt } from "./generated/108-llm-chat-application-chatgpt";
+import { seniorDepth as d_109_autonomous_coding_agent_devin } from "./generated/109-autonomous-coding-agent-devin";
+import { seniorDepth as d_110_api_gateway_kong } from "./generated/110-api-gateway-kong";
+import { seniorDepth as d_111_document_qa_platform_rag } from "./generated/111-document-qa-platform-rag";
 const SENIOR_DEPTH: Record<string, SeniorDepth> = {
   "01-url-shortener": d_01_url_shortener,
   "02-api-rate-limiter": d_02_api_rate_limiter,
@@ -236,6 +244,14 @@ const SENIOR_DEPTH: Record<string, SeniorDepth> = {
   "101-search-ranking-learning-to-rank": d_101_search_ranking_learning_to_rank,
   "102-cdc-pipeline": d_102_cdc_pipeline,
   "103-workflow-orchestration-temporal": d_103_workflow_orchestration_temporal,
+  "104-online-judge-leetcode": d_104_online_judge_leetcode,
+  "105-relational-database-postgresql": d_105_relational_database_postgresql,
+  "106-distributed-coordination-zookeeper": d_106_distributed_coordination_zookeeper,
+  "107-code-hosting-platform-github": d_107_code_hosting_platform_github,
+  "108-llm-chat-application-chatgpt": d_108_llm_chat_application_chatgpt,
+  "109-autonomous-coding-agent-devin": d_109_autonomous_coding_agent_devin,
+  "110-api-gateway-kong": d_110_api_gateway_kong,
+  "111-document-qa-platform-rag": d_111_document_qa_platform_rag,
 };
 
 /** Hand-crafted senior/staff depth overrides (take precedence over generated) */

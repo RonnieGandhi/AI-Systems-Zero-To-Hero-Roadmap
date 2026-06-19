@@ -103,5 +103,13 @@ export const PROBLEM_MAPPING: Record<string, { difficulty: "easy" | "medium" | "
   "Change Data Capture (CDC) Pipeline": { difficulty: "hard", category: "Data Analytics", companies: ["Netflix", "Debezium", "Stripe", "LinkedIn"] },
   "Workflow Orchestration (Temporal / Cadence)": { difficulty: "hard", category: "Infrastructure", companies: ["Temporal", "Uber", "Netflix", "Stripe"] },
   "Design Ephemeral Stories (Instagram Stories)": { difficulty: "medium", category: "Social", companies: ["Meta", "Snap", "LinkedIn", "WhatsApp"] },
-  "Design a Distributed Banking Ledger System": { difficulty: "hard", category: "Fintech Payments", companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"] }
+  "Design a Distributed Banking Ledger System": { difficulty: "hard", category: "Fintech Payments", companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"] },
+  "Online Judge System (Leetcode)": { difficulty: "hard", category: "Web Services", companies: ["LeetCode", "HackerRank", "Google", "Meta"] },
+  "Relational Database (PostgreSQL)": { difficulty: "hard", category: "Infrastructure", companies: ["Google", "Amazon", "Microsoft", "Meta"] },
+  "Distributed Coordination Service (ZooKeeper)": { difficulty: "hard", category: "Infrastructure", companies: ["Google", "Yahoo", "Twitter", "Meta"] },
+  "Code Hosting Platform (GitHub)": { difficulty: "hard", category: "Infrastructure", companies: ["GitHub", "GitLab", "Atlassian", "Microsoft"] },
+  "LLM Chat Application (ChatGPT)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Anthropic", "Google", "Meta"] },
+  "Autonomous Coding Agent (Devin / SWE-agent)": { difficulty: "hard", category: "AI Systems", companies: ["Cognition", "OpenAI", "GitHub", "Google"] },
+  "API Gateway (Kong / Envoy)": { difficulty: "hard", category: "Infrastructure", companies: ["Kong", "Stripe", "Netflix", "Lyft"] },
+  "Document Q&A Platform (RAG System)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Cohere", "Pinecone", "Google"] }
 };

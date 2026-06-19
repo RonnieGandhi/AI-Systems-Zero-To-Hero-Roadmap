@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "bun@1.2.17",
   "scripts": {
-    "dev": "next dev",
+    "dev": "NODE_OPTIONS='--max-old-space-size=16384' next dev --turbo",
     "build": "bun run validate:sheets && bun run generate:internal-links && bun run validate:senior-depth && bun run validate:content-structure && next build",
     "start": "next start",
     "lint": "eslint",

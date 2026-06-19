@@ -283,6 +283,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Distributed Coordination Service (ZooKeeper) System Design",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent) System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Video Streaming Platform (YouTube / Netflix) Architecture",
     "href": "/system-design/problems/15-video-streaming-platform",
     "slug": "15-video-streaming-platform",
@@ -349,6 +363,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Workflow Orchestration Engine (like Temporal/Cadence) Architecture",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Distributed Coordination Service (ZooKeeper) Architecture",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent) Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 45
   },
@@ -920,6 +948,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Distributed Coordination Service (ZooKeeper) System Design",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Instagram (Photo Sharing + Social Features) System Design",
     "href": "/system-design/problems/09-instagram",
     "slug": "09-instagram",
@@ -1014,6 +1049,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Change Data Capture (CDC) Pipeline System Design",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Coordination Service (ZooKeeper) Architecture",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Coding Agent (Devin / SWE-agent) System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Document Q&A Platform (RAG System) System Design",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1123,6 +1179,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Coding Agent (Devin / SWE-agent) Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Document Q&A Platform (RAG System) Architecture",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a URL Shortener (TinyURL / Bit.ly) System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -1189,6 +1259,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "P2P File Transfer System (like BitTorrent) Architecture",
     "href": "/system-design/problems/92-p2p-file-transfer-bittorrent",
     "slug": "92-p2p-file-transfer-bittorrent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Relational Database (PostgreSQL) System Design",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1266,6 +1343,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Search Ranking System (Learning to Rank) System Design",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Online Judge System (Leetcode) System Design",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Relational Database (PostgreSQL) Architecture",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an LLM Chat Application (ChatGPT) System Design",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1403,6 +1501,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Online Judge System (Leetcode) Architecture",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Distributed Coordination Service (ZooKeeper)",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Code Hosting Platform (GitHub) System Design",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an LLM Chat Application (ChatGPT) Architecture",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Unique ID Generator (Twitter Snowflake) Architecture",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -1525,6 +1658,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Shared Calendar System (like Google Calendar)",
     "href": "/system-design/problems/100-shared-calendar-system",
     "slug": "100-shared-calendar-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Code Hosting Platform (GitHub) Architecture",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1669,6 +1809,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Distributed Coordination Service (ZooKeeper)",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Timeline and Tweet Service (Twitter) System Design",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -1777,6 +1924,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design an Ad Click Prediction System System Design",
     "href": "/system-design/problems/98-ad-click-prediction",
     "slug": "98-ad-click-prediction",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Autonomous Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an API Gateway (Kong / Envoy) System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1921,6 +2082,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an API Gateway (Kong / Envoy) Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Microservices Patterns: Strangler, Saga, & Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
@@ -2036,6 +2204,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Change Data Capture (CDC) Pipeline System Design",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Coordination Zookeeper System Design",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Document Q&A Platform (RAG System) System Design",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2250,6 +2432,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Distributed Coordination Zookeeper Architecture",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Document Q&A Platform (RAG System) Architecture",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "URL Shortener (TinyURL / Bit.ly) System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -2425,6 +2621,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Relational Database (PostgreSQL) System Design",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Coordination Service System Design",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "URL Shortener (TinyURL / Bit.ly) Architecture",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -2589,6 +2799,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Workflow Orchestration Temporal System Design",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Relational Database (PostgreSQL) Architecture",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Coordination Service Architecture",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2768,6 +2992,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Online Judge System (Leetcode) System Design",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Relational Database Postgresql System Design",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Coordination Service (ZooKeeper)",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Code Hosting Platform (GitHub) System Design",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "LLM Chat Application (ChatGPT) System Design",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Microservices Patterns Strangler Saga Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
@@ -2925,6 +3184,55 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Workflow Orchestration Engine System Design",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Online Judge System (Leetcode) Architecture",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Relational Database Postgresql Architecture",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Code Hosting Platform (GitHub) Architecture",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "LLM Chat Application (ChatGPT) Architecture",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Coding Agent Devin System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Document Q&A Platform (RAG System)",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3090,6 +3398,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Code Hosting Platform Github System Design",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Llm Chat Application Chatgpt System Design",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Coding Agent Devin Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Client-Server vs Peer-to-Peer Architecture",
     "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
@@ -3212,6 +3541,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Change Data Capture (CDC) Pipeline",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Relational Database (PostgreSQL)",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Distributed Coordination Zookeeper",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Code Hosting Platform Github Architecture",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Llm Chat Application Chatgpt Architecture",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Document Q&A Platform (RAG System)",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3436,6 +3800,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Search Ranking System (Learning to Rank)",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Online Judge System (Leetcode)",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an LLM Chat Application (ChatGPT)",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "API Gateway (Kong / Envoy) System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3681,6 +4066,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design an ML Feature Store Architecture",
     "href": "/system-design/problems/99-ml-feature-store",
     "slug": "99-ml-feature-store",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Design Relational Database (PostgreSQL)",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Design Distributed Coordination Service",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Design a Code Hosting Platform (GitHub)",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "API Gateway (Kong / Envoy) Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 44
   },
@@ -3958,6 +4371,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Document Qa Platform Rag System Design",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Circuit Breakers, Retries, & Bulkheads",
     "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
@@ -4213,6 +4633,48 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Backup Disaster Recovery Architecture",
     "href": "/system-design/problems/97-backup-disaster-recovery",
     "slug": "97-backup-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design Online Judge System (Leetcode)",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design Relational Database Postgresql",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design Code Hosting Platform (GitHub)",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design LLM Chat Application (ChatGPT)",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Autonomous Coding Agent System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Document Qa Platform Rag Architecture",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 42
   },
@@ -4511,6 +4973,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Autonomous Coding Agent Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Design Autonomous Coding Agent Devin",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Design an API Gateway (Kong / Envoy)",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Distributed Transactions 2pc Vs Saga",
     "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
@@ -4756,6 +5239,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 40
   },
   {
+    "text": "Online Judge Leetcode System Design",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Code Hosting Platform System Design",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design Code Hosting Platform Github",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design Llm Chat Application Chatgpt",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Document Q&A Platform System Design",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
     "text": "Observability & Distributed Tracing",
     "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
@@ -4997,6 +5515,48 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Change Data Capture (CDC) Pipeline",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Online Judge Leetcode Architecture",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Distributed Coordination Zookeeper",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Code Hosting Platform Architecture",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "LLM Chat Application System Design",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Document Q&A Platform (RAG System)",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Document Q&A Platform Architecture",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 39
   },
@@ -5372,6 +5932,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Online Judge System System Design",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Relational Database System Design",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "LLM Chat Application Architecture",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Design API Gateway (Kong / Envoy)",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Caching Patterns and Invalidation",
     "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
@@ -5666,6 +6254,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Online Judge System Architecture",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Relational Database (PostgreSQL)",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Relational Database Architecture",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Distributed Coordination Service",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "CAP Theorem & Consistency Models",
     "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
@@ -5942,6 +6558,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Workflow Orchestration Temporal",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Design Document Qa Platform Rag",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 36
   },
@@ -6250,6 +6873,48 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Learning to Rank System Design",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Online Judge System (Leetcode)",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Relational Database Postgresql",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Code Hosting Platform (GitHub)",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "LLM Chat Application (ChatGPT)",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Design Autonomous Coding Agent",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Api Gateway Kong System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 35
   },
@@ -6590,6 +7255,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "Autonomous Coding Agent Devin",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Api Gateway Kong Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Client Server Vs Peer To Peer",
     "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
@@ -6838,6 +7517,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Search Ranking System",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Design Online Judge Leetcode",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Design Code Hosting Platform",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Code Hosting Platform Github",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Llm Chat Application Chatgpt",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Design Document Q&A Platform",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 33
   },
@@ -7104,6 +7818,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Hotel Booking System",
     "href": "/system-design/problems/96-hotel-booking-system",
     "slug": "96-hotel-booking-system",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Design LLM Chat Application",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
     "wordBoundary": true,
     "priority": 32
   },
@@ -7493,6 +8214,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design Online Judge System",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Design Relational Database",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "API Gateway (Kong / Envoy)",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Raid And Durability Basics",
     "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
@@ -7741,6 +8483,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "CDC pipeline Architecture",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "API Gateway System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 30
   },
@@ -8000,6 +8749,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Backup Disaster Recovery",
     "href": "/system-design/problems/97-backup-disaster-recovery",
     "slug": "97-backup-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "PostgreSQL System Design",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "API Gateway Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "RAG System System Design",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Document Qa Platform Rag",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 29
   },
@@ -8301,6 +9078,48 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Learning to Rank",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "PostgreSQL Architecture",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "ZooKeeper System Design",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Autonomous Coding Agent",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "SWE-agent System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Design Api Gateway Kong",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "RAG System Architecture",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 28
   },
@@ -8627,6 +9446,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Leetcode System Design",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "ZooKeeper Architecture",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "SWE-agent Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "SQL vs NoSQL Databases",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -8861,6 +9701,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Cadence System Design",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Leetcode Architecture",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Online Judge Leetcode",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Code Hosting Platform",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "ChatGPT System Design",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Document Q&A Platform",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 26
   },
@@ -9215,6 +10090,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
+    "text": "GitHub System Design",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "LLM Chat Application",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "ChatGPT Architecture",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
     "text": "Bit.ly Architecture",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -9544,6 +10440,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "Online Judge System",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Relational Database",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "GitHub Architecture",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Devin System Design",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Envoy System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Write-Ahead Logging",
     "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
@@ -9715,6 +10646,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Leaderboard System",
     "href": "/system-design/problems/95-leaderboard-system",
     "slug": "95-leaderboard-system",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Devin Architecture",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Design API Gateway",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Kong System Design",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Envoy Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 23
   },
@@ -9904,6 +10863,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "CDC System Design",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "Design PostgreSQL",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "Kong Architecture",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "Design RAG System",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 22
   },
@@ -10118,6 +11098,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Design ZooKeeper",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Design SWE-agent",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Api Gateway Kong",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Key-Value Store",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
@@ -10258,6 +11259,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
+    "text": "Design Leetcode",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
     "text": "Gossip Protocol",
     "href": "/system-design/core-concepts/28-gossip-protocol",
     "slug": "28-gossip-protocol",
@@ -10373,6 +11381,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Cadence",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
+    "text": "Design ChatGPT",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
     "wordBoundary": true,
     "priority": 19
   },
@@ -10551,6 +11566,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 18
   },
   {
+    "text": "Design GitHub",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
     "text": "Core Concepts",
     "href": "/system-design/core-concepts",
     "wordBoundary": true,
@@ -10697,6 +11719,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
+    "text": "Design Devin",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
+    "text": "Design Envoy",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
     "text": "Sql Vs Nosql",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -10801,6 +11837,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 16
   },
   {
+    "text": "API Gateway",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
+    "text": "Design Kong",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
     "text": "Merkle Tree",
     "href": "/system-design/core-concepts/27-merkle-tree",
     "slug": "27-merkle-tree",
@@ -10885,6 +11935,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 15
   },
   {
+    "text": "PostgreSQL",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 15
+  },
+  {
+    "text": "RAG System",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 15
+  },
+  {
     "text": "Instagram",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -10962,6 +12026,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 14
   },
   {
+    "text": "ZooKeeper",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
+    "text": "SWE-agent",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
     "text": "Facebook",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -11014,6 +12092,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Temporal",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 13
+  },
+  {
+    "text": "Leetcode",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
     "priority": 13
   },
@@ -11095,6 +12180,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Cadence",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": true,
+    "priority": 12
+  },
+  {
+    "text": "ChatGPT",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
     "wordBoundary": true,
     "priority": 12
   },
@@ -11243,6 +12335,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 11
   },
   {
+    "text": "GitHub",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 11
+  },
+  {
     "text": "arch75",
     "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
@@ -11334,6 +12433,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 10
   },
   {
+    "text": "Devin",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": true,
+    "priority": 10
+  },
+  {
+    "text": "Envoy",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 10
+  },
+  {
     "text": "#100",
     "href": "/system-design/problems/100-shared-calendar-system",
     "slug": "100-shared-calendar-system",
@@ -11358,6 +12471,62 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "#103",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#104",
+    "href": "/system-design/problems/104-online-judge-leetcode",
+    "slug": "104-online-judge-leetcode",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#105",
+    "href": "/system-design/problems/105-relational-database-postgresql",
+    "slug": "105-relational-database-postgresql",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#106",
+    "href": "/system-design/problems/106-distributed-coordination-zookeeper",
+    "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#107",
+    "href": "/system-design/problems/107-code-hosting-platform-github",
+    "slug": "107-code-hosting-platform-github",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#108",
+    "href": "/system-design/problems/108-llm-chat-application-chatgpt",
+    "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#109",
+    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
+    "slug": "109-autonomous-coding-agent-devin",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#110",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#111",
+    "href": "/system-design/problems/111-document-qa-platform-rag",
+    "slug": "111-document-qa-platform-rag",
     "wordBoundary": false,
     "priority": 20
   },
@@ -11400,6 +12569,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Raft",
     "href": "/system-design/problems/84-distributed-consensus-raft-paxos",
     "slug": "84-distributed-consensus-raft-paxos",
+    "wordBoundary": true,
+    "priority": 9
+  },
+  {
+    "text": "Kong",
+    "href": "/system-design/problems/110-api-gateway-kong",
+    "slug": "110-api-gateway-kong",
     "wordBoundary": true,
     "priority": 9
   },
@@ -13024,6 +14200,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Git Version Control Low Level Design",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Cricbuzz Scoreboard Low Level Design",
     "href": "/machine-coding/problems/17-cricbuzz-scoreboard",
     "slug": "17-cricbuzz-scoreboard",
@@ -13377,6 +14560,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Movie Booking Bms Low Level Design",
     "href": "/machine-coding/problems/06-movie-booking-bms",
     "slug": "06-movie-booking-bms",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Git Version Control Machine Coding",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
     "wordBoundary": true,
     "priority": 39
   },
@@ -15754,6 +16944,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design Git Version Control",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "ATM Machine Machine Coding",
     "href": "/machine-coding/problems/13-atm-machine",
     "slug": "13-atm-machine",
@@ -16506,6 +17703,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Learning to Rank",
     "href": "/machine-coding/problems/100-search-ranking",
     "slug": "100-search-ranking",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Git Version Control LLD",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
     "wordBoundary": true,
     "priority": 28
   },
@@ -17675,6 +18879,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Auth Service",
     "href": "/machine-coding/problems/102-auth-oauth-sso",
     "slug": "102-auth-oauth-sso",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Git Version Control",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
     "wordBoundary": true,
     "priority": 24
   },
@@ -20067,6 +21278,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "#103",
     "href": "/machine-coding/problems/103-banking-ledger",
     "slug": "103-banking-ledger",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#104",
+    "href": "/machine-coding/problems/104-git-version-control",
+    "slug": "104-git-version-control",
     "wordBoundary": false,
     "priority": 20
   },

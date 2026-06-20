@@ -494,44 +494,7 @@ Domain Class Diagram & Entity Relationships:
         </div>
       ),
     },
-    {
-      type: "illustration",
-      title: "Git Object DAG Illustration",
-      icon: "⑆",
-      content: (
-        <div className="stack-md">
-          <p>Visualizing the Directed Acyclic Graph (DAG) formed by Git objects during sequential commits:</p>
-          <AsciiDiagram diagram={
-            `
-Git Object DAG & Branch Pointers:
-======================================================
 
- [ HEAD ] ───► [ Branch: "main" ]
-                      │
-                      ▼
-               ┌─────────────┐
-               │  Commit C3  │
-               │ (Hash: 9f4d)│
-               └─────────────┘
-                 │         │
-       (parent)  │         │ (tree)
-                 ▼         ▼
-     ┌─────────────┐     ┌─────────────┐
-     │  Commit C2  │     │   Tree T3   │ ───► [ Blob: "main.java" (v2) ]
-     │ (Hash: 3b1a)│     │ (Hash: 7a2b)│ ───► [ Blob: "hello.txt" (v1) ]
-     └─────────────┘     └─────────────┘
-       │         │
-       │         │
-       ▼         ▼
- ┌─────────┐   ┌─────────┐
- │Commit C1│   │ Tree T2 │ ───► [ Blob: "hello.txt" (v1) ]
- │(Initial)│   └─────────┘
- └─────────┘
-`
-          } />
-        </div>
-      ),
-    },
     {
       type: "interactive-simulator",
       title: "Interactive Simulator",

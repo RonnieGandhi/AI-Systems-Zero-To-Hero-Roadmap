@@ -25,6 +25,41 @@ const gitPushCommand = `git push origin main
    - Emits an event to Kafka (e.g., "push_event").
    - Async workers pick this up to trigger CI/CD (Actions), update PRs, and send webhooks.`;
 
+const gitDataModel = `// 1. Git Object Storage (On Disk / Gitaly)
+// Everything in Git is hashed via SHA-1 (or SHA-256) into an object.
+Blob {
+    length: size_t
+    content: byte[]   // The actual file contents
+}
+Tree {
+    entries: [
+        { mode: 100644, type: "blob", sha: "abc1234...", name: "index.js" },
+        { mode: 040000, type: "tree", sha: "def5678...", name: "src" }
+    ]
+}
+Commit {
+    tree_sha: "xyz9876..."
+    parent_shas: ["prev123..."]
+    author: "Ronnie <ronnie@example.com>"
+    message: "Fix bug"
+}
+
+// 2. Relational Metadata (PostgreSQL)
+CREATE TABLE repositories (
+    id SERIAL PRIMARY KEY,
+    owner_id UUID REFERENCES users(id),
+    name VARCHAR(255),
+    storage_shard_id VARCHAR(50) -- Crucial: Tells the router which Gitaly node holds the Git data
+);
+
+CREATE TABLE pull_requests (
+    id SERIAL PRIMARY KEY,
+    repo_id INT REFERENCES repositories(id),
+    base_branch VARCHAR(255),  -- e.g. "main"
+    head_branch VARCHAR(255),  -- e.g. "feature-branch"
+    status ENUM('OPEN', 'MERGED', 'CLOSED')
+);`;
+
 const commonApiErrors = buildApiErrorsForProblem("107-github");
 
 export const content: ProblemContent = {
@@ -68,9 +103,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            GitHub separates its Web/API tier (which handles UI, PRs, Issues, and DB metadata) from its Git Storage Tier (which handles the raw binary Git protocols).
+            GitHub separates its Web/API tier (which handles UI, PRs, Issues, and DB metadata) from its Git Storage Tier. We can structure this into three distinct layers:
           </p>
           <AsciiDiagram diagram={architectureAscii} />
+          <ul>
+            <li><strong>API / Gateway Layer</strong>: The HAProxy / Nginx load balancers and SSH entry nodes that terminate connections and route HTTP/SSH Git commands to the appropriate backend routers.</li>
+            <li><strong>Service Layer</strong>: Includes the <em>Web Fleet</em> (Ruby on Rails apps handling the UI, Pull Requests, and Issues), the <em>Git Router</em> (maps repo URLs to internal storage nodes), and background <em>CI/CD Worker fleets</em>.</li>
+            <li><strong>Data / Storage Layer</strong>: The most critical tier. It consists of <em>PostgreSQL</em> for relational metadata (users, PRs), <em>Redis</em> for caching and Sidekiq queues, and <em>Gitaly (Git Storage Nodes)</em> for highly-available, RPC-based storage of the actual Git commit DAGs.</li>
+          </ul>
         </div>
       ),
     },
@@ -81,57 +121,61 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Understanding Git Internals</h3>
-            <p>Git is a content-addressable file system. Every piece of data is hashed (SHA-1) and stored as an object.</p>
+            <h3>1. Understanding Git Internals (Content-Addressable Storage)</h3>
+            <p>Git is fundamentally a content-addressable file system. Every piece of data is hashed (SHA-1/SHA-256) and stored as an immutable object in a key-value store where the key is the hash.</p>
             <AsciiDiagram diagram={gitObjectAscii} />
             <ul>
-              <li><strong>Blob</strong>: The raw contents of a file.</li>
-              <li><strong>Tree</strong>: A directory listing (maps filenames to Blob SHAs or other Tree SHAs).</li>
-              <li><strong>Commit</strong>: Metadata (author, message, parent commit SHA) and a pointer to the root Tree SHA.</li>
-              <li><strong>Ref</strong>: A human-readable pointer (e.g., <code>refs/heads/main</code>) pointing to a Commit SHA.</li>
+              <li><strong>Blob</strong>: The raw binary contents of a file. Filenames are NOT stored here.</li>
+              <li><strong>Tree</strong>: A directory listing. It maps filenames and permissions to Blob SHAs or other sub-Tree SHAs.</li>
+              <li><strong>Commit</strong>: Immutable metadata (author, message, timestamp, parent commit SHA) and a pointer to the root Tree SHA representing the state of the repository at that exact moment.</li>
+              <li><strong>Ref (Branch/Tag)</strong>: A mutable, human-readable pointer (e.g., <code>refs/heads/main</code>) pointing to a specific Commit SHA. Pushing to a branch just updates this text file pointer.</li>
             </ul>
           </section>
 
           <section>
             <h3>2. The Storage Layer Evolution (NFS vs RPC) ⭐</h3>
             <p>
-              Originally, GitHub and GitLab stored repositories on massive Network File Systems (NFS). 
-              Web workers would mount the NFS drive and run Git commands locally. 
-              <strong>Problem:</strong> Git performs thousands of tiny random disk reads to traverse objects. Doing this over a network (NFS) causes extreme latency.
+              Originally, GitHub and GitLab stored raw `.git` folders on massive Network File Systems (NFS/NAS). 
+              Stateless Web workers would mount the NFS drive over the network and run Git binaries locally. 
+              <br/><strong>The Bottleneck:</strong> Git commands (like <code>git log</code>) perform thousands of tiny, random disk reads to traverse the commit DAG. Doing this over a network mount introduces massive latency per file read, causing severe IOPS starvation on the NFS appliance.
             </p>
             <p>
-              <strong>The Solution (Gitaly / DGit):</strong> 
-              Move the Git binary <em>to</em> the storage node. Instead of mounting a disk over the network, the Web Worker makes a single gRPC call to the Storage Node (e.g., <code>GetCommitHistory()</code>). The Storage Node runs Git on its local SSD and returns the aggregated result.
+              <strong>The RPC Solution (Gitaly / DGit):</strong> 
+              Move the Git binary <em>to</em> the storage node. Instead of mounting a disk over the network, the Web Worker makes a single gRPC call to the Storage Node (e.g., <code>GetCommitHistory()</code>). The Storage Node runs the native Git binary directly on its local SSD/NVMe and returns the final aggregated result over the wire. This eliminated network IOPS bottlenecks entirely.
             </p>
             <AsciiDiagram diagram={storageLayerAscii} />
           </section>
 
           <section>
-            <h3>3. Routing and Sharding</h3>
+            <h3>3. Routing and Sharding (Git Router)</h3>
             <p>
-              When a request comes in for <code>torvalds/linux.git</code>, the <strong>Git Router</strong> looks up the repository in a routing database (Redis or PostgreSQL). 
-              It finds that <code>linux.git</code> lives on <code>Storage Node 402</code> and proxies the TCP connection there.
-            </p>
-          </section>
-
-          <section>
-            <h3>4. Forking (Deduplication)</h3>
-            <p>
-              If 10,000 users fork an open-source repository, duplicating the 1 GB repository 10,000 times wastes 10 TB of disk space.
+              A single massive cluster cannot hold all repositories. Repositories must be sharded across thousands of Storage Nodes.
             </p>
             <ul>
-              <li><strong>Git Alternates / Object Pools</strong>: The forks do not copy the Git objects. They simply reference an "Object Pool" belonging to the upstream repository.</li>
-              <li>Only new commits pushed uniquely to the fork consume extra storage.</li>
-              <li>This makes forking instantaneous and incredibly storage-efficient.</li>
+              <li>When a request arrives for <code>torvalds/linux.git</code>, the <strong>Git Router</strong> acts as an L7 reverse proxy.</li>
+              <li>It looks up the repository location in a fast routing database (Redis or a highly cached PostgreSQL).</li>
+              <li>It discovers that <code>linux.git</code> is hosted on <code>Storage Node 402</code> and seamlessly proxies the SSH/HTTPS connection or gRPC call there.</li>
             </ul>
           </section>
 
           <section>
-            <h3>5. Pull Requests and Diffing</h3>
+            <h3>4. Forking (Zero-Cost Copy via Object Pools)</h3>
             <p>
-              To render a Pull Request, the system needs to compare two commits.
-              Because the upstream repo and the fork share the same Object Pool, the Storage Node can simply run a local <code>git diff SHA1 SHA2</code>.
-              The output is cached in Redis so subsequent viewers of the PR don't re-trigger the CPU-heavy diff calculation.
+              If 10,000 users fork an open-source repository (e.g., Linux kernel at ~3GB), duplicating the repository 10,000 times would waste 30 Terabytes of expensive SSD storage.
+            </p>
+            <ul>
+              <li><strong>Git Alternates / Object Pools</strong>: When you click "Fork", GitHub does not copy the Git objects. It creates an empty repository that symlinks (via <code>objects/info/alternates</code>) to a shared "Object Pool" belonging to the upstream repository network.</li>
+              <li>When a user pushes a new commit uniquely to their fork, only that new delta is saved in their isolated folder.</li>
+              <li>This deduplication makes forking instantaneous (O(1) time complexity) and incredibly storage-efficient.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>5. Pull Requests and Caching Diff Computations</h3>
+            <p>
+              To render a Pull Request UI, the web tier needs the diff between two commits.
+              Because the upstream repo and the fork share the same underlying Object Pool on the same physical Storage Node, the node can easily run a local <code>git diff SHA1 SHA2</code>.
+              Diff calculation is highly CPU-intensive. Once calculated, the resulting HTML/JSON is heavily cached in Redis/Memcached so subsequent PR reviewers load the page instantly.
             </p>
           </section>
         </div>
@@ -139,12 +183,13 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "Git Protocol Walkthrough",
+      title: "API Design (Smart HTTP Protocol)",
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Standard REST APIs are used for PRs and Issues, but actual Git code transfer uses the specialized Git Smart HTTP Protocol to minimize bandwidth.</p>
           <section>
-            <h3>Git Clone (Read)</h3>
+            <h3>Git Clone / Fetch (Read)</h3>
             <CodeBlock language="text" code={gitCloneCommand} />
           </section>
 
@@ -152,6 +197,17 @@ export const content: ProblemContent = {
             <h3>Git Push (Write)</h3>
             <CodeBlock language="text" code={gitPushCommand} />
           </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>A Code Hosting Platform requires a strict separation of concerns between Git Object Data (stored in the storage tier) and Relational Metadata (stored in PostgreSQL).</p>
+          <CodeBlock language="sql" code={gitDataModel} />
         </div>
       ),
     },
@@ -181,8 +237,15 @@ export const content: ProblemContent = {
           <section>
             <h3>Strong Consistency vs. Eventual Consistency</h3>
             <p>
-              Git <strong>must</strong> be strongly consistent. If a user pushes a commit and immediately clones the repo from a different machine, the new commit <em>must</em> be there. 
-              Therefore, GitHub cannot use eventual consistency for repository storage. They use distributed transactions (e.g., three-phase commit or Raft) across the 3 replicas before returning a "Success" to the <code>git push</code> command.
+              Git <strong>must</strong> be strongly consistent. If a developer pushes a commit to <code>main</code> and a CI server immediately clones the repo 100 milliseconds later, the new commit <em>must</em> be present. 
+              Therefore, code hosting platforms cannot use asynchronous eventual consistency for repository storage. They must use synchronous distributed transactions (e.g., three-phase commit or Raft consensus) to replicate the push across a quorum of storage nodes before returning an HTTP 200 "Success" to the user's <code>git push</code> command. This trades write latency for absolute correctness.
+            </p>
+          </section>
+          <section>
+            <h3>Monorepo vs. Multirepo Architecture</h3>
+            <p>
+              While GitHub handles millions of small repositories efficiently, giant monorepos (like those at Google/Meta) break standard Git architecture. Checking out a 100GB repository to an engineer's laptop is impossible.
+              To support monorepos, systems trade full decentralization for Virtual File Systems (VFS for Git / Scalar), where the client only downloads the specific files they are actively editing, lazily fetching objects from the server on-demand.
             </p>
           </section>
         </div>

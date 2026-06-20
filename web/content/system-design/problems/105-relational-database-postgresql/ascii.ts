@@ -1,51 +1,72 @@
 export const architectureAscii = `
-  ┌───────────────────┐
-  │      Client       │
-  └─────────┬─────────┘
-            │ SQL Query
-  ┌─────────▼─────────┐
-  │  Query Parser &   │
-  │     Analyzer      │
-  └─────────┬─────────┘
-            │ Parse Tree
-  ┌─────────▼─────────┐
-  │ Query Optimizer   │
-  │ (Cost-based)      │
-  └─────────┬─────────┘
-            │ Query Plan
-  ┌─────────▼─────────┐
-  │ Execution Engine  │
-  └─────────┬─────────┘
-            │
-  ┌─────────▼─────────┐         ┌─────────────────────┐
-  │  Storage Engine   ├────────►│ Write-Ahead Log (WAL)│
-  │  (Buffer Pool)    │         └─────────────────────┘
-  └─────────┬─────────┘
-            │ 
-  ┌─────────▼─────────┐
-  │       Disk        │
-  │ (Heap & B-Trees)  │
-  └───────────────────┘
+                              ┌─────────────────────────┐
+                              │    Client Connection    │
+                              │     (JDBC/ODBC/libpq)   │
+                              └────────────┬────────────┘
+                                           │
+                              ┌────────────▼────────────┐
+                              │     Postmaster Process  │
+                              │ (Connection Acceptor)   │
+                              └────────────┬────────────┘
+                                           │ Forks backend
+                              ┌────────────▼────────────┐
+                              │     Backend Process     │  ← 1 process per connection
+                              └────────────┬────────────┘
+                                           │
+                   ┌───────────────────────┼────────────────────────┐
+                   │                       │                        │
+            ┌──────▼──────┐         ┌──────▼──────┐          ┌──────▼──────┐
+            │   Parser    │         │  Optimizer  │          │  Executor   │
+            │ (AST / Lex) │         │ (Cost-based)│          │ (Volcano)   │
+            └─────────────┘         └─────────────┘          └──────┬──────┘
+                                                                    │
+                              ┌─────────────────────────────────────▼─────────────────────────────────────┐
+                              │                        Storage Engine                                     │
+                              │                                                                           │
+                              │  ┌──────────────────────┐                  ┌───────────────────────────┐  │
+                              │  │    Buffer Manager    │                  │  Transaction Manager      │  │
+                              │  │  (Shared Memory Pool)│                  │  (Concurrency Control)    │  │
+                              │  └──────────┬───────────┘                  └─────────────┬─────────────┘  │
+                              │             │                                            │                │
+                              │  ┌──────────▼───────────┐                  ┌─────────────▼─────────────┐  │
+                              │  │  Access Methods      │                  │  Write-Ahead Log (WAL)    │  │
+                              │  │ (B-Tree, Heap, GiST) │                  │  (Redo Logs & LSN)        │  │
+                              │  └──────────┬───────────┘                  └─────────────┬─────────────┘  │
+                              └─────────────┼────────────────────────────────────────────┼──────────────┘
+                                            │ fsync / pwrite                             │ fsync (commit)
+                              ┌─────────────▼─────────────┐                ┌─────────────▼─────────────┐
+                              │   Data Files (Tables)     │                │       WAL Segments        │
+                              │   (8KB Pages / Blocks)    │                │      (16MB Log Files)     │
+                              └───────────────────────────┘                └───────────────────────────┘
 `;
 
 export const btreeAscii = `
-               [ 50 ]
-              /      \\
-             /        \\
-        [ 20 | 35 ]   [ 70 | 85 ]
-        /    |    \\    /   |   \\
-  [1..19] [20..34] [35..49] [50..69] [70..84] [85..99]
+                                       [ Root Page ]
+                                     /       |       \\
+                                   /         |         \\
+                    [ 100 | 250 | 500 ] ...             ... [ 800 | 950 ]
+                    /        |        \\                         |        \\
+                  /          |          \\                       |          \\
+   [ Leaf Page 1 ]   [ Leaf Page 2 ]   [ Leaf Page 3 ] ... [ Leaf Page N ]
+   [10|45|88|99]     [100|150|240]     [250|255|400]       [950|990|999]
+        │                 │                 │                     │
+        └─────────────────┴─────────────────┴──────► (Double Linked List for Range Scans)
 `;
 
 export const mvccAscii = `
-Row structure with MVCC metadata:
-┌──────────┬──────────┬──────────┬─────────────┐
-│ xmin     │ xmax     │ id       │ name        │
-├──────────┼──────────┼──────────┼─────────────┤
-│ 100      │ 105      │ 1        │ Alice       │  <-- Old version (deleted by TX 105)
-├──────────┼──────────┼──────────┼─────────────┤
-│ 105      │ 0        │ 1        │ Alice Smith │  <-- New version (created by TX 105)
-└──────────┴──────────┴──────────┴─────────────┘
-* Transactions < 105 see "Alice".
-* Transactions >= 105 see "Alice Smith".
+[ Heap Page Structure ]
+
+Tuple 1:
+┌──────────┬──────────┬──────┬─────────────┐
+│ xmin:100 │ xmax:105 │ id:1 │ name:Alice  │  ← Created by TX 100. Deleted/Updated by TX 105.
+├──────────┼──────────┼──────┼─────────────┤
+│          │          │      │             │  (Dead Tuple, waiting for VACUUM)
+└──────────┴──────────┴──────┴─────────────┘
+
+Tuple 2: (Update of Tuple 1)
+┌──────────┬──────────┬──────┬─────────────┐
+│ xmin:105 │ xmax:0   │ id:1 │ name:A.Smith│  ← Created by TX 105. Currently active.
+├──────────┼──────────┼──────┼─────────────┤
+│          │          │      │             │  (Visible to all TXs >= 105)
+└──────────┴──────────┴──────┴─────────────┘
 `;

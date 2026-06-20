@@ -22,6 +22,49 @@ const walExample = `LSN 0/1A2B3C:
   Offset: 12
   Tuple Data: (id=5, name='Bob', age=35)`;
 
+const postgresProtocolExample = `// Frontend (Client) -> Backend (PostgreSQL)
+// Query Message ('Q')
+Q: "SELECT id, name FROM users WHERE age > 30;"
+
+// Backend -> Frontend
+// Row Description ('T')
+T: [Field1: "id" (Int4), Field2: "name" (VarChar)]
+// Data Row ('D')
+D: [5, "Bob"]
+// Data Row ('D')
+D: [12, "Alice"]
+// Command Complete ('C')
+C: "SELECT 2"
+// Ready For Query ('Z')
+Z: (Transaction Status: Idle)`;
+
+const diskPageSchema = `// Standard 8KB Page Layout in PostgreSQL
+
+struct PageHeaderData {
+    uint64 pd_lsn;          // Log Sequence Number (ties page to WAL)
+    uint16 pd_checksum;     // Detects data corruption / bit rot
+    uint16 pd_flags;        // Flag bits
+    uint16 pd_lower;        // Offset to start of free space
+    uint16 pd_upper;        // Offset to end of free space
+    uint16 pd_special;      // Offset to special space (used by B-trees)
+    uint16 pd_pagesize_version;
+};
+
+struct ItemIdData {         // Line Pointer Array (grows forwards)
+    unsigned lp_off:15;     // Offset to the actual tuple data
+    unsigned lp_flags:2;    // State of tuple (Normal, Redirect, Dead)
+    unsigned lp_len:15;     // Length of tuple
+};
+
+// Actual Tuple Data (HeapTupleHeader) grows backwards from the end of the 8KB page.
+// MVCC metadata is stored directly on the Tuple Header:
+struct HeapTupleHeaderData {
+    TransactionId t_xmin;   // Tx ID that inserted this tuple
+    TransactionId t_xmax;   // Tx ID that deleted/updated this tuple
+    CommandId t_cmin_cmax;
+    ItemPointerData t_ctid; // Pointer to the newer version of this row (for updates)
+};`;
+
 const commonApiErrors = buildApiErrorsForProblem("105-postgresql");
 
 export const content: ProblemContent = {
@@ -85,7 +128,7 @@ export const content: ProblemContent = {
               <li><strong>Parser</strong>: Verifies syntax and generates a Parse Tree.</li>
               <li><strong>Analyzer</strong>: Checks semantics (do tables/columns exist? permissions?).</li>
               <li><strong>Optimizer (Cost-Based)</strong>: Generates multiple execution plans (e.g., Index Scan vs. Sequential Scan, Hash Join vs. Nested Loop Join) and estimates the I/O and CPU cost of each using statistics. It picks the cheapest plan.</li>
-              <li><strong>Executor</strong>: Processes the plan node-by-node, pulling tuples from the storage engine.</li>
+              <li><strong>Executor</strong>: Processes the plan node-by-node (Volcano model), pulling tuples from the storage engine.</li>
             </ul>
             <CodeBlock language="sql" code={executionPlanExample} />
           </section>
@@ -129,29 +172,76 @@ export const content: ProblemContent = {
             <ul>
               <li>Every row has two hidden columns: <code>xmin</code> (transaction ID that created it) and <code>xmax</code> (transaction ID that deleted/updated it).</li>
               <li>A transaction only sees rows where <code>xmin &lt;= current_tx_id</code> and <code>xmax</code> is either 0 or <code>&gt; current_tx_id</code>.</li>
-              <li>This provides <strong>Snapshot Isolation</strong>.</li>
+              <li>This provides <strong>Snapshot Isolation</strong> without requiring explicit read locks.</li>
             </ul>
           </section>
 
           <section>
-            <h3>5. Indexes (B-Trees)</h3>
+            <h3>5. Indexes (B-Trees & Hash)</h3>
             <p>
               Indexes speed up lookups from O(N) sequential scans to O(log N). B-Trees (specifically B+Trees) are the default.
             </p>
             <AsciiDiagram diagram={btreeAscii} />
+            <ul>
+              <li>Leaf nodes contain pointers (Tuple IDs) to the actual row locations in the heap files.</li>
+              <li>Because the tree is balanced and highly branched, even tables with billions of rows only require a tree depth of 3 or 4 (i.e., only 3-4 disk reads are needed to find any row).</li>
+              <li>PostgreSQL also supports Hash indexes, GiST (for geospatial), and GIN (for full-text search and JSONB arrays).</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>6. Connection Pooling (PgBouncer)</h3>
             <p>
-              Leaf nodes contain pointers (Tuple IDs) to the actual row locations in the heap files. 
-              Because the tree is balanced and highly branched, even tables with billions of rows only require a tree depth of 3 or 4, meaning only 3-4 disk reads are needed to find any row.
+              PostgreSQL forks a dedicated OS process for every client connection. This consumes ~10MB of RAM per connection and introduces process-forking overhead.
+              At scale (e.g., thousands of microservices connecting), this leads to memory exhaustion. 
+              <strong>PgBouncer</strong> is used as a lightweight connection pooler sitting in front of PostgreSQL, multiplexing thousands of client connections onto a small pool of actual database connections.
             </p>
           </section>
 
           <section>
-            <h3>6. Vacuuming</h3>
+            <h3>7. High Availability & Replication</h3>
             <p>
-              Because MVCC leaves old row versions ("dead tuples") behind after updates/deletes, the database files will bloat over time.
-              PostgreSQL runs an <code>autovacuum</code> daemon in the background to scan for dead tuples that are no longer visible to any running transaction, marking their space as available for future inserts.
+              To survive a catastrophic node failure, PostgreSQL uses Replication.
+            </p>
+            <ul>
+              <li><strong>Physical Replication (Streaming)</strong>: The primary database streams its WAL records to a standby replica byte-for-byte. The replica applies the WAL, keeping an exact block-level copy of the primary.</li>
+              <li><strong>Logical Replication</strong>: Replicates data based on decoding the WAL into SQL-like logical changes (INSERT, UPDATE). Useful for replicating specific tables or upgrading between major versions with zero downtime.</li>
+              <li><strong>Automated Failover</strong>: Tools like Patroni (using ZooKeeper/etcd) monitor the primary. If it dies, Patroni automatically promotes a standby to primary and updates the routing layer.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "API Design (Wire Protocol)",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <p>PostgreSQL doesn't use standard REST APIs; it uses a highly optimized, stateful binary TCP protocol called the <strong>PostgreSQL Wire Protocol</strong>.</p>
+          <section>
+            <h3>Message Flow (Query)</h3>
+            <CodeBlock language="text" code={postgresProtocolExample} />
+            <p>
+              This stateful connection model is why <strong>PgBouncer</strong> is required at scale. PgBouncer sits in front of the database, speaking this exact Wire Protocol to clients, but multiplexing those "Q" messages onto a very small pool of persistent backend connections.
             </p>
           </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model (Disk Page Layout)",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Data isn't stored as JSON or CSV. It's stored in highly structured <strong>8KB Blocks (Pages)</strong>. This format aligns with OS filesystem blocks and allows the Buffer Pool to read/write exact 8KB chunks efficiently.</p>
+          <CodeBlock language="c" code={diskPageSchema} />
+          <ul>
+            <li><strong>Line Pointers (ItemIds)</strong>: Grow forward from the header. They point to the exact byte offset where the row data starts.</li>
+            <li><strong>Tuple Data</strong>: Grows backward from the end of the page. The gap in the middle is "Free Space".</li>
+            <li><strong>MVCC Coherence</strong>: Because <code>t_xmin</code> and <code>t_xmax</code> are stored directly on the Tuple Header on disk, PostgreSQL doesn't need a separate Undo Log. To check if a row is visible to a transaction, it just compares its current Transaction ID with the tuple's <code>t_xmin/t_xmax</code>.</li>
+          </ul>
         </div>
       ),
     },
@@ -167,7 +257,7 @@ export const content: ProblemContent = {
             <li>Upon startup, PostgreSQL locates the last valid <strong>Checkpoint</strong>. (A checkpoint is a moment where all dirty pages were safely flushed to disk, and the WAL can be safely truncated).</li>
             <li>It begins reading the WAL sequentially from that checkpoint forward.</li>
             <li><strong>REDO Phase</strong>: It reapplies every change recorded in the WAL to the data pages, bringing the database exactly back to the state it was in at the moment of the crash.</li>
-            <li>Transactions that were in-progress (no COMMIT record in the WAL) are rolled back.</li>
+            <li>Transactions that were in-progress (no COMMIT record in the WAL) are rolled back natively due to MVCC (their XIDs are marked as aborted).</li>
           </ol>
         </div>
       ),
@@ -181,15 +271,29 @@ export const content: ProblemContent = {
           <section>
             <h3>PostgreSQL MVCC vs. MySQL (InnoDB) MVCC</h3>
             <p>
-              PostgreSQL stores all row versions directly in the main table (Heap). This causes table bloat and requires aggressive VACUUMing. However, it makes rollbacks instantaneous (just abort the transaction ID).<br/>
+              PostgreSQL stores all row versions directly in the main table (Heap). This causes table bloat and requires aggressive background VACUUMing. However, it makes rollbacks instantaneous (just abort the transaction ID).<br/>
               MySQL stores old row versions in a separate Undo Log. The main table is kept clean, but long-running transactions can cause the Undo Log to grow massively, and rolling back requires physically applying undo operations.
             </p>
           </section>
           <section>
             <h3>B-Tree vs. LSM Tree (LevelDB/RocksDB)</h3>
             <p>
-              B-Trees are optimized for read-heavy workloads but suffer from write-amplification and random I/O during random inserts. 
+              B-Trees are optimized for read-heavy workloads but suffer from write-amplification and random I/O during massive random inserts. 
               LSM Trees (used in Cassandra, RocksDB) are optimized for write-heavy workloads by writing sequentially to memory and flushing to immutable files, but they suffer from read-amplification due to compaction and searching multiple levels.
+            </p>
+          </section>
+          <section>
+            <h3>Synchronous vs. Asynchronous Replication</h3>
+            <p>
+              <strong>Async Replication</strong>: Primary commits locally and returns success immediately, then ships WAL to standby in the background. High performance, but risks data loss if the primary crashes before shipping. <br/>
+              <strong>Sync Replication</strong>: Primary waits for the standby to acknowledge writing the WAL before returning success to the client. Guarantees zero data loss (RPO=0), but doubles commit latency and halts writes if the standby network partitions.
+            </p>
+          </section>
+          <section>
+            <h3>Vertical Scaling vs. Sharding</h3>
+            <p>
+              Relational databases scale vertically (adding more CPU/RAM) very well. However, past a certain point, a single machine cannot handle the write throughput.
+              <strong>Sharding</strong> (horizontal partitioning) splits data across multiple PostgreSQL nodes (e.g., using Citus). Sharding provides infinite scale but severely breaks standard SQL paradigms (cross-shard JOINs become incredibly slow, and distributed transactions require complex 2PC algorithms).
             </p>
           </section>
         </div>

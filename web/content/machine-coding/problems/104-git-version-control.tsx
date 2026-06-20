@@ -153,6 +153,24 @@ class Repository {
         }
     }
 }
+
+// 4. Main Driver Class
+public class GitRunner {
+    public static void main(String[] args) {
+        Repository repo = new Repository();
+        
+        System.out.println("--- Adding and Committing First File ---");
+        repo.add("hello.txt", "Hello World!");
+        repo.commit("Alice <alice@example.com>", "Initial commit: added hello.txt");
+        
+        System.out.println("\\n--- Adding and Committing Second File ---");
+        repo.add("main.java", "public class Main {}");
+        repo.commit("Bob <bob@example.com>", "Added main.java class");
+        
+        System.out.println("\\n--- Git Log ---");
+        repo.log();
+    }
+}
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ──────────────────────────────────────────────────────

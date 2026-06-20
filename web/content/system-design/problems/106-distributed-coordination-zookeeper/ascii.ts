@@ -1,35 +1,51 @@
 export const architectureAscii = `
-  ┌───────────────┐        ┌───────────────────┐
-  │   Client 1    ├───────►│    Follower 1     │
-  └───────────────┘        └─────────┬─────────┘
-                                     │ (Forward writes)
-  ┌───────────────┐        ┌─────────▼─────────┐
-  │   Client 2    ├───────►│      Leader       │
-  └───────────────┘        └─────────┬─────────┘
-                                     │ (Propose & Commit)
-  ┌───────────────┐        ┌─────────▼─────────┐
-  │   Client 3    ├───────►│    Follower 2     │
-  └───────────────┘        └───────────────────┘
+               ┌────────────────────────────────────────────────────────┐
+               │                 ZooKeeper Ensemble                     │
+               │                                                        │
+               │   ┌─────────────┐       ┌─────────────┐                │
+               │   │ Follower 1  │◄─────►│   Leader    │                │
+               │   │ (Node A)    │       │  (Node B)   │                │
+               │   └──────┬──────┘       └──────┬──────┘                │
+               │          ▲                     ▲                       │
+               │          │                     │                       │
+               │   ┌──────▼──────┐              │                       │
+               │   │ Follower 2  │◄─────────────┘                       │
+               │   │ (Node C)    │                                      │
+               │   └─────────────┘                                      │
+               └──────────▲─────────────────────▲───────────────────────┘
+                          │                     │
+               ┌──────────▼────────┐   ┌────────▼──────────┐
+               │    Client 1       │   │    Client 2       │
+               │ (Kafka Broker 1)  │   │ (Kafka Broker 2)  │
+               └───────────────────┘   └───────────────────┘
 `;
 
 export const znodeTreeAscii = `
-               / (root)
-             /   \\
-            /     \\
-       /app1       /app2
-       /   \\         |
-      /     \\        |
-   /conf   /nodes  /conf
-            /  \\
-           /    \\
-      /node1   /node2  (Ephemeral Nodes)
+                            [ / (root) ]
+                            /          \\
+                          /              \\
+              [ /services ]              [ /config ]
+              /           \\                    |
+            /               \\                  |
+ [ /payment_svc ]    [ /auth_svc ]        [ /db_url ]
+     /        \\             |
+   /            \\           |
+[node_1]      [node_2]   [node_1]
+(ephemeral) (ephemeral) (ephemeral)
+  ↑             ↑
+(Client connection drops -> node is automatically deleted)
 `;
 
 export const zabAscii = `
-Leader Phase:
-1. Leader receives write request: \`SET /app1/conf "v2"\`
-2. Leader generates Proposal (TxID: 5) and broadcasts to all Followers.
-3. Followers append Proposal to disk (Transaction Log) and reply with ACK.
-4. Once Leader receives ACKs from majority (Quorum), it broadcasts COMMIT.
-5. All nodes apply the change to their in-memory Znode tree.
+--- ZAB (ZooKeeper Atomic Broadcast) Write Protocol ---
+
+1. Client sends WRITE request (e.g., SET /config) to Follower 1.
+2. Follower 1 forwards WRITE to Leader.
+3. Leader creates a PROPOSAL (zxid: 100) and broadcasts to all Followers.
+4. Followers append PROPOSAL to their local Transaction Log on disk.
+5. Followers reply with ACK to Leader.
+6. Leader waits for a QUORUM of ACKs (e.g., 2 out of 3 nodes).
+7. Leader broadcasts COMMIT to all Followers.
+8. Leader applies change to its own In-Memory Tree and replies SUCCESS to Client.
+9. Followers apply change to their In-Memory Trees.
 `;

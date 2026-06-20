@@ -29,6 +29,20 @@ System internally builds the array:
 
 Tokenized and sent to Inference Engine.`;
 
+const nosqlDataModel = `// DynamoDB / Cassandra Table Schema
+// Partition Key: session_id
+// Sort Key: message_id (or timestamp)
+
+{
+  "session_id": "sess_12345",         // PK
+  "message_id": "msg_001",            // SK
+  "user_id": "usr_987",               // GSI (Global Secondary Index)
+  "role": "user",                     // 'user', 'assistant', 'system'
+  "content": "What's the capital?",
+  "created_at": "2023-10-01T12:00:00Z",
+  "tokens": 6
+}`;
+
 const commonApiErrors = buildApiErrorsForProblem("108-llm-chat");
 
 export const content: ProblemContent = {
@@ -72,9 +86,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            An LLM Chat application combines standard web architecture (databases for chat history, rate limiters) with specialized ML inference infrastructure.
+            An LLM Chat application combines standard web architecture (databases for chat history, rate limiters) with specialized ML inference infrastructure. We can structure this into three distinct layers:
           </p>
           <AsciiDiagram diagram={architectureAscii} />
+          <ul>
+            <li><strong>API / Gateway Layer</strong>: Terminates SSL and handles user authentication and rate limiting. It maintains long-lived Server-Sent Event (SSE) connections to stream generated tokens directly back to the user's browser.</li>
+            <li><strong>Service Layer</strong>: The <em>Context Manager</em> fetches conversation history from the DB to build the full prompt, and the <em>Inference Engine Fleet</em> (vLLM / TensorRT-LLM) manages massive GPU clusters, performing Continuous Batching and KV-Caching to generate tokens.</li>
+            <li><strong>Data / Storage Layer</strong>: Relies on an ultra-fast NoSQL store (DynamoDB or Cassandra) for O(1) retrieval of chat histories, and distributed blob storage (S3) for persisting multi-gigabyte open-weights LLM model files.</li>
+          </ul>
         </div>
       ),
     },
@@ -88,7 +107,7 @@ export const content: ProblemContent = {
             <h3>1. Streaming via Server-Sent Events (SSE)</h3>
             <p>
               Waiting for a 500-word response to fully generate on the GPU before sending it to the client takes 10+ seconds. This is unacceptable UX.
-              We use <strong>Server-Sent Events (SSE)</strong> (or WebSockets) to stream chunks to the client as soon as the GPU outputs them.
+              We use <strong>Server-Sent Events (SSE)</strong> (or WebSockets) to stream chunks to the client as soon as the GPU outputs them. SSE is preferred over WebSockets here because it is strictly unidirectional (Server to Client) and leverages standard HTTP/1.1 multiplexing without connection hijacking overhead.
             </p>
             <CodeBlock language="text" code={sseExample} />
           </section>
@@ -96,44 +115,75 @@ export const content: ProblemContent = {
           <section>
             <h3>2. Context Manager & Prompt Builder</h3>
             <p>
-              LLMs are strictly stateless. To give the illusion of memory, the server must fetch the recent chat history from the database and prepend it to the user's prompt.
+              LLMs are strictly stateless mathematical functions. To give the illusion of memory, the server must fetch the recent chat history from the database and prepend it to the user's prompt before sending it to the model.
             </p>
             <CodeBlock language="json" code={promptConstruction} />
             <p>
-              If the history exceeds the model's context window (e.g., 8K tokens), the Context Manager must either:
-              <br/>1. Truncate older messages (sliding window).
-              <br/>2. Use an asynchronous process to generate a summary of the older messages and inject the summary.
+              If the history exceeds the model's context window (e.g., 8K or 128K tokens), the Context Manager must intervene:
+              <br/>1. <strong>Truncation (Sliding Window)</strong>: Simply drop the oldest messages.
+              <br/>2. <strong>Summarization</strong>: Use a background worker to summarize older blocks of conversation into a dense paragraph and inject that as a system prompt.
+              <br/>3. <strong>RAG (Retrieval-Augmented Generation)</strong>: Vectorize past messages into a VectorDB and retrieve only semantically relevant past messages.
             </p>
           </section>
 
           <section>
             <h3>3. The Inference Engine & GPU Optimization ⭐</h3>
             <p>
-              Running an LLM in production requires specialized inference engines (like <strong>vLLM</strong> or <strong>TensorRT-LLM</strong>), not just a raw PyTorch script.
+              Running an LLM in production requires specialized, highly optimized inference engines (like <strong>vLLM</strong> or <strong>TensorRT-LLM</strong>), not just a raw PyTorch script.
             </p>
 
-            <h4>Continuous Batching</h4>
+            <h4>Continuous Batching (Iteration-Level Scheduling)</h4>
             <AsciiDiagram diagram={continuousBatchingAscii} />
             <p>
-              In traditional batching, the GPU waits for the longest request in the batch to finish before accepting new requests. 
-              <strong>Continuous Batching</strong> ejects finished requests at the iteration level and inserts new ones instantly, dramatically increasing GPU throughput.
+              In traditional request-level batching, the GPU waits for the longest request in the batch to finish before accepting new requests. 
+              <strong>Continuous Batching</strong> ejects finished requests at the exact token iteration they finish and inserts new requests instantly. This dramatically increases GPU utilization and throughput.
             </p>
 
             <h4>KV Cache & PagedAttention</h4>
             <AsciiDiagram diagram={kvCacheAscii} />
             <p>
-              The <strong>KV Cache</strong> stores the internal self-attention states for previously generated tokens so they don't have to be recomputed. However, KV cache memory is highly dynamic and unpredictable, leading to memory fragmentation on the GPU.
-              <strong>PagedAttention</strong> (introduced by vLLM) solves this by managing GPU memory like an OS manages RAM: using virtual memory pages. This allows KV cache blocks to be non-contiguous, virtually eliminating memory fragmentation and allowing 2-4x larger batch sizes.
+              The <strong>KV Cache</strong> stores the internal self-attention state tensors (Keys and Values) for previously generated tokens so they don't have to be recomputed for every new token. However, KV cache memory is highly dynamic, leading to extreme memory fragmentation on the GPU.
+              <strong>PagedAttention</strong> (introduced by vLLM) solves this by managing GPU memory exactly like an OS manages CPU RAM: using virtual memory pages. This allows KV cache blocks to be non-contiguous in physical VRAM, virtually eliminating memory fragmentation and allowing 2-4x larger batch sizes without OOM crashes.
             </p>
           </section>
 
           <section>
-            <h3>4. Model Router</h3>
+            <h3>4. Model Router & Prefix Caching</h3>
             <p>
-              A specialized load balancer that routes requests to Inference Nodes. 
-              Advanced routers implement <strong>Prefix Caching</strong> routing: if a user is asking a follow-up question in a long document, the router attempts to send the request to the specific GPU node that already holds the document's KV cache in its memory, skipping the expensive "prefill" phase.
+              A specialized L7 load balancer routes requests to Inference Nodes. 
+              Advanced routers implement <strong>Prefix-Aware Routing</strong>: if a user asks a follow-up question regarding a massive 10,000-word document, the router hashes the document (the prefix) and ensures the request is routed to the exact GPU node that already holds that document's KV cache in its memory. This skips the incredibly expensive "prefill" phase, saving massive amounts of compute.
             </p>
           </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "API Design (Streaming)",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <p>Standard REST requests would timeout waiting for an LLM to generate 1000 words. We must use <strong>Server-Sent Events (SSE)</strong>.</p>
+          <section>
+            <h3>Chat Completion Stream</h3>
+            <CodeBlock language="http" code={sseExample} />
+          </section>
+          <section>
+            <h3>Prompt Construction</h3>
+            <p>The API server dynamically constructs the full context window before querying the LLM Engine.</p>
+            <CodeBlock language="text" code={promptConstruction} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Because the LLM engine is stateless, the API Gateway must fetch the entire conversation history from the database on every request to construct the prompt array. We use a highly scalable <strong>NoSQL database</strong> (like DynamoDB or Cassandra) for O(1) history retrieval by <code>session_id</code>.</p>
+          <CodeBlock language="json" code={nosqlDataModel} />
         </div>
       ),
     },
@@ -163,8 +213,14 @@ export const content: ProblemContent = {
           <section>
             <h3>Open Weights vs Managed API</h3>
             <p>
-              Using OpenAI/Anthropic APIs is easy and requires no GPU infrastructure, but costs scale linearly and data privacy is a concern.
-              Hosting open-weights models (Llama 3, Mistral) on AWS EC2/GCP GPUs requires heavy MLOps engineering but provides absolute data privacy and can be cheaper at massive scale.
+              Using OpenAI/Anthropic APIs is easy and requires zero GPU infrastructure, but costs scale linearly per token and data privacy is a major concern for enterprise customers.
+              Hosting open-weights models (Llama 3, Mistral) on AWS EC2/GCP GPUs requires heavy MLOps engineering and high upfront fixed costs, but provides absolute data privacy, no vendor lock-in, and can be dramatically cheaper at massive scale.
+            </p>
+          </section>
+          <section>
+            <h3>Latency (TTFT) vs. Throughput (Batch Size)</h3>
+            <p>
+              To process requests efficiently, the inference engine batches multiple users' prompts together. A larger batch size drastically increases total tokens/sec (throughput), but increases the Time-To-First-Token (TTFT) latency because the GPU must process everyone's prompt simultaneously before emitting the first word. You must tune the max batch size based on whether you are optimizing for real-time human chat (optimize for low TTFT) or offline background summarization (optimize for max throughput).
             </p>
           </section>
         </div>

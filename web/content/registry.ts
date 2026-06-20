@@ -244,8 +244,8 @@ import { content as c107 } from "./system-design/problems/107-code-hosting-platf
 register("107-code-hosting-platform-github", c107);
 import { content as c108 } from "./system-design/problems/108-llm-chat-application-chatgpt/index";
 register("108-llm-chat-application-chatgpt", c108);
-import { content as c109 } from "./system-design/problems/109-autonomous-coding-agent-devin/index";
-register("109-autonomous-coding-agent-devin", c109);
+import { content as c109 } from "./system-design/problems/109-ai-coding-assistant-cursor/index";
+register("109-ai-coding-assistant-cursor", c109);
 import { content as c110 } from "./system-design/problems/110-api-gateway-kong/index";
 register("110-api-gateway-kong", c110);
 import { content as c111 } from "./system-design/problems/111-document-qa-platform-rag/index";

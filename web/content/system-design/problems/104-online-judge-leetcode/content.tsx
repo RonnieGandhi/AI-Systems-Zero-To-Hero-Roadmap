@@ -30,24 +30,19 @@ Response: 202 Accepted
   "status": "PENDING"
 }`;
 
-const pollingExample = `GET /api/v1/submissions/sub_987654321
+const sseExample = `GET /api/v1/submissions/sub_987654321/stream
 Authorization: Bearer <token>
 
 Response: 200 OK
-{
-  "submission_id": "sub_987654321",
-  "status": "ACCEPTED",
-  "runtime_ms": 45,
-  "memory_kb": 14200,
-  "language": "python3",
-  "passed_testcases": 55,
-  "total_testcases": 55
-}`;
+Content-Type: text/event-stream
+
+data: {"status": "IN_PROGRESS", "testcases_passed": 10}
+data: {"status": "IN_PROGRESS", "testcases_passed": 30}
+data: {"status": "ACCEPTED", "runtime_ms": 45, "memory_kb": 14200}`;
 
 const sqlSchema = `CREATE TABLE problems (
     id SERIAL PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
-    description TEXT NOT NULL,
     difficulty ENUM('EASY', 'MEDIUM', 'HARD'),
     time_limit_ms INT DEFAULT 2000,
     memory_limit_kb INT DEFAULT 256000
@@ -58,7 +53,7 @@ CREATE TABLE submissions (
     user_id UUID REFERENCES users(id),
     problem_id INT REFERENCES problems(id),
     language VARCHAR(20),
-    code TEXT,
+    code_s3_url VARCHAR(255), -- Offloaded to S3!
     status ENUM('PENDING', 'ACCEPTED', 'WRONG_ANSWER', 'TLE', 'MLE', 'ERROR'),
     runtime_ms INT,
     memory_kb INT,
@@ -68,8 +63,8 @@ CREATE TABLE submissions (
 CREATE TABLE test_cases (
     id SERIAL PRIMARY KEY,
     problem_id INT REFERENCES problems(id),
-    input_data TEXT,
-    expected_output TEXT,
+    input_s3_key VARCHAR(255), -- Massive test cases stored in S3
+    output_s3_key VARCHAR(255),
     is_hidden BOOLEAN
 );`;
 
@@ -132,8 +127,13 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>The architecture is split between a standard web tier for browsing problems and a specialized async execution pipeline for running untrusted code.</p>
+          <p>The architecture is split between a standard web tier for browsing problems and a specialized async execution pipeline for running untrusted code. We can break this down into three distinct layers:</p>
           <AsciiDiagram diagram={architectureAscii} />
+          <ul>
+            <li><strong>API / Gateway Layer</strong>: Handles SSL termination, rate limiting, and authenticates the user's JWT. It routes read requests to the standard web tier, and pushes code submissions directly to the message broker.</li>
+            <li><strong>Service Layer</strong>: Consists of the <em>Submission Service</em> (validates constraints), the <em>Execution Fleet</em> (spawns secure Firecracker MicroVM sandboxes to run user code), and the <em>Result Aggregator</em> (listens for execution results and streams them back to the user via SSE).</li>
+            <li><strong>Data / Storage Layer</strong>: Relies on <em>Kafka</em> for durable async queueing of submissions, <em>AWS S3</em> for storing massive test case files and raw user code, and <em>PostgreSQL</em> for managing user metadata and problem schemas.</li>
+          </ul>
         </div>
       ),
     },
@@ -144,53 +144,50 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Problem Service & Database</h3>
+            <h3>1. Submission Queue & Dispatcher (Kafka & Worker Fleet)</h3>
             <p>
-              Serves problem descriptions, difficulty, and boilerplate code. Because problem descriptions are read-heavy and rarely change, they are heavily cached in Redis or a CDN.
+              Synchronous execution is impossible at scale; a slow Python script could lock an API thread for 10 seconds. Thus, the API Gateway immediately pushes submission payloads to a <strong>Kafka Topic</strong> partitioned by <code>problem_id</code> or user geography.
             </p>
             <ul>
-              <li><strong>DB</strong>: PostgreSQL (Relational structure fits well for problems, categories, tags).</li>
-              <li><strong>Cache</strong>: Redis caches problem metadata and descriptions.</li>
+              <li><strong>Why Kafka?</strong> It provides extreme throughput and durability. If the execution fleet crashes during a contest, Kafka retains the submissions until workers recover.</li>
+              <li><strong>Dispatcher/Consumer Group</strong>: A pool of Go/Rust worker nodes listens to the Kafka topic. Each worker pulls a batch of code submissions, provisions a sandbox, and streams the standard output and execution metrics back to a Result Aggregator.</li>
+              <li><strong>Backpressure</strong>: If Kafka lag grows (e.g., during a coding contest), an Auto-Scaler triggers the provisioning of additional EC2 Spot Instances to expand the worker fleet dynamically.</li>
             </ul>
           </section>
 
           <section>
-            <h3>2. Submission Pipeline</h3>
-            <p>
-              Code submission cannot be synchronous due to unpredictable execution times and the risk of server exhaustion.
-            </p>
-            <ol>
-              <li>Client submits code to the API.</li>
-              <li>API validates the request (rate limiting, payload size) and generates a <code>submission_id</code>.</li>
-              <li>API pushes a message containing <code>submission_id</code>, <code>problem_id</code>, <code>language</code>, and <code>code</code> to a Message Queue (Kafka or RabbitMQ).</li>
-              <li>API immediately returns 202 Accepted with the <code>submission_id</code>.</li>
-              <li>Client polls the Result Store (or listens via WebSocket/SSE) using the <code>submission_id</code> to get the final status.</li>
-            </ol>
-          </section>
-
-          <section>
-            <h3>3. Execution Engine (The Core)</h3>
+            <h3>2. Execution Engine & Secure Sandboxing</h3>
             <AsciiDiagram diagram={executionEngineAscii} />
             <p>
-              The Execution Engine pulls jobs from the queue and runs them. To run untrusted code safely, we must use secure sandboxing.
+              Executing untrusted code is the most critical vulnerability vector. A user could write code to mine crypto, read host environment variables, or launch a DDoS attack.
             </p>
             <ul>
-              <li><strong>Containers (Docker/containerd)</strong>: Each execution runs in a fresh container to isolate the filesystem.</li>
-              <li><strong>cgroups (Control Groups)</strong>: Enforces strict limits on memory (e.g., 256MB) and CPU usage (e.g., 1 core). This detects MLE (Memory Limit Exceeded) and TLE (Time Limit Exceeded).</li>
-              <li><strong>seccomp & AppArmor</strong>: Restricts system calls. Block network access (no sockets), block fork(), block writing to arbitrary files.</li>
-              <li><strong>gVisor or Firecracker (Advanced)</strong>: For even stronger isolation, Leetcode might use lightweight microVMs (AWS Firecracker) or user-space kernels (gVisor) to prevent container escape vulnerabilities.</li>
+              <li><strong>Container Isolation (Docker/containerd)</strong>: Each submission runs in an ephemeral container. The filesystem is entirely read-only except for a tiny <code>/tmp</code> scratch space.</li>
+              <li><strong>Resource Quotas (cgroups v2)</strong>: We strictly enforce CPU (e.g., 1 core max) and Memory (e.g., 256MB max). If a user's code exceeds this, the kernel OOM Killer immediately terminates the process, resulting in an <code>MLE (Memory Limit Exceeded)</code>.</li>
+              <li><strong>System Call Filtering (seccomp/AppArmor)</strong>: We drop almost all Linux capabilities. The code is forbidden from calling <code>fork()</code> (preventing fork bombs), <code>socket()</code> (preventing network access), and <code>execve()</code>.</li>
+              <li><strong>MicroVMs (Firecracker / gVisor)</strong>: For absolute security, standard Docker is often insufficient. Platforms like Leetcode/AWS Lambda use Firecracker MicroVMs—hardware-level virtualization that boots a tiny Linux kernel in &lt;125ms, ensuring perfect tenant isolation.</li>
             </ul>
           </section>
 
           <section>
-            <h3>4. Test Case Execution Strategy</h3>
+            <h3>3. Test Case Execution Strategy</h3>
             <p>
-              Running 100 test cases individually by spinning up 100 containers is too slow.
+              A single problem might have 150 hidden test cases. Booting 150 isolated containers per submission would be disastrously slow.
             </p>
             <ul>
-              <li><strong>Optimized Execution</strong>: A runner script inside the container loads the user's function, then loops through all test cases in memory.</li>
-              <li>If the code crashes on test case 5, the runner reports the crash and halts.</li>
-              <li>The test case data is injected into the container via read-only volumes or piped via <code>stdin</code>.</li>
+              <li><strong>In-Memory Injection</strong>: We boot <em>one</em> container per submission. Inside the container, a specialized runner script (written by the platform) dynamically loads the user's compiled code/function.</li>
+              <li><strong>Batch Execution</strong>: The runner script iterates through all 150 test cases, capturing the output and timing for each. If a test case fails, the runner immediately halts and reports <code>Wrong Answer</code> or <code>Runtime Error</code>.</li>
+              <li><strong>Test Data Storage</strong>: Huge test cases (e.g., arrays with 100,000 elements) are not sent over Kafka. They are pulled directly from AWS S3 or a local read-heavy Redis cache by the worker node before booting the sandbox.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>4. Result Aggregation & Real-time Delivery</h3>
+            <p>
+              Once the sandbox completes, the execution worker publishes the result to a Kafka <code>results</code> topic. A dedicated Result Aggregator consumes this and updates the PostgreSQL database.
+            </p>
+            <ul>
+              <li><strong>Client Delivery (SSE / WebSockets / Polling)</strong>: The user UI needs the result fast. Instead of forcing the UI to poll the DB heavily, the API can use Server-Sent Events (SSE). When the result hits Kafka, a routing layer forwards the event directly to the specific API server holding the user's open SSE connection.</li>
             </ul>
           </section>
         </div>
@@ -207,8 +204,8 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={submitCodeExample} />
           </section>
           <section>
-            <h3>Poll Submission Status</h3>
-            <CodeBlock language="http" code={pollingExample} />
+            <h3>Stream Submission Status (SSE)</h3>
+            <CodeBlock language="http" code={sseExample} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -226,8 +223,7 @@ export const content: ProblemContent = {
           <p>We use a relational database (PostgreSQL) for managing problems, users, and submission metadata.</p>
           <CodeBlock language="sql" code={sqlSchema} />
           <p>
-            <em>Note on Code Storage:</em> While the <code>submissions</code> table contains a <code>code</code> text column, 
-            at massive scale, code snippets might be stored in an Object Store (like AWS S3) with the DB holding a reference URL, keeping the DB lightweight.
+            <em>Note on Code & Test Storage:</em> The actual raw text for the submitted code and massive test cases (which can be gigabytes of integers) are completely offloaded to <strong>AWS S3</strong>. The PostgreSQL database only holds the URI pointers (<code>code_s3_url</code>), maintaining strict B-Tree index efficiency and preventing DB bloat.
           </p>
         </div>
       ),
@@ -257,17 +253,31 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Containers vs. MicroVMs</h3>
+            <h3>1. Container Isolation vs. MicroVMs</h3>
             <p>
-              Standard Docker containers share the host kernel. A kernel vulnerability could allow a user to break out of the sandbox.
-              MicroVMs (like Firecracker) provide hardware-virtualized isolation, which is much safer, but have slightly higher cold-start times. 
-              Modern OJ systems trade the slight overhead of MicroVMs/gVisor for the absolute security they provide against zero-day kernel exploits.
+              Standard Docker containers share the host kernel. A kernel vulnerability (like a zero-day in eBPF) could allow a user to break out of the sandbox and compromise the worker node.
+              MicroVMs (like AWS Firecracker) provide hardware-virtualized isolation, which is much safer, but have slightly higher cold-start times (~120ms vs ~50ms). 
+              Modern OJ systems trade the slight overhead of MicroVMs for the absolute security they provide against kernel exploits.
             </p>
           </section>
+          
           <section>
-            <h3>Polling vs. WebSockets</h3>
+            <h3>2. Real-time Delivery: SSE vs. WebSockets vs. Polling</h3>
             <p>
-              For returning execution results, we can use client-side polling or server-push (WebSockets). Polling is simpler to scale and implement. Since execution usually takes 1-3 seconds, polling every 500ms is perfectly acceptable and avoids maintaining thousands of stateful WebSocket connections during a contest.
+              For returning execution results, we need real-time UI updates.
+            </p>
+            <ul>
+              <li><strong>Polling</strong>: Simplest to implement, entirely stateless. But polling every 500ms creates massive read-heavy load on the DB/Redis layer.</li>
+              <li><strong>WebSockets</strong>: Full duplex, low latency. But highly stateful, requiring sticky sessions or complex Pub/Sub routing, overkill for a unidirectional status update.</li>
+              <li><strong>Server-Sent Events (SSE)</strong>: The perfect middle ground. Unidirectional (Server to Client), runs over standard HTTP, natively supported by browsers, and much easier to scale than WebSockets.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>3. Code Storage: DB vs. Object Storage</h3>
+            <p>
+              Storing submitted code strings directly in PostgreSQL is convenient but degrades DB performance as the table grows to Terabytes of text.
+              A better architecture offloads the actual code string to <strong>AWS S3</strong> (or a similar object store) and only stores the S3 URI path in PostgreSQL. This keeps the relational database lean and index-efficient, trading slight read latency for massive scalability.
             </p>
           </section>
         </div>

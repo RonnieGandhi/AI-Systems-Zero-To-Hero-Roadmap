@@ -1,55 +1,72 @@
 export const architectureAscii = `
-  ┌───────────────┐
-  │  Mobile App   │
-  └───────┬───────┘
-          │ (HTTPS)
-          ▼
-  ┌───────────────┐        ┌───────────────────┐
-  │ Load Balancer │        │  Control Plane    │
-  │  (AWS ALB)    │        │ (UI / Admin API)  │
-  └───────┬───────┘        └─────────┬─────────┘
-          │                          │ (Pushes Config)
-          │                ┌─────────▼─────────┐
-          │                │   Config Store    │
-          │                │   (etcd/Consul)   │
-          │                └─────────┬─────────┘
-          │                          │ (Watches Config)
-  ┌───────▼──────────────────────────▼─────────┐
-  │             API Gateway Fleet              │
-  │  (Nginx / Envoy / Kong Data Plane nodes)   │
-  │                                            │
-  │  [ Auth ] -> [ Rate Limit ] -> [ Routing ] │
-  └───────┬──────────────────────────┬─────────┘
-          │                          │
-  ┌───────▼───────┐          ┌───────▼───────┐
-  │ User Service  │          │ Order Service │
-  │ (Microservice)│          │ (Microservice)│
-  └───────────────┘          └───────────────┘
+               ┌───────────────┐
+               │  Mobile App   │
+               └───────┬───────┘
+                       │ (HTTPS / TLS 1.3)
+                       ▼
+               ┌───────────────┐        ┌───────────────────┐
+               │ L4 TCP Load   │        │  Control Plane    │
+               │ Balancer (AWS)│        │ (Admin UI / API)  │
+               └───────┬───────┘        └─────────┬─────────┘
+                       │                          │ (Pushes Config)
+                       │                ┌─────────▼─────────┐
+                       │                │   Config Store    │
+                       │                │  (PostgreSQL/etcd)│
+                       │                └─────────┬─────────┘
+                       │                          │ (Data Plane polls/watches)
+               ┌───────▼──────────────────────────▼─────────┐
+               │             API Gateway Fleet              │
+               │   (Kong / Envoy / Nginx Data Plane nodes)  │
+               │                                            │
+               │  [ TLS Termination ] -> [ JWT Auth ]       │
+               │  -> [ Rate Limiter ] -> [ WAF Rules ]      │
+               │  -> [ L7 Path Routing ]                    │
+               └───────┬──────────────────────────┬─────────┘
+                       │                          │
+               ┌───────▼───────┐          ┌───────▼───────┐
+               │ User Service  │          │ Order Service │
+               │ (Microservice)│          │ (Microservice)│
+               └───────────────┘          └───────────────┘
 `;
 
 export const rateLimiterAscii = `
-Redis Token Bucket Implementation (Per User):
-Key: "rate_limit:user_123"
-Value: { "tokens": 8, "last_refill": 1710400000 }
+--- Distributed Rate Limiting (Redis Token Bucket) ---
 
-When request arrives:
-1. Fetch key from Redis.
-2. Calculate time passed since last_refill.
-3. Add tokens = (time_passed * refill_rate). Cap at max_tokens.
-4. If tokens >= 1:
-      tokens -= 1
-      Save to Redis
-      Allow request
-   Else:
-      Reject request (429 Too Many Requests)
+Client sends request with JWT containing 'user_123'.
+
+1. Gateway runs Lua Script on Redis:
+   EVAL "
+     local key = KEYS[1]
+     local tokens = tonumber(redis.call('HGET', key, 'tokens') or 10)
+     local last_refill = tonumber(redis.call('HGET', key, 'last_refill') or now)
+     
+     -- Refill tokens based on time passed
+     tokens = math.min(10, tokens + (now - last_refill) * rate)
+     
+     if tokens >= 1 then
+        redis.call('HMSET', key, 'tokens', tokens - 1, 'last_refill', now)
+        return 1 -- Allowed
+     else
+        return 0 -- Rate Limited
+     end
+   " 1 "rate_limit:user_123"
+
+2. If Allowed: Gateway routes to backend.
+3. If Limited: Gateway immediately returns HTTP 429 Too Many Requests.
 `;
 
 export const authAscii = `
-JWT Validation Flow (No Database Lookup!):
-1. Client sends header: 'Authorization: Bearer <JWT>'
-2. API Gateway parses JWT into: Header(alg), Payload(user_id), Signature
-3. Gateway fetches Public Key (JWKS) from Auth Service (cached in RAM).
-4. Gateway verifies Signature using Public Key.
-5. Gateway checks if token is expired ('exp' claim).
-6. Gateway forwards request to Microservice with 'X-User-Id: 123'.
+--- Stateless JWT Validation Flow ---
+
+Problem: Doing a DB lookup for every single API request kills performance.
+Solution: JSON Web Tokens (JWT) and Asymmetric Cryptography (RSA/ECDSA).
+
+1. Client sends 'Authorization: Bearer <JWT>'
+2. API Gateway parses JWT:
+   [Header: {"alg": "RS256"}] . [Payload: {"sub": "user_123", "exp": 1799999999}] . [Signature]
+3. Gateway fetches Public Key (JWKS) from Auth Service (cached tightly in Gateway RAM).
+4. Gateway verifies the Signature using the Public Key. 
+   -> If valid, we PROVE the Auth Service signed it, and the payload wasn't tampered with.
+5. Gateway checks if token is expired ('exp').
+6. Gateway strips the JWT, adds 'X-User-Id: user_123', and routes to the internal Microservice.
 `;

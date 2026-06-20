@@ -109,7 +109,7 @@ export const PROBLEM_MAPPING: Record<string, { difficulty: "easy" | "medium" | "
   "Distributed Coordination Service (ZooKeeper)": { difficulty: "hard", category: "Infrastructure", companies: ["Google", "Yahoo", "Twitter", "Meta"] },
   "Code Hosting Platform (GitHub)": { difficulty: "hard", category: "Infrastructure", companies: ["GitHub", "GitLab", "Atlassian", "Microsoft"] },
   "LLM Chat Application (ChatGPT)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Anthropic", "Google", "Meta"] },
-  "Autonomous Coding Agent (Devin / SWE-agent)": { difficulty: "hard", category: "AI Systems", companies: ["Cognition", "OpenAI", "GitHub", "Google"] },
+  "Design an AI Coding Assistant (Cursor / Claude Code)": { difficulty: "hard", category: "AI Systems", companies: ["Cursor", "Anthropic", "Cognition", "OpenAI", "GitHub"] },
   "API Gateway (Kong / Envoy)": { difficulty: "hard", category: "Infrastructure", companies: ["Kong", "Stripe", "Netflix", "Lyft"] },
   "Document Q&A Platform (RAG System)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Cohere", "Pinecone", "Google"] }
 };

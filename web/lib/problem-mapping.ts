@@ -105,11 +105,11 @@ export const PROBLEM_MAPPING: Record<string, { difficulty: "easy" | "medium" | "
   "Design Ephemeral Stories (Instagram Stories)": { difficulty: "medium", category: "Social", companies: ["Meta", "Snap", "LinkedIn", "WhatsApp"] },
   "Design a Distributed Banking Ledger System": { difficulty: "hard", category: "Fintech Payments", companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"] },
   "Online Judge System (Leetcode)": { difficulty: "hard", category: "Web Services", companies: ["LeetCode", "HackerRank", "Google", "Meta"] },
-  "Relational Database (PostgreSQL)": { difficulty: "hard", category: "Infrastructure", companies: ["Google", "Amazon", "Microsoft", "Meta"] },
+  "Relational Database (PostgreSQL)": { difficulty: "hard", category: "Storage", companies: ["Google", "Amazon", "Microsoft", "Meta"] },
   "Distributed Coordination Service (ZooKeeper)": { difficulty: "hard", category: "Infrastructure", companies: ["Google", "Yahoo", "Twitter", "Meta"] },
-  "Code Hosting Platform (GitHub)": { difficulty: "hard", category: "Infrastructure", companies: ["GitHub", "GitLab", "Atlassian", "Microsoft"] },
-  "LLM Chat Application (ChatGPT)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Anthropic", "Google", "Meta"] },
-  "Design an AI Coding Assistant (Cursor / Claude Code)": { difficulty: "hard", category: "AI Systems", companies: ["Cursor", "Anthropic", "Cognition", "OpenAI", "GitHub"] },
+  "Code Hosting Platform (GitHub)": { difficulty: "hard", category: "Observability DevOps", companies: ["GitHub", "GitLab", "Atlassian", "Microsoft"] },
+  "LLM Chat Application (ChatGPT)": { difficulty: "hard", category: "Applied AI Systems", companies: ["OpenAI", "Anthropic", "Google", "Meta"] },
+  "Design an AI Coding Assistant (Cursor / Claude Code)": { difficulty: "hard", category: "Applied AI Systems", companies: ["Cursor", "Anthropic", "Cognition", "OpenAI", "GitHub"] },
   "API Gateway (Kong / Envoy)": { difficulty: "hard", category: "Infrastructure", companies: ["Kong", "Stripe", "Netflix", "Lyft"] },
-  "Document Q&A Platform (RAG System)": { difficulty: "hard", category: "AI Systems", companies: ["OpenAI", "Cohere", "Pinecone", "Google"] }
+  "Document Q&A Platform (RAG System)": { difficulty: "hard", category: "Applied AI Systems", companies: ["OpenAI", "Cohere", "Pinecone", "Google"] }
 };

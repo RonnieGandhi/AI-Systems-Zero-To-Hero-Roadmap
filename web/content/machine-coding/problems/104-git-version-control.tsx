@@ -409,6 +409,63 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Composite Pattern</strong>: The Git Object model follows a composite pattern where a <code>Tree</code> contains references to <code>Blob</code>s and other <code>Tree</code>s, forming a recursive file system directory structure.</li>
+            <li><strong>Content-Addressable Storage (Flyweight)</strong>: Objects are uniquely identified by their content's SHA-1 hash. Identical file contents naturally deduplicate and resolve to the exact same hash, saving massive amounts of storage space.</li>
+            <li><strong>Directed Acyclic Graph (DAG)</strong>: <code>Commit</code> objects form a DAG via parent hash references. This immutable graph structure elegantly enables branching, merging, and prevents infinite loops in history traversal.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>1. Adding a File to Staging</h3>
+          <ol>
+            <li>Read the file content from the local disk.</li>
+            <li>Create a new <code>Blob</code> object and compute its SHA-1 hash based on its serialized content.</li>
+            <li>Store the <code>Blob</code> in the Object Database (<code>odb</code>).</li>
+            <li>Update the <code>index</code> (staging area) mapping the file path to the newly generated <code>Blob</code>'s hash.</li>
+          </ol>
+          
+          <h3>2. Committing Staged Files</h3>
+          <ol>
+            <li>Iterate over the <code>index</code> to gather all staged file paths and their associated blob hashes.</li>
+            <li>Create a <code>Tree</code> object representing this root directory structure, compute its hash, and store it in the <code>odb</code>.</li>
+            <li>Retrieve the current <code>HEAD</code> commit hash to act as the parent for the new commit.</li>
+            <li>Create a <code>Commit</code> object referencing the <code>Tree</code> hash, the parent hash, author metadata, and the commit message.</li>
+            <li>Store the <code>Commit</code> in the <code>odb</code>.</li>
+            <li>Update the active branch pointer to point to this newly created <code>Commit</code> hash.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            While a local Git implementation is typically single-user, simulating a central version control server (like GitHub) requires strict concurrency control to prevent branch corruption during simultaneous pushes.
+          </p>
+          <ul>
+            <li><strong>Immutable Objects</strong>: Once any <code>GitObject</code> (Blob, Tree, Commit) is created and hashed, it is entirely immutable. This makes reading from the <code>ObjectDatabase</code> inherently thread-safe without requiring read locks.</li>
+            <li><strong>Atomic Pointer Updates</strong>: Updating branch references (e.g., advancing <code>HEAD</code> or a specific branch pointer) is a critical section. Concurrent commits to the same branch could lead to a race condition (lost updates). This is mitigated using atomic reference updates or lock files (e.g., <code>.lock</code> files on branch refs in actual Git).</li>
+            <li><strong>Concurrent Collections</strong>: In a multi-threaded JVM/in-memory model, the <code>ObjectDatabase</code> store and the <code>branches</code> mapping should use <code>ConcurrentHashMap</code> to handle concurrent read/write throughput securely.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Complete Clean Code Blueprint",
       icon: "›",

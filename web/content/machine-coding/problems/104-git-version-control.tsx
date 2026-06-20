@@ -12,6 +12,7 @@ export const keyFocus = "Composite Pattern, Hashing, Directed Acyclic Graph (DAG
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.*;
 
 // 1. Core Git Objects (Composite Pattern)
 abstract class GitObject {
@@ -103,7 +104,7 @@ class Commit extends GitObject {
 
 // 2. Object Database
 class ObjectDatabase {
-    private final Map<String, GitObject> store = new HashMap<>();
+    private final Map<String, GitObject> store = new ConcurrentHashMap<>();
 
     public void store(GitObject obj) { store.put(obj.getHash(), obj); }
     public GitObject get(String hash) { return store.get(hash); }
@@ -112,21 +113,21 @@ class ObjectDatabase {
 // 3. The Repository Facade
 class Repository {
     private final ObjectDatabase odb = new ObjectDatabase();
-    private final Map<String, String> index = new HashMap<>(); // path -> blob hash
-    private final Map<String, String> branches = new HashMap<>(); // branch -> commit hash
-    private String head = "main"; // current branch
+    private final Map<String, String> index = new ConcurrentHashMap<>(); // path -> blob hash
+    private final Map<String, String> branches = new ConcurrentHashMap<>(); // branch -> commit hash
+    private volatile String head = "main"; // current branch
 
     public Repository() {
         branches.put("main", null);
     }
 
-    public void add(String path, String content) {
+    public synchronized void add(String path, String content) {
         Blob blob = new Blob(content);
         odb.store(blob);
         index.put(path, blob.getHash());
     }
 
-    public String commit(String author, String message) {
+    public synchronized String commit(String author, String message) {
         List<TreeEntry> entries = new ArrayList<>();
         for (Map.Entry<String, String> entry : index.entrySet()) {
             entries.add(new TreeEntry("100644", entry.getKey(), entry.getValue()));
@@ -177,6 +178,7 @@ public class GitRunner {
 const pythonCode = `# ─── PYTHON BLUEPRINT ───────────────────────────────────────────────────────────
 import hashlib
 import time
+import threading
 
 class GitObject:
     def __init__(self):
@@ -237,23 +239,26 @@ class Repository:
         self.index = {}  # path -> blob_hash
         self.branches = {'main': None}
         self.head = 'main'
+        self.lock = threading.Lock()
         
     def add(self, path: str, content: str):
         blob = Blob(content)
-        self.odb[blob.hash] = blob
-        self.index[path] = blob.hash
+        with self.lock:
+            self.odb[blob.hash] = blob
+            self.index[path] = blob.hash
         
     def commit(self, author: str, message: str) -> str:
-        entries = [{'mode': '100644', 'name': k, 'hash': v} for k, v in self.index.items()]
-        tree = Tree(entries)
-        self.odb[tree.hash] = tree
-        
-        parent = self.branches.get(self.head)
-        commit = Commit(tree.hash, parent, author, message)
-        self.odb[commit.hash] = commit
-        
-        self.branches[self.head] = commit.hash
-        return commit.hash
+        with self.lock:
+            entries = [{'mode': '100644', 'name': k, 'hash': v} for k, v in self.index.items()]
+            tree = Tree(entries)
+            self.odb[tree.hash] = tree
+            
+            parent = self.branches.get(self.head)
+            commit = Commit(tree.hash, parent, author, message)
+            self.odb[commit.hash] = commit
+            
+            self.branches[self.head] = commit.hash
+            return commit.hash
         
     def log(self):
         curr = self.branches.get(self.head)
@@ -322,60 +327,7 @@ const problemDesc = `
 </ul>
 `;
 
-const classDiagram = `
-classDiagram
-    class GitObject {
-        <<abstract>>
-        +String hash
-        +String type()*
-        +String serialize()*
-        +void computeHash()
-    }
-    
-    class Blob {
-        +String content
-        +String type()
-        +String serialize()
-    }
-    
-    class Tree {
-        +List~TreeEntry~ entries
-        +String type()
-        +String serialize()
-    }
-    
-    class Commit {
-        +String treeHash
-        +String parentHash
-        +String author
-        +String message
-        +long timestamp
-        +String type()
-        +String serialize()
-    }
-    
-    GitObject <|-- Blob
-    GitObject <|-- Tree
-    GitObject <|-- Commit
-    
-    class ObjectDatabase {
-        -Map~String, GitObject~ store
-        +void store(GitObject)
-        +GitObject get(String hash)
-    }
-    
-    class Repository {
-        -ObjectDatabase odb
-        -Map~String, String~ index
-        -Map~String, String~ branches
-        -String head
-        +void add(path, content)
-        +String commit(author, message)
-        +void log()
-    }
-    
-    Repository --> ObjectDatabase
-`;
+
 
 export const content: ProblemContent = {
   slug: "104-git-version-control",
@@ -400,11 +352,72 @@ export const content: ProblemContent = {
     },
     {
       type: "class-diagram",
-      title: "Architecture & Class Diagram",
-      icon: "⛙",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
       content: (
         <div className="stack-md">
-          <AsciiDiagram diagram={classDiagram} />
+          <p>Structural layout showing clean encapsulation of state and the DAG-based object model:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     Repository                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - odb: ObjectDatabase                                │
+  │ - index: Map<String, String>                         │
+  │ - branches: Map<String, String>                      │
+  │ - head: String                                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── owns ──► (1) ObjectDatabase
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ObjectDatabase                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - store: Map<String, GitObject>                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── stores ──► (Many) GitObject
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      GitObject                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - hash: String                                       │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [is-a] inherited by: Blob
+   ├──► [is-a] inherited by: Tree
+   └──► [is-a] inherited by: Commit
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Blob                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - content: byte[] / String                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Tree                          │
+  ├──────────────────────────────────────────────────────┤
+  │ - entries: List<TreeEntry>                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Commit                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - treeHash: String                                   │
+  │ - parentHash: String                                 │
+  │ - author: String                                     │
+  │ - message: String                                    │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+`
+          } />
+          <ul>
+            <li><strong>Polymorphic Git Objects</strong>: All core version-controlled entities (Blob, Tree, Commit) inherit from the abstract <code>GitObject</code> base, enabling them to be stored uniformly in the <code>ObjectDatabase</code> key-value map.</li>
+            <li><strong>Encapsulated Repo State</strong>: <code>Repository</code> isolates the staging `index` and active `branches` pointers from the immutable object store (<code>odb</code>).</li>
+          </ul>
         </div>
       ),
     },

@@ -42,7 +42,7 @@ const commonApiErrors = buildApiErrorsForProblem("109-coding-agent");
 
 export const content: ProblemContent = {
   slug: "109-ai-coding-assistant-cursor",
-  category: "ai-systems",
+  category: "ai-applied-systems",
   difficulty: "hard",
   stars: 5,
   title: "Design an AI Coding Assistant (Cursor / Claude Code)",

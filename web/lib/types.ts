@@ -14,7 +14,7 @@ export type CategoryKey =
   | "geo-location"
   | "data-analytics"
   | "machine-learning"
-  | "ai-systems"
+  | "ai-applied-systems"
   | "observability-devops"
   | "security-trust";
 

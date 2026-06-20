@@ -53,7 +53,7 @@ const commonApiErrors = buildApiErrorsForProblem("111-document-qa-platform");
 
 export const content: ProblemContent = {
   slug: "111-document-qa-platform-rag",
-  category: "ai-systems",
+  category: "ai-applied-systems",
   difficulty: "hard",
   stars: 4,
   title: "Design a Document Q&A Platform (RAG System)",

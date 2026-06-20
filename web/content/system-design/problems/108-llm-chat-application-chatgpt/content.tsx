@@ -47,7 +47,7 @@ const commonApiErrors = buildApiErrorsForProblem("108-llm-chat");
 
 export const content: ProblemContent = {
   slug: "108-llm-chat-application-chatgpt",
-  category: "ai-systems",
+  category: "ai-applied-systems",
   difficulty: "hard",
   stars: 5,
   title: "Design an LLM Chat Application (ChatGPT)",

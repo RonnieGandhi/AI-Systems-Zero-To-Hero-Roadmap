@@ -35,7 +35,7 @@ const CATEGORY_LABELS: Record<CategoryKey, string> = {
   "geo-location": "Geo Location",
   "data-analytics": "Data Analytics",
   "machine-learning": "Machine Learning",
-  "ai-systems": "Applied AI Systems",
+  "ai-applied-systems": "Applied AI Systems",
   "observability-devops": "Observability DevOps",
   "security-trust": "Security Trust",
 };
@@ -199,8 +199,7 @@ const RAW_CATEGORY_TO_CANONICAL: Record<string, CategoryKey> = {
   "ml / security": "machine-learning",
   "ml infra": "machine-learning",
   "ml systems": "machine-learning",
-  "ai systems": "ai-systems",
-  "applied ai systems": "ai-systems",
+  "applied ai systems": "ai-applied-systems",
   observability: "observability-devops",
   "real-time": "realtime-systems",
   "real-time collab": "realtime-systems",

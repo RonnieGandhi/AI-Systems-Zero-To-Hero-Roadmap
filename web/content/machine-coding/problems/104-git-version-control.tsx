@@ -173,106 +173,6 @@ public class GitRunner {
 }
 `;
 
-const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ──────────────────────────────────────────────────────
-import * as crypto from 'crypto';
-
-abstract class GitObject {
-    public hash: string = "";
-    
-    abstract type(): string;
-    abstract serialize(): string;
-
-    protected computeHash(): void {
-        const shasum = crypto.createHash('sha1');
-        shasum.update(this.serialize());
-        this.hash = shasum.digest('hex');
-    }
-}
-
-class Blob extends GitObject {
-    constructor(public content: string) {
-        super();
-        this.computeHash();
-    }
-    type() { return 'blob'; }
-    serialize() { return \`blob \${this.content.length}\\0\${this.content}\`; }
-}
-
-interface TreeEntry {
-    mode: string;
-    name: string;
-    hash: string;
-}
-
-class Tree extends GitObject {
-    constructor(public entries: TreeEntry[]) {
-        super();
-        this.entries.sort((a, b) => a.name.localeCompare(b.name));
-        this.computeHash();
-    }
-    type() { return 'tree'; }
-    serialize() {
-        const content = this.entries.map(e => \`\${e.mode} \${e.name}\\0\${e.hash}\`).join('');
-        return \`tree \${content.length}\\0\${content}\`;
-    }
-}
-
-class Commit extends GitObject {
-    public timestamp: number;
-
-    constructor(
-        public treeHash: string,
-        public parentHash: string | null,
-        public author: string,
-        public message: string
-    ) {
-        super();
-        this.timestamp = Date.now();
-        this.computeHash();
-    }
-    type() { return 'commit'; }
-    serialize() {
-        const parentStr = this.parentHash ? \`parent \${this.parentHash}\\n\` : '';
-        const content = \`tree \${this.treeHash}\\n\${parentStr}author \${this.author} \${this.timestamp}\\n\\n\${this.message}\\n\`;
-        return \`commit \${content.length}\\0\${content}\`;
-    }
-}
-
-class ObjectDatabase {
-    private store: Map<string, GitObject> = new Map();
-    public save(obj: GitObject) { this.store.set(obj.hash, obj); }
-    public get(hash: string): GitObject | undefined { return this.store.get(hash); }
-}
-
-class Repository {
-    private odb = new ObjectDatabase();
-    private index = new Map<string, string>(); // path -> blob hash
-    private branches = new Map<string, string | null>([['main', null]]);
-    private head = 'main';
-
-    public add(path: string, content: string) {
-        const blob = new Blob(content);
-        this.odb.save(blob);
-        this.index.set(path, blob.hash);
-    }
-
-    public commit(author: string, message: string): string {
-        const entries: TreeEntry[] = Array.from(this.index.entries()).map(([name, hash]) => ({
-            mode: '100644', name, hash
-        }));
-        
-        const tree = new Tree(entries);
-        this.odb.save(tree);
-
-        const parent = this.branches.get(this.head) || null;
-        const commit = new Commit(tree.hash, parent, author, message);
-        this.odb.save(commit);
-
-        this.branches.set(this.head, commit.hash);
-        return commit.hash;
-    }
-}
-`;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ───────────────────────────────────────────────────────────
 import hashlib
@@ -354,6 +254,39 @@ class Repository:
         
         self.branches[self.head] = commit.hash
         return commit.hash
+        
+    def log(self):
+        curr = self.branches.get(self.head)
+        while curr:
+            c = self.odb.get(curr)
+            if not c:
+                break
+            print(f"commit {c.hash}")
+            decoded = c.serialize().decode('utf-8', errors='ignore')
+            lines = decoded.split('\n')
+            for line in lines:
+                if line.startswith('author '):
+                    print(f"Author: {line[7:]}")
+                    break
+            parts = decoded.split('\n\n')
+            if len(parts) > 1:
+                print(f"\n    {parts[1].strip()}\n")
+            curr = getattr(c, 'parent_hash', None)
+
+# 4. Main Driver Class
+if __name__ == "__main__":
+    repo = Repository()
+    
+    print("--- Adding and Committing First File ---")
+    repo.add("hello.txt", "Hello World!")
+    repo.commit("Alice <alice@example.com>", "Initial commit: added hello.txt")
+    
+    print("\n--- Adding and Committing Second File ---")
+    repo.add("main.py", "def main(): pass")
+    repo.commit("Bob <bob@example.com>", "Added main.py")
+    
+    print("\n--- Git Log ---")
+    repo.log()
 `;
 
 const problemDesc = `
@@ -481,11 +414,10 @@ export const content: ProblemContent = {
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java, TypeScript and Python:</p>
+          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java and Python:</p>
           <CodeTabs
             java={javaCode}
             python={pythonCode}
-            typescript={typescriptCode}
           />
         </div>
       ),

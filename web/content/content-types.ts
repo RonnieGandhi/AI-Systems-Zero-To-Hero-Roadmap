@@ -26,6 +26,7 @@ export type SectionType =
   | "execution-workflows"
   | "concurrency-strategy"
   | "code-blueprint"
+  | "illustration"
   | "interactive-simulator";
 
 export interface Section {

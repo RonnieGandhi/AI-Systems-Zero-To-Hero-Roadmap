@@ -290,13 +290,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent) System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design a Video Streaming Platform (YouTube / Netflix) Architecture",
     "href": "/system-design/problems/15-video-streaming-platform",
     "slug": "15-video-streaming-platform",
@@ -374,9 +367,9 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent) Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "text": "Design an AI Coding Assistant (Cursor / Claude Code) System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -440,6 +433,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a P2P File Transfer System (like BitTorrent) System Design",
     "href": "/system-design/problems/92-p2p-file-transfer-bittorrent",
     "slug": "92-p2p-file-transfer-bittorrent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an AI Coding Assistant (Cursor / Claude Code) Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1060,13 +1060,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Autonomous Coding Agent (Devin / SWE-agent) System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design a Document Q&A Platform (RAG System) System Design",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
@@ -1179,9 +1172,9 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Autonomous Coding Agent (Devin / SWE-agent) Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "text": "AI Coding Assistant (Cursor / Claude Code) System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1266,6 +1259,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Relational Database (PostgreSQL) System Design",
     "href": "/system-design/problems/105-relational-database-postgresql",
     "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "AI Coding Assistant (Cursor / Claude Code) Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1529,13 +1529,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Autonomous Coding Agent (Devin / SWE-agent)",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Unique ID Generator (Twitter Snowflake) Architecture",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -1665,6 +1658,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Code Hosting Platform (GitHub) Architecture",
     "href": "/system-design/problems/107-code-hosting-platform-github",
     "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an AI Coding Assistant (Cursor / Claude Code)",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1928,13 +1928,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Autonomous Coding Agent (Devin / SWE-agent)",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design an API Gateway (Kong / Envoy) System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -2078,6 +2071,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Search Ranking System (Learning to Rank)",
     "href": "/system-design/problems/101-search-ranking-learning-to-rank",
     "slug": "101-search-ranking-learning-to-rank",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design AI Coding Assistant (Cursor / Claude Code)",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3216,20 +3216,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Autonomous Coding Agent (Devin / SWE-agent)",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Autonomous Coding Agent Devin System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design a Document Q&A Platform (RAG System)",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
@@ -3412,9 +3398,9 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Autonomous Coding Agent Devin Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "text": "AI Coding Assistant (Cursor / Claude Code)",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3818,6 +3804,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Ai Coding Assistant Cursor System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "API Gateway (Kong / Envoy) System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -4087,6 +4080,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Code Hosting Platform (GitHub)",
     "href": "/system-design/problems/107-code-hosting-platform-github",
     "slug": "107-code-hosting-platform-github",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Ai Coding Assistant Cursor Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 44
   },
@@ -4665,13 +4665,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Autonomous Coding Agent System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
     "text": "Document Qa Platform Rag Architecture",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
@@ -4969,20 +4962,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "workflow orchestration System Design",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
-    "wordBoundary": true,
-    "priority": 41
-  },
-  {
-    "text": "Autonomous Coding Agent Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 41
-  },
-  {
-    "text": "Design Autonomous Coding Agent Devin",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 41
   },
@@ -5953,6 +5932,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "AI Coding Assistant System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Design Ai Coding Assistant Cursor",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Design API Gateway (Kong / Envoy)",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -6278,6 +6271,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Distributed Coordination Service",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "AI Coding Assistant Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 37
   },
@@ -6905,13 +6905,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
-    "text": "Design Autonomous Coding Agent",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 35
-  },
-  {
     "text": "Api Gateway Kong System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -7251,13 +7244,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design workflow orchestration",
     "href": "/system-design/problems/103-workflow-orchestration-temporal",
     "slug": "103-workflow-orchestration-temporal",
-    "wordBoundary": true,
-    "priority": 34
-  },
-  {
-    "text": "Autonomous Coding Agent Devin",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 34
   },
@@ -8228,6 +8214,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design AI Coding Assistant",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Ai Coding Assistant Cursor",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "API Gateway (Kong / Envoy)",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -8483,6 +8483,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "CDC pipeline Architecture",
     "href": "/system-design/problems/102-cdc-pipeline",
     "slug": "102-cdc-pipeline",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Claude Code System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 30
   },
@@ -8756,6 +8763,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "PostgreSQL System Design",
     "href": "/system-design/problems/105-relational-database-postgresql",
     "slug": "105-relational-database-postgresql",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Claude Code Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 29
   },
@@ -9092,20 +9106,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "ZooKeeper System Design",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Autonomous Coding Agent",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "SWE-agent System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 28
   },
@@ -9456,13 +9456,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "ZooKeeper Architecture",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
-    "wordBoundary": true,
-    "priority": 27
-  },
-  {
-    "text": "SWE-agent Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 27
   },
@@ -10111,6 +10104,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
+    "text": "Cursor System Design",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
     "text": "Bit.ly Architecture",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -10461,9 +10461,16 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
-    "text": "Devin System Design",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "text": "AI Coding Assistant",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Cursor Architecture",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 24
   },
@@ -10650,9 +10657,9 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
-    "text": "Devin Architecture",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "text": "Design Claude Code",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 23
   },
@@ -11101,13 +11108,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design ZooKeeper",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
-    "wordBoundary": true,
-    "priority": 21
-  },
-  {
-    "text": "Design SWE-agent",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 21
   },
@@ -11573,6 +11573,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 18
   },
   {
+    "text": "Design Cursor",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
     "text": "Core Concepts",
     "href": "/system-design/core-concepts",
     "wordBoundary": true,
@@ -11719,13 +11726,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "Design Devin",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
     "text": "Design Envoy",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -11833,6 +11833,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Raft",
     "href": "/system-design/problems/84-distributed-consensus-raft-paxos",
     "slug": "84-distributed-consensus-raft-paxos",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
+    "text": "Claude Code",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": true,
     "priority": 16
   },
@@ -12029,13 +12036,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "ZooKeeper",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
-    "wordBoundary": true,
-    "priority": 14
-  },
-  {
-    "text": "SWE-agent",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
     "wordBoundary": true,
     "priority": 14
   },
@@ -12342,6 +12342,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 11
   },
   {
+    "text": "Cursor",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 11
+  },
+  {
     "text": "arch75",
     "href": "/system-design/sheets/arch75",
     "wordBoundary": false,
@@ -12433,13 +12440,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 10
   },
   {
-    "text": "Devin",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
-    "wordBoundary": true,
-    "priority": 10
-  },
-  {
     "text": "Envoy",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
@@ -12511,8 +12511,8 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "#109",
-    "href": "/system-design/problems/109-autonomous-coding-agent-devin",
-    "slug": "109-autonomous-coding-agent-devin",
+    "href": "/system-design/problems/109-ai-coding-assistant-cursor",
+    "slug": "109-ai-coding-assistant-cursor",
     "wordBoundary": false,
     "priority": 20
   },

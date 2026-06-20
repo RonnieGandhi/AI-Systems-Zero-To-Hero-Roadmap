@@ -249,7 +249,7 @@ const SENIOR_DEPTH: Record<string, SeniorDepth> = {
   "106-distributed-coordination-zookeeper": d_106_distributed_coordination_zookeeper,
   "107-code-hosting-platform-github": d_107_code_hosting_platform_github,
   "108-llm-chat-application-chatgpt": d_108_llm_chat_application_chatgpt,
-  "109-autonomous-coding-agent-devin": d_109_autonomous_coding_agent_devin,
+  "109-ai-coding-assistant-cursor": d_109_autonomous_coding_agent_devin,
   "110-api-gateway-kong": d_110_api_gateway_kong,
   "111-document-qa-platform-rag": d_111_document_qa_platform_rag,
 };

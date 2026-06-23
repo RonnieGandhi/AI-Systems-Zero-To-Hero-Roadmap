@@ -833,5 +833,14 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "difficulty": 4,
     "keyFocus": "Double-entry, Immutability",
     "companies": ["Stripe","Block","Revolut","JPMorgan Chase"]
+  },
+  "104-git-version-control": {
+    "title": "Git Version Control",
+    "summary": "Design an in-memory version control system simulating Git. Implement Objects (Blob, Tree, Commit), hashing, branches, index (staging area), and commit history.",
+    "category": "Infrastructure",
+    "difficulty": 4,
+    "keyFocus": "Composite Pattern, Hashing, Directed Acyclic Graph (DAG)",
+    "companies": ["GitHub","GitLab","Atlassian","Microsoft"]
   }
 };
+

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
+import { SyncNudgeModal } from "@/components/sync-nudge-modal";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 
@@ -65,6 +66,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <GoogleAnalytics />
         <GoogleOneTap />
+        <SyncNudgeModal />
         {children}
         <SpeedInsights />
       </body>

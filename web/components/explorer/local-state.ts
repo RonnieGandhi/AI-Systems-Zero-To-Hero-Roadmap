@@ -52,7 +52,23 @@ export function saveMap<T extends Record<string, unknown>>(key: string, value: T
   }
 
   window.localStorage.setItem(key, JSON.stringify(value));
-  syncProgressWithCloud();
+  
+  const storedUser = window.localStorage.getItem("tdr_user");
+  if (storedUser) {
+    syncProgressWithCloud();
+  } else {
+    const hideNudge = window.localStorage.getItem("tdr_hide_sync_nudge") === "true";
+    if (!hideNudge) {
+      const rawCount = window.localStorage.getItem("tdr_guest_actions") || "0";
+      const count = parseInt(rawCount, 10) + 1;
+      window.localStorage.setItem("tdr_guest_actions", count.toString());
+
+      const milestones = [5, 10, 20, 35, 50, 75, 100, 150, 200];
+      if (milestones.includes(count)) {
+        window.dispatchEvent(new Event("tdr-show-login-nudge"));
+      }
+    }
+  }
 }
 
 let syncTimeout: NodeJS.Timeout | null = null;

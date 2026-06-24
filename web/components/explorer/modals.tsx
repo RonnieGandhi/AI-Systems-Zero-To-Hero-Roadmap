@@ -25,7 +25,6 @@ export function NoteModal({ title, value, placeholder, onChange, onClose }: Note
           rows={8}
         />
         <div className="problem-head">
-          <span className="muted">Stored locally in this browser.</span>
           <button type="button" className="badge" onClick={onClose}>
             Close
           </button>

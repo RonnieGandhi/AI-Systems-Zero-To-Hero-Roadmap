@@ -13,7 +13,21 @@ export type SectionType =
   | "data-model"
   | "trade-offs"
   | "fault-tolerance"
-  | "additional-considerations";
+  | "additional-considerations"
+  // Senior / Staff interview depth (merged at render time from senior-depth registry)
+  | "senior-probes"
+  | "design-evolution"
+  | "operational-reality"
+  | "related-concepts"
+  // LLD / Machine Coding sections
+  | "requirements-scope"
+  | "class-diagram"
+  | "design-patterns"
+  | "execution-workflows"
+  | "concurrency-strategy"
+  | "code-blueprint"
+  | "illustration"
+  | "interactive-simulator";
 
 export interface Section {
   type: SectionType;

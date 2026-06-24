@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Posts with mentions / day", value: "200M" },
-  { metric: "Avg mentions per post", value: "2" },
-  { metric: "Total mention events / day", value: "400M" },
-  { metric: "Mention events / sec", value: "~4.6K" },
-  { metric: "Autocomplete queries / sec", value: "50K" },
-  { metric: "Username lookup latency", value: "< 50 ms" },
+  { metric: "Posts with mentions / day", calculation: "Given", value: "200M" },
+  { metric: "Avg mentions per post", calculation: "Given", value: "2" },
+  { metric: "Total mention events / day", calculation: "200M × 2", value: "400M" },
+  { metric: "Mention events / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~4.6K" },
+  { metric: "Autocomplete queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Username lookup latency", calculation: "Given", value: "< 50 ms" },
 ];
 
 const postWithMentionsExample = `POST /api/v1/posts
@@ -50,6 +51,25 @@ const mentionsSchema = `CREATE TABLE mentions (
     INDEX idx_mentioned_user (mentioned_user, created_at DESC)
 );`;
 
+
+
+const kafkaEventDesign = `Topic: mentions_tagging_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "mentions_tagging_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: mentions_tagging_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Mentions & Tagging System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("53-mentions-tagging-system");
 export const content: ProblemContent = {
   slug: "53-mentions-tagging-system",
   title: "Design a Mentions & Tagging System",
@@ -90,7 +110,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -113,12 +133,17 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Autocomplete</h3>
-            <p>Tier 1: Client-side cache of following list (instant). Tier 2: Server-side with Redis sorted set using <code>ZRANGEBYLEX usernames "[al" "[al\xff" LIMIT 0 5</code>. Ranking: is_following Ã— mutual_friends Ã— popularity Ã— recency. Redis: ~20 GB for 1B usernames.</p>
+            <p>Tier 1: Client-side cache of following list (instant). Tier 2: Server-side with Redis sorted set using <code>ZRANGEBYLEX usernames "[al" "[al\xff" LIMIT 0 5</code>. Ranking: is_following × mutual_friends × popularity × recency. Redis: ~20 GB for 1B usernames.</p>
           </section>
           <section>
             <h3>Photo/Video Tagging</h3>
             <p>Store normalized coordinates [0, 1] for resolution-independence. JSONB column or separate media_tags table. Index on tagged user_id for "photos of me" queries.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -136,6 +161,11 @@ export const content: ProblemContent = {
             <h3>Autocomplete</h3>
             <CodeBlock language="http" code={autocompleteExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -146,7 +176,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Mention Records</h3>
+            <h3>MySQL: Mention Records</h3>
             <CodeBlock language="sql" code={mentionsSchema} />
           </section>
           <section>
@@ -174,7 +204,7 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
             { concern: "Deleted post", solution: "Cascade delete mentions (or mark inactive)" },
             { concern: "User renames", solution: "Store user_id not username; render current username" },
             { concern: "Autocomplete staleness", solution: "Add to Redis sorted set immediately on registration" },
-            { concern: "Notification dedup", solution: "Group by (user, post) — one notification" },
+            { concern: "Notification dedup", solution: "Group by (user, post): one notification" },
           ]}
         />
       ),
@@ -192,6 +222,20 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
           <section>
             <h3>@everyone and @channel</h3>
             <p>For group/channel mentions, store as a single "group" mention type rather than individual records. Permission: only admins can use. Users can mute per channel.</p>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Parse @mentions at write time with a tokenizer, not render time — store (post_id, mentioned_user_id, char_offset) in a separate mentions table.</li>
+              <li>Validate usernames against a user directory before persisting — reject or queue mentions for deleted/renamed accounts.</li>
+              <li>Build autocomplete with Redis sorted sets for prefix lookup (&lt;2ms); fall back to Elasticsearch for fuzzy matching on typos.</li>
+              <li>Fire notifications asynchronously via Kafka — never block the post-creation API on fan-out to all mentioned users.</li>
+              <li>Group notifications for the same (user, post) pair in a 5-minute buffer — collapse 50 mentions into "Bob, Carol, and 48 others mentioned you."</li>
+              <li>Handle @everyone/@channel as a single group-mention record with admin permission checks, not N individual mention rows.</li>
+              <li>Render mentions client-side by overlaying clickable links at stored offsets — username changes don't break historical post text.</li>
+              <li>Common pitfall: storing only the raw @username string inline — renames break old links and dedup becomes impossible across username changes.</li>
+            </ul>
           </section>
         </div>
       ),

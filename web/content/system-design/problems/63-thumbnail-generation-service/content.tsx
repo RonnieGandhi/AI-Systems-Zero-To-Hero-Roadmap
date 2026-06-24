@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Videos uploaded / hour", value: "50K" },
-  { metric: "Images uploaded / hour", value: "500K" },
-  { metric: "Thumbnails per video", value: "6 (5 candidates + sprite)" },
-  { metric: "Total thumbnails / hour", value: "1.8M" },
-  { metric: "Thumbnails / sec", value: "500" },
-  { metric: "Avg thumbnail size", value: "20 KB" },
-  { metric: "Thumbnail storage / day", value: "864 GB" },
-  { metric: "CDN bandwidth", value: "~100 Gbps" },
+  { metric: "Videos uploaded / hour", calculation: "Given", value: "50K" },
+  { metric: "Images uploaded / hour", calculation: "Given", value: "500K" },
+  { metric: "Thumbnails per video", calculation: "Given", value: "6 (5 candidates + sprite)" },
+  { metric: "Total thumbnails / hour", calculation: "Given", value: "1.8M" },
+  { metric: "Thumbnails / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500" },
+  { metric: "Avg thumbnail size", calculation: "Given", value: "20 KB" },
+  { metric: "Thumbnail storage / day", calculation: "1.8M/hr × 24 × 20 KB", value: "864 GB" },
+  { metric: "CDN bandwidth", calculation: "Given", value: "~100 Gbps" },
 ];
 
 const generateVideoExample = `POST /api/v1/thumbnails/video
@@ -62,6 +63,25 @@ const thumbnailsSchema = `CREATE TABLE thumbnails (
     INDEX idx_content (content_id, variant_type)
 );`;
 
+
+
+const kafkaEventDesign = `Topic: thumbnail_generation_service-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "thumbnail_generation_service-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: thumbnail_generation_service-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Thumbnail Generation Service: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("63-thumbnail-generation-service");
 export const content: ProblemContent = {
   slug: "63-thumbnail-generation-service",
   title: "Design a Thumbnail Generation Service",
@@ -74,7 +94,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
-          <li><strong>Multiple sizes</strong>: Small 150Ã—150, medium 300Ã—200, large 640Ã—360</li>
+          <li><strong>Multiple sizes</strong>: Small 150×150, medium 300×200, large 640×360</li>
           <li><strong>Video thumbnails</strong>: Extract the "best" frame using ML scoring</li>
           <li><strong>Sprite sheets</strong>: Grid of thumbnails for video seek preview</li>
           <li><strong>Custom thumbnails</strong>: Upload or select from candidates</li>
@@ -104,7 +124,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -122,12 +142,30 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Video Thumbnail Selection — Finding the Best Frame</h3>
+            <h3>Worker Queue and Scaling Pipeline</h3>
+            <p>Upload triggers S3 event → SQS/Kafka message with content_id and processing options. Worker pool auto-scales on queue depth (target: process within 30s p99).</p>
+            <CodeBlock language="text" code={`Queue sizing:
+  500 thumbs/sec × 2 sec avg FFmpeg job = ~1,000 concurrent workers
+  GPU workers for ML scoring: 50 nodes × 20 parallel = 1,000 inferences/sec
+  Priority queue: user-facing uploads > batch backfill
+
+Worker lifecycle:
+  1. Pull job from queue (visibility timeout = 2× expected duration)
+  2. Download source from S3 to local /tmp (streaming for large videos)
+  3. FFmpeg extract frames → ML score → select best → resize → upload to S3
+  4. Write metadata to MySQL, invalidate Redis cache
+  5. ACK message; on failure: retry 3× → DLQ with alert
+
+Poison messages: corrupt video → skip segment, use adjacent frame;
+  unrecoverable → mark failed, serve placeholder, notify uploader`} />
+          </section>
+          <section>
+            <h3>Video Thumbnail Selection: Finding the Best Frame</h3>
             <p>Multi-criteria scoring: extract N candidate frames (uniform sampling + scene changes), score each on sharpness (25%), brightness (15%), contrast (10%), face presence (30%), aesthetic quality (20%). Select top 3-5 candidates.</p>
           </section>
           <section>
             <h3>Sprite Sheet Generation</h3>
-            <p>Extract 1 frame per 5 seconds, resize to 160Ã—90, arrange in grid (10 cols Ã— 12 rows). Generate VTT metadata file for client-side seek preview. Single HTTP request vs 120 individual requests.</p>
+            <p>Extract 1 frame per 5 seconds, resize to 160×90, arrange in grid (10 cols × 12 rows). Generate VTT metadata file for client-side seek preview. Single HTTP request vs 120 individual requests.</p>
           </section>
           <section>
             <h3>Animated Thumbnail (Hover Preview)</h3>
@@ -137,6 +175,11 @@ export const content: ProblemContent = {
             <h3>A/B Testing Thumbnails</h3>
             <p>Generate 3 candidates. Consistent variant assignment via user hash. Measure CTR + watch time (avoid clickbait). Auto-promote winner when statistically significant (Chi-squared test, &gt;10K impressions per variant).</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -154,6 +197,11 @@ export const content: ProblemContent = {
             <h3>Get Thumbnails</h3>
             <CodeBlock language="http" code={getThumbnailsExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -164,7 +212,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Thumbnail Metadata</h3>
+            <h3>MySQL: Thumbnail Metadata</h3>
             <CodeBlock language="sql" code={thumbnailsSchema} />
           </section>
           <section>
@@ -188,7 +236,7 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
         <ContentTable
           headers={["Concern", "Solution"]}
           rows={[
-            { concern: "FFmpeg crash", solution: "Retry 3Ã— with exponential backoff; DLQ" },
+            { concern: "FFmpeg crash", solution: "Retry 3× with exponential backoff; DLQ" },
             { concern: "Corrupt video frame", solution: "Skip corrupt segment; use adjacent frame" },
             { concern: "ML model failure", solution: "Fall back to rule-based scoring" },
             { concern: "Missing thumbnail", solution: "CDN serves placeholder; queue regeneration" },
@@ -203,6 +251,18 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
       icon: "◎",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Position thumbnails as a latency-sensitive async job triggered on video upload — the player needs a poster frame before transcoding finishes.</li>
+              <li>Walk through candidate extraction: FFmpeg input seeking at strategic timestamps (intro skip, midpoint, action peaks).</li>
+              <li>Explain ML scoring to pick the best frame — brightness, face detection, motion blur — with rule-based fallback if the model is down.</li>
+              <li>Cover perceptual hashing to deduplicate near-identical candidates so the picker returns visually diverse options.</li>
+              <li>Mention content-addressable storage: hash the bytes → immutable CDN URL with <code>max-age=31536000</code> for near-100% hit rate.</li>
+              <li>Discuss sprite sheet generation as a batch follow-up — single decode pass beats seeking repeatedly per timestamp.</li>
+              <li>Common pitfall: FFmpeg output seeking (frame-exact, decodes from start) for every candidate — a 2-hour video takes minutes instead of seconds.</li>
+            </ul>
+          </section>
           <section>
             <h3>Content-Addressable Thumbnails</h3>
             <p>Hash thumbnail content: <code>sha256(thumbnail_bytes)</code> → S3 key. Duplicate uploads → same hash → no extra storage. Immutable URL: <code>Cache-Control: max-age=31536000, immutable</code>. Near 100% CDN hit rate.</p>
@@ -222,7 +282,8 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
         <div className="stack-md">
           <section>
             <h3>FFmpeg Seek: Input vs Output Seeking</h3>
-            <p><strong>Input seeking</strong> (-ss before -i): very fast (~50 ms), may be off by &lt;2 sec. Good for thumbnails. <strong>Output seeking</strong> (-ss after -i): frame-exact but slow (decodes from start). Use input seeking for thumbnails, single decode pass for sprite sheets.</p>
+            <p><strong>Input seeking</strong> (-ss before -i): very fast (~50 ms), may be off by &lt;2 sec. Good for thumbnails.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Output seeking</strong> (-ss after -i): frame-exact but slow (decodes from start). Use input seeking for thumbnails, single decode pass for sprite sheets.</p>
           </section>
           <section>
             <h3>CDN Format Negotiation</h3>

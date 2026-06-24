@@ -1,18 +1,22 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent meetings", value: "10M" },
-  { metric: "Avg participants per meeting", value: "5" },
-  { metric: "Concurrent streams", value: "50M" },
-  { metric: "Bandwidth per participant", value: "2 Mbps down + 1.5 Mbps up (720p)" },
-  { metric: "Total bandwidth", value: "50M Ã— 3.5 Mbps = 175 Pbps → Edge distribution critical" },
-  { metric: "Recording storage / day", value: "5M meetings Ã— 30 min Ã— 500 MB/hr = 1.25 PB/day" },
-  { metric: "Signaling messages / sec", value: "10M meetings Ã— 2 signals/sec = 20M/sec" },
+  { metric: "Concurrent meetings", calculation: "Given (peak load assumption)", value: "10M" },
+  { metric: "Avg participants per meeting", calculation: "Given (typical workload assumption)", value: "5" },
+  { metric: "Concurrent streams", calculation: "Given (peak load assumption)", value: "50M" },
+  { metric: "Bandwidth per participant", calculation: "Given (assumption documented in value)", value: "2 Mbps down + 1.5 Mbps up (720p)" },
+  { metric: "Total bandwidth", calculation: "50M × 3.5 Mbps", value: "175 Tbps → Edge distribution critical" },
+  { metric: "Recording storage / day", calculation: "5M meetings × 30 min × 500 MB/hr", value: "1.25 PB/day" },
+  { metric: "Signaling messages / sec", calculation: "10M meetings × 2 signals/sec", value: "20M/sec" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("83-video-conferencing-zoom");
 export const content: ProblemContent = {
   slug: "83-video-conferencing-zoom",
   title: "Design a Video Conferencing System (like Zoom)",
@@ -45,7 +49,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 150ms glass-to-glass for acceptable experience; &lt; 400ms tolerable</li>
-          <li><strong>High Availability</strong>: 99.99% — outages during calls are catastrophic</li>
+          <li><strong>High Availability</strong>: 99.99%: outages during calls are catastrophic</li>
           <li><strong>Scalability</strong>: 100M+ concurrent users, 10M+ concurrent meetings</li>
           <li><strong>Adaptive Quality</strong>: Gracefully degrade on poor networks</li>
           <li><strong>Global</strong>: Edge servers in 50+ regions to minimize round-trip</li>
@@ -59,10 +63,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -87,12 +88,12 @@ export const content: ProblemContent = {
             <ContentTable
               headers={["Topology", "Pros", "Cons", "Use When"]}
               rows={[
-                { topo: "Mesh", pros: "No server cost, lowest latency for 1:1", cons: "NÂ² streams, unscalable past 4-5 users", use: "1:1 calls" },
+                { topo: "Mesh", pros: "No server cost, lowest latency for 1:1", cons: "N² streams, unscalable past 4-5 users", use: "1:1 calls" },
                 { topo: "MCU", pros: "Client uploads 1, downloads 1 stream", cons: "Massive server CPU (decode+encode), no per-client quality", use: "Legacy telephony" },
                 { topo: "SFU ✅", pros: "Low server CPU (no decode), per-client quality selection, simulcast", cons: "More downstream bandwidth than MCU", use: "2+ participant calls" },
               ]}
             />
-            <p>Zoom/Google Meet/Teams all use SFU because: server doesn't decode (10Ã— less CPU than MCU), simulcast allows per-client quality adaptation, and can selectively forward only visible/speaking participants.</p>
+            <p>Zoom/Google Meet/Teams all use SFU because: server doesn't decode (10× less CPU than MCU), simulcast allows per-client quality adaptation, and can selectively forward only visible/speaking participants.</p>
           </section>
 
           <section>
@@ -104,7 +105,7 @@ export const content: ProblemContent = {
           <section>
             <h3>SFU Architecture & Cascading</h3>
             <p>Each meeting has a primary SFU and hot-standby. Hot-standby receives participant list + ICE candidates from signaling. On primary failure: signaling detects (heartbeat miss, &lt; 3 sec), signals clients to reconnect to backup, clients perform ICE restart (~1-2 sec).</p>
-            <p><strong>Multi-region cascading</strong>: Meeting with participants in US-East, EU-West, APAC → SFU-US-East, SFU-EU-West, SFU-APAC each fan-out locally. Each stream crosses region ONCE via SFU-to-SFU relay. Bandwidth: 30 Mbps inter-region vs 870 Mbps if all direct (29Ã— saving).</p>
+            <p><strong>Multi-region cascading</strong>: Meeting with participants in US-East, EU-West, APAC → SFU-US-East, SFU-EU-West, SFU-APAC each fan-out locally. Each stream crosses region ONCE via SFU-to-SFU relay. Bandwidth: 30 Mbps inter-region vs 870 Mbps if all direct (29× saving).</p>
           </section>
 
           <section>
@@ -121,7 +122,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -154,6 +155,11 @@ POST   /api/meetings/{meeting_id}/breakout  → Create breakout rooms`} />
 { "type": "participant_joined", "user": {"id": "u_789", "name": "Alice"} }
 { "type": "active_speaker", "user_id": "u_456" }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -190,7 +196,7 @@ CREATE TABLE meeting_participants (
 );`} />
           </section>
           <section>
-            <h3>Redis — Active Meeting State</h3>
+            <h3>Redis: Active Meeting State</h3>
             <CodeBlock language="text" code={`HSET meeting:active:{meeting_id} host "u_123" sfu_endpoint "sfu-us-east-3.zoom.us:443" participant_count 15
 ZADD meeting:participants:{meeting_id} {join_timestamp} {user_id}
 SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
@@ -211,7 +217,7 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
 
           <section>
             <h3>End-to-End Encryption (E2E)</h3>
-            <p>Challenge: SFU needs RTP headers for routing but shouldn't decrypt media. Solution: Insertable Streams API (SFrame) — client encrypts media payload before RTP encoding. RTP headers remain unencrypted for routing. Key exchange via Diffie-Hellman over signaling channel. Limitation: only works for small meetings, recording impossible without trusted recorder, server-side features must be client-side.</p>
+            <p>Challenge: SFU needs RTP headers for routing but shouldn't decrypt media. Solution: Insertable Streams API (SFrame): client encrypts media payload before RTP encoding. RTP headers remain unencrypted for routing. Key exchange via Diffie-Hellman over signaling channel. Limitation: only works for small meetings, recording impossible without trusted recorder, server-side features must be client-side.</p>
           </section>
 
           <section>
@@ -234,11 +240,23 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
         <div className="stack-md">
           <section>
             <h3>Why WebRTC Specifically?</h3>
-            <p>WebRTC provides: NAT traversal (ICE/STUN/TURN), encrypted media (SRTP/DTLS), adaptive bitrate (built-in bandwidth estimation), codec negotiation (H.264/VP8/VP9/AV1 via SDP), browser-native (no plugins), and sub-second latency. Alternative: custom UDP protocol (Zoom's original approach) — even lower latency but doesn't work in browsers without plugin.</p>
+            <p>WebRTC provides: NAT traversal (ICE/STUN/TURN), encrypted media (SRTP/DTLS), adaptive bitrate (built-in bandwidth estimation), codec negotiation (H.264/VP8/VP9/AV1 via SDP), browser-native (no plugins), and sub-second latency. Alternative: custom UDP protocol (Zoom's original approach): even lower latency but doesn't work in browsers without plugin.</p>
           </section>
           <section>
             <h3>Meeting Quality Monitoring</h3>
             <p>Every 5 seconds, each client reports packet loss, jitter, RTT, resolution, CPU usage, encode time, and available bandwidth. Backend aggregates in ClickHouse for real-time dashboards, alerts (if &gt; 20% participants have poor quality), regional analysis, and historical 95th percentile quality by region.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate signaling (WebSocket over TCP, must be reliable) from media transport (UDP/SRTP, loss-tolerant) — interviewers expect this split immediately.</li>
+              <li>Recommend SFU over mesh and MCU for 2+ participants: server forwards packets without decode/encode, enabling simulcast and per-client quality selection.</li>
+              <li>Explain simulcast: sender encodes 3 layers (1080p/720p/180p); SFU forwards the appropriate layer per receiver based on bandwidth estimation.</li>
+              <li>Regional SFU cascading for global meetings — each stream crosses a region boundary once via SFU-to-SFU relay, not N² direct connections.</li>
+              <li>Large meetings (1000+): tier active speakers on WebRTC, route passive viewers through CDN (HLS) to cap connection count.</li>
+              <li>Network adaptation: packet loss thresholds trigger resolution downgrade; FEC and NACK for recovery; audio-only fallback above 10% loss.</li>
+              <li>Common pitfall: choosing MCU because clients upload only one stream — server must decode and re-encode N streams, making CPU the bottleneck at scale.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -250,7 +268,7 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>P2P (Mesh) vs SFU vs MCU — Media Routing Architecture</h3>
+            <h3>P2P (Mesh) vs SFU vs MCU: Media Routing Architecture</h3>
             <p><strong>P2P (Mesh)</strong>: Zero server cost, true E2E encryption. Client upload = N-1 streams. Fails at &gt; 4-5 participants (bandwidth explosion). Use for 1:1 calls.</p>
             <p><strong>SFU ⭐</strong>: Client upload = 1 stream (fixed). Server just forwards packets (no transcoding). Near-realtime (&lt; 150ms). Client download still scales with N (at 100 participants → 99 streams). Use for 2-1000 participants.</p>
             <p><strong>MCU</strong>: Client download = 1 stream (works on weak devices). Server compute: N decoders + N encoders per meeting (EXPENSIVE). Adds 500-1000ms latency. Use for PSTN integration and weak-client meetings.</p>
@@ -259,12 +277,14 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
 
           <section>
             <h3>UDP vs TCP for Media Transport</h3>
-            <p>TCP retransmits lost packets, which blocks subsequent packets → audio/video FREEZES for 100-300ms. <strong>UDP with custom loss handling</strong>: FEC or just skip! Lost video packet = one macroblock corrupted for 1 frame (barely noticeable). Lost audio (20ms) → PLC fills in (inaudible). Opus codec has built-in FEC. <strong>Rule</strong>: Use UDP with application-level FEC and PLC for media. Use TCP/QUIC for signaling (must be reliable).</p>
+            <p>TCP retransmits lost packets, which blocks subsequent packets → audio/video FREEZES for 100-300ms.</p>
+            <p style={{ marginTop: "1rem" }}><strong>UDP with custom loss handling</strong>: FEC or just skip! Lost video packet = one macroblock corrupted for 1 frame (barely noticeable). Lost audio (20ms) → PLC fills in (inaudible). Opus codec has built-in FEC.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Rule</strong>: Use UDP with application-level FEC and PLC for media. Use TCP/QUIC for signaling (must be reliable).</p>
           </section>
 
           <section>
             <h3>Simulcast: Serving All Clients at Their Optimal Quality</h3>
-            <p>Each sender encodes 3 resolutions simultaneously (180p, 360p, 720p). SFU forwards appropriate layer per receiver based on bandwidth estimation (RTCP feedback). Sender uploads 3Ã— more (2.2 Mbps vs 1.5 Mbps). Benefit: each receiver gets optimal quality. SVC alternative: single layered bitstream, one upload stream, but more complex codec. VP9/AV1 support SVC natively. Zoom uses simulcast (H.264 compatibility).</p>
+            <p>Each sender encodes 3 resolutions simultaneously (180p, 360p, 720p). SFU forwards appropriate layer per receiver based on bandwidth estimation (RTCP feedback). Sender uploads ~50% more (2.2 Mbps vs 1.5 Mbps). Benefit: each receiver gets optimal quality. SVC alternative: single layered bitstream, one upload stream, but more complex codec. VP9/AV1 support SVC natively. Zoom uses simulcast (H.264 compatibility).</p>
           </section>
         </div>
       ),

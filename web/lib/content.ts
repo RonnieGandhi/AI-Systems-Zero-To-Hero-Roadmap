@@ -5,7 +5,7 @@ import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
 import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
-import { parseMarkdownBold } from "@/lib/react-parser";
+import { enrichContentItems } from "./content-meta";
 
 
 export type CoreConcept = {
@@ -15,6 +15,10 @@ export type CoreConcept = {
   summary: string;
   sourcePath: string;
   order: number;
+  creationDate?: string;
+  isoDate?: string;
+  author?: string;
+  readTime?: number;
 };
 
 const CATEGORY_LABELS: Record<CategoryKey, string> = {
@@ -31,6 +35,7 @@ const CATEGORY_LABELS: Record<CategoryKey, string> = {
   "geo-location": "Geo Location",
   "data-analytics": "Data Analytics",
   "machine-learning": "Machine Learning",
+  "ai-applied-systems": "Applied AI Systems",
   "observability-devops": "Observability DevOps",
   "security-trust": "Security Trust",
 };
@@ -57,7 +62,7 @@ const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
   archAll: {
     key: "archAll",
     name: "Arch All",
-    description: "Complete HLD question bank for full coverage, SEO discovery, and long-term mastery.",
+    description: "Complete HLD question bank for full coverage, and long-term mastery.",
   },
 };
 
@@ -73,11 +78,9 @@ const ARCH25_IDS = [
   "32",
   "5",
   "6",
-  "8",
   "7",
   "12",
   "11",
-  "13",
   "19",
   "24",
   "23",
@@ -87,6 +90,8 @@ const ARCH25_IDS = [
   "33",
   "48",
   "84",
+  "110",
+  "102",
 ] as const;
 
 const ARCH50_ADDITIONAL_IDS = [
@@ -95,15 +100,12 @@ const ARCH50_ADDITIONAL_IDS = [
   "29",
   "16",
   "14",
-  "43",
   "21",
   "68",
   "87",
   "86",
   "82",
   "83",
-  "54",
-  "57",
   "75",
   "76",
   "78",
@@ -113,26 +115,23 @@ const ARCH50_ADDITIONAL_IDS = [
   "89",
   "88",
   "85",
-  "102",
   "103",
+  "8",
+  "13",
+  "108",
+  "105",
 ] as const;
 
 const ARCH75_ADDITIONAL_IDS = [
-  "9",
   "45",
   "10",
   "51",
-  "50",
   "36",
-  "35",
-  "55",
-  "56",
   "59",
   "18",
   "61",
   "60",
   "62",
-  "63",
   "66",
   "69",
   "74",
@@ -142,7 +141,13 @@ const ARCH75_ADDITIONAL_IDS = [
   "92",
   "99",
   "101",
-  "93",
+  "43",
+  "54",
+  "57",
+  "111",
+  "106",
+  "104",
+  "109",
 ] as const;
 
 const ARCH50_IDS = [...ARCH25_IDS, ...ARCH50_ADDITIONAL_IDS] as const;
@@ -194,6 +199,7 @@ const RAW_CATEGORY_TO_CANONICAL: Record<string, CategoryKey> = {
   "ml / security": "machine-learning",
   "ml infra": "machine-learning",
   "ml systems": "machine-learning",
+  "applied ai systems": "ai-applied-systems",
   observability: "observability-devops",
   "real-time": "realtime-systems",
   "real-time collab": "realtime-systems",
@@ -568,6 +574,7 @@ const loadProblemData = cache(() => {
     const stars = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
     const tags = inferTags(slug, title, "", "");
     const keyConcepts = "";
+    const companies = mapped?.companies ?? [];
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 
@@ -586,6 +593,7 @@ const loadProblemData = cache(() => {
       keyConcepts,
       tags,
       difficulty,
+      companies,
     };
   });
 
@@ -597,7 +605,7 @@ const loadProblemData = cache(() => {
 
   const sheetMembership = computeSheets(withScore);
 
-  const problems = withScore
+  const baseEnrichedProblems = withScore
     .map((problem) => {
       const sheets = (Object.keys(sheetMembership) as SheetKey[]).filter((sheet) =>
         sheetMembership[sheet].includes(problem.id)
@@ -610,6 +618,8 @@ const loadProblemData = cache(() => {
     })
     .sort((a, b) => a.order - b.order);
 
+  const problems = enrichContentItems(baseEnrichedProblems, "hld-problem");
+
   const sheets: Sheet[] = (Object.keys(SHEET_META) as SheetKey[]).map((key) => ({
     ...SHEET_META[key],
     problemIds: sheetMembership[key],
@@ -619,7 +629,7 @@ const loadProblemData = cache(() => {
 });
 
 const loadCoreConcepts = cache(() => {
-  return getAllConcepts()
+  const rawConcepts = getAllConcepts()
     .map((concept) => {
       const order = Number(concept.slug.match(/^(\d+)/)?.[1] ?? Number.MAX_SAFE_INTEGER);
       return {
@@ -632,6 +642,7 @@ const loadCoreConcepts = cache(() => {
       };
     })
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  return enrichContentItems(rawConcepts, "core-concept");
 });
 
 export function getAllProblems(): Problem[] {

@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "DAU", value: "25M" },
-  { metric: "Swipes / day", value: "2B" },
-  { metric: "Swipes / sec", value: "~23K (peak 100K)" },
-  { metric: "Matches / day", value: "30M" },
-  { metric: "Avg profiles in deck", value: "200/session" },
-  { metric: "Profile size", value: "5 KB (metadata) + 5 MB (photos)" },
-  { metric: "Geo-query fan-out", value: "~10K profiles per 50 km radius in dense city" },
+  { metric: "DAU", calculation: "Given", value: "25M" },
+  { metric: "Swipes / day", calculation: "Given", value: "2B" },
+  { metric: "Swipes / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~23K (peak 100K)" },
+  { metric: "Matches / day", calculation: "Given", value: "30M" },
+  { metric: "Avg profiles in deck", calculation: "Given", value: "200/session" },
+  { metric: "Profile size", calculation: "Given", value: "5 KB (metadata) + 5 MB (photos)" },
+  { metric: "Geo-query fan-out", calculation: "Given", value: "~10K profiles per 50 km radius in dense city" },
 ];
 
 const discoveryApi = `GET /api/v1/discovery?count=20
@@ -90,6 +91,9 @@ const ftRows = [
   { concern: "Unfair ranking", solution: "Elo score decay for inactive users; reset periodically" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("46-tinder");
 export const content: ProblemContent = {
   slug: "46-tinder",
   title: "Design Tinder (Matching System)",
@@ -132,11 +136,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -159,8 +163,7 @@ Solution: Redis Lua script (atomic, single-threaded):
   return 0  -- no match yet
 
 Match record written to MySQL idempotently:
-  INSERT INTO matches (user_id_1, user_id_2) VALUES (min(A,B), max(A,B))
-  ON DUPLICATE KEY IGNORE
+  INSERT IGNORE INTO matches (user_id_1, user_id_2) VALUES (min(A,B), max(A,B))
   Always store (smaller_id, larger_id) → prevents duplicate match records.`} />
       ),
     },
@@ -170,12 +173,12 @@ Match record written to MySQL idempotently:
       icon: "⇌",
       content: (
         <CodeBlock code={`Problem: User has swiped on 50K profiles over 6 months.
-  swiped:{user_id} SET in Redis = 50K Ã— 16 bytes = 800 KB per user
-  200M DAU Ã— 800 KB = 160 TB just for swipe dedup → TOO EXPENSIVE
+  swiped:{user_id} SET in Redis = 50K × 16 bytes = 800 KB per user
+  200M users × 800 KB = 160 TB just for swipe dedup → TOO EXPENSIVE
 
 Bloom filter approach ⭐:
   BF per user: 50K entries, 0.1% false positive rate → 72 KB per user
-  200M DAU Ã— 72 KB = 14 TB → 10Ã— reduction
+  200M users × 72 KB = 14 TB → 10× reduction
 
   False positive impact: BF says "already swiped" but actually not →
     User never sees that profile → missed opportunity, but harmless
@@ -220,7 +223,9 @@ Implementation:
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Get Discovery Deck</h4>
           <CodeBlock code={discoveryApi} />
           <h4>Swipe</h4>
@@ -228,6 +233,12 @@ Implementation:
           <h4>Get Matches</h4>
           <CodeBlock code={matchesApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -236,9 +247,9 @@ Implementation:
       icon: "◫",
       content: (
         <>
-          <h4>MySQL — Core Data</h4>
+          <h4>MySQL: Core Data</h4>
           <CodeBlock code={pgTinder} />
-          <h4>Redis — Location &amp; Swipe State</h4>
+          <h4>Redis: Location &amp; Swipe State</h4>
           <CodeBlock code={redisTinder} />
         </>
       ),
@@ -250,7 +261,7 @@ Implementation:
       content: (
         <>
           <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />
-          <h4>Stale Location — User Moves to New City</h4>
+          <h4>Stale Location: User Moves to New City</h4>
           <CodeBlock code={`Alice was in New York → Tinder shows NY profiles
 Alice flies to London → still showing NY profiles!
 
@@ -259,6 +270,28 @@ Solution: Update location on app open + every 30 minutes while active
   Invalidate cached deck: DEL deck:{user_id}
   → Next swipe request regenerates deck with London profiles`} />
         </>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Scope the core loop first: fetch deck → swipe → check mutual match — each step has different read/write characteristics.</li>
+              <li>Center geospatial discovery on Redis GEO commands (<code>GEOADD</code>, <code>GEORADIUS</code>) with a configurable radius filter before ranking.</li>
+              <li>Precompute and cache each user's swipe deck in Redis — regenerating candidates on every swipe request is too slow at scale.</li>
+              <li>Detect mutual matches with atomic Redis operations or a Contention pattern on the ordered user pair to prevent duplicate match records.</li>
+              <li>Discuss ranking evolution: simple Elo (deprecated) vs ML-based P(mutual match) — mention cold-start handling for new users.</li>
+              <li>Store photos on object storage behind CDN and Edge Delivery; profile metadata stays in a relational DB.</li>
+              <li>Invalidate the cached deck when location changes — stale geo data shows profiles from the wrong city.</li>
+              <li>Common pitfall: querying all users within radius on every swipe without a pre-built candidate pool and exclusion set.</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {

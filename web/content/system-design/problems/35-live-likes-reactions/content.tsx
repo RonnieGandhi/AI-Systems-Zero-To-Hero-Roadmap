@@ -1,15 +1,16 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Peak Reactions / sec (viral live event)", "Value": "1,000,000" },
-  { "Metric": "Avg Reactions / sec", "Value": "50,000" },
-  { "Metric": "Reaction Record Size", "Value": "50 bytes (user_id + content_id + type)" },
-  { "Metric": "Write Throughput (Peak)", "Value": "50 MB/s" },
-  { "Metric": "Active Live Events", "Value": "10,000" },
-  { "Metric": "Reactions per Event (Avg)", "Value": "100,000" }
+  { metric: "Peak Reactions / sec (viral live event)", calculation: "From Peak Reactions / day ÷ 86400 (+ peak factor in value)", value: "1,000,000" },
+  { metric: "Avg Reactions / sec", calculation: "From Avg Reactions / day ÷ 86400 (+ peak factor in value)", value: "50,000" },
+  { metric: "Reaction Record Size", calculation: "Derived", value: "50 bytes (user_id + content_id + type)" },
+  { metric: "Write Throughput (Peak)", calculation: "Given (peak load assumption)", value: "50 MB/s" },
+  { metric: "Active Live Events", calculation: "Derived", value: "10,000" },
+  { metric: "Reactions per Event (Avg)", calculation: "Given (typical workload assumption)", value: "100,000" },
 ];
 
 const dbComparisonHeaders = ["Approach", "Latency", "Accuracy", "Durability", "Best For"];
@@ -140,12 +141,31 @@ Solutions:
    - Trade-off: ~1% false-positive rate (some clicks are dropped, which is fine for reactions).
 
 2. TTL cleanup:
-   - Set Set TTL to 24h. Old historical events fall back to Cassandra checks.
+   - Set TTL to 24h. Old historical events fall back to Cassandra checks.
 
 3. Split-Tier checking:
    - Use Redis dedup exclusively for active live streams. 
    - Static post reactions run queries directly against Cassandra.`;
 
+
+
+const kafkaEventDesign = `Topic: live_likes_reactions-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "live_likes_reactions-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: live_likes_reactions-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Live Likes & Reactions: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("35-live-likes-reactions");
 export const content: ProblemContent = {
   slug: "35-live-likes-reactions",
   category: "real-time",
@@ -187,10 +207,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Calculations:
 - Ingestion Bandwidth (Peak): 1,000,000 reactions/sec × 50 bytes = 50 MB/s incoming bandwidth.
 - Daily Aggregate Counts:
@@ -206,9 +223,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Reactions are submitted via a fast POST path to stateless **Reaction Services** which validate and record events in memory. 
-            Simultaneously, events stream into a **Kafka** partition pipeline. **Reaction Aggregators** batch and publish updates to **Redis Pub/Sub** 
-            every 500ms. Stateful **WebSocket Gateways** receive updates and broadcast batched delta animations to all viewers.
+            Reactions are submitted via a fast POST path to stateless <strong>Reaction Services</strong> which validate and record events in memory. 
+            Simultaneously, events stream into a <strong>Kafka</strong> partition pipeline. <strong>Reaction Aggregators</strong> batch and publish updates to <strong>Redis Pub/Sub</strong> 
+            every 500ms. Stateful <strong>WebSocket Gateways</strong> receive updates and broadcast batched delta animations to all viewers.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -245,12 +262,17 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="text" code={realTimeBroadcastCode} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -273,6 +295,11 @@ export const content: ProblemContent = {
             <h3>4. WebSocket Live Updates</h3>
             <CodeBlock language="json" code={wsPushCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -358,6 +385,20 @@ TTL:   24 hours for live streams`} />
               persisted counts are completely invisible to users. This permits us to prioritize eventual consistency 
               and in-memory aggregation over heavy transactional write architectures.
             </p>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>State the throughput mismatch: 1M reactions/sec in during a viral stream, but viewers only need batched counter updates every 500ms.</li>
+              <li>Propose tiered counters: Redis HINCRBY for real-time display, Kafka → Cassandra for durable persistence with 5-second batching.</li>
+              <li>Enforce one-reaction-per-user via Redis SADD dedup; switch to Bloom filters when dedup sets exceed memory on mega-streams.</li>
+              <li>Broadcast delta frames (<code>{"{heart: +342, laugh: +89}"}</code>) over WebSocket, not individual reaction events to every viewer.</li>
+              <li>Shard hot counter keys across N sub-counters when a single Redis node becomes the bottleneck for one content ID.</li>
+              <li>Accept eventual consistency — formatted counts (15.2K) hide small discrepancies between Redis and Cassandra.</li>
+              <li>Handle toggle races with set-based idempotency: SADD/SREM semantics resolve out-of-order Like/Unlike packets naturally.</li>
+              <li>Common pitfall: fanning out every individual reaction emoji to millions of WebSocket clients — the broadcast layer collapses first.</li>
+            </ul>
           </section>
         </div>
       ),

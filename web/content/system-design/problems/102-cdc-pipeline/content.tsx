@@ -1,21 +1,22 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Source databases", value: "100" },
-  { metric: "Tables per database", value: "50" },
-  { metric: "Total tables", value: "5,000" },
-  { metric: "Changes / sec (all sources)", value: "500K" },
-  { metric: "Avg change event size", value: "500 bytes" },
-  { metric: "Throughput", value: "250 MB/sec" },
-  { metric: "Kafka retention (7 days)", value: "~150 TB" },
-  { metric: "Kafka topics (one per table)", value: "5,000" },
+  { metric: "Source databases", calculation: "Given (assumption documented in value)", value: "100" },
+  { metric: "Tables per database", calculation: "Given (assumption documented in value)", value: "50" },
+  { metric: "Total tables", calculation: "Given (assumption documented in value)", value: "5,000" },
+  { metric: "Changes / sec (all sources)", calculation: "From Changes / day ÷ 86400 (+ peak factor in value)", value: "500K" },
+  { metric: "Avg change event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Throughput", calculation: "Given (assumption documented in value)", value: "250 MB/sec" },
+  { metric: "Kafka retention (7 days)", calculation: "Given", value: "~150 TB" },
+  { metric: "Kafka topics (one per table)", calculation: "Given (assumption documented in value)", value: "5,000" },
 ];
 
 const logBasedCdc = `PostgreSQL Write-Ahead Log (WAL):
-  Every transaction ? WAL entry before data pages modified
+  Every transaction → WAL entry before data pages modified
   WAL is the source of truth for replication
 
 Logical Replication (PostgreSQL 10+):
@@ -27,8 +28,8 @@ Logical Replication (PostgreSQL 10+):
 Replication slot guarantees:
   PostgreSQL retains WAL segments until Debezium confirms consumption
   ? No changes are ever lost
-  ? BUT: if Debezium is down too long ? WAL accumulates ? disk fills up
-  ? Monitor: pg_replication_slots ? confirmed_flush_lsn lag
+  → BUT: if Debezium is down too long → WAL accumulates → disk fills up
+  → Monitor: pg_replication_slots → confirmed_flush_lsn lag
 
 Zero impact on production:
   Debezium reads the WAL (written anyway for crash recovery)
@@ -69,13 +70,13 @@ const schemaEvolution = `Scenario: ALTER TABLE orders ADD COLUMN discount DECIMA
 What happens:
   1. Debezium reads DDL from WAL
   2. Generates new schema (v2) with discount field
-  3. Schema Registry: compatibility check ? v2 compatible ? registered
+  3. Schema Registry: compatibility check → v2 compatible → registered
   4. New events have discount field; old events do not
   5. No pipeline restart needed
 
 Problematic DDL (breaks compatibility):
-  ALTER TABLE orders DROP COLUMN status ? BACKWARD incompatible
-  Schema Registry REJECTS ? Debezium pauses with error
+  ALTER TABLE orders DROP COLUMN status → BACKWARD incompatible
+  Schema Registry REJECTS → Debezium pauses with error
 
 Safe schema changes:
   Add optional field with default ?
@@ -83,13 +84,13 @@ Safe schema changes:
   Remove required field ?
   Change field type ?`;
 
-const exactlyOnce = `Source ? Kafka: Debezium + Kafka acks=all ? at-least-once (idempotent via PK key)
+const exactlyOnce = `Source → Kafka: Debezium + Kafka acks=all → at-least-once (idempotent via PK key)
 
-Kafka ? Sink:
-  Elasticsearch: upsert by doc_id = PK ? naturally idempotent
-  PostgreSQL: INSERT ON CONFLICT (pk) DO UPDATE ? idempotent
+Kafka → Sink:
+  Elasticsearch: upsert by doc_id = PK → naturally idempotent
+  PostgreSQL: INSERT ON CONFLICT (pk) DO UPDATE → idempotent
   S3: Flink exactly-once file sink
-  Redis: SET key value ? idempotent
+  Redis: SET key value → idempotent
 
 Net effect: exactly-once semantics without distributed transactions
 The pattern: at-least-once delivery + idempotent consumers = exactly-once`;
@@ -103,7 +104,7 @@ Solution: Outbox Pattern
      UPDATE orders SET status='shipped' WHERE id=42;
      INSERT INTO outbox (aggregate_type, aggregate_id, event_type, payload)
        VALUES ('order', '42', 'OrderShipped', '{"tracking":"1Z999"}');
-  2. Debezium CDC on outbox table ? rich domain events to Kafka
+  2. Debezium CDC on outbox table → rich domain events to Kafka
   3. Background cleaner: DELETE FROM outbox WHERE created_at < NOW() - INTERVAL '1 hour';
 
 Transactional guarantee: event is produced IF AND ONLY IF business action committed`;
@@ -112,20 +113,20 @@ const cdcVsOthers = `| Approach | How | Pros | Cons |
 |---|---|---|---|---|
 | CDC (log-based) ? | Read database WAL | Zero impact, complete, ordered, real-time | Operational complexity |
 | Dual writes | App writes to DB + Kafka | Simple | Race condition: DB succeeds, Kafka fails |
-| Outbox pattern | App writes to outbox ? CDC on outbox | Transactional consistency | Extra table, cleanup needed |
+| Outbox pattern | App writes to outbox → CDC on outbox | Transactional consistency | Extra table, cleanup needed |
 | Polling (query) | SELECT WHERE updated_at > last_poll | Simple | Misses deletes, not real-time, adds DB load |
 
 CDC wins for: real-time sync, search index, cache invalidation, analytics pipeline,
 event-driven microservices, CQRS read model updates`;
 
-const slotWalAccumulation = `Problem: Debezium is down for 6 hours ? PostgreSQL retains 6 hours of WAL ? disk full
+const slotWalAccumulation = `Problem: Debezium is down for 6 hours → PostgreSQL retains 6 hours of WAL → disk full
   ? PRODUCTION DATABASE DOWN
 
 Mitigations:
-  1. Monitor: pg_stat_replication_slots ? confirmed_flush_lsn lag
+  1. Monitor: pg_stat_replication_slots → confirmed_flush_lsn lag
      Alert if lag > 1 GB or 1 hour
-  2. max_slot_wal_keep_size = 100GB (PG 13+) ? auto-invalidate slot
-     Debezium detects invalidation ? triggers new snapshot automatically
+  2. max_slot_wal_keep_size = 100GB (PG 13+) → auto-invalidate slot
+     Debezium detects invalidation → triggers new snapshot automatically
   3. Heartbeat table: Debezium writes every 30s ? advances WAL position
   4. PagerDuty alert if connector status != RUNNING for > 5 minutes`;
 
@@ -146,12 +147,15 @@ POST /connectors
   }
 }
 
-GET    /connectors                    ? List connectors
-GET    /connectors/{name}/status      ? Connector health
-POST   /connectors/{name}/restart     ? Restart connector
-PAUSE  /connectors/{name}/pause       ? Stop reading WAL
-RESUME /connectors/{name}/resume      ? Resume from last position`;
+GET    /connectors                    → List connectors
+GET    /connectors/{name}/status      → Connector health
+POST   /connectors/{name}/restart     → Restart connector
+PUT    /connectors/{name}/pause       → Stop reading WAL
+PUT    /connectors/{name}/resume      → Resume from last position`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("102-cdc-pipeline");
 export const content: ProblemContent = {
   slug: "102-cdc-pipeline",
   title: "Design a Change Data Capture (CDC) Pipeline",
@@ -170,7 +174,7 @@ export const content: ProblemContent = {
           <li><strong>Schema evolution</strong>: handle column adds, renames, type changes</li>
           <li><strong>Multi-source</strong>: PostgreSQL, MySQL, MongoDB, SQL Server, Oracle</li>
           <li><strong>Multi-sink</strong>: Kafka, Elasticsearch, S3/Parquet, Redis, ClickHouse</li>
-          <li><strong>Exactly-once delivery</strong> guarantee</li>
+          <li><strong>Effectively-once delivery</strong> via at-least-once capture + idempotent consumers</li>
           <li><strong>Filtering and transformations</strong>: rename fields, mask PII, enrich</li>
         </ul>
       ),
@@ -181,11 +185,11 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Low Latency</strong>: DB change ? consumer in &lt; 5 seconds (p99)</li>
+          <li><strong>Low Latency</strong>: DB change → consumer in &lt; 5 seconds (p99)</li>
           <li><strong>High Throughput</strong>: 100K+ changes/sec from a single source</li>
           <li><strong>Zero Impact on Source</strong>: No performance degradation of production DB</li>
-          <li><strong>Exactly-Once</strong>: No duplicates even during restarts or failures</li>
-          <li><strong>Durability</strong>: No change event lost — every committed transaction captured</li>
+          <li><strong>Effectively-once delivery</strong>: At-least-once CDC with idempotent sinks and offset deduplication: no duplicate downstream effects</li>
+          <li><strong>Durability</strong>: No change event lost: every committed transaction captured</li>
           <li><strong>Schema Resilient</strong>: Handle DDL changes without manual intervention</li>
         </ul>
       ),
@@ -195,7 +199,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -246,25 +250,33 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "Kafka Connect REST API",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={kafkaApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={kafkaApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
           <section>
             <h3>Kafka Topic Layout</h3>
             <CodeBlock language="text" code={`Topic per table (recommended):
-  pg-server1.public.orders     ? partitioned by PK hash
-  pg-server1.public.users      ? partitioned by PK hash
+  pg-server1.public.orders     → partitioned by PK hash
+  pg-server1.public.users      → partitioned by PK hash
 
-Key: serialized primary key (same row ? same partition ? ordering)
+Key: serialized primary key (same row → same partition → ordering)
 Value: Debezium change event envelope (before, after, source, op)`} />
           </section>
           <section>
@@ -273,7 +285,7 @@ Value: Debezium change event envelope (before, after, source, op)`} />
 Key: ["pg-ecommerce-connector", {"server": "pg-server1"}]
 Value: {"lsn": 987654321, "txId": 12345678}
 
-On restart: reads last offset ? resumes WAL from that LSN`} />
+On restart: reads last offset → resumes WAL from that LSN`} />
           </section>
         </div>
       ),
@@ -285,17 +297,17 @@ On restart: reads last offset ? resumes WAL from that LSN`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Slot WAL Accumulation — The #1 Operational Risk</h3>
+            <h3>Slot WAL Accumulation: The #1 Operational Risk</h3>
             <CodeBlock language="text" code={slotWalAccumulation} />
           </section>
 
           <ContentTable headers={["Concern", "Solution"]} rows={[
-            { concern: "Debezium crash", solution: "Restart ? reads last offset ? resumes from WAL position" },
+            { concern: "Debezium crash", solution: "Restart → reads last offset → resumes from WAL position" },
             { concern: "Source DB failure", solution: "Debezium reconnects; WAL retained until consumed" },
             { concern: "Kafka broker failure", solution: "RF=3, min.ISR=2; events survive any single broker failure" },
-            { concern: "Schema change (DDL)", solution: "Detects DDL ? new schema version ? backward compatible" },
-            { concern: "Duplicate events", solution: "Kafka key = PK ? log compaction; consumers use upsert" },
-            { concern: "Ordering violation", solution: "Partition by PK ? all changes for same row ? strict order" },
+            { concern: "Schema change (DDL)", solution: "Detects DDL → new schema version → backward compatible" },
+            { concern: "Duplicate events", solution: "Kafka key = PK → log compaction; consumers use upsert" },
+            { concern: "Ordering violation", solution: "Partition by PK → all changes for same row → strict order" },
           ]} />
         </div>
       ),
@@ -313,15 +325,27 @@ On restart: reads last offset ? resumes WAL from that LSN`} />
 
           <section>
             <h3>Multi-Region CDC</h3>
-            <CodeBlock language="text" code={`Primary DB (us-east) ? Debezium ? Kafka ? MirrorMaker ? Kafka (eu-west)
-Latency: DB change ? EU consumer = ~200ms`} />
+            <CodeBlock language="text" code={`Primary DB (us-east) → Debezium → Kafka → MirrorMaker → Kafka (eu-west)
+Latency: DB change → EU consumer = ~200ms`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain CDC as reading database transaction log (WAL/binlog) — not polling or dual writes.</li>
+              <li>Cover exactly-once delivery to downstream sinks via idempotent consumers and offset tracking.</li>
+              <li>Discuss schema evolution: additive changes safe, column renames/deletes need careful migration.</li>
+              <li>Mention ordering guarantees per partition key when fanning out to search index or cache invalidation.</li>
+              <li>Cover lag monitoring and backfill strategy when adding a new downstream consumer.</li>
+              <li>Common pitfall: application-level dual write to DB and search index — inconsistency on partial failure is guaranteed.</li>
+            </ul>
           </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -338,7 +362,7 @@ Query Polling      Seconds–min     Adds SELECT load        Misses DELETEs,
  > last_seen)                                              twice within gap
 
 Dual Write         Milliseconds    App-side complexity     Inconsistent if app
-(App ? DB + Kafka)                 Two network calls       crashes after DB
+(App → DB + Kafka)                 Two network calls       crashes after DB
                                                             write but before Kafka`} />
           </section>
 
@@ -350,7 +374,7 @@ Dual Write         Milliseconds    App-side complexity     Inconsistent if app
 
           <section>
             <h3>Schema Evolution in a Live Pipeline</h3>
-            <p>Safe multi-phase: (1) Add column nullable, no default. (2) Deploy consumer code handling both schemas. (3) Deploy writers. (4) After backfill, add NOT NULL. Dead Letter Queue for schema failures — never silently drop.</p>
+            <p>Safe multi-phase: (1) Add column nullable, no default. (2) Deploy consumer code handling both schemas. (3) Deploy writers. (4) After backfill, add NOT NULL. Dead Letter Queue for schema failures: never silently drop.</p>
           </section>
         </div>
       ),

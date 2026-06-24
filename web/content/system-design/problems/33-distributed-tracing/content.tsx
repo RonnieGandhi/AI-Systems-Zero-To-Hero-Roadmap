@@ -1,19 +1,20 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Microservices", "Value": "2,000" },
-  { "Metric": "Requests / sec (system-wide)", "Value": "500K" },
-  { "Metric": "Avg spans per trace", "Value": "10" },
-  { "Metric": "Total spans / sec", "Value": "5M (before sampling)" },
-  { "Metric": "Sampling rate", "Value": "10% (1 in 10 traces)" },
-  { "Metric": "Sampled spans / sec", "Value": "500K" },
-  { "Metric": "Avg span size", "Value": "500 bytes" },
-  { "Metric": "Ingestion throughput", "Value": "250 MB/s" },
-  { "Metric": "Storage / day", "Value": "21 TB" },
-  { "Metric": "Retention (14 days)", "Value": "~300 TB" }
+  { metric: "Microservices", calculation: "Derived", value: "2,000" },
+  { metric: "Requests / sec (system-wide)", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "500K" },
+  { metric: "Avg spans per trace", calculation: "Given (typical workload assumption)", value: "10" },
+  { metric: "Total spans / sec", calculation: "500K req/s × 10 spans/request", value: "5M (before sampling)" },
+  { metric: "Sampling rate", calculation: "Derived", value: "10% (1 in 10 traces)" },
+  { metric: "Sampled spans / sec", calculation: "5M × 10% sampling", value: "500K" },
+  { metric: "Avg span size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Ingestion throughput", calculation: "500K spans × 500 bytes", value: "250 MB/s" },
+  { metric: "Storage / day", calculation: "250 MB/s × 86400 ≈ 21 TB", value: "21 TB" },
+  { metric: "Retention (14 days)", calculation: "21 TB × 14 ≈ 300 TB", value: "~300 TB" },
 ];
 
 const samplingRows = [
@@ -22,8 +23,6 @@ const samplingRows = [
   { "Strategy": "Adaptive", "How It Works": "Adjust rate dynamically per service/endpoint based on traffic", "Pros": "Ensures excellent coverage of low-traffic endpoints", "Cons": "Complex control plane logic to implement" },
   { "Strategy": "Always-on for errors", "How It Works": "Force sample 100% of any trace registering errors", "Pros": "Never miss critical system failures", "Cons": "Error-heavy services will spike storage footprint" }
 ];
-
-const traceIngestStorageCode = `GET /api/v1/tiles/{z}/{x}/{y}.mvt (MVT vector tile payload)`; // Wait, this is just a placeholder let's write actual tracing code blocks
 
 const ingestSpanCode = `POST /api/v1/spans
 Content-Type: application/json
@@ -40,7 +39,10 @@ Content-Type: application/json
     "tags": { "http.method": "GET", "http.status_code": 200, "db.type": "postgresql" },
     "logs": [{ "timestamp": 1710320000005, "message": "cache miss, querying DB" }]
   }
-]`;
+]
+
+Response: 202 Accepted
+{ "accepted": 1, "rejected": 0 }`;
 
 const queryTracesCode = `GET /api/v1/traces?service=user-service&operation=GET+/api/users&minDuration=100ms&maxDuration=5s&limit=20&start=1710320000&end=1710406400
 
@@ -105,6 +107,25 @@ CREATE TABLE service_operations (
     PRIMARY KEY ((service_name), start_time, trace_id)
 ) WITH CLUSTERING ORDER BY (start_time DESC);`;
 
+
+
+const kafkaEventDesign = `Topic: distributed_tracing-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "distributed_tracing-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: distributed_tracing-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Distributed Tracing System (like Jaeger / Zipkin): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("33-distributed-tracing");
 export const content: ProblemContent = {
   slug: "33-distributed-tracing",
   category: "devops",
@@ -149,10 +170,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Bandwidth and Processing Calculations:
 1. Ingestion Volume (Sampled):
    - 500,000 spans/sec × 500 bytes/span = 250 MB/s.
@@ -170,8 +188,8 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The distributed tracing architecture comprises three primary tiers: the **Data Plane SDK** (generates and propagates trace context), 
-            the **Per-Host Agent Sidecar** (batches, filters, and uploads spans), and the **Centralized Collector & Ingestion Pipeline** 
+            The distributed tracing architecture comprises three primary tiers: the <strong>Data Plane SDK</strong> (generates and propagates trace context), 
+            the <strong>Per-Host Agent Sidecar</strong> (batches, filters, and uploads spans), and the <strong>Centralized Collector &amp; Ingestion Pipeline</strong> 
             (aggregates spans, enforces tail-based sampling, and writes asynchronously to cold/hot storage backends).
           </p>
           <AsciiDiagram diagram={architectureAscii} />
@@ -233,12 +251,17 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
               <li><strong>Object Store + Index (Grafana Tempo) ⭐</strong>: Stores spans as compressed blocks in S3/GCS, creating a compact Redis/Bloom filter index mapping <code>trace_id</code> to object paths. Reduces costs by up to 100×, enabling infinite retention.</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -256,6 +279,11 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
             <h3>3. Service Dependency Discovery</h3>
             <CodeBlock language="http" code={serviceDepCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -302,12 +330,12 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
             <ul>
               <li><strong>UI Adjustment</strong>: Use absolute parent-child relationship keys (not absolute timestamps) to draw the timeline tree sequentially.</li>
               <li><strong>Relative Offsets</strong>: The parent SDK logs the exact duration of downstream HTTP requests. The collector estimates and normalizes network transport delays.</li>
-              <li><strong>Logical Clocks</strong>: Implement NTP synchronization across cluster nodes to keep skew under &lt; 10ms.</li>
+              <li><strong>Clock Synchronization</strong>: Implement NTP synchronization across cluster nodes to keep skew under &lt; 10ms.</li>
             </ul>
           </section>
 
           <section>
-            <h3>2. Trace Assembly Assembly Windows</h3>
+            <h3>2. Trace Assembly Windows</h3>
             <p>
               Because spans arrive out-of-order and asynchronously, the tail-sampling processor holds a sliding 30-second assembly window. 
               If the root span completes, or if the 30-second TTL expires without new child activity, the collector commits the trace decision.
@@ -325,10 +353,24 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
           <section>
             <h3>Observer Effect Mitigation</h3>
             <p>
-              To ensure the tracing SDK itself never degrades production request performance, the SDK employs a **No-Op Span Pool**. 
+              To ensure the tracing SDK itself never degrades production request performance, the SDK employs a <strong>No-Op Span Pool</strong>. 
               If the head-based sampler decides a request is not to be sampled, the SDK returns a statically allocated, lightweight 
               no-op memory pointer. This entirely avoids heap allocations and serializations for 90% of requests.
             </p>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the scale problem first: 500K req/s × 10 spans = 5M spans/sec raw — storing everything is financially impossible without sampling.</li>
+              <li>Describe the three tiers: SDK propagation → per-host agent batching → centralized collector with tail-based sampling.</li>
+              <li>Explain W3C <code>traceparent</code> header injection so child spans link to parent spans across service boundaries.</li>
+              <li>Propose hybrid sampling: 10% head-based for baseline coverage, 100% for errors and traces exceeding p99 latency thresholds.</li>
+              <li>Insert Kafka between collectors and storage backends to absorb ingestion spikes without dropping spans during ES maintenance.</li>
+              <li>Compare storage options: Elasticsearch (rich search) vs S3+compact index (Tempo-style, 100× cheaper at petabyte scale).</li>
+              <li>Address clock skew: normalize waterfall rendering using parent-child relationships, not absolute timestamps alone.</li>
+              <li>Common pitfall: proposing 100% span retention without sampling — interviewers will push back on the 300 TB/14-day storage bill.</li>
+            </ul>
           </section>
         </div>
       ),

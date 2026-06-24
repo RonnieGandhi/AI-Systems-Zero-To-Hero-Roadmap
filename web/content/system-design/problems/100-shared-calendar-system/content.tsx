@@ -1,16 +1,17 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Users", value: "1B" },
-  { metric: "Events per user (next 12 months)", value: "500 (including recurring expansions)" },
-  { metric: "Total events", value: "500B (with recurring expansions)" },
-  { metric: "Stored events (without expansion)", value: "50B" },
-  { metric: "Calendar views / sec", value: "100K" },
-  { metric: "Event creates / sec", value: "10K" },
-  { metric: "Free/busy queries / sec", value: "50K" },
+  { metric: "Users", calculation: "Given", value: "1B" },
+  { metric: "Events per user (next 12 months)", calculation: "Given", value: "500 (including recurring expansions)" },
+  { metric: "Total events", calculation: "Given", value: "500B (with recurring expansions)" },
+  { metric: "Stored events (without expansion)", calculation: "Given", value: "50B" },
+  { metric: "Calendar views / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
+  { metric: "Event creates / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10K" },
+  { metric: "Free/busy queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
 ];
 
 const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free next Tuesday 9am-5pm"
@@ -20,13 +21,13 @@ const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free 
    Alice: [9:00-10:00, 11:00-12:00, 14:00-15:00]
    Bob:   [9:30-10:30, 13:00-14:00]
    Carol: [10:00-11:30]
-3. Merge all busy intervals ? union: [9:00-12:00, 13:00-15:00]
-4. Invert ? free slots: [12:00-13:00, 15:00-17:00]
+3. Merge all busy intervals → union: [9:00-12:00, 13:00-15:00]
+4. Invert → free slots: [12:00-13:00, 15:00-17:00]
 5. Filter by desired meeting duration
 
 Optimization: Pre-compute daily free/busy bitmask (one bit per 15-min slot)
   8 hours × 4 slots/hr = 32 bits per day per person
-  AND all bitmasks ? free slots in O(1) bitwise operation`;
+  AND all bitmasks → free slots in O(1) bitwise operation`;
 
 const rruleExpansion = `Wrong approach: Store every occurrence of "daily standup for 2 years" = 730 rows
 Right approach: Store ONE row with recurrence rule (RRULE)
@@ -45,12 +46,13 @@ Cache: pre-expand next 30 days in Redis for fast calendar view`;
 
 const roomBooking = `-- Atomic room reservation (prevent double-booking)
 BEGIN;
-SELECT COUNT(*) FROM events
+SELECT event_id FROM events
 WHERE room_id = 'conf-room-A'
   AND date = '2026-03-14'
   AND (start_time < '11:00' AND end_time > '10:00')
 FOR UPDATE;
--- If count = 0, room is free
+-- If no rows returned, room is free
+-- (FOR UPDATE cannot be used with COUNT/aggregates in PostgreSQL)
 INSERT INTO events (room_id, start_time, end_time, ...) VALUES (...);
 COMMIT;
 
@@ -103,7 +105,7 @@ Cross-shard challenges:
      Key: freebusy:{user_id}:{date} ? 32-bit bitmask
      No cross-shard DB queries needed ?
 
-  2. Shared calendar: Kafka topic calendar-changes ? each shard's consumer
+  2. Shared calendar: Kafka topic calendar-changes → each shard's consumer
      Eventual consistency: updates visible within 2-5 seconds
 
   3. Room booking: Separate rooms shard with exclusion constraints`;
@@ -116,7 +118,7 @@ Example:
   
   Phone reconnects at T=10:15:
     - title: phone="Team Standup v2" (T=10:00), server is older
-      ? Accept phone's title ?
+      → Accept phone's title ?
     - time: phone=10:00 AM (unchanged), server=10:30 AM (T=10:05)
       ? Keep server's time ?
 
@@ -126,29 +128,48 @@ Recurring event conflict: Apply bulk changes first, then single exceptions`;
 
 const rruleVsMaterialized = `Option 1: Expand at read time (this design) ?
   Store: 1 row with RRULE
-  ? Storage efficient: 1 row instead of 365+ rows per recurring event
+  ✓ Storage efficient: 1 row instead of 365+ rows per recurring event
   ? "Edit all future" is a single row update
-  ? CPU cost at read time (~1ms per event)
+  ✗ CPU cost at read time (~1ms per event)
   Mitigation: Redis cache of expanded events for next 30 days
 
 Option 2: Materialized occurrences
   Store: 365 rows for "daily standup for 1 year"
-  ? Simple queries (no expansion logic)
-  ? Storage explosion: 500B+ rows for all users
+  ✓ Simple queries (no expansion logic)
+  ✗ Storage explosion: 500B+ rows for all users
   ? "Edit all future" requires updating 200+ rows atomically
 
 Recommendation: Expand at read time + aggressive caching`;
 
 const calendarApi = `POST   /api/events              ? Create event
-GET    /api/events?start=...&end=...&calendar_id=...  ? List events in range
-PUT    /api/events/{id}          ? Update event (this/all/following)
-DELETE /api/events/{id}          ? Delete event (this/all/following)
-POST   /api/events/{id}/rsvp     ? Accept/decline/tentative
-GET    /api/freebusy             ? Query free/busy for list of users
-POST   /api/rooms/search         ? Find available rooms for time slot
-GET    /api/calendars            ? List user's calendars
-POST   /api/calendars/{id}/share ? Share calendar with user/group`;
+GET    /api/events?start=...&end=...&calendar_id=...  → List events in range
+PUT    /api/events/{id}          → Update event (this/all/following)
+DELETE /api/events/{id}          → Delete event (this/all/following)
+POST   /api/events/{id}/rsvp     → Accept/decline/tentative
+GET    /api/freebusy             → Query free/busy for list of users
+POST   /api/rooms/search         → Find available rooms for time slot
+GET    /api/calendars            → List user's calendars
+POST   /api/calendars/{id}/share → Share calendar with user/group`;
 
+
+
+const kafkaEventDesign = `Topic: shared_calendar_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "shared_calendar_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: shared_calendar_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Shared Calendar System (like Google Calendar): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("100-shared-calendar-system");
 export const content: ProblemContent = {
   slug: "100-shared-calendar-system",
   title: "Design a Shared Calendar System (like Google Calendar)",
@@ -180,7 +201,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Consistency</strong>: No double-booking of rooms</li>
-          <li><strong>Availability</strong>: 99.99% — calendar is always-on productivity tool</li>
+          <li><strong>Availability</strong>: 99.99%: calendar is always-on productivity tool</li>
           <li><strong>Low Latency</strong>: Calendar view load &lt; 200ms, free/busy query &lt; 500ms</li>
           <li><strong>Sync</strong>: Changes propagated to all devices within 5 seconds</li>
           <li><strong>Scalability</strong>: 1B+ users, 10B+ events</li>
@@ -192,7 +213,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -220,7 +241,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Room Booking — PostgreSQL Exclusion Constraint</h3>
+            <h3>Room Booking: PostgreSQL Exclusion Constraint</h3>
             <CodeBlock language="sql" code={roomBooking} />
           </section>
 
@@ -233,20 +254,33 @@ export const content: ProblemContent = {
             <h3>CalDAV Sync Protocol</h3>
             <p>Client A edits ? server stores change ? version incremented. Client B sends GET with sync-token ? server returns changes since that token. Efficient delta sync: only sends diffs. Conflict resolution: Last-write-wins with server timestamp.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={calendarApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={calendarApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -277,7 +311,7 @@ calendar:{user_id}:{month} ? expanded events for month`} />
     },
     {
       type: "additional-considerations",
-      title: "Key Differences from Other Systems",
+      title: "Additional Considerations",
       icon: "◎",
       content: (
         <div className="stack-md">
@@ -290,12 +324,24 @@ Unique challenges:
 - Time zone + DST: "9 AM every Monday" means different UTC times
 - Free/busy across organizations: privacy (show busy, not event details)
 - Room booking: exclusion constraints prevent overlapping reservations at DB level`} />
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame scheduling conflicts as interval overlap detection — exclusion constraints or application-level locking.</li>
+              <li>Explain free/busy aggregation across multiple calendars without exposing event details.</li>
+              <li>Cover timezone handling: store UTC, display local — DST transitions break naive datetime math.</li>
+              <li>Discuss recurring event expansion (RRULE) as lazy expansion vs precomputed instances.</li>
+              <li>Mention invite flow with RSVP state machine and notification via async pipeline.</li>
+              <li>Common pitfall: comparing local times across timezones without UTC normalization — meetings appear at wrong hours.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -321,7 +367,7 @@ Unique challenges:
 
           <section>
             <h3>Exclusion Constraint vs Application-Level Locking</h3>
-            <p>Exclusion constraint: DB enforces invariant — impossible to bypass. Application-level: more flexible, but bug risk. Recommendation: Use exclusion constraint as safety net + application check. Belt AND suspenders approach.</p>
+            <p>Exclusion constraint: DB enforces invariant: impossible to bypass. Application-level: more flexible, but bug risk. Recommendation: Use exclusion constraint as safety net + application check. Belt AND suspenders approach.</p>
           </section>
         </div>
       ),

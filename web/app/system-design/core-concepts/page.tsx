@@ -1,19 +1,54 @@
 import type { Metadata } from "next";
 import { SiteShell } from "@/components/site-shell";
 import { CoreConceptExplorer } from "@/components/core-concept-explorer";
+import { StructuredData } from "@/components/structured-data";
 import { getAllCoreConcepts } from "@/lib/content";
 
 export const metadata: Metadata = {
   title: "Core Concepts – System Design Foundations",
   description:
-    "30 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, and more.",
+    "33 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, metrics storage, interview patterns, and more.",
 };
 
 export default function SystemDesignCoreConceptsPage() {
   const concepts = getAllCoreConcepts();
 
+  const collectionSchema = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": "Core Concepts – System Design Foundations",
+    "url": "https://thedesignround.com/system-design/core-concepts"
+  };
+
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Home",
+        "item": "https://thedesignround.com"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "System Design",
+        "item": "https://thedesignround.com/system-design"
+      },
+      {
+        "@type": "ListItem",
+        "position": 3,
+        "name": "Core Concepts",
+        "item": "https://thedesignround.com/system-design/core-concepts"
+      }
+    ]
+  };
+
   return (
     <SiteShell>
+      <StructuredData data={collectionSchema} />
+      <StructuredData data={breadcrumbSchema} />
       <CoreConceptExplorer
         concepts={concepts}
         hrefBase="/system-design/core-concepts"

@@ -2,7 +2,27 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, timerBucketAscii, dagDependencyAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
+
+
+const kafkaEventDesign = `Topic: distributed_job_scheduler-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "distributed_job_scheduler-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: distributed_job_scheduler-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Distributed Job Scheduler (Quartz / Airflow): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("28-distributed-job-scheduler");
 export const content: ProblemContent = {
   slug: "28-distributed-job-scheduler",
   category: "infrastructure",
@@ -25,20 +45,20 @@ export const content: ProblemContent = {
           <li><strong>Retry on failure</strong>: Configurable retry policy (max retries, backoff strategy)</li>
           <li><strong>Job status</strong>: Track status (pending, scheduled, running, completed, failed, cancelled)</li>
           <li><strong>Job cancellation</strong>: Cancel a pending or scheduled job</li>
-          <li><strong>Exactly-once execution</strong>: A job must execute exactly once per scheduled time (no duplicates, no misses)</li>
+          <li><strong>Effectively-once per schedule</strong>: At-least-once dispatch with idempotent workers + dispatch locks: duplicate runs produce the same side effect once</li>
         </ul>
       ),
     },
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Reliability</strong>: Jobs must never be lost; scheduled jobs must execute even if nodes fail</li>
           <li><strong>Scalability</strong>: Support millions of scheduled jobs, thousands executing concurrently</li>
           <li><strong>Low Latency</strong>: Jobs execute within 1 second of their scheduled time</li>
-          <li><strong>High Availability</strong>: 99.99% — scheduler failure means jobs don't run</li>
+          <li><strong>High Availability</strong>: 99.99%: scheduler failure means jobs don't run</li>
           <li><strong>Fault Tolerant</strong>: Survive node failures, network partitions</li>
           <li><strong>Idempotent Execution</strong>: Same job running twice should produce the same result (or be deduplicated)</li>
           <li><strong>Ordered</strong>: Respect job dependencies and priorities</li>
@@ -48,7 +68,7 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <div className="stack-md">
           <ContentTable
@@ -72,7 +92,7 @@ We should only keep the next 24 hours of jobs in Redis RAM, keeping the rest in 
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -83,7 +103,7 @@ We should only keep the next 24 hours of jobs in Redis RAM, keeping the rest in 
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -143,15 +163,20 @@ We should only keep the next 24 hours of jobs in Redis RAM, keeping the rest in 
           </section>
 
           <section>
-            <h3>10. Exactly-Once Execution</h3>
-            <p>Guaranteed via three layers of defense: 1) Atomic <code>ZREM</code> claim on Redis, 2) Distributed dispatch lock (<code>SET NX</code>), and 3) Distributed execution lock + idempotency check on workers. Fencing tokens are appended to prevent stale/delayed dispatches.</p>
+            <h3>10. Effectively-Once Execution</h3>
+            <p>True exactly-once is impossible across distributed systems without transactional infrastructure. We achieve <strong>effectively-once</strong> via three layers: 1) Atomic <code>ZREM</code> claim on Redis timer bucket, 2) Distributed dispatch lock (<code>SET NX</code> with fencing token), and 3) Worker execution lock + DB idempotency check (skip if status = completed). Duplicate dispatches may occur but produce the same side effect once.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -230,6 +255,11 @@ Response: 200 OK
   "status": "cancelled"
 }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -370,13 +400,25 @@ Type:   String (value: remaining_parent_count)`} />
               <li><strong>Resource Utilization</strong>: Redis CPU/RAM, worker CPU utilization.</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a priority queue with at-least-once execution — distinguish scheduling (when) from execution (who).</li>
+              <li>Explain leader-elected scheduler for cron triggers vs worker pool pulling from a Distributed Message Broker.</li>
+              <li>Cover job deduplication via idempotency keys and lease-based claiming so crashed workers don&apos;t lose jobs permanently.</li>
+              <li>Discuss retry with exponential backoff, dead-letter queue, and max-attempt limits for poison jobs.</li>
+              <li>Mention DAG dependencies (job B after job A) using a workflow graph, not flat queue ordering.</li>
+              <li>Common pitfall: polling the DB every second for due jobs — use time-bucketed scheduling or delay queues instead.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Engineering Trade-offs & Deep Dives",
-      icon: "⇑",
+      title: "Engineering Trade-offs",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -412,7 +454,7 @@ Type:   String (value: remaining_parent_count)`} />
 
           <section>
             <h3>5. Delivery Guarantees</h3>
-            <p>We choose <strong>At-Least-Once Delivery</strong> combined with **Idempotent Handlers**. If a worker crashes mid-task, the visibility lock expires and the job is re-dispatched. Workers must check for duplicate keys in their application handlers to avoid double-processing side effects.</p>
+            <p>We choose <strong>At-Least-Once Delivery</strong> combined with <strong>Idempotent Handlers</strong>. If a worker crashes mid-task, the visibility lock expires and the job is re-dispatched. Workers must check for duplicate keys in their application handlers to avoid double-processing side effects.</p>
           </section>
         </div>
       ),

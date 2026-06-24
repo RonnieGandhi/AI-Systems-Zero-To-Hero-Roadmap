@@ -9,11 +9,12 @@ declare global {
     __google_gis_initialized__?: boolean;
   }
 }
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { SectionSwitcher, type SwitcherItem } from "@/components/section-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CircularProgressTracker } from "@/components/circular-progress-tracker";
+import { SearchModal } from "@/components/search-modal";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -87,7 +88,7 @@ function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
 }
 
 function isSystemDesignPath(pathname: string): boolean {
-  return ["/system-design", "/problems", "/sheets", "/categories", "/tags", "/core-concepts"].some((prefix) =>
+  return ["/system-design", "/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts"].some((prefix) =>
     pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 }
@@ -114,6 +115,7 @@ export function SiteShell({
   const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSigninOpen, setIsSigninOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const signinRef = useRef<HTMLDivElement>(null);
 
@@ -236,6 +238,18 @@ export function SiteShell({
   const currentPath = pathname ?? "";
   const systemActive = isSystemDesignPath(currentPath);
   const machineCodingActive = currentPath === "/machine-coding" || currentPath.startsWith("/machine-coding/");
+  
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        event.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
   const machineCodingDesignPatternsActive =
     currentPath === "/machine-coding/design-patterns" || currentPath.startsWith("/machine-coding/design-patterns/");
   const machineCodingSheetActive = machineCodingActive && !machineCodingDesignPatternsActive;
@@ -267,18 +281,43 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       <header className="site-header">
-        <Link href="/" className="brand" aria-label="The Design Round home">
+        <Link prefetch={false} href="/" className="brand" aria-label="The Design Round home">
           <Image src="/logo.png" alt="TDR" width={48} height={48} priority />
-          <span className="brand-name">The Design Round</span>
+          <span className="brand-name hidden md:inline">The Design Round</span>
         </Link>
 
         <nav className="site-nav" aria-label="Main navigation">
-          <Link href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            System Design
+          <Link prefetch={false} href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+            <span className="hidden md:inline">System Design</span>
+            <span className="inline md:hidden">HLD</span>
           </Link>
-          <Link href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            Machine Coding
+          <Link prefetch={false} href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
+            <span className="hidden md:inline">Machine Coding</span>
+            <span className="inline md:hidden">LLD</span>
           </Link>
+          {mounted && (
+            <button
+              type="button"
+              className="nav-search-btn"
+              onClick={() => setIsSearchOpen(true)}
+              title="Search Prep Content (Ctrl+K)"
+              aria-label="Search Prep Content"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </button>
+          )}
         </nav>
 
         <div className="header-actions">
@@ -377,10 +416,10 @@ export function SiteShell({
             </p>
           </div>
           <div className="footer-right">
-            <Link href="/privacy" className="footer-link">
+            <Link prefetch={false} href="/privacy" className="footer-link">
               Privacy Policy
             </Link>
-            <Link href="/terms" className="footer-link">
+            <Link prefetch={false} href="/terms" className="footer-link">
               Terms of Service
             </Link>
           </div>
@@ -388,6 +427,7 @@ export function SiteShell({
       </footer>
 
       <CircularProgressTracker />
+      <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );
 }

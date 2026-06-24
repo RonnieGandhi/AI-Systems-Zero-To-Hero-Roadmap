@@ -1,25 +1,39 @@
 import { NextResponse } from "next/server";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
+import { createHmac, timingSafeEqual } from "crypto";
 
+function verifySession(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const idx = raw.lastIndexOf(".");
+  if (idx === -1) return null;
+  const userId = raw.slice(0, idx);
+  const sig = raw.slice(idx + 1);
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    console.error("SESSION_SECRET environment variable is missing.");
+    return null;
+  }
+  const expected = createHmac("sha256", secret)
+    .update(userId)
+    .digest("hex");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  return userId;
+}
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
 // Create Supabase client
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-// Helper to authenticate request using secure tdr_session cookie or x-user-id header fallback
+// Helper to authenticate request using secure tdr_session cookie
 async function getAuthUser() {
   try {
     const cookieStore = await cookies();
-    let userId = cookieStore.get("tdr_session")?.value;
-    
-    if (!userId) {
-      const headerStore = await headers();
-      userId = headerStore.get("x-user-id") || undefined;
-    }
-    
-    return userId || null;
+    const rawSession = cookieStore.get("tdr_session")?.value;
+    return verifySession(rawSession);
   } catch {
     return null;
   }
@@ -79,9 +93,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: "Invalid progress map payload" }, { status: 400 });
     }
 
+    const { data: existingData, error: fetchError } = await supabase
+      .from("users")
+      .select("progress")
+      .eq("id", userId)
+      .single();
+
+    if (fetchError) {
+      console.error("❌ Failed to fetch existing user progress in Supabase:", fetchError.message);
+      return NextResponse.json({ success: false, message: fetchError.message }, { status: 500 });
+    }
+
+    const existingProgress = existingData?.progress || {};
+    const mergedProgress = { ...existingProgress, ...progress };
+
     const { error } = await supabase
       .from("users")
-      .update({ progress })
+      .update({ progress: mergedProgress })
       .eq("id", userId);
 
     if (error) {

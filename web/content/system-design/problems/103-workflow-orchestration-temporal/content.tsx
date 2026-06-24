@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Concurrent workflows", value: "100K" },
-  { metric: "Workflow starts / sec", value: "10K" },
-  { metric: "Activity dispatches / sec", value: "50K" },
-  { metric: "Avg activities per workflow", value: "10" },
-  { metric: "Avg workflow duration", value: "5 minutes (some: months)" },
-  { metric: "Event history per workflow", value: "avg 50 events × 2 KB = 100 KB" },
-  { metric: "Total history storage", value: "~86 TB/day" },
-  { metric: "History retention (30 days)", value: "~2.5 PB" },
+  { metric: "Concurrent workflows", calculation: "Given (peak load assumption)", value: "100K" },
+  { metric: "Workflow starts / sec", calculation: "From Workflow starts / day ÷ 86400 (+ peak factor in value)", value: "10K" },
+  { metric: "Activity dispatches / sec", calculation: "From Activity dispatches / day ÷ 86400 (+ peak factor in value)", value: "50K" },
+  { metric: "Avg activities per workflow", calculation: "Given (typical workload assumption)", value: "10" },
+  { metric: "Avg workflow duration", calculation: "Given (typical workload assumption)", value: "5 minutes (some: months)" },
+  { metric: "Event history per workflow", calculation: "avg 50 events × 2 KB", value: "100 KB" },
+  { metric: "Total history storage", calculation: "Given", value: "~86 TB/day" },
+  { metric: "History retention (30 days)", calculation: "Given", value: "~2.5 PB" },
 ];
 
 const durableExecution = `Traditional approach (stateless service):
@@ -128,23 +129,24 @@ Solution: Temporal's getVersion()
     shipment = executeActivity(CreateShipment, order)
   }
 
-  In-flight v1 workflows: getVersion returns 1 ? skip FraudCheck
-  New workflows: getVersion returns 2 ? run FraudCheck
+  In-flight v1 workflows: getVersion returns 1 → skip FraudCheck
+  New workflows: getVersion returns 2 → run FraudCheck
   
-  Eventually all v1 workflows complete ? remove version check in v3`;
+  Eventually all v1 workflows complete → remove version check in v3`;
 
 const activityIdempotency = `Problem: Temporal guarantees at-least-once activity execution.
-  If worker crashes mid-activity, Temporal retries ? side effects run twice.
+  If worker crashes mid-activity, Temporal retries → side effects run twice.
 
 Idempotency Key Pattern:
-  1. Generate key before calling activity:
-     key = sha256(workflow_id + activity_id + attempt_number)
+  1. Generate key before calling activity (MUST be stable across retries —
+     do NOT include attempt_number, or every retry would re-charge):
+     key = sha256(workflow_id + run_id + activity_id)
   2. Pass key to downstream: POST /charge { idempotency_key: "abc123" }
-  3. Downstream stores (key ? result) for TTL=24h
-  4. Duplicate request ? return cached result, no re-charge
+  3. Downstream stores (key → result) for TTL=24h
+  4. Duplicate request → return cached result, no re-charge
 
 Non-retryable errors:
-  HTTP 400 ? non_retryable (retrying won't help)
+  HTTP 400 → non_retryable (retrying won't help)
   HTTP 503 ? retryable with backoff (transient failure)`;
 
 const temporalVsOthers = `| Dimension | Temporal | Airflow | Step Functions |
@@ -179,6 +181,25 @@ err = client.SignalWorkflow(ctx, "order-42", "", "cancelOrder", reason)
 var result OrderResult
 err = we.Get(ctx, &result)`;
 
+
+
+const kafkaEventDesign = `Topic: workflow_orchestration_temporal-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "workflow_orchestration_temporal-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: workflow_orchestration_temporal-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Workflow Orchestration Engine (like Temporal/Cadence): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("103-workflow-orchestration-temporal");
 export const content: ProblemContent = {
   slug: "103-workflow-orchestration-temporal",
   title: "Design a Workflow Orchestration Engine (like Temporal/Cadence)",
@@ -209,11 +230,11 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Durability</strong>: Zero state loss — survives any infrastructure failure</li>
+          <li><strong>Durability</strong>: Zero state loss: survives any infrastructure failure</li>
           <li><strong>Scalability</strong>: 100K+ concurrent workflows, 10K+ starts/sec</li>
           <li><strong>Low Latency</strong>: Activity dispatch &lt; 50ms; workflow decision &lt; 10ms</li>
-          <li><strong>Exactly-Once Execution</strong>: Each activity executed exactly once</li>
-          <li><strong>High Availability</strong>: 99.99% — unavailability blocks all business processes</li>
+          <li><strong>Effectively-once side effects</strong>: Workflow state transitions are exactly-once via replay; activities run at-least-once with idempotent handlers</li>
+          <li><strong>High Availability</strong>: 99.99%: unavailability blocks all business processes</li>
           <li><strong>Observability</strong>: Full audit trail of every state transition</li>
         </ul>
       ),
@@ -223,7 +244,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -241,7 +262,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>How Durable Execution Works — The Core Innovation</h3>
+            <h3>How Durable Execution Works: The Core Innovation</h3>
             <CodeBlock language="text" code={durableExecution} />
           </section>
 
@@ -256,15 +277,20 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Exactly-Once Activity Execution</h3>
+            <h3>Activity Idempotency (At-Least-Once Delivery)</h3>
             <CodeBlock language="text" code={activityIdempotency} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -274,22 +300,27 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Temporal Server gRPC API</h3>
-            <CodeBlock language="text" code={`StartWorkflowExecution          ? Start new workflow
-SignalWorkflowExecution         ? Send signal
-QueryWorkflow                   ? Query state
-TerminateWorkflowExecution      ? Force-terminate
-RequestCancelWorkflowExecution  ? Request graceful cancellation
-ListWorkflowExecutions          ? Search via visibility
-GetWorkflowExecutionHistory     ? Full event history
-PollWorkflowTaskQueue           ? Worker long-poll for workflow
-PollActivityTaskQueue           ? Worker long-poll for activities`} />
+            <CodeBlock language="text" code={`StartWorkflowExecution          → Start new workflow
+SignalWorkflowExecution         → Send signal
+QueryWorkflow                   → Query state
+TerminateWorkflowExecution      → Force-terminate
+RequestCancelWorkflowExecution  → Request graceful cancellation
+ListWorkflowExecutions          → Search via visibility
+GetWorkflowExecutionHistory     → Full event history
+PollWorkflowTaskQueue           → Worker long-poll for workflow
+PollActivityTaskQueue           → Worker long-poll for activities`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -320,13 +351,13 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
       icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={[
-          { concern: "Workflow worker crash", solution: "Task times out ? server re-dispatches ? new worker replays and resumes" },
-          { concern: "Activity worker crash", solution: "Task times out ? server retries per retry policy" },
+          { concern: "Workflow worker crash", solution: "Task times out → server re-dispatches → new worker replays and resumes" },
+          { concern: "Activity worker crash", solution: "Task times out → server retries per retry policy" },
           { concern: "Server node crash", solution: "History shards rebalanced; all state in Cassandra (durable)" },
           { concern: "DB unavailable", solution: "Server queues writes; client retries; no state lost" },
           { concern: "Long activity timeout", solution: "Heartbeat: worker sends heartbeat every N seconds" },
-          { concern: "Poison pill workflow", solution: "Retry with backoff ? max retries ? fail ? dead-letter" },
-          { concern: "Versioning during deploy", solution: "getVersion() ? old code for in-flight, new code for new" },
+          { concern: "Poison pill workflow", solution: "Retry with backoff → max retries → fail → dead-letter" },
+          { concern: "Versioning during deploy", solution: "getVersion() → old code for in-flight, new code for new" },
         ]} />
       ),
     },
@@ -345,12 +376,26 @@ PollActivityTaskQueue           ? Worker long-poll for activities`} />
             <h3>Temporal vs Saga with Events (Choreography vs Orchestration)</h3>
             <p>Choreography: logic scattered across services, hard to see full flow, compensation is complex. Orchestration (Temporal): flow visible in ONE place, compensation = try/catch, full history, ordering guaranteed, unit-testable. Recommendation: Use orchestration for critical business flows, choreography for decoupled notifications/analytics.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Define the problem as durable execution — workflows that survive process crashes, network failures, and deploys without losing state.</li>
+              <li>Contrast orchestration (Temporal, centralized flow) vs choreography (Kafka events, decentralized) using Distributed Transactions 2PC vs Saga framing.</li>
+              <li>Model each step as an idempotent Activity with configurable retry policies — Temporal replays history, so side effects must be safe to repeat.</li>
+              <li>Show compensation explicitly: <code>try {'{'} charge {'}'} catch {'{'} refund {'}'}</code> — interviewers want to see rollback paths, not just happy paths.</li>
+              <li>Cover human-in-the-loop via Signals — a workflow waits days for an approval event without holding threads or polling a database.</li>
+              <li>Address workflow versioning for zero-downtime deploys — pin running instances to old code paths while new executions use updated logic.</li>
+              <li>Quantify timeout budgets: activity start-to-close timeout, schedule-to-start timeout, and heartbeat timeout for long-running tasks.</li>
+              <li>Common pitfall: hand-rolling saga logic with Kafka consumers and cron reconciliation — it becomes unmaintainable without durable state and replay.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

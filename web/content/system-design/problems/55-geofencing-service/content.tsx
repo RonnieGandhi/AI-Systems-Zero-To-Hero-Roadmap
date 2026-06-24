@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Active geofences", value: "100M" },
-  { metric: "Active devices", value: "10M concurrently" },
-  { metric: "Location updates / sec", value: "5M peak" },
-  { metric: "Avg geofence polygon vertices", value: "6" },
-  { metric: "Geofence storage per fence", value: "~500 bytes" },
-  { metric: "Total geofence data", value: "100M Ã— 500B = 50 GB" },
-  { metric: "Trigger events / sec", value: "~50K" },
-  { metric: "Event notification delivery", value: "< 5 seconds" },
+  { metric: "Active geofences", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "Active devices", calculation: "Given (assumption documented in value)", value: "10M concurrently" },
+  { metric: "Location updates / sec", calculation: "From Location updates / day ÷ 86400 (+ peak factor in value)", value: "5M peak" },
+  { metric: "Avg geofence polygon vertices", calculation: "Given (typical workload assumption)", value: "6" },
+  { metric: "Geofence storage per fence", calculation: "Given", value: "~500 bytes" },
+  { metric: "Total geofence data", calculation: "100M × 500B", value: "50 GB" },
+  { metric: "Trigger events / sec", calculation: "Given", value: "~50K" },
+  { metric: "Event notification delivery", calculation: "Given (assumption documented in value)", value: "< 5 seconds" },
 ];
 
 const createGeofence = `POST /api/v1/geofences
@@ -62,9 +63,9 @@ const pgSchema = `CREATE TABLE geofences (
     active          BOOLEAN DEFAULT TRUE,
     active_hours    JSONB,
     created_at      TIMESTAMP,
-    updated_at      TIMESTAMP,
-    SPATIAL INDEX idx_geometry (geometry)
-);`;
+    updated_at      TIMESTAMP
+);
+CREATE INDEX idx_geometry ON geofences USING GIST(geometry);`;
 
 const clickhouseSchema = `CREATE TABLE geofence_events (
     event_id        UUID,
@@ -80,6 +81,25 @@ const clickhouseSchema = `CREATE TABLE geofence_events (
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (app_id, fence_id, timestamp);`;
 
+
+
+const kafkaEventDesign = `Topic: geofencing_service-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "geofencing_service-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: geofencing_service-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Geofencing Service: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("55-geofencing-service");
 export const content: ProblemContent = {
   slug: "55-geofencing-service",
   title: "Design a Geofencing Service",
@@ -125,7 +145,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -143,7 +163,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Spatial Index — Two-Phase Filtering</h3>
+            <h3>Spatial Index: Two-Phase Filtering</h3>
             <CodeBlock language="text" code={`Phase 1: Coarse filtering with spatial index (R-tree or Geohash)
   Each geofence has a bounding box → R-tree indexes these
   Query: "Which bounding boxes contain (lat, lng)?"
@@ -159,7 +179,7 @@ Phase 2: Precise point-in-polygon test (ray casting)
 Total: < 1 ms per location update`} />
           </section>
           <section>
-            <h3>Geofence Evaluation Engine — Processing 5M Updates/Sec</h3>
+            <h3>Geofence Evaluation Engine: Processing 5M Updates/Sec</h3>
             <CodeBlock language="text" code={`Architecture: Flink streaming application
 
 Kafka Topic: location-updates (256 partitions by device_id)
@@ -175,7 +195,7 @@ Flink Job:
 Scaling: Partition by geohash region, each worker loads only its region's fences`} />
           </section>
           <section>
-            <h3>Dwell Detection — Preventing False Triggers</h3>
+            <h3>Dwell Detection: Preventing False Triggers</h3>
             <CodeBlock language="text" code={`On ENTER: Start a dwell timer (e.g., 60 seconds)
   SET dwell_timer:{device}:{fence} 1 EX 60
 
@@ -187,12 +207,17 @@ GPS Jitter handling: Hysteresis buffer
   Exit threshold: > 10m outside boundary
   Dead zone: within 10m → maintain current state`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -200,6 +225,11 @@ GPS Jitter handling: Hysteresis buffer
           <section><h3>Batch Location Update</h3><CodeBlock language="http" code={batchLocation} /></section>
           <section><h3>Get Geofence Events</h3><CodeBlock language="http" code={getEvents} /></section>
           <section><h3>Query Active Devices</h3><CodeBlock language="http" code={activeDevices} /></section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -211,7 +241,7 @@ GPS Jitter handling: Hysteresis buffer
         <div className="stack-md">
           <section><h3>PostgreSQL + PostGIS — Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis — Device State + Dwell Timers</h3>
+            <h3>Redis: Device State + Dwell Timers</h3>
             <CodeBlock language="text" code={`device_fence:{device_id}:{fence_id} → Hash { state, entered_at }
 dwell_timer:{device_id}:{fence_id} → "1" (TTL: dwell_seconds)
 device_loc:{device_id} → Hash { lat, lng, accuracy, timestamp }
@@ -260,6 +290,18 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
   3. Push these 20 to client's native geofencing API
   4. Client triggers instantly (offline-capable)
   5. Client also sends location updates for fences beyond the 20`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as point-in-polygon or radius check against geofence definitions — batch pre-filter before exact geometry.</li>
+              <li>Explain geohash grid indexing to narrow candidate fences before precise intersection test.</li>
+              <li>Cover event-driven triggers: location update → match fences → publish enter/exit events to a queue.</li>
+              <li>Discuss sync inline evaluation (low latency, limited fences) vs async (millions of fences, seconds delay).</li>
+              <li>Mention fence versioning when businesses update boundaries — in-flight trips need consistent fence set.</li>
+              <li>Common pitfall: brute-force checking every fence globally — spatial index is non-negotiable at scale.</li>
+            </ul>
           </section>
         </div>
       ),

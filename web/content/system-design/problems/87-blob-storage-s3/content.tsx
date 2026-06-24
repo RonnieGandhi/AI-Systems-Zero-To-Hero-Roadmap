@@ -1,19 +1,39 @@
-﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import type { ProblemContent } from "@/content/content-types";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Total stored objects", value: "100+ trillion (S3-scale)" },
-  { metric: "Total storage", value: "Exabytes" },
-  { metric: "Requests / sec (global)", value: "100M+" },
-  { metric: "Avg object size", value: "100 KB (highly variable)" },
-  { metric: "Metadata per object", value: "~1 KB" },
-  { metric: "Metadata storage", value: "100T Ãƒ— 1KB = 100 PB" },
-  { metric: "Write throughput", value: "10M objects/sec" },
-  { metric: "Replication factor", value: "3 (cross-AZ) + erasure coding for cold" },
+  { metric: "Total stored objects", calculation: "Given (assumption documented in value)", value: "100+ trillion (S3-scale)" },
+  { metric: "Total storage", calculation: "Given (assumption documented in value)", value: "Exabytes" },
+  { metric: "Requests / sec (global)", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "100M+" },
+  { metric: "Avg object size", calculation: "Given (typical workload assumption)", value: "100 KB (highly variable)" },
+  { metric: "Metadata per object", calculation: "Given", value: "~1 KB" },
+  { metric: "Metadata storage", calculation: "100T × 1KB", value: "100 PB" },
+  { metric: "Write throughput", calculation: "Given (assumption documented in value)", value: "10M objects/sec" },
+  { metric: "Replication factor", calculation: "Given (assumption documented in value)", value: "3 (cross-AZ) + erasure coding for cold" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: blob_storage_s3-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "blob_storage_s3-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: blob_storage_s3-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Blob Storage System (like S3): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("87-blob-storage-s3");
 export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
   title: "Design a Blob Storage System (like S3)",
@@ -44,7 +64,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Durability</strong>: 99.999999999% (11 nines) Ã¢€” virtually never lose data</li>
+          <li><strong>Durability</strong>: 99.999999999% (11 nines): virtually never lose data</li>
           <li><strong>Availability</strong>: 99.99% for reads, 99.9% for writes</li>
           <li><strong>Scalability</strong>: Exabytes of storage, millions of objects per bucket</li>
           <li><strong>Throughput</strong>: 100K+ requests/sec per bucket, multi-Gbps per object</li>
@@ -59,10 +79,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -85,63 +102,76 @@ export const content: ProblemContent = {
           <section>
             <h3>Write Path (PUT Object)</h3>
             <ol>
-              <li>Client Ã¢†’ API Gateway Ã¢†’ Object Service (authenticates + authorizes)</li>
-              <li>If object &gt; 5GB Ã¢†’ require multipart upload</li>
+              <li>Client → API Gateway → Object Service (authenticates + authorizes)</li>
+              <li>If object &gt; 5GB → require multipart upload</li>
               <li>Object Service asks Placement Service: "Where to store 3 replicas?"</li>
               <li>Object Service streams data to primary data node</li>
               <li>Primary replicates to secondary nodes (chain replication)</li>
               <li>After all 3 replicas written + checksums verified: write metadata</li>
-              <li>Metadata write is LAST step Ã¢†’ ensures strong read-after-write consistency</li>
+              <li>Metadata write is LAST step → ensures strong read-after-write consistency</li>
             </ol>
           </section>
 
           <section>
             <h3>Read Path (GET Object)</h3>
             <ol>
-              <li>Client Ã¢†’ API Gateway Ã¢†’ Object Service</li>
+              <li>Client → API Gateway → Object Service</li>
               <li>Object Service queries Metadata Store with (bucket, key)</li>
               <li>Gets data locations: <code>[{"{dn-17, vol-3, offset-4096}"}, ...]</code></li>
               <li>Selects closest/healthiest data node</li>
               <li>Streams data directly from data node to client</li>
               <li>Verifies checksum on the fly</li>
-              <li>If checksum mismatch Ã¢†’ try next replica + trigger repair</li>
+              <li>If checksum mismatch → try next replica + trigger repair</li>
             </ol>
             <p>Optimization for small objects (&lt; 256 KB): cache in Redis/in-memory. For large objects: range requests for parallel download.</p>
           </section>
 
           <section>
-            <h3>Data Node Ã¢€” Block Format</h3>
-            <p>Storage is organized as an <strong>append-only volume file</strong> (log-structured). Volume file contains fixed-size 64 MB blocks appended sequentially. Objects Ã¢‰Â¥ 64 MB span multiple blocks. Multiple small objects are packed into a single 64 MB block to avoid wasted space. An in-memory block index maps object_id Ã¢†’ (volume_id, block_offset, length) for O(1) random access. Deletion is soft-delete (remove index entry); compaction reclaims space.</p>
+            <h3>Data Node: Block Format</h3>
+            <p>Storage is organized as an <strong>append-only volume file</strong> (log-structured). Volume file contains fixed-size 64 MB blocks appended sequentially. Objects ≥ 64 MB span multiple blocks. Multiple small objects are packed into a single 64 MB block to avoid wasted space. An in-memory block index maps object_id → (volume_id, block_offset, length) for O(1) random access. Deletion is soft-delete (remove index entry); compaction reclaims space.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`# Object operations
-PUT    /{bucket}/{key}                    Ã¢†’ Upload object
-GET    /{bucket}/{key}                    Ã¢†’ Download object
-HEAD   /{bucket}/{key}                    Ã¢†’ Get object metadata
-DELETE /{bucket}/{key}                    Ã¢†’ Delete object
-GET    /{bucket}/{key}?versionId={v}      Ã¢†’ Get specific version
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`# Object operations
+PUT    /{bucket}/{key}                    → Upload object
+GET    /{bucket}/{key}                    → Download object
+HEAD   /{bucket}/{key}                    → Get object metadata
+DELETE /{bucket}/{key}                    → Delete object
+GET    /{bucket}/{key}?versionId={v}      → Get specific version
 
 # Multipart upload
-POST   /{bucket}/{key}?uploads           Ã¢†’ Initiate multipart upload
-PUT    /{bucket}/{key}?partNumber={n}&uploadId={id}  Ã¢†’ Upload part
-POST   /{bucket}/{key}?uploadId={id}     Ã¢†’ Complete multipart upload
+POST   /{bucket}/{key}?uploads           → Initiate multipart upload
+PUT    /{bucket}/{key}?partNumber={n}&uploadId={id}  → Upload part
+POST   /{bucket}/{key}?uploadId={id}     → Complete multipart upload
 
 # Bucket operations
-PUT    /{bucket}                          Ã¢†’ Create bucket
-DELETE /{bucket}                          Ã¢†’ Delete bucket (must be empty)
-GET    /{bucket}?list-type=2              Ã¢†’ List objects
+PUT    /{bucket}                          → Create bucket
+DELETE /{bucket}                          → Delete bucket (must be empty)
+GET    /{bucket}?list-type=2              → List objects
 
 # Pre-signed URLs
 POST   /api/presign
   { "method": "PUT", "bucket": "my-bucket", "key": "photo.jpg", "expires": 3600 }
-  Ã¢†’ Returns: "https://s3.example.com/my-bucket/photo.jpg?X-Sig=xxx&X-Expires=3600"`} />
+  → Returns: "https://s3.example.com/my-bucket/photo.jpg?X-Sig=xxx&X-Expires=3600"`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -159,7 +189,7 @@ POST   /api/presign
   "version_id": "v_abc123",
   "is_latest": true,
   "size": 2457600,
-  "etag": "\"d41d8cd98f00b204e9800998ecf8427e\"",
+  "etag": "\\"d41d8cd98f00b204e9800998ecf8427e\\"",
   "content_type": "image/jpeg",
   "storage_class": "STANDARD",
   "checksum_sha256": "abc123...",
@@ -199,33 +229,33 @@ POST   /api/presign
           <section>
             <h3>How 11-Nines Durability Is Achieved</h3>
             <ol>
-              <li><strong>3Ãƒ— replication across AZs</strong>: Probability of all 3 AZs failing simultaneously ~10^-9</li>
-              <li><strong>Checksums at every layer</strong>: Object-level SHA-256, block-level checksum, network checksum (TCP + TLS). Verified on every read Ã¢†’ detect bit-rot.</li>
-              <li><strong>Background scrubbing</strong>: Weekly comparison of all replica checksums. Any mismatch Ã¢†’ re-replicate from healthy replica.</li>
+              <li><strong>3× replication across AZs</strong>: Probability of all 3 AZs failing simultaneously ~10^-9</li>
+              <li><strong>Checksums at every layer</strong>: Object-level SHA-256, block-level checksum, network checksum (TCP + TLS). Verified on every read → detect bit-rot.</li>
+              <li><strong>Background scrubbing</strong>: Weekly comparison of all replica checksums. Any mismatch → re-replicate from healthy replica.</li>
               <li><strong>Rebuild on failure</strong>: Placement Service detects via heartbeat, triggers re-replication. Throttled at 100 MB/s per node.</li>
-              <li><strong>Erasure coding for cold data</strong>: RS(10,4) Ã¢€” lose 4 fragments, still recoverable. 1.4Ãƒ— overhead vs 3Ãƒ— for replication.</li>
+              <li><strong>Erasure coding for cold data</strong>: RS(10,4): lose 4 fragments, still recoverable. 1.4× overhead vs 3× for replication.</li>
               <li><strong>Cross-region replication</strong> (optional): Asynchronous replication to another region.</li>
             </ol>
           </section>
 
           <section>
             <h3>Strong Read-After-Write Consistency</h3>
-            <p>Pre-2020 S3 had eventual consistency: PUT Ã¢†’ 200 OK Ã¢†’ GET might return 404. How S3 achieved strong consistency: PUT writes data to storage nodes FIRST, then writes metadata atomically with version number. GET reads from metadata store (always returns latest). If metadata says object exists Ã¢†’ data must exist (data written first). This is the "data-before-metadata" pattern.</p>
+            <p>Pre-2020 S3 had eventual consistency: PUT → 200 OK → GET might return 404. How S3 achieved strong consistency: PUT writes data to storage nodes FIRST, then writes metadata atomically with version number. GET reads from metadata store (always returns latest). If metadata says object exists → data must exist (data written first). This is the "data-before-metadata" pattern.</p>
           </section>
 
           <section>
             <h3>Multipart Upload Recovery</h3>
-            <p>5TB file upload fails at 90%? No problem: 1) Initiate Ã¢†’ get upload_id. 2) Upload parts independently (each 5MB-5GB). 3) Failed parts retried individually. 4) Complete Ã¢†’ server assembles parts (metadata only, no data copy!). Incomplete uploads cleaned up by lifecycle rule after 7 days.</p>
+            <p>5TB file upload fails at 90%? No problem: 1) Initiate → get upload_id. 2) Upload parts independently (each 5MB-5GB). 3) Failed parts retried individually. 4) Complete → server assembles parts (metadata only, no data copy!). Incomplete uploads cleaned up by lifecycle rule after 7 days.</p>
           </section>
 
           <section>
             <h3>Handling Hot Objects</h3>
-            <p>Solutions: CDN caching (CloudFront), request coalescing at API layer (1000 concurrent GETs Ã¢†’ 1 read from data node), read replicas expansion (dynamically add more for hot objects), and pre-signed URLs pointing to CDN.</p>
+            <p>Solutions: CDN caching (CloudFront), request coalescing at API layer (1000 concurrent GETs → 1 read from data node), read replicas expansion (dynamically add more for hot objects), and pre-signed URLs pointing to CDN.</p>
           </section>
 
           <section>
             <h3>Garbage Collection</h3>
-            <p>Lazy GC: Scanner reads metadata store for live objects, reads data nodes for stored blocks. Blocks NOT referenced Ã¢†’ marked as garbage. After 48h grace period: reclaimed. Similar to JVM GC, LSM tree compaction.</p>
+            <p>Lazy GC: Scanner reads metadata store for live objects, reads data nodes for stored blocks. Blocks NOT referenced → marked as garbage. After 48h grace period: reclaimed. Similar to JVM GC, LSM tree compaction.</p>
           </section>
         </div>
       ),
@@ -247,11 +277,23 @@ POST   /api/presign
                 { tier: "Deep Archive", use: "Yearly access", dur: "11 nines", avail: "99.99%", access: "12 hours" },
               ]}
             />
-            <p>Lifecycle automation: "After 30 days Ã¢†’ IA, after 90 days Ã¢†’ Glacier, after 365 days Ã¢†’ Deep Archive" Ã¢€” applied daily by Lifecycle Manager.</p>
+            <p>Lifecycle automation: "After 30 days → IA, after 90 days → Glacier, after 365 days → Deep Archive": applied daily by Lifecycle Manager.</p>
           </section>
           <section>
             <h3>Event Notifications</h3>
-            <p>S3 emits events for ObjectCreated, ObjectRemoved, and lifecycle transitions. Sent to Kafka/SQS or Lambda. Use cases: image uploaded Ã¢†’ trigger thumbnail generation, log uploaded Ã¢†’ trigger ETL, object deleted Ã¢†’ update search index.</p>
+            <p>S3 emits events for ObjectCreated, ObjectRemoved, and lifecycle transitions. Sent to Kafka/SQS or Lambda. Use cases: image uploaded → trigger thumbnail generation, log uploaded → trigger ETL, object deleted → update search index.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Split metadata store (bucket, key, version, replica locations) from blob data (append-only volumes on data nodes) — the defining architectural boundary.</li>
+              <li>Write path order matters: stream data to 3 replicas and verify checksums FIRST, write metadata LAST — this is how strong read-after-write consistency is achieved.</li>
+              <li>Multipart upload for objects &gt; 5 GB: upload parts independently, complete assembles metadata only with no data copy.</li>
+              <li>Erasure coding (RS 10+4) for cold/archive tiers — 1.4× storage overhead vs 3× for hot replication.</li>
+              <li>Background scrubbing compares replica checksums weekly; bit-rot detected on read triggers re-replication from healthy copy.</li>
+              <li>Lifecycle policies automate tier transitions (Standard → IA → Glacier) to optimize cost without manual intervention.</li>
+              <li>Common pitfall: writing metadata before all replicas confirm — GET after PUT can return 404 or stale data, the classic eventual-consistency trap.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -264,17 +306,18 @@ POST   /api/presign
         <div className="stack-md">
           <section>
             <h3>Erasure Coding vs Replication for Durability</h3>
-            <p><strong>Pure replication (3 copies)</strong>: 3Ãƒ— storage overhead. Simple, fast recovery. Used for hot tier. <strong>Erasure Coding Ã¢Â­Â (Reed-Solomon)</strong>: S3 Standard uses 6+3 coding (6 data + 3 parity = 9 chunks, survives loss of any 3). Storage overhead: 1.5Ãƒ— vs 3Ãƒ—. S3 Glacier uses 20+3 coding (1.15Ãƒ— overhead). Trade-off: lower storage cost (saves billions/year at exabyte scale) but higher I/O during reconstruction (must read k chunks). Hot tier: 3-copy replication for instant recovery. Cold tier: erasure coding for cost efficiency.</p>
+            <p><strong>Pure replication (3 copies)</strong>: 3x storage overhead. Simple, fast recovery. Used for hot tier.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Erasure Coding ⭐ (Reed-Solomon)</strong>: S3 Standard uses 6+3 coding (6 data + 3 parity = 9 chunks, survives loss of any 3). Storage overhead: 1.5x vs 3x. S3 Glacier uses 20+3 coding (1.15x overhead). Trade-off: lower storage cost (saves billions/year at exabyte scale) but higher I/O during reconstruction (must read k chunks). Hot tier: 3-copy replication for instant recovery. Cold tier: erasure coding for cost efficiency.</p>
           </section>
 
           <section>
             <h3>Consistency: Eventual vs Strong Read-After-Write</h3>
-            <p>S3 achieved strong read-after-write consistency in December 2020. Before that, GET after PUT might return 404 for 1-2 seconds. How: Metadata service atomically updates "current version" pointer on PUT. GET reads through metadata service. Metadata service uses Raft-like protocol for replication. <strong>Caveat</strong>: LIST operations are still eventually consistent. Interview tip: S3 is strongly consistent for individual GET/PUT/DELETE but LIST is eventually consistent.</p>
+            <p>S3 achieved strong read-after-write consistency in December 2020. Before that, GET after PUT might return 404 for 1-2 seconds. How: Metadata service atomically updates "current version" pointer on PUT. GET reads through metadata service. Metadata service uses Raft-like protocol for replication. <strong>Caveat</strong>: as of the Dec 2020 change, LIST is also strongly consistent (a write is immediately reflected in subsequent listings); only bucket-level configuration changes (versioning, policies) remain eventually consistent. Interview tip: S3 is strongly consistent for GET/PUT/DELETE and LIST alike.</p>
           </section>
 
           <section>
             <h3>Multipart Upload: How Large File Uploads Work</h3>
-            <p>Single PUT of 5 TB is impractical: network interruption at 99% wastes hours, client needs 5TB in memory, single TCP connection saturated. Multipart upload: upload parts in PARALLEL (e.g., 100 parts at once Ã¢†’ 100Ãƒ— throughput). Failed parts retried independently. Server side: no data copy on completion (just metadata update). Best practice: lifecycle rule to abort incomplete uploads after 7 days to prevent orphaned storage.</p>
+            <p>Single PUT of 5 TB is impractical: network interruption at 99% wastes hours, client needs 5TB in memory, single TCP connection saturated. Multipart upload: upload parts in PARALLEL (e.g., 100 parts at once → 100x throughput). Failed parts retried independently. Server side: no data copy on completion (just metadata update). Best practice: lifecycle rule to abort incomplete uploads after 7 days to prevent orphaned storage.</p>
           </section>
         </div>
       ),

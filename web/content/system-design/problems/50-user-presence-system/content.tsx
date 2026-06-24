@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent online users", value: "200M" },
-  { metric: "Heartbeat interval", value: "30 seconds" },
-  { metric: "Heartbeats / sec", value: "~6.7M" },
-  { metric: "Status changes / sec", value: "~2M" },
-  { metric: "Avg friends per user", value: "500" },
-  { metric: "Fan-out (optimized)", value: "~15 per change" },
+  { metric: "Concurrent online users", calculation: "Given", value: "200M" },
+  { metric: "Heartbeat interval", calculation: "Given", value: "30 seconds" },
+  { metric: "Heartbeats / sec", calculation: "200M ÷ 30s heartbeat interval", value: "~6.7M" },
+  { metric: "Status changes / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~2M" },
+  { metric: "Avg friends per user", calculation: "Given", value: "500" },
+  { metric: "Fan-out (optimized)", calculation: "Given", value: "~15 per change" },
 ];
 
 const batchQueryExample = `POST /api/v1/presence/batch
@@ -31,6 +32,9 @@ const lastSeenSchema = `CREATE TABLE last_seen (
     device TEXT
 );`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("50-user-presence-system");
 export const content: ProblemContent = {
   slug: "50-user-presence-system",
   title: "Design a User Presence System",
@@ -59,7 +63,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Status propagated in &lt; 5 seconds</li>
-          <li><strong>Scale</strong>: 500M+ concurrent users; ~500 friends each</li>
+          <li><strong>Scale</strong>: 200M+ concurrent users; ~500 friends each</li>
           <li><strong>Bandwidth Efficient</strong>: Don't flood network</li>
           <li><strong>Eventual Consistency</strong>: 5-second lag acceptable</li>
           <li><strong>Availability</strong>: 99.99%</li>
@@ -71,7 +75,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -94,7 +98,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Fan-Out Optimization</h3>
-            <p>Naive: 2M changes/sec Ã— 500 friends = 1B pushes/sec. Optimized: only notify ONLINE friends (~100), only friends with chat OPEN (~15), batch every 5s, pull on open + push while open. This is WhatsApp/Instagram's actual approach.</p>
+            <p>Naive: 2M changes/sec × 500 friends = 1B pushes/sec. Optimized: only notify ONLINE friends (~100), only friends with chat OPEN (~15), batch every 5s, pull on open + push while open. This is WhatsApp/Instagram's actual approach.</p>
           </section>
           <section>
             <h3>Last Seen Persistence</h3>
@@ -125,6 +129,11 @@ export const content: ProblemContent = {
             <h3>Subscribe to Updates</h3>
             <CodeBlock language="json" code={subscribeExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -141,7 +150,7 @@ presence:{uid}           → Hash {status, last_active} (TTL: 60s)
 presence_subs:{uid}      → SET of subscriber user_ids`} />
           </section>
           <section>
-            <h3>Cassandra — Last Seen</h3>
+            <h3>Cassandra: Last Seen</h3>
             <CodeBlock language="sql" code={lastSeenSchema} />
           </section>
         </div>
@@ -157,7 +166,7 @@ presence_subs:{uid}      → SET of subscriber user_ids`} />
           <p><strong>Redis down</strong>: Users show "unknown" status; degrade gracefully.</p>
           <p><strong>Force-kill app</strong>: No OFFLINE sent → TTL expires in 60s → correct.</p>
           <p><strong>Multi-device offline detection</strong>: Lua script checks ALL device keys atomically before declaring offline.</p>
-          <p><strong>Heartbeat delayed after TTL expiry</strong>: Set TTL = 2.5Ã— heartbeat interval. Grace period: wait 10s before broadcasting offline.</p>
+          <p><strong>Heartbeat delayed after TTL expiry</strong>: Set TTL = 2.5× heartbeat interval. Grace period: wait 10s before broadcasting offline.</p>
         </div>
       ),
     },
@@ -174,6 +183,20 @@ presence_subs:{uid}      → SET of subscriber user_ids`} />
           <section>
             <h3>Privacy Model</h3>
             <p>Settings stored in Redis: <code>privacy:{'\u007b'}uid{'\u007d'} → {'{'}presence, last_seen, typing{'}'}</code>. Values: everyone, friends, nobody, custom. Blocklist: <code>SADD presence_hidden:{'\u007b'}uid{'\u007d'} {'{'}blocked{'}'}</code>. Check at both query time AND push time.</p>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Model presence as heartbeat + TTL: client sends ping every 30s, Redis SETEX marks user online with 60s expiry — no DB writes needed.</li>
+              <li>Route status changes through WebSocket gateways subscribed to Redis Pub/Sub channels keyed by user ID or conversation.</li>
+              <li>On disconnect, let TTL expire naturally rather than synchronous cleanup — stale-online for 30s is acceptable UX.</li>
+              <li>Enforce privacy at both query time (API filters blocked users) and push time (gateway checks before forwarding status updates).</li>
+              <li>Return raw last-seen timestamps from the server; let the client format "2 minutes ago" based on locale and timezone.</li>
+              <li>Handle typing indicators as ephemeral Redis SETEX keys (5s TTL) with 3-second client throttle — no persistence required.</li>
+              <li>Scale to 200M concurrent users with Redis Cluster sharded by user ID — each node handles ~25K presence keys.</li>
+              <li>Common pitfall: polling a database every 5 seconds for every friend's online status — query load scales as O(friends × users), not O(users).</li>
+            </ul>
           </section>
         </div>
       ),

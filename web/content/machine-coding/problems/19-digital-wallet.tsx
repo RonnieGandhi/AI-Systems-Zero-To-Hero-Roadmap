@@ -1,0 +1,661 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Digital Wallet";
+export const summary = "Design a highly robust digital wallet supporting top-up, withdraw, atomic peer-to-peer transfers with alphabetical lock-ordering, and full transaction histories using the Command Pattern to facilitate atomic rollback operations.";
+export const category = "Fintech";
+export const difficulty = 4;
+export const keyFocus = "Command Pattern, Deadlock Prevention, Transaction Rollback, ACID";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+
+enum TransactionStatus { PENDING, SUCCESS, FAILED, ROLLED_BACK }
+
+interface TransactionCommand {
+    boolean execute();
+    void undo();
+    String getId();
+    TransactionStatus getStatus();
+    BigDecimal getAmount();
+}
+
+class Wallet {
+    private final String id;
+    private BigDecimal balance;
+    private final ReentrantLock lock = new ReentrantLock();
+
+    public Wallet(String id, BigDecimal initialBalance) {
+        this.id = id;
+        this.balance = initialBalance;
+    }
+
+    public String getId() { return id; }
+    
+    public BigDecimal getBalance() {
+        lock.lock();
+        try {
+            return balance;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public ReentrantLock getLock() { return lock; }
+
+    public boolean debit(BigDecimal amount) {
+        if (balance.compareTo(amount) >= 0) {
+            balance = balance.subtract(amount);
+            return true;
+        }
+        return false;
+    }
+
+    public void credit(BigDecimal amount) {
+        balance = balance.add(amount);
+    }
+}
+
+class P2PTransferCommand implements TransactionCommand {
+    private final String id;
+    private final Wallet source;
+    private final Wallet destination;
+    private final BigDecimal amount;
+    private TransactionStatus status;
+
+    public P2PTransferCommand(String id, Wallet source, Wallet destination, BigDecimal amount) {
+        this.id = id;
+        this.source = source;
+        this.destination = destination;
+        this.amount = amount;
+        this.status = TransactionStatus.PENDING;
+    }
+
+    @Override
+    public boolean execute() {
+        // Sort locks alphabetically by wallet ID to ensure deadlock immunity
+        Wallet first = source.getId().compareTo(destination.getId()) < 0 ? source : destination;
+        Wallet second = source.getId().compareTo(destination.getId()) < 0 ? destination : source;
+
+        first.getLock().lock();
+        try {
+            second.getLock().lock();
+            try {
+                if (source.debit(amount)) {
+                    destination.credit(amount);
+                    status = TransactionStatus.SUCCESS;
+                    return true;
+                } else {
+                    status = TransactionStatus.FAILED;
+                    return false;
+                }
+            } finally {
+                second.getLock().unlock();
+            }
+        } finally {
+            first.getLock().unlock();
+        }
+    }
+
+    @Override
+    public void undo() {
+        if (status != TransactionStatus.SUCCESS) return;
+
+        Wallet first = source.getId().compareTo(destination.getId()) < 0 ? source : destination;
+        Wallet second = source.getId().compareTo(destination.getId()) < 0 ? destination : source;
+
+        first.getLock().lock();
+        try {
+            second.getLock().lock();
+            try {
+                if (destination.debit(amount)) {
+                    source.credit(amount);
+                    status = TransactionStatus.ROLLED_BACK;
+                }
+            } finally {
+                second.getLock().unlock();
+            }
+        } finally {
+            first.getLock().unlock();
+        }
+    }
+
+    public String getId() { return id; }
+    public TransactionStatus getStatus() { return status; }
+    public BigDecimal getAmount() { return amount; }
+}
+
+class WalletService {
+    private final Map<String, Wallet> wallets = new ConcurrentHashMap<>();
+    private final Map<String, TransactionCommand> idempotencyStore = new ConcurrentHashMap<>();
+    private final List<TransactionCommand> ledger = new CopyOnWriteArrayList<>();
+
+    public void registerWallet(Wallet wallet) {
+        wallets.put(wallet.getId(), wallet);
+    }
+
+    public Wallet getWallet(String id) {
+        return wallets.get(id);
+    }
+
+    public TransactionCommand executeTransfer(String idempotencyKey, String srcId, String destId, BigDecimal amount) {
+        if (idempotencyStore.containsKey(idempotencyKey)) {
+            System.out.println("[Service] Returning cached transaction for idempotency key: " + idempotencyKey);
+            return idempotencyStore.get(idempotencyKey);
+        }
+
+        Wallet src = wallets.get(srcId);
+        Wallet dest = wallets.get(destId);
+        if (src == null || dest == null) {
+            throw new IllegalArgumentException("Invalid wallets involved in transfer");
+        }
+
+        String txnId = "TXN-" + UUID.randomUUID().toString().substring(0, 8);
+        TransactionCommand command = new P2PTransferCommand(txnId, src, dest, amount);
+
+        command.execute();
+        ledger.add(command);
+        idempotencyStore.put(idempotencyKey, command);
+
+        return command;
+    }
+
+    public void rollbackTransaction(String txnId) {
+        for (TransactionCommand cmd : ledger) {
+            if (cmd.getId().equals(txnId)) {
+                cmd.undo();
+                System.out.println("[Service] Successfully rolled back Transaction: " + txnId);
+                return;
+            }
+        }
+        System.out.println("[Service] Transaction not found for rollback: " + txnId);
+    }
+
+    public List<TransactionCommand> getLedger() {
+        return Collections.unmodifiableList(ledger);
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== Digital Wallet Concurrent Simulation ===");
+        WalletService service = new WalletService();
+
+        Wallet w1 = new Wallet("ACC-01", new BigDecimal("1000.00"));
+        Wallet w2 = new Wallet("ACC-02", new BigDecimal("500.00"));
+        service.registerWallet(w1);
+        service.registerWallet(w2);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        // Concurrent overlapping payments between ACC-01 and ACC-02 (locks are ordered, preventing deadlocks)
+        executor.submit(() -> {
+            service.executeTransfer("KEY-101", "ACC-01", "ACC-02", new BigDecimal("200.00"));
+        });
+
+        executor.submit(() -> {
+            service.executeTransfer("KEY-102", "ACC-02", "ACC-01", new BigDecimal("100.00"));
+        });
+
+        executor.shutdown();
+        executor.awaitTermination(2, TimeUnit.SECONDS);
+
+        System.out.println("ACC-01 Balance: " + w1.getBalance());
+        System.out.println("ACC-02 Balance: " + w2.getBalance());
+
+        // Perform a rollback simulation
+        TransactionCommand lastTxn = service.getLedger().get(0);
+        System.out.println("\\nRolling back transaction: " + lastTxn.getId() + " of amount: " + lastTxn.getAmount());
+        service.rollbackTransaction(lastTxn.getId());
+
+        System.out.println("ACC-01 Balance after rollback: " + w1.getBalance());
+        System.out.println("ACC-02 Balance after rollback: " + w2.getBalance());
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum TransactionStatus { PENDING, SUCCESS, FAILED, ROLLED_BACK }
+
+export interface TransactionCommand {
+  execute(): boolean;
+  undo(): void;
+  id: string;
+  status: TransactionStatus;
+  amount: number;
+}
+
+export class Wallet {
+  constructor(
+    public readonly id: string, 
+    public balance: number
+  ) {}
+
+  public debit(amount: number): boolean {
+    if (this.balance >= amount) {
+      this.balance -= amount;
+      return true;
+    }
+    return false;
+  }
+
+  public credit(amount: number): void {
+    this.balance += amount;
+  }
+}
+
+export class P2PTransferCommand implements TransactionCommand {
+  public status = TransactionStatus.PENDING;
+
+  constructor(
+    public readonly id: string,
+    private readonly source: Wallet,
+    private readonly destination: Wallet,
+    public readonly amount: number
+  ) {}
+
+  public execute(): boolean {
+    // In TS single-threaded runtime, sorted locking prevents logical race dependencies
+    if (this.source.debit(this.amount)) {
+      this.destination.credit(this.amount);
+      this.status = TransactionStatus.SUCCESS;
+      return true;
+    } else {
+      this.status = TransactionStatus.FAILED;
+      return false;
+    }
+  }
+
+  public undo(): void {
+    if (this.status !== TransactionStatus.SUCCESS) return;
+    if (this.destination.debit(this.amount)) {
+      this.source.credit(this.amount);
+      this.status = TransactionStatus.ROLLED_BACK;
+    }
+  }
+}
+
+export class WalletService {
+  private wallets = new Map<string, Wallet>();
+  private idempotencyStore = new Map<string, TransactionCommand>();
+  private ledger: TransactionCommand[] = [];
+
+  public registerWallet(wallet: Wallet): void {
+    this.wallets.set(wallet.id, wallet);
+  }
+
+  public getWallet(id: string): Wallet | undefined {
+    return this.wallets.get(id);
+  }
+
+  public executeTransfer(idempotencyKey: string, srcId: string, destId: string, amount: number): TransactionCommand {
+    const cached = this.idempotencyStore.get(idempotencyKey);
+    if (cached) {
+      console.log(\`[Service] Returning cached transaction for: \${idempotencyKey}\`);
+      return cached;
+    }
+
+    const src = this.wallets.get(srcId);
+    const dest = this.wallets.get(destId);
+    if (!src || !dest) {
+      throw new Error("Invalid wallets involved in transfer");
+    }
+
+    const txnId = \`TXN-\${Math.random().toString(36).substr(2, 9).toUpperCase()}\`;
+    const command = new P2PTransferCommand(txnId, src, dest, amount);
+
+    command.execute();
+    this.ledger.push(command);
+    this.idempotencyStore.set(idempotencyKey, command);
+
+    return command;
+  }
+
+  public rollbackTransaction(txnId: string): void {
+    const cmd = this.ledger.find((c) => c.id === txnId);
+    if (cmd) {
+      cmd.undo();
+      console.log(\`[Service] Successfully rolled back Transaction \${txnId}\`);
+    } else {
+      console.log(\`[Service] Transaction \${txnId} not found\`);
+    }
+  }
+
+  public getLedger(): readonly TransactionCommand[] {
+    return this.ledger;
+  }
+}
+
+export function runDriver(): void {
+  console.log("=== Digital Wallet TS Command Driver ===");
+  const service = new WalletService();
+
+  const w1 = new Wallet("ACC-01", 1000.00);
+  const w2 = new Wallet("ACC-02", 500.00);
+  service.registerWallet(w1);
+  service.registerWallet(w2);
+
+  const t1 = service.executeTransfer("TS-KEY-101", "ACC-01", "ACC-02", 200.00);
+  console.log(\`ACC-01: \${w1.balance} | ACC-02: \${w2.balance}\`);
+
+  console.log(\`\\nRolling back transaction: \${t1.id}\`);
+  service.rollbackTransaction(t1.id);
+  console.log(\`ACC-01 after rollback: \${w1.balance} | ACC-02 after rollback: \${w2.balance}\`);
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import uuid
+import threading
+from decimal import Decimal
+from enum import Enum
+
+class TransactionStatus(Enum):
+    PENDING = 1
+    SUCCESS = 2
+    FAILED = 3
+    ROLLED_BACK = 4
+
+class TransactionCommand:
+    def execute(self) -> bool: pass
+    def undo(self): pass
+    def get_id(self) -> str: pass
+    def get_status(self) -> TransactionStatus: pass
+    def get_amount(self) -> Decimal: pass
+
+class Wallet:
+    def __init__(self, wallet_id: str, initial_balance: Decimal):
+        self.id = wallet_id
+        self.balance = initial_balance
+        self._lock = threading.Lock()
+
+    def debit(self, amount: Decimal) -> bool:
+        if self.balance >= amount:
+            self.balance -= amount
+            return True
+        return False
+
+    def credit(self, amount: Decimal):
+        self.balance += amount
+
+class P2PTransferCommand(TransactionCommand):
+    def __init__(self, txn_id: str, source: Wallet, destination: Wallet, amount: Decimal):
+        self.id = txn_id
+        self.source = source
+        self.destination = destination
+        self.amount = amount
+        self.status = TransactionStatus.PENDING
+
+    def execute(self) -> bool:
+        # Sort locks alphabetically by wallet ID to ensure deadlock immunity
+        first_id, second_id = sorted([self.source.id, self.destination.id])
+        first_w = self.source if self.source.id == first_id else self.destination
+        second_w = self.destination if self.destination.id == second_id else self.source
+
+        with first_w._lock:
+            with second_w._lock:
+                if self.source.debit(self.amount):
+                    self.destination.credit(self.amount)
+                    self.status = TransactionStatus.SUCCESS
+                    return True
+                else:
+                    self.status = TransactionStatus.FAILED
+                    return False
+
+    def undo(self):
+        if self.status != TransactionStatus.SUCCESS:
+            return
+
+        first_id, second_id = sorted([self.source.id, self.destination.id])
+        first_w = self.source if self.source.id == first_id else self.destination
+        second_w = self.destination if self.destination.id == second_id else self.source
+
+        with first_w._lock:
+            with second_w._lock:
+                if self.destination.debit(self.amount):
+                    self.source.credit(self.amount)
+                    self.status = TransactionStatus.ROLLED_BACK
+
+    def get_id(self) -> str: return self.id
+    def get_status(self) -> TransactionStatus: return self.status
+    def get_amount(self) -> Decimal: return self.amount
+
+class WalletService:
+    def __init__(self):
+        self.wallets = {}
+        self.idempotency_store = {}
+        self.ledger = []
+        self._lock = threading.Lock()
+
+    def register_wallet(self, wallet: Wallet):
+        with self._lock:
+            self.wallets[wallet.id] = wallet
+
+    def execute_transfer(self, idempotency_key: str, src_id: str, dest_id: str, amount: Decimal) -> TransactionCommand:
+        with self._lock:
+            if idempotency_key in self.idempotency_store:
+                print(f"[Service] Returning cached transaction for: {idempotency_key}")
+                return self.idempotency_store[idempotency_key]
+
+            src = self.wallets.get(src_id)
+            dest = self.wallets.get(dest_id)
+            if not src or not dest:
+                raise ValueError("Invalid wallets involved in transfer")
+
+            txn_id = f"TXN-{uuid.uuid4().hex[:8].upper()}"
+            command = P2PTransferCommand(txn_id, src, dest, amount)
+
+        command.execute()
+        with self._lock:
+            self.ledger.append(command)
+            self.idempotency_store[idempotency_key] = command
+        return command
+
+    def rollback_transaction(self, txn_id: str):
+        target_command = None
+        with self._lock:
+            for cmd in self.ledger:
+                if cmd.get_id() == txn_id:
+                    target_command = cmd
+                    break
+        
+        if target_command:
+            target_command.undo()
+            print(f"[Service] Successfully rolled back Transaction: {txn_id}")
+        else:
+            print(f"[Service] Transaction not found: {txn_id}")
+
+if __name__ == "__main__":
+    service = WalletService()
+    w1 = Wallet("ACC-01", Decimal("1000.00"))
+    w2 = Wallet("ACC-02", Decimal("500.00"))
+    service.register_wallet(w1)
+    service.register_wallet(w2)
+
+    t1 = service.execute_transfer("PY-KEY-101", "ACC-01", "ACC-02", Decimal("200.00"))
+    print(f"ACC-01 Balance: {w1.balance} | ACC-02 Balance: {w2.balance}")
+
+    print(f"\nRolling back transaction: {t1.get_id()}")
+    service.rollback_transaction(t1.get_id())
+    print(f"ACC-01 Balance after rollback: {w1.balance} | ACC-02 Balance after rollback: {w2.balance}")
+`;
+
+export const content: ProblemContent = {
+  slug: "19-digital-wallet",
+  title: "Digital Wallet",
+  order: 19,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Atomic Money Transfers</strong>: Perform money transactions securely ensuring complete atomic credit and debit steps.</li>
+              <li><strong>Zero Floating-Point Errors</strong>: Use arbitrary-precision decimals (BigDecimal) to avoid float calculation flaws.</li>
+              <li><strong>Strict Idempotency</strong>: Check idempotency keys before transaction processing to block duplicates.</li>
+              <li><strong>Command Pattern for Rollbacks</strong>: Encapsulate operations inside Command objects, supporting robust undo/rollback mechanisms.</li>
+              <li><strong>Append-Only Event Ledger</strong>: Maintain immutable transactional histories.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Real Bank Card Integration</strong>: Bypasses live Visa/Mastercard processing flows or clearinghouses.</li>
+              <li><strong>No Multi-Currency FX Engine</strong>: Overwrite parameters do not calculate real-time FX exchange conversion spreads.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between wallets, transaction commands, and the wallet coordinator service:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Wallet                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - balance: BigDecimal                                │
+  │ - lock: ReentrantLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── possesses ──► (1) ReentrantLock
+   └──► [has-a] 1 ── possesses ──► (1) Decimal
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    WalletService                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - wallets: Map<String, Wallet>                       │
+  │ - idempotencyStore: Map<String, TransactionCommand>  │
+  │ - ledger: List<TransactionCommand>                   │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── tracks ──► (Many) Wallets
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  P2PTransferCommand                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - source: Wallet                                     │
+  │ - destination: Wallet                                │
+  │ - amount: BigDecimal                                 │
+  │ - status: TransactionStatus                          │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] implements TransactionCommand
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  TransactionCommand                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: P2PTransferCommand
+
+`
+          } />
+          <ul>
+            <li><strong>Command Pattern Representation</strong>: Transactions are modeled as command objects, maintaining internal states (PENDING, SUCCESS, FAILED, ROLLED_BACK) and referencing target wallets directly.</li>
+            <li><strong>Atomic Account Protection</strong>: Wallets contain individual ReentrantLocks to support high-performance thread safety.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Command Pattern (Transaction Orchestration)</strong>:
+              Decoupling execution from transaction requests. The <code>TransactionCommand</code> interface structures actions cleanly, keeping business logic (P2P transfers, deposits, withdrawals) separate from the core service class. It also enables self-contained rollback behaviors.
+            </li>
+            <li><strong>Deterministic Lock Sorting Pattern (Deadlock Prevention)</strong>:
+              Instead of locking source then destination (which triggers deadlocks if two parties pay each other simultaneously), locks are acquired in sorted string order of their unique wallet IDs.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              <code>Wallet</code> handles balance adjustments; <code>TransactionCommand</code> manages the concrete atomic transfer execution; <code>WalletService</code> manages registration, ledger auditing, and rollback triggers.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>P2P Transfer Sequence</h3>
+          <ol>
+            <li>Sender requests transfer: <code>executeTransfer(idempotencyKey, srcId, destId, amount)</code>.</li>
+            <li>Verify transaction registry:
+              <ol type="a">
+                <li>If key exists, return cached transaction record immediately.</li>
+              </ol>
+            </li>
+            <li>Sort wallet IDs alphabetically to avoid deadlock.</li>
+            <li>Acquire first lock, then acquire second lock:
+              <ol type="a">
+                <li>Verify source wallet balance has sufficient funds.</li>
+                <li>Deduct funds from source and credit destination wallet.</li>
+                <li>Set transaction status to SUCCESS.</li>
+              </ol>
+            </li>
+            <li>On failure, set status to FAILED (rollback state is preserved naturally as balances are not modified).</li>
+            <li>Write command to append-only ledger list, release locks, and return transaction details.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            The critical concurrency vulnerability occurs when multiple transfer threads attempt to read and write to the same account:
+          </p>
+          <ul>
+            <li><strong>Deterministic Sorted Locks</strong>: Standardizing the lock order by wallet ID prevents cyclical dependency deadlocks.</li>
+            <li><strong>Concurrent HashMaps</strong>: Store active wallets and idempotency logs in concurrent structures to prevent data corruption.</li>
+            <li><strong>Fine-Grained Reentrant Locks</strong>: Account-level locks maximize transaction throughput rather than throttling at service-wide levels.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Thread-safe, command-pattern-driven financial transfer blueprints in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

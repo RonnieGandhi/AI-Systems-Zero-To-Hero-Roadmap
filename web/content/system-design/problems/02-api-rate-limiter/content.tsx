@@ -1,15 +1,15 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 
 const capacityRows = [
-  { metric: "Total API requests/sec", value: "1M" },
-  { metric: "Unique clients", value: "10M" },
-  { metric: "Rate limit rules", value: "~100 rules" },
-  { metric: "Redis entry per client-rule", value: "~100 bytes" },
-  { metric: "Memory for active clients (1M active)", value: "1M × 100 bytes × 5 rules = ~500 MB" },
-  { metric: "Redis operations/sec", value: "2M (1 read + 1 write per request)" },
+  { metric: "Total API requests/sec", calculation: "Given (1M RPS aggregate)", value: "1M" },
+  { metric: "Unique clients", calculation: "Given (10M API keys)", value: "10M" },
+  { metric: "Rate limit rules", calculation: "Given", value: "~100 rules" },
+  { metric: "Redis entry per client-rule", calculation: "Given", value: "~100 bytes" },
+  { metric: "Memory for active clients (1M active)", calculation: "1M × 100 bytes × 5 rules", value: "~500 MB" },
+  { metric: "Redis operations/sec", calculation: "1M RPS × 2 ops (read + write)", value: "2M (1 read + 1 write per request)" },
 ];
 
 const tokenBucketLua = `local key = KEYS[1]
@@ -100,6 +100,22 @@ const clientTiersSchema = `CREATE TABLE client_tiers (
     created_at   TIMESTAMP
 );`;
 
+
+const kafkaEventDesign = `Topic: api_rate_limiter-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "api_rate_limiter-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: api_rate_limiter-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an API Rate Limiter: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
 export const content: ProblemContent = {
   slug: "02-api-rate-limiter",
   category: "infrastructure",
@@ -128,7 +144,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: Rate check must add &lt; 1 ms overhead to each request</li>
@@ -144,21 +160,18 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <>
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
-          <p>Rate limiting metadata is tiny — the main concern is <strong>throughput</strong> (ops/sec), not storage.</p>
+          <CapacityTable rows={capacityRows} />
+          <p>Rate limiting metadata is tiny: the main concern is <strong>throughput</strong> (ops/sec), not storage.</p>
         </>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -166,7 +179,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -213,9 +226,9 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Rate Limiting Algorithms — Deep Dive</h3>
+            <h3>Rate Limiting Algorithms: Deep Dive</h3>
 
-            <h4>Algorithm 1: Token Bucket â­ (Most Common)</h4>
+            <h4>Algorithm 1: Token Bucket ⭐ (Most Common)</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Each client has a "bucket" with a max capacity of <code>N</code> tokens</li>
@@ -225,6 +238,20 @@ export const content: ProblemContent = {
             </ul>
             <p><strong>Pros</strong>: Allows bursts (up to bucket capacity), smooth rate limiting</p>
             <p><strong>Cons</strong>: Two parameters to tune (bucket size + refill rate)</p>
+            <p><strong>Redis Implementation</strong>:</p>
+            <CodeBlock language="text" code={`Key: ratelimit:token:{client_id}
+Value: {tokens: 8, last_refill: 1710320000}
+
+Lua Script (atomic):
+  local tokens = get current tokens
+  local elapsed = now - last_refill
+  tokens = min(max_tokens, tokens + elapsed * refill_rate)
+  if tokens >= 1 then
+    tokens = tokens - 1
+    return ALLOWED
+  else
+    return REJECTED`} />
+            <p><strong>Full Lua Script</strong>:</p>
             <CodeBlock language="lua" code={tokenBucketLua} />
 
             <h4>Algorithm 2: Sliding Window Log</h4>
@@ -238,7 +265,7 @@ export const content: ProblemContent = {
             <p><strong>Cons</strong>: Memory-intensive (stores every timestamp)</p>
             <CodeBlock language="redis" code={slidingWindowLua} />
 
-            <h4>Algorithm 3: Sliding Window Counter â­ (Best Balance)</h4>
+            <h4>Algorithm 3: Sliding Window Counter ⭐ (Best Balance)</h4>
             <p><strong>How it works</strong>:</p>
             <ul>
               <li>Combine fixed window counters with weighted overlap</li>
@@ -261,7 +288,7 @@ export const content: ProblemContent = {
               <li><code>INCR key; if count &gt; limit → reject</code></li>
             </ul>
             <p><strong>Pros</strong>: Simple, memory efficient</p>
-            <p><strong>Cons</strong>: Boundary problem — a burst at 0:59 and 1:01 allows 2× the limit in a 2-second span</p>
+            <p><strong>Cons</strong>: Boundary problem: a burst at 0:59 and 1:01 allows 2× the limit in a 2-second span</p>
 
             <h4>Algorithm 5: Leaky Bucket</h4>
             <p><strong>How it works</strong>:</p>
@@ -283,12 +310,17 @@ export const content: ProblemContent = {
               ]}
             />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -324,19 +356,19 @@ X-RateLimit-Reset: 1710320460`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Rate Counters (Sliding Window Counter)</h3>
+            <h3>Redis: Rate Counters (Sliding Window Counter)</h3>
             <CodeBlock language="text" code={"Key:    ratelimit:{client_id}:{endpoint}:{window_start_epoch}\nValue:  integer (counter)\nTTL:    2 × window_size (keep previous window for weighted calculation)\n\nExample:\n  ratelimit:user123:/api/search:1710320400 → 45\n  ratelimit:user123:/api/search:1710320460 → 12"} />
           </section>
           <section>
-            <h3>Redis — Token Bucket State</h3>
+            <h3>Redis: Token Bucket State</h3>
             <CodeBlock language="text" code={"Key:    ratelimit:token:{client_id}:{endpoint}\nValue:  Hash { tokens: float, last_refill_ts: epoch }\nTTL:    window_size + buffer"} />
           </section>
           <section>
-            <h3>MySQL — Rate Limit Rules</h3>
+            <h3>MySQL: Rate Limit Rules</h3>
             <CodeBlock language="sql" code={rateLimitRulesSchema} />
           </section>
           <section>
-            <h3>MySQL — Client Tier Mapping</h3>
+            <h3>MySQL: Client Tier Mapping</h3>
             <CodeBlock language="sql" code={clientTiersSchema} />
           </section>
         </div>
@@ -441,13 +473,27 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
               <li>Dashboard showing top rate-limited clients and endpoints</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start by scoping the limit dimensions — per API key, per IP, per endpoint, per user tier — before picking an algorithm.</li>
+              <li>Compare token bucket (allows bursts) vs sliding window (smoother enforcement) and justify your choice for the stated SLA.</li>
+              <li>Use Redis Patterns for Interview Systems: a Lua script gives atomic check-and-decrement across distributed gateway instances.</li>
+              <li>Discuss placement using Interview Patterns — gateway (coarse, centralized) vs application middleware (fine-grained, context-aware) vs layered defense.</li>
+              <li>Address the distributed counter problem: sticky sessions alone fail; every node must share state in Redis, not local memory.</li>
+              <li>Specify the rejection contract: HTTP 429, <code>Retry-After</code> header, and optional rate-limit response headers (<code>X-RateLimit-Remaining</code>).</li>
+              <li>Quantify overhead with Back-of-the-Envelope Estimation — target sub-millisecond per check at gateway scale.</li>
+              <li>Common pitfall: implementing an in-process counter on a horizontally scaled fleet, which lets each instance grant the full quota independently.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -455,7 +501,7 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
             <ContentTable
               headers={["Placement", "Pros", "Cons", "When to Use"]}
               rows={[
-                { placement: "API Gateway (centralized) â­", pros: "Single enforcement point; consistent; easy to manage rules", cons: "Gateway becomes bottleneck; adds latency to every request", when: "External-facing APIs; coarse-grained limits" },
+                { placement: "API Gateway (centralized) ⭐", pros: "Single enforcement point; consistent; easy to manage rules", cons: "Gateway becomes bottleneck; adds latency to every request", when: "External-facing APIs; coarse-grained limits" },
                 { placement: "Application middleware", pros: "Access to user context (auth, session); fine-grained rules", cons: "Must be implemented in every service; inconsistent enforcement", when: "Per-service, business-logic-aware limits" },
                 { placement: "Sidecar proxy (Envoy/Istio)", pros: "Decoupled from application; works for any language", cons: "Operational complexity of service mesh; limited rule expressiveness", when: "Microservice architectures; east-west traffic" },
                 { placement: "Client-side", pros: "Reduces unnecessary requests", cons: "Easily bypassed; not trustworthy", when: "As advisory companion to server-side enforcement" },
@@ -470,13 +516,13 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
             <ContentTable
               headers={["Solution", "Latency", "Throughput", "Atomicity", "Persistence", "Distributed"]}
               rows={[
-                { solution: "Redis â­", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "Lua scripts = atomic", persistence: "Optional (RDB/AOF)", distributed: "Redis Cluster" },
+                { solution: "Redis ⭐", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "Lua scripts = atomic", persistence: "Optional (RDB/AOF)", distributed: "Redis Cluster" },
                 { solution: "Memcached", latency: "< 0.5 ms", throughput: "1M+ ops/sec", atomicity: "CAS only (no Lua)", persistence: "None", distributed: "Client-side sharding" },
                 { solution: "In-memory (local)", latency: "< 0.01 ms", throughput: "Unlimited", atomicity: "Thread-safe map", persistence: "None", distributed: "Not distributed" },
                 { solution: "Database (PostgreSQL)", latency: "~5 ms", throughput: "~10K ops/sec", atomicity: "Transactions", persistence: "Yes", distributed: "Single-writer" },
               ]}
             />
-            <p><strong>Why Redis wins</strong>: (1) Lua scripts execute atomically — the entire "check + increment + expire" is one operation with zero race condition risk. Memcached can't do this. (2) Built-in TTL handles window expiry automatically. (3) Redis Cluster gives us distributed operation. (4) If Redis is down, we fail-open (allow requests) — cache loss is not catastrophic for rate limiting.</p>
+            <p><strong>Why Redis wins</strong>: (1) Lua scripts execute atomically: the entire "check + increment + expire" is one operation with zero race condition risk. Memcached can't do this. (2) Built-in TTL handles window expiry automatically. (3) Redis Cluster gives us distributed operation. (4) If Redis is down, we fail-open (allow requests): cache loss is not catastrophic for rate limiting.</p>
             <p><strong>When local in-memory is better</strong>: If you only need per-server limits (not global), a thread-safe map with periodic cleanup is the fastest option and has zero network dependency. Example: Guava <code>RateLimiter</code> in Java.</p>
           </section>
 
@@ -553,7 +599,7 @@ Retry-After: 30                 # seconds until client should retry
 RateLimit-Limit: 100
 RateLimit-Remaining: 0
 RateLimit-Reset: 1710320460`} />
-            <p>Including these headers on EVERY response (not just 429) is a best practice — it lets well-behaved clients self-throttle before hitting the limit.</p>
+            <p>Including these headers on EVERY response (not just 429) is a best practice: it lets well-behaved clients self-throttle before hitting the limit.</p>
           </section>
         </div>
       ),

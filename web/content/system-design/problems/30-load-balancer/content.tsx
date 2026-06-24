@@ -1,15 +1,16 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, gslbDiagram, connTable } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Requests / sec", value: "1M" },
-  { metric: "Concurrent connections", value: "10M" },
-  { metric: "Backend servers", value: "1,000" },
-  { metric: "Bandwidth", value: "100 Gbps" },
-  { metric: "Health check interval", value: "5 seconds" },
-  { metric: "Health checks / sec", value: "200" },
+  { metric: "Requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "1M" },
+  { metric: "Concurrent connections", calculation: "Given", value: "10M" },
+  { metric: "Backend servers", calculation: "Given", value: "1,000" },
+  { metric: "Bandwidth", calculation: "Given", value: "100 Gbps" },
+  { metric: "Health check interval", calculation: "Given", value: "5 seconds" },
+  { metric: "Health checks / sec", calculation: "1,000 servers ÷ 5s interval", value: "200" },
 ];
 
 const l4NatExample = `Client → LB (VIP: 10.0.0.1:80) → LB rewrites dst IP to backend (10.0.1.5:8080)
@@ -346,6 +347,9 @@ Each service has a sidecar proxy that handles:
 - mTLS (mutual TLS)
 - Observability`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("30-load-balancer");
 export const content: ProblemContent = {
   slug: "30-load-balancer",
   category: "infrastructure",
@@ -378,7 +382,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.999% — LB is the single entry point; if it's down, everything is down</li>
+          <li><strong>High Availability</strong>: 99.999%: LB is the single entry point; if it's down, everything is down</li>
           <li><strong>Ultra-Low Latency</strong>: Add &lt; 1 ms overhead per request</li>
           <li><strong>High Throughput</strong>: Handle millions of concurrent connections, 100K+ requests/sec</li>
           <li><strong>Scalability</strong>: Scale with traffic; must not be a bottleneck</li>
@@ -393,10 +397,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -414,7 +415,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Layer 4 (Transport Layer — TCP/UDP)</h3>
+            <h3>Layer 4 (Transport Layer: TCP/UDP)</h3>
             <ul>
               <li><strong>How</strong>: Makes routing decision based on IP address and TCP/UDP port</li>
               <li><strong>Does NOT</strong> inspect packet content (no HTTP headers, no URL)</li>
@@ -430,7 +431,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Layer 7 (Application Layer — HTTP/HTTPS)</h3>
+            <h3>Layer 7 (Application Layer: HTTP/HTTPS)</h3>
             <ul>
               <li><strong>How</strong>: Inspects HTTP headers, URL, cookies, body to make routing decisions</li>
               <li><strong>Can do</strong>: URL-based routing, header-based routing, cookie-based sticky sessions, A/B testing, request rewriting, compression, caching</li>
@@ -443,7 +444,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Load Balancing Algorithms — Deep Dive</h3>
+            <h3>Load Balancing Algorithms: Deep Dive</h3>
             <h4>1. Round Robin</h4>
             <ul>
               <li>Each request goes to the next server in rotation: S1 → S2 → S3 → S1 → ...</li>
@@ -484,7 +485,7 @@ export const content: ProblemContent = {
             <h4>6. Random</h4>
             <ul>
               <li>Randomly pick a server. Statistically even distribution at scale</li>
-              <li><strong>Power of Two Random Choices</strong>: Pick 2 random servers → route to the one with fewer connections. Surprisingly effective — exponentially better than single random choice</li>
+              <li><strong>Power of Two Random Choices</strong>: Pick 2 random servers → route to the one with fewer connections. Surprisingly effective: exponentially better than single random choice</li>
             </ul>
 
             <h4>7. Consistent Hashing with Bounded Loads</h4>
@@ -512,9 +513,9 @@ export const content: ProblemContent = {
             <h3>High Availability via VRRP (Virtual Router Redundancy Protocol)</h3>
             <p>Two load balancer instances share a <strong>Virtual IP (VIP)</strong>. Only the active node responds to traffic on the VIP.</p>
             <ul>
-              <li><strong>LB 1 (Active)</strong> — Owns the VIP (e.g. <code>10.0.0.1</code>), processes all traffic, sends VRRP heartbeat to LB 2 every ~1 second.</li>
-              <li><strong>LB 2 (Passive)</strong> — Monitors heartbeats. If 3 consecutive heartbeats are missed (&lt; 3 seconds), LB 2 assumes LB 1 has failed.</li>
-              <li><strong>Failover</strong> — LB 2 broadcasts a gratuitous ARP to claim the VIP. Clients see no interruption because the IP address is the same.</li>
+              <li><strong>LB 1 (Active)</strong>: Owns the VIP (e.g. <code>10.0.0.1</code>), processes all traffic, sends VRRP heartbeat to LB 2 every ~1 second.</li>
+              <li><strong>LB 2 (Passive)</strong>: Monitors heartbeats. If 3 consecutive heartbeats are missed (&lt; 3 seconds), LB 2 assumes LB 1 has failed.</li>
+              <li><strong>Failover</strong>: LB 2 broadcasts a gratuitous ARP to claim the VIP. Clients see no interruption because the IP address is the same.</li>
             </ul>
             <p>Failover time is typically under 3 seconds. For sub-second failover, use BFD (Bidirectional Forwarding Detection) alongside VRRP.</p>
             <CodeBlock language="text" code={vrrpDiagram} />
@@ -543,7 +544,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -555,6 +556,11 @@ export const content: ProblemContent = {
             <h3>LB Configuration</h3>
             <CodeBlock language="http" code={lbConfigApi} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -569,7 +575,7 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={backendPool} />
           </section>
           <section>
-            <h3>Connection Table (L4 LB — NAT)</h3>
+            <h3>Connection Table (L4 LB: NAT)</h3>
             <AsciiDiagram diagram={connTable} />
           </section>
           <section>
@@ -649,6 +655,19 @@ export const content: ProblemContent = {
               <li><strong>Connection queue depth</strong> (requests waiting for a backend connection)</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Clarify L4 vs L7 upfront — L4 routes by IP/port (fast, no TLS termination), L7 inspects HTTP headers/cookies (sticky sessions, path routing).</li>
+              <li>Compare algorithms: round-robin (simple), least connections (handles long-lived requests), consistent hash (minimal disruption on scale-down).</li>
+              <li>Explain health checks: active HTTP probes vs passive (mark unhealthy after N consecutive 5xx) — discuss grace period during deploys.</li>
+              <li>Cover TLS termination at the LB vs passthrough — terminating at LB enables HTTP/2 and certificate centralization but adds a decrypt hop.</li>
+              <li>Discuss sticky sessions: cookie-based affinity vs shared session store — sticky breaks when backends are replaced unevenly.</li>
+              <li>Mention DSR (Direct Server Return) for L4 when LB bandwidth is the bottleneck — response bypasses the LB on the return path.</li>
+              <li>Common pitfall: round-robin to backends with unequal capacity — one powerful server gets the same share as a weak one, skewing p99 latency.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -676,7 +695,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>The LB as Single Point of Failure — Defense in Depth</h3>
+            <h3>The LB as Single Point of Failure: Defense in Depth</h3>
             <CodeBlock language="text" code={defenseInDepth} />
           </section>
         </div>

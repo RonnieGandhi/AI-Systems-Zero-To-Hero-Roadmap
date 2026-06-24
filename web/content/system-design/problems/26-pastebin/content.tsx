@@ -1,17 +1,18 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "New pastes / day", value: "1M" },
-  { metric: "Reads / day", value: "5M" },
-  { metric: "Writes / sec", value: "~12" },
-  { metric: "Reads / sec", value: "~58 (peak 300)" },
-  { metric: "Avg paste size", value: "10 KB" },
-  { metric: "Storage / day", value: "10 GB" },
-  { metric: "Storage / year", value: "3.6 TB" },
-  { metric: "Metadata per paste", value: "500 bytes" },
+  { metric: "New pastes / day", calculation: "Given", value: "1M" },
+  { metric: "Reads / day", calculation: "Given", value: "5M" },
+  { metric: "Writes / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~12" },
+  { metric: "Reads / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~58 (peak 300)" },
+  { metric: "Avg paste size", calculation: "Given", value: "10 KB" },
+  { metric: "Storage / day", calculation: "1M × 10 KB", value: "10 GB" },
+  { metric: "Storage / year", calculation: "Given", value: "3.6 TB" },
+  { metric: "Metadata per paste", calculation: "Given", value: "500 bytes" },
 ];
 
 const createPasteExample = `POST /api/v1/pastes
@@ -67,7 +68,7 @@ const tradeoffs = `Option 1: MySQL (metadata) + S3 (content) ✓
   - MySQL: ACID transactions for metadata, indexed lookups, TTL via events
 
 Option 2: Cassandra for both
-  ✗ No SPOF, auto-replication
+  ✓ No SPOF, auto-replication
   ✗ 2GB max cell size, no TTL for partial row data
   ✗ More complex than MySQL + S3
 
@@ -104,6 +105,25 @@ Effective cache hit rates:
   MySQL + S3: ~9% of requests
   Result: < 10% reach MySQL/S3`;
 
+
+
+const kafkaEventDesign = `Topic: pastebin-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "pastebin-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: pastebin-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Pastebin: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("26-pastebin");
 export const content: ProblemContent = {
   slug: "26-pastebin",
   category: "web-services",
@@ -132,10 +152,10 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.99% — reads are critical</li>
+          <li><strong>High Availability</strong>: 99.99%: reads are critical</li>
           <li><strong>Low Latency</strong>: Paste loads in &lt; 100 ms</li>
           <li><strong>Read-Heavy</strong>: Read:Write ratio ~ 5:1</li>
           <li><strong>Scalability</strong>: Support millions of pastes, 10K+ reads/sec</li>
@@ -147,15 +167,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -163,7 +183,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -188,12 +208,17 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Content Storage: S3 vs Database</h3>
-            <p>Paste content can be up to 10 MB — too large for relational DB rows. S3 is optimized for object storage with 11-nines durability. DB stores only metadata (small, indexed, queryable). Compress with zstd before storing (3-10× savings).</p>
+            <p>Paste content can be up to 10 MB: too large for relational DB rows. S3 is optimized for object storage with 11-nines durability. DB stores only metadata (small, indexed, queryable). Compress with zstd before storing (3-10× savings).</p>
           </section>
           <section>
             <h3>Cleanup Worker</h3>
             <p>Runs every hour. Queries expired pastes, deletes content from S3, deletes metadata from MySQL, invalidates Redis cache.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -215,6 +240,11 @@ export const content: ProblemContent = {
             <h3>Delete Paste</h3>
             <CodeBlock language="http" code={deletePasteExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -225,11 +255,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Paste Metadata</h3>
+            <h3>MySQL: Paste Metadata</h3>
             <CodeBlock language="sql" code={pasteSchema} />
           </section>
           <section>
-            <h3>S3 — Paste Content</h3>
+            <h3>S3: Paste Content</h3>
             <CodeBlock language="text" code={`Bucket: pastebin-content
 Key: pastes/{first_2_chars_of_key}/{paste_key}
 Value: compressed text content`} />
@@ -241,7 +271,7 @@ Value: Hash { content, language, title, expires_at, view_count }
 TTL: min(paste_expiry_remaining, 3600)`} />
           </section>
           <section>
-            <h3>KGS — Key Pool</h3>
+            <h3>KGS: Key Pool</h3>
             <CodeBlock language="sql" code={`CREATE TABLE unused_keys (key_value CHAR(8) PRIMARY KEY);
 CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
           </section>
@@ -284,13 +314,25 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
             <h3>Burn After Reading</h3>
             <p>Special paste type deleted after first read. After serving content, immediately delete from S3 + MySQL + Redis. Use Redis lock to ensure only one reader gets the content.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Similar to URL shortener but emphasize content-addressable keys vs random IDs — clarify whether same content maps to same URL.</li>
+              <li>Explain read-heavy ratio (views &gt;&gt; creates) and layer Caching Patterns on hot pastes at CDN + Redis.</li>
+              <li>Cover expiration TTL and garbage collection of expired content from Blob Storage and metadata store.</li>
+              <li>Discuss syntax highlighting as async post-processing, not blocking the create response.</li>
+              <li>Mention content moderation scan (virus, spam) via async queue before making paste publicly indexable.</li>
+              <li>Common pitfall: storing paste body in the database — large text belongs in Blob Storage with metadata row only.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

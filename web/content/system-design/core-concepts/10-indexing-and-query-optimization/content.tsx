@@ -91,15 +91,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">An index is a secondary database access path built on top of primary tables.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Accelerating read query speeds by replacing slow full table disk scans with binary tree traversals.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Filtering rows (WHERE), sorting datasets (ORDER BY), joining tables, and resolving point lookups.</p>
             </div>
           </div>
@@ -115,15 +115,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔍 Secondary Access Path</span>
+              <p className="text-xs font-bold mt-1">🔍 Secondary Access Path</p>
               <p className="text-xs mt-1">Instead of reading millions of database rows sequentially from disk, follow a tree branch directly to the row pointer in O(log N) steps.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚖️ Write & Memory Tax</span>
+              <p className="text-xs font-bold mt-1">⚖️ Write & Memory Tax</p>
               <p className="text-xs mt-1">Indexes are not free. Every added index slows database mutations because the engine must update both the raw table and the index tree.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⛓️ Left-to-Right Sort Order</span>
+              <p className="text-xs font-bold mt-1">⛓️ Left-to-Right Sort Order</p>
               <p className="text-xs mt-1">Composite (multi-column) indexes are sorted hierarchically. They only support queries matching from left to right (leftmost prefix rule).</p>
             </div>
           </div>
@@ -138,15 +138,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Query latencies spike, reads heavily outnumber writes, or database queries scan more than a small fraction of rows.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Full table scans, database disk I/O exhaustion, high query response variance, and CPU starvation.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Time to First Byte (TTFB), index-only reads (covering index), and stable response times under heavy concurrent loads.</p>
             </div>
           </div>
@@ -299,6 +299,14 @@ ORDER BY created_at DESC;
             <li><code>Extra: Using index</code> (confirming covering index).</li>
             <li>Low <code>rows</code> scanned ratio (ideally close to returned count).</li>
             <li>Avoid <code>Extra: Using filesort</code> or <code>Extra: Using temporary</code> (indicates slow non-indexed in-memory sorting).</li>
+          </ul>
+
+          <h3>LSM-Tree Write Path (Cassandra, RocksDB, LevelDB)</h3>
+          <p className="text-sm">B+Tree indexes optimize for read latency — every INSERT updates random pages on disk, which hurts write-heavy workloads. <strong>Log-Structured Merge (LSM) trees</strong> flip the model: writes append sequentially to an in-memory memtable and a write-ahead log; when the memtable fills, it flushes to immutable SST files on disk. Reads check memtable → bloom filter → SST layers (newest to oldest).</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Write amplification</strong>: Background compaction merges SST files — disk I/O continues after writes &quot;complete.&quot;</li>
+            <li><strong>Read amplification</strong>: A key may exist in multiple SST layers until compaction runs; bloom filters skip absent keys cheaply.</li>
+            <li><strong>Interview fit</strong>: Choose LSM-backed stores for append-heavy telemetry, messaging metadata, and write-heavy KV — choose B+Tree OLTP when complex indexed reads dominate.</li>
           </ul>
         </div>
       )

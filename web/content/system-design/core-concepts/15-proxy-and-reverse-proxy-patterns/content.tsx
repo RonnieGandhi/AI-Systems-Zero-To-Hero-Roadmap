@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Intermediary network proxy servers that intercept client-server packets to execute security, caching, routing, or identity masking policies.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Decoupling client applications from exact physical backend servers, enforcing centralized routing policies, and audit trails.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">API Gateways, corporate firewalls, reverse proxy caches, and TLS encrypt/decrypt terminators.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Forward Client Shield</span>
+              <p className="text-xs font-bold mt-1">🛡️ Forward Client Shield</p>
               <p className="text-xs mt-1">Forward Proxy sits between clients and the open internet, controlling outbound packets and caching resources locally.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧱 Reverse Server Shield</span>
+              <p className="text-xs font-bold mt-1">🧱 Reverse Server Shield</p>
               <p className="text-xs mt-1">Reverse Proxy sits between clients and backend microservices, masking server identities and managing path-based API routes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔒 SSL Terminator</span>
+              <p className="text-xs font-bold mt-1">🔒 SSL Terminator</p>
               <p className="text-xs mt-1">Offload security by decrypting SSL handshakes at the edge reverse proxy, routing plain HTTP back to private application nodes.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing microservices mesh ingress boundaries, enforcing API gateway security, or monitoring corporate internet outbound ports.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Exposing internal server IP addresses to public attacks, duplicate SSL encryption handshakes, and uncoordinated path APIs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">System edge security, payload routing speed, SSL handshake CPU offloading, and transaction logging.</p>
             </div>
           </div>
@@ -235,6 +235,17 @@ export const content: ConceptContent = {
           <h4>2. TLS Bridging (End-to-End Encryption)</h4>
           <p className="text-xs text-muted mb-2">The reverse proxy decrypts client packets, inspects them, and immediately *re-encrypts* them to establish a secondary TLS connection to the backend server nodes (using internal CA certificates).</p>
           <p className="text-xs font-semibold">**Advantage**: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
+
+          <h3>API Gateway Responsibilities (Beyond TLS)</h3>
+          <p className="text-sm">In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> — Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Authentication &amp; authorization</strong>: Validate JWT/OAuth tokens once at the edge; forward trusted identity headers to internal services.</li>
+            <li><strong>Rate limiting &amp; quotas</strong>: Per API key, per IP, per tenant — return 429 with Retry-After before traffic hits fragile backends.</li>
+            <li><strong>Request routing &amp; versioning</strong>: Route <code>/v1/*</code> to legacy cluster, <code>/v2/*</code> to new deployment; A/B traffic splits by header or percentage.</li>
+            <li><strong>Protocol translation</strong>: Terminate public REST/JSON and fan in to internal gRPC — browsers cannot speak gRPC natively without gRPC-Web.</li>
+            <li><strong>Observability injection</strong>: Attach trace IDs, emit access logs, and aggregate latency metrics at the edge.</li>
+          </ul>
+          <p className="text-sm">Keep business logic out of the gateway — it should enforce cross-cutting policies, not implement domain rules. See <strong>API Contract &amp; Integration Design</strong> for error and versioning conventions the gateway exposes.</p>
         </div>
       )
     }

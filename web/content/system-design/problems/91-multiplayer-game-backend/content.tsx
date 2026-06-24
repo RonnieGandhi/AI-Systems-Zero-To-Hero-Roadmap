@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent players", value: "10M" },
-  { metric: "Concurrent game sessions", value: "500K" },
-  { metric: "Tick rate", value: "30 ticks/sec" },
-  { metric: "Total state updates / sec", value: "300M" },
-  { metric: "Network per player", value: "~150 KB/sec" },
-  { metric: "Total bandwidth", value: "1.5 TB/sec" },
-  { metric: "Game servers needed", value: "~50K" },
+  { metric: "Concurrent players", calculation: "Given", value: "10M" },
+  { metric: "Concurrent game sessions", calculation: "Given", value: "500K" },
+  { metric: "Tick rate", calculation: "Given", value: "30 ticks/sec" },
+  { metric: "Total state updates / sec", calculation: "10M players × 30 ticks/sec", value: "300M" },
+  { metric: "Network per player", calculation: "Given", value: "~150 KB/sec" },
+  { metric: "Total bandwidth", calculation: "Given", value: "1.5 TB/sec" },
+  { metric: "Game servers needed", calculation: "Given", value: "~50K" },
 ];
 
 const ftRows = [
@@ -21,6 +22,25 @@ const ftRows = [
   { technique: "Redis Cluster", application: "Session state, leaderboard survives node failure" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: multiplayer_game_backend-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "multiplayer_game_backend-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: multiplayer_game_backend-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Multiplayer Game Backend: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("91-multiplayer-game-backend");
 export const content: ProblemContent = {
   slug: "91-multiplayer-game-backend",
   title: "Design a Multiplayer Game Backend",
@@ -53,8 +73,8 @@ export const content: ProblemContent = {
         <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 50ms round-trip (ideally &lt; 20ms)</li>
           <li><strong>Tick Rate</strong>: Server processes game state at 20-64 times per second</li>
-          <li><strong>High Availability</strong>: 99.9% — game server crash = game lost</li>
-          <li><strong>Consistency</strong>: Server is authoritative — all clients see same game state</li>
+          <li><strong>High Availability</strong>: 99.9%: game server crash = game lost</li>
+          <li><strong>Consistency</strong>: Server is authoritative: all clients see same game state</li>
           <li><strong>Scalability</strong>: 10M+ concurrent players, 500K+ sessions</li>
           <li><strong>Anti-Cheat</strong>: Server validates all actions; client is untrusted</li>
         </ul>
@@ -65,7 +85,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -136,15 +156,22 @@ Priority-based updates:
   Off-screen: minimal updates (2/sec)
   Result: 5-10x bandwidth reduction`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`# Matchmaking
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`# Matchmaking
 POST /api/matchmaking/queue       -> Enter queue {rating, region, party_ids}
 DELETE /api/matchmaking/queue     -> Leave queue
 GET /api/matchmaking/status       -> Queue status, estimated wait time
@@ -163,16 +190,22 @@ GET /api/players/{id}/stats       -> Win rate, K/D, matches played
 
 # Leaderboard
 GET /api/leaderboard?season=s12&page=1    -> Top players`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Persistent Player Data</h3>
+            <h3>PostgreSQL: Persistent Player Data</h3>
             <CodeBlock language="sql" code={`CREATE TABLE players (
     player_id UUID PRIMARY KEY, username TEXT UNIQUE,
     rating FLOAT DEFAULT 1500.0, rating_dev FLOAT DEFAULT 350.0,
@@ -246,6 +279,18 @@ Use UDP for: position updates, state snapshots (real-time, loss-tolerant)`} />
   4. Players connect -> game begins
   5. Game ends -> server transitions to Shutdown -> pod recycled`} />
           </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with server-authoritative design — the server owns physics, health, and inventory; clients send inputs, never state.</li>
+              <li>UDP for position ticks (loss-tolerant, latest state wins); TCP for chat, inventory, and kill feed (must be reliable).</li>
+              <li>Fixed tick loop with a strict budget (~33ms at 30 ticks/sec): receive → validate → simulate → snapshot → broadcast → record.</li>
+              <li>Delta-encoded personalized snapshots — each client receives only what changed in their view, not the full world state.</li>
+              <li>Entity interpolation on clients renders smooth movement between server ticks ~100ms behind real-time.</li>
+              <li>Agones pre-warms game server pods; matchmaker allocates by region to minimize player-to-server latency.</li>
+              <li>Common pitfall: using TCP for real-time movement — head-of-line blocking on one lost packet freezes all players until retransmit completes.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -256,7 +301,7 @@ Use UDP for: position updates, state snapshots (real-time, loss-tolerant)`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>The Game Loop — One Tick End-to-End (33ms Budget)</h3>
+            <h3>The Game Loop: One Tick End-to-End (33ms Budget)</h3>
             <CodeBlock language="text" code={`Server tick rate: 30 ticks/sec -> 33ms per tick
 
 Tick 1042 processing:
@@ -271,7 +316,7 @@ Tick 1042 processing:
 Total: ~23ms of 33ms budget. 10ms headroom for spikes.`} />
           </section>
           <section>
-            <h3>Entity Interpolation — Making Other Players Move Smoothly</h3>
+            <h3>Entity Interpolation: Making Other Players Move Smoothly</h3>
             <CodeBlock language="text" code={`Without interpolation: choppy movement between ticks
 With interpolation: render BETWEEN two known server states
 

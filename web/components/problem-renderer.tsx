@@ -4,15 +4,13 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
+import { RichText } from "@/components/rich-text";
 import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
 
 type Props = {
   markdown: string;
 };
-
-// Sections open by default
-const DEFAULT_OPEN = new Set(["functional", "non-functional", "high-level", "hld", "design"]);
 
 function sectionIcon(heading: string): string {
   const h = heading.toLowerCase();
@@ -28,9 +26,13 @@ function sectionIcon(heading: string): string {
   return "›";
 }
 
+/** Match hld-section-meta: FR + HLD open; everything else collapsed on load. */
 function isDefaultOpen(heading: string): boolean {
   const h = heading.toLowerCase();
-  return [...DEFAULT_OPEN].some((k) => h.includes(k));
+  if (h.includes("non-functional")) return false;
+  if (h.includes("functional")) return true;
+  if (h.includes("high-level") || h.includes("hld")) return true;
+  return false;
 }
 
 function splitIntoSections(md: string): Array<{ heading: string | null; body: string }> {
@@ -79,6 +81,34 @@ const mdComponents: Components = {
         language={match[1]}
         code={String(children).replace(/\n$/, "")}
       />
+    );
+  },
+  p({ children }) {
+    return (
+      <p>
+        <RichText>{children}</RichText>
+      </p>
+    );
+  },
+  li({ children }) {
+    return (
+      <li>
+        <RichText>{children}</RichText>
+      </li>
+    );
+  },
+  td({ children }) {
+    return (
+      <td>
+        <RichText>{children}</RichText>
+      </td>
+    );
+  },
+  th({ children }) {
+    return (
+      <th>
+        <RichText>{children}</RichText>
+      </th>
     );
   },
 };

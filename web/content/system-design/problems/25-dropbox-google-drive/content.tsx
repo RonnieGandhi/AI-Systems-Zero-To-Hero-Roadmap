@@ -1,31 +1,51 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Users", value: "500M" },
-  { metric: "Avg files per user", value: "200" },
-  { metric: "Total files", value: "100B" },
-  { metric: "Avg file size", value: "500 KB" },
-  { metric: "Total storage", value: "100B × 500 KB = 50 PB" },
-  { metric: "With replication (3x)", value: "150 PB" },
-  { metric: "DAU", value: "100M" },
-  { metric: "Files synced / day", value: "1B" },
-  { metric: "Uploads / sec", value: "~12K" },
-  { metric: "Reads / sec", value: "~50K" },
-  { metric: "Avg file change (delta)", value: "50 KB (10% of file)" },
+  { metric: "Users", calculation: "Given (assumption documented in value)", value: "500M" },
+  { metric: "Avg files per user", calculation: "Given (typical workload assumption)", value: "200" },
+  { metric: "Total files", calculation: "Given (assumption documented in value)", value: "100B" },
+  { metric: "Avg file size", calculation: "Given (typical workload assumption)", value: "500 KB" },
+  { metric: "Total storage", calculation: "100B × 500 KB", value: "50 PB" },
+  { metric: "With replication (3x)", calculation: "Given (assumption documented in value)", value: "150 PB" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "100M" },
+  { metric: "Files synced / day", calculation: "Given", value: "1B" },
+  { metric: "Uploads / sec", calculation: "1B ÷ 86400", value: "~12K" },
+  { metric: "Reads / sec", calculation: "Given", value: "~50K" },
+  { metric: "Avg file change (delta)", calculation: "Given (typical workload assumption)", value: "50 KB (10% of file)" },
 ];
 
 const ftRows = [
   { concern: "Chunk loss in S3", solution: "S3 provides 11 nines durability. Cross-region replication for DR" },
   { concern: "Metadata DB loss", solution: "PostgreSQL with synchronous replication to standby. Daily backups to S3" },
-  { concern: "Partial upload failure", solution: "Resumable uploads — client retries only failed chunks" },
+  { concern: "Partial upload failure", solution: "Resumable uploads: client retries only failed chunks" },
   { concern: "Sync conflict", solution: "Conflicted copy created; no data loss" },
   { concern: "Client crash mid-sync", solution: "On restart, client compares local state with server → resync delta" },
   { concern: "Dedup reference counting", solution: "Chunk's reference_count decremented on file delete. Chunk deleted only when count = 0 (background GC)" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: dropbox_google_drive-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "dropbox_google_drive-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: dropbox_google_drive-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Dropbox / Google Drive (File Storage + Sync): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("25-dropbox-google-drive");
 export const content: ProblemContent = {
   slug: "25-dropbox-google-drive",
   category: "storage",
@@ -56,10 +76,10 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Durability</strong>: 99.999999999% (11 nines) — files must NEVER be lost</li>
+          <li><strong>Durability</strong>: 99.999999999% (11 nines): files must NEVER be lost</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Consistency</strong>: Strong consistency for metadata (file exists or doesn't); eventual consistency for sync propagation</li>
           <li><strong>Low Latency Sync</strong>: Changes propagated to other devices within seconds</li>
@@ -72,18 +92,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -91,13 +108,13 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Chunking — The Key Innovation</h3>
+            <h3>Chunking: The Key Innovation</h3>
             <p><strong>Why chunk files?</strong> Delta sync (if a 1 GB file changes slightly, only upload the changed chunks), Deduplication (identical chunks across files/users stored only once), Parallel upload (multiple chunks simultaneously), Resumable upload (restart from last successful chunk).</p>
-            <p><strong>Chunking Algorithm — Content-Defined Chunking (CDC)</strong> (⭐): Fixed-size chunks have a problem — inserting 1 byte at the beginning shifts all chunk boundaries. CDC uses a rolling hash (Rabin fingerprint) to find content-defined boundaries that are stable: inserting data only affects the chunk where insertion happened. Hash each chunk with SHA-256 for content-addressable storage. Before uploading, check if chunk hash already exists → skip upload.</p>
+            <p><strong>Chunking Algorithm: Content-Defined Chunking (CDC)</strong> (⭐): Fixed-size chunks have a problem: inserting 1 byte at the beginning shifts all chunk boundaries. CDC uses a rolling hash (Rabin fingerprint) to find content-defined boundaries that are stable: inserting data only affects the chunk where insertion happened. Hash each chunk with SHA-256 for content-addressable storage. Before uploading, check if chunk hash already exists → skip upload.</p>
             <CodeBlock language="python" code={"def chunk_file(data):\n    chunks = []\n    window_size = 48  # bytes\n    min_chunk = 256 * 1024    # 256 KB minimum\n    max_chunk = 8 * 1024 * 1024  # 8 MB maximum\n    target_chunk = 4 * 1024 * 1024  # 4 MB target\n    \n    position = 0\n    chunk_start = 0\n    \n    while position < len(data):\n        hash = rabin_hash(data[position:position+window_size])\n        chunk_size = position - chunk_start\n        \n        if (hash % target_chunk == 0 and chunk_size >= min_chunk) or chunk_size >= max_chunk:\n            chunks.append(data[chunk_start:position])\n            chunk_start = position\n        \n        position += 1\n    \n    chunks.append(data[chunk_start:])\n    return chunks"} />
           </section>
           <section>
@@ -112,7 +129,7 @@ export const content: ProblemContent = {
             <h3>Block Server</h3>
             <ul>
               <li><strong>Upload flow</strong>: Receive chunk data + SHA-256 hash → verify hash → compress (LZ4/zstd) → encrypt (AES-256) → upload to S3 → return chunk reference</li>
-              <li><strong>Download flow</strong>: Reverse — fetch from S3 → decrypt → decompress → verify hash → return to client</li>
+              <li><strong>Download flow</strong>: Reverse: fetch from S3 → decrypt → decompress → verify hash → return to client</li>
             </ul>
           </section>
           <section>
@@ -135,14 +152,19 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Conflict Resolution</h3>
-            <p><strong>Dropbox approach</strong> (⭐): Save both versions — report.docx and report (Alice's conflicted copy).docx. User manually resolves. Simple, no data loss, user resolves.</p>
+            <p><strong>Dropbox approach</strong> (⭐): Save both versions: report.docx and report (Alice's conflicted copy).docx. User manually resolves. Simple, no data loss, user resolves.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -170,6 +192,11 @@ export const content: ProblemContent = {
             <h3>Get Changes Since</h3>
             <CodeBlock language="http" code={"GET /api/v1/sync/changes?since=1710320000&cursor=abc123"} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -180,23 +207,23 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — File Metadata</h3>
+            <h3>PostgreSQL: File Metadata</h3>
             <CodeBlock language="sql" code={"CREATE TABLE files (\n    file_id         UUID PRIMARY KEY,\n    owner_id        UUID NOT NULL,\n    name            VARCHAR(256) NOT NULL,\n    parent_id       UUID,                   -- parent folder\n    is_folder       BOOLEAN DEFAULT FALSE,\n    size            BIGINT,\n    mime_type       VARCHAR(128),\n    current_version INT DEFAULT 1,\n    is_deleted      BOOLEAN DEFAULT FALSE,  -- soft delete\n    created_at      TIMESTAMP,\n    updated_at      TIMESTAMP,\n    UNIQUE (parent_id, name, owner_id),     -- no duplicate names in same folder\n    INDEX idx_owner (owner_id),\n    INDEX idx_parent (parent_id)\n);"} />
           </section>
           <section>
-            <h3>PostgreSQL — File Versions</h3>
+            <h3>PostgreSQL: File Versions</h3>
             <CodeBlock language="sql" code={"CREATE TABLE file_versions (\n    version_id      UUID PRIMARY KEY,\n    file_id         UUID REFERENCES files,\n    version_number  INT,\n    size            BIGINT,\n    chunk_hashes    TEXT[],                  -- ordered list of chunk hashes\n    modified_by     UUID,\n    created_at      TIMESTAMP,\n    UNIQUE (file_id, version_number)\n);"} />
           </section>
           <section>
-            <h3>PostgreSQL — Chunks (Content-Addressable)</h3>
+            <h3>PostgreSQL: Chunks (Content-Addressable)</h3>
             <CodeBlock language="sql" code={"CREATE TABLE chunks (\n    chunk_hash      VARCHAR(64) PRIMARY KEY, -- SHA-256\n    size            INT,\n    storage_path    TEXT,                     -- S3 key\n    reference_count INT DEFAULT 1,           -- for garbage collection\n    compressed_size INT,\n    created_at      TIMESTAMP\n);"} />
           </section>
           <section>
-            <h3>PostgreSQL — Sharing</h3>
+            <h3>PostgreSQL: Sharing</h3>
             <CodeBlock language="sql" code={"CREATE TABLE sharing (\n    share_id        UUID PRIMARY KEY,\n    file_id         UUID REFERENCES files,\n    shared_with     UUID,                    -- user_id\n    permission      ENUM('view', 'edit'),\n    shared_by       UUID,\n    created_at      TIMESTAMP,\n    UNIQUE (file_id, shared_with)\n);"} />
           </section>
           <section>
-            <h3>S3 — Chunk Storage</h3>
+            <h3>S3: Chunk Storage</h3>
             <CodeBlock language="text" code={"Bucket: file-chunks\nKey:    chunks/{sha256_hash_prefix_2chars}/{full_sha256_hash}\nValue:  encrypted, compressed chunk binary data"} />
           </section>
           <section>
@@ -271,7 +298,21 @@ export const content: ProblemContent = {
             <ul>
               <li>Beyond file-level sync: character-level real-time collaboration</li>
               <li><strong>Operational Transform (OT)</strong>: Central server transforms concurrent operations</li>
-              <li><strong>CRDT</strong>: Each character has unique ID, merge operations are commutative and idempotent — no central coordination needed</li>
+              <li><strong>CRDT</strong>: Each character has unique ID, merge operations are commutative and idempotent: no central coordination needed</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate metadata (file tree, permissions) from blob storage (chunks in object store) — interviewers expect this split on day one.</li>
+              <li>Explain content-defined chunking (CDC) over fixed-size blocks: a 1-byte edit should upload one chunk, not the entire file.</li>
+              <li>Use content hashes for deduplication — identical chunks across users and versions are stored once, saving 30–50% storage.</li>
+              <li>Apply Consistent Hashing to map chunk hashes to storage nodes for even distribution and minimal reshuffling on scale-out.</li>
+              <li>Describe the sync protocol: client lists local hashes → server returns missing chunks → client uploads deltas only.</li>
+              <li>Address conflict resolution for concurrent edits on the same file — version vectors or last-modified timestamps with merge policies.</li>
+              <li>Quantify bandwidth savings with Back-of-the-Envelope Estimation: CDC reduces a 100 MB re-upload to ~4 MB for a small edit.</li>
+              <li>Common pitfall: uploading the full file on every save instead of block-level delta sync with hash-based dedup.</li>
             </ul>
           </section>
         </div>
@@ -280,20 +321,20 @@ export const content: ProblemContent = {
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Fixed-Size Chunking vs Content-Defined Chunking (CDC)</h3>
-            <p>Fixed-size chunks: inserting 1 byte at position 0 shifts all chunk boundaries — ALL chunks appear changed. CDC with Rabin fingerprint: boundaries are content-defined and stable — only 1 chunk changes. Savings in practice: For a 100 MB file with a 1 KB edit, CDC uploads ~4 MB (one chunk) vs 100 MB with fixed-size. 25x less bandwidth.</p>
+            <p>Fixed-size chunks: inserting 1 byte at position 0 shifts all chunk boundaries: ALL chunks appear changed. CDC with Rabin fingerprint: boundaries are content-defined and stable: only 1 chunk changes. Savings in practice: For a 100 MB file with a 1 KB edit, CDC uploads ~4 MB (one chunk) vs 100 MB with fixed-size. 25x less bandwidth.</p>
           </section>
           <section>
             <h3>Why PostgreSQL for Metadata (Not MongoDB/Cassandra)?</h3>
-            <p>File metadata access patterns require relational queries: list files in a folder with B-tree index on parent_id + name, UNIQUE constraint preventing duplicate names, ACID transactions for atomic version creation, relational JOINs for permission checks, recursive CTEs for folder tree traversal. MongoDB has no real transactions. Cassandra has no JOINs, no transactions, no unique constraints — terrible fit.</p>
+            <p>File metadata access patterns require relational queries: list files in a folder with B-tree index on parent_id + name, UNIQUE constraint preventing duplicate names, ACID transactions for atomic version creation, relational JOINs for permission checks, recursive CTEs for folder tree traversal. MongoDB has no real transactions. Cassandra has no JOINs, no transactions, no unique constraints: terrible fit.</p>
           </section>
           <section>
             <h3>Conflict Resolution: OT vs CRDT vs Last-Write-Wins</h3>
-            <p>Dropbox uses Last-Write-Wins with conflicted copies — simple, no data loss, user resolves manually, best for file-level sync. Google Docs uses Operational Transform for real-time character-level collaboration but requires central coordination. Figma uses CRDT with no central server needed but higher memory overhead.</p>
+            <p>Dropbox uses Last-Write-Wins with conflicted copies: simple, no data loss, user resolves manually, best for file-level sync. Google Docs uses Operational Transform for real-time character-level collaboration but requires central coordination. Figma uses CRDT with no central server needed but higher memory overhead.</p>
           </section>
           <section>
             <h3>Deduplication: Within-User vs Cross-User</h3>

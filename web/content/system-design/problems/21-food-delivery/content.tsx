@@ -1,16 +1,17 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderStateMachine, realtimeTrackingDataFlow } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Orders / day", value: "30M" },
-  { metric: "Orders / sec", value: "~350 (peak 1,500 during dinner)" },
-  { metric: "Restaurants", value: "1M" },
-  { metric: "Active dashers at any time", value: "500K" },
-  { metric: "Dasher location updates / sec", value: "125K" },
-  { metric: "Menu items total", value: "50M" },
-  { metric: "Search QPS", value: "50K" },
+  { metric: "Orders / day", calculation: "Given", value: "30M" },
+  { metric: "Orders / sec", calculation: "30M ÷ 86400 (+ peak factor)", value: "~350 (peak 1,500 during dinner)" },
+  { metric: "Restaurants", calculation: "Given", value: "1M" },
+  { metric: "Active dashers at any time", calculation: "Given", value: "500K" },
+  { metric: "Dasher location updates / sec", calculation: "500K dashers ÷ 4s", value: "125K" },
+  { metric: "Menu items total", calculation: "Given", value: "50M" },
+  { metric: "Search QPS", calculation: "Given", value: "50K" },
 ];
 
 const ordersTable = `CREATE TABLE orders (
@@ -251,6 +252,9 @@ Response: 201 Created
   "total": {"subtotal": 28.00, "delivery_fee": 3.99, "tax": 2.52, "tip": 5.00, "discount": -5.60, "total": 33.91}
 }`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("21-food-delivery");
 export const content: ProblemContent = {
   slug: "21-food-delivery",
   category: "commerce-marketplace",
@@ -280,10 +284,10 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.99% — especially during meal rushes (lunch/dinner peaks)</li>
+          <li><strong>High Availability</strong>: 99.99%: especially during meal rushes (lunch/dinner peaks)</li>
           <li><strong>Low Latency</strong>: Search results &lt; 200 ms, order placement &lt; 1 s</li>
           <li><strong>Real-time Tracking</strong>: Dasher location updates every 4 seconds</li>
           <li><strong>Scalability</strong>: 30M+ orders/day, 1M+ restaurants, 5M+ dashers</li>
@@ -295,18 +299,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -314,7 +315,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -328,7 +329,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Order Service — The Core State Machine</h3>
+            <h3>Order Service: The Core State Machine</h3>
             <ul>
               <li><strong>Idempotent transitions</strong>: Each state change has a unique event_id → replay-safe</li>
               <li><strong>Saga pattern</strong>: Order placement involves multiple services (inventory, payment, restaurant, dasher). Use saga with compensating actions on failure</li>
@@ -337,7 +338,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Dispatch / Assignment Service — Complex Optimization</h3>
+            <h3>Dispatch / Assignment Service: Complex Optimization</h3>
             <p>Unlike Uber (1 rider → 1 driver), food delivery has a <strong>batching opportunity</strong>: one dasher can pick up orders from the same restaurant or nearby restaurants.</p>
             <p><strong>Matching Algorithm</strong>:</p>
             <ol>
@@ -414,7 +415,7 @@ export const content: ProblemContent = {
                 </ol>
               </li>
               <li><strong>Customer UX</strong>: Map shows dasher's live position, estimated time of arrival, and distance</li>
-              <li><strong>Location trail storage</strong>: Write dasher route to Cassandra <code>delivery_trail</code> table (partition key = order_id, clustering key = timestamp) — used for dispute resolution and analytics (TTL 30 days)</li>
+              <li><strong>Location trail storage</strong>: Write dasher route to Cassandra <code>delivery_trail</code> table (partition key = order_id, clustering key = timestamp): used for dispute resolution and analytics (TTL 30 days)</li>
             </ul>
           </section>
 
@@ -437,7 +438,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -462,6 +463,11 @@ POST /api/v1/orders/{order_id}/reject
             <CodeBlock language="http" code={`GET /api/v1/orders/{order_id}/track
 WebSocket: /ws/v1/orders/{order_id}/track`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -472,15 +478,15 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Orders (ACID required)</h3>
+            <h3>PostgreSQL: Orders (ACID required)</h3>
             <CodeBlock language="sql" code={ordersTable} />
           </section>
           <section>
-            <h3>MySQL — Restaurant & Menu</h3>
+            <h3>MySQL: Restaurant & Menu</h3>
             <CodeBlock language="sql" code={restaurantsMenuTable} />
           </section>
           <section>
-            <h3>Redis — Cart, Dasher Geo, Dispatch</h3>
+            <h3>Redis: Cart, Dasher Geo, Dispatch</h3>
             <CodeBlock language="text" code={redisModel} />
           </section>
           <section>
@@ -546,8 +552,20 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           </section>
 
           <section>
-            <h3>Dispatch Matching Algorithm — The Core Challenge</h3>
+            <h3>Dispatch Matching Algorithm: The Core Challenge</h3>
             <CodeBlock language="text" code={dispatchAlgorithm} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Split order lifecycle (state machine: placed → confirmed → picked up → delivered) from real-time tracking (location stream).</li>
+              <li>Explain restaurant menu/catalog as read-heavy with Caching Patterns vs order writes requiring transactional consistency.</li>
+              <li>Cover dispatch: match courier to order using geospatial search + ETA from a precomputed routing service.</li>
+              <li>Discuss live tracking via WebSocket push of courier GPS — don&apos;t poll the API every second.</li>
+              <li>Mention idempotent order placement and inventory reservation to prevent double-charging on retries.</li>
+              <li>Common pitfall: coupling menu browse and order placement in one monolith DB — catalog reads starve checkout writes.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -555,7 +573,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>

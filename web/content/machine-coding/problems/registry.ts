@@ -12,6 +12,7 @@ import * as problem_100_search_ranking from "./100-search-ranking";
 import * as problem_101_log_search_elk from "./101-log-search-elk";
 import * as problem_102_auth_oauth_sso from "./102-auth-oauth-sso";
 import * as problem_103_banking_ledger from "./103-banking-ledger";
+import * as problem_104_git_version_control from "./104-git-version-control";
 import * as problem_11_pub_sub from "./11-pub-sub";
 import * as problem_12_library_management from "./12-library-management";
 import * as problem_13_atm_machine from "./13-atm-machine";
@@ -102,7 +103,7 @@ import * as problem_97_shared_calendar from "./97-shared-calendar";
 import * as problem_98_backup_manager from "./98-backup-manager";
 import * as problem_99_feature_store from "./99-feature-store";
 
-const registry = new Map<string, { title: string, summary: string, category: string, difficulty: number, keyFocus: string, content: string }>();
+const registry = new Map<string, { title: string, summary: string, category: string, difficulty: number, keyFocus: string, content: any }>();
 
 registry.set("01-parking-lot", problem_01_parking_lot);
 registry.set("02-snake-and-ladder", problem_02_snake_and_ladder);
@@ -118,6 +119,7 @@ registry.set("100-search-ranking", problem_100_search_ranking);
 registry.set("101-log-search-elk", problem_101_log_search_elk);
 registry.set("102-auth-oauth-sso", problem_102_auth_oauth_sso);
 registry.set("103-banking-ledger", problem_103_banking_ledger);
+registry.set("104-git-version-control", problem_104_git_version_control);
 registry.set("11-pub-sub", problem_11_pub_sub);
 registry.set("12-library-management", problem_12_library_management);
 registry.set("13-atm-machine", problem_13_atm_machine);

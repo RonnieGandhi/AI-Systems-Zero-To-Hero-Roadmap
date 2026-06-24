@@ -70,15 +70,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Centralized client-server topologies (where clients query a master host) vs decentralized peer networks (where nodes collaborate directly as equals).</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Balancing central data governance and consistency against bulk bandwidth cost efficiency and network resilience.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Large media distribution networks, real-time communications, and centralized application gateways.</p>
             </div>
           </div>
@@ -94,15 +94,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">👑 Single Point of Governance</span>
+              <p className="text-xs font-bold mt-1">👑 Single Point of Governance</p>
               <p className="text-xs mt-1">Client-Server is ideal when you need strong consistency, immediate audit trails, and strict schema compliance.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🌾 Decentralized Swarm Scale</span>
+              <p className="text-xs font-bold mt-1">🌾 Decentralized Swarm Scale</p>
               <p className="text-xs mt-1">Peer-to-Peer is ideal when bandwidth dominates cost, and users are willing to share local upstream upload capacity.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚖️ Hybrid Coordinator</span>
+              <p className="text-xs font-bold mt-1">⚖️ Hybrid Coordinator</p>
               <p className="text-xs mt-1">Centralize the metadata registry (tracker server) for security, but orchestrate data transfer directly P2P between peers.</p>
             </div>
           </div>
@@ -117,15 +117,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing ultra-high egress networks (e.g. game patch downloads or video chunking) or masterless cluster states.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Massive cloud egress billing charges, server network interface saturations, and single-point-of-failure outages.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Bandwidth scale efficiency, failover partition tolerance, and network-level distribution speed.</p>
             </div>
           </div>

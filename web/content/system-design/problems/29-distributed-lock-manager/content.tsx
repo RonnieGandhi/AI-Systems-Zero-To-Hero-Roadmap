@@ -1,14 +1,15 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Active locks", value: "1M" },
-  { metric: "Lock operations / sec", value: "100K" },
-  { metric: "Avg lock hold time", value: "5 seconds" },
-  { metric: "Lock metadata size", value: "200 bytes" },
-  { metric: "Total memory", value: "1M × 200B = 200 MB" },
+  { metric: "Active locks", calculation: "Given concurrent workflows", value: "1M" },
+  { metric: "Lock operations / sec", calculation: "Given peak", value: "100K" },
+  { metric: "Avg lock hold time", calculation: "Typical lease", value: "5 seconds" },
+  { metric: "Lock metadata size", calculation: "owner + token + TTL", value: "200 bytes" },
+  { metric: "Total memory", calculation: "1M × 200B", value: "200 MB" },
 ];
 
 const faultToleranceRows = [
@@ -29,6 +30,9 @@ const comparisonRows = [
   { feature: "Fencing token", redis: "Manual", redlock: "Manual", zk: "Built-in (zxid)", etcd: "Built-in (revision)" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("29-distributed-lock-manager");
 export const content: ProblemContent = {
   slug: "29-distributed-lock-manager",
   category: "infrastructure",
@@ -57,33 +61,33 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
-          <li><strong>Correctness</strong>: The lock MUST provide mutual exclusion — this is the primary requirement</li>
+          <li><strong>Correctness</strong>: The lock MUST provide mutual exclusion: this is the primary requirement</li>
           <li><strong>High Availability</strong>: Lock service must be highly available (SPOF means entire system blocks)</li>
           <li><strong>Low Latency</strong>: Lock acquisition in &lt; 5 ms p99</li>
           <li><strong>Fault Tolerant</strong>: Survive node failures without leaving orphaned (permanently held) locks</li>
           <li><strong>Deadlock Prevention</strong>: Auto-release via TTL prevents permanent deadlocks</li>
-          <li><strong>Fairness</strong>: Optional — FIFO ordering for lock waiters</li>
+          <li><strong>Fairness</strong>: Optional: FIFO ordering for lock waiters</li>
         </ul>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
         <>
-          <p>Distributed locks are lightweight — the challenge is <strong>correctness</strong>, not scale.</p>
-          <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+          <p>Distributed locks are lightweight: the challenge is <strong>correctness</strong>, not scale.</p>
+          <CapacityTable rows={capacityRows} />
         </>
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <AsciiDiagram diagram={architectureAscii} />
@@ -102,7 +106,7 @@ RELEASE:  (must be atomic — use Lua script)
           </section>
 
           <section>
-            <h3>Approach 2: Redlock Algorithm (Distributed Redis — Safer)</h3>
+            <h3>Approach 2: Redlock Algorithm (Distributed Redis: Safer)</h3>
             <CodeBlock language="text" code={`Redlock — 5 Independent Redis Nodes:
 1. Record start time
 2. Attempt SET key uuid NX PX ttl on all 5 nodes (in parallel)
@@ -134,8 +138,43 @@ _, err := client.Put(ctx, "/locks/resource", "owner-id", clientv3.WithLease(leas
       ),
     },
     {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "⇌",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Redlock vs ZooKeeper vs etcd: When to Use Which</h3>
+            <p><strong>Redis SET NX</strong>: single-node, &lt;1ms, but no fencing token and async replication can lose locks on failover. Use for non-critical coordination only.</p>
+            <p><strong>Redlock</strong>: quorum on 5 independent Redis nodes; survives 2 failures. Martin Kleppmann critique: clock drift + GC pauses can still cause dual holders: always pair with <strong>fencing tokens</strong> on the protected resource.</p>
+            <p><strong>ZooKeeper / etcd</strong>: consensus-backed; ephemeral znodes / leases auto-release on session expiry. Built-in monotonic fencing (zxid / revision). Use for leader election, config locks, and anything protecting shared mutable state.</p>
+          </section>
+          <section>
+            <h3>Fencing Tokens (Critical for Correctness)</h3>
+            <CodeBlock language="text" code={`Without fencing:
+  Client A acquires lock → GC pause → TTL expires
+  Client B acquires lock → writes to storage
+  Client A wakes up → still thinks it holds lock → corrupts B's write
+
+With fencing:
+  Lock service returns token=33 (monotonic)
+  Storage rejects writes with token <= last_seen_token (32)
+  Client A's stale write (token=33) rejected if B already wrote with token=34`} />
+          </section>
+          <section>
+            <h3>Lock Granularity &amp; Hold Time</h3>
+            <ul>
+              <li><strong>Coarse lock</strong> (whole table): simple but kills throughput</li>
+              <li><strong>Row-level lock</strong>: higher concurrency; watch for deadlock if acquiring multiple rows</li>
+              <li><strong>Keep TTL short</strong> (10–30s) + heartbeat extend for long work: limits blast radius of crashed holder</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -158,6 +197,11 @@ try_acquire(lock_name, owner_id, ttl_ms)
 extend(lock_name, lock_token, additional_ttl_ms) → {extended: bool, new_expires_at}
 info(lock_name) → {held, owner, acquired_at, expires_at}`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -253,7 +297,7 @@ If holder crashes → thread stops → lock expires naturally
             <h3>Read-Write Locks</h3>
             <ul>
               <li><strong>Read lock</strong>: Multiple readers allowed simultaneously</li>
-              <li><strong>Write lock</strong>: Exclusive — no readers or other writers</li>
+              <li><strong>Write lock</strong>: Exclusive: no readers or other writers</li>
               <li>ZooKeeper: Read locks don't block other reads; write lock blocks all</li>
             </ul>
           </section>
@@ -266,9 +310,21 @@ If holder crashes → thread stops → lock expires naturally
           <section>
             <h3>Advisory vs. Mandatory Locks</h3>
             <ul>
-              <li><strong>Advisory</strong>: Lock is cooperative — processes must voluntarily check the lock</li>
+              <li><strong>Advisory</strong>: Lock is cooperative: processes must voluntarily check the lock</li>
               <li><strong>Mandatory</strong>: Enforced by the system (e.g., DB row locks). Cannot be bypassed</li>
               <li>Distributed locks are almost always <strong>advisory</strong></li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with use cases: inventory decrement, leader election, cron singleton — not every coordination need requires a lock.</li>
+              <li>Compare Redis Redlock vs ZooKeeper/etcd ephemeral sequential nodes — trade speed for fencing-token safety.</li>
+              <li>Explain lease TTL + heartbeat renewal so crashed holders auto-release without manual intervention.</li>
+              <li>Cover fencing tokens to prevent stale lock holders from writing after losing the lease.</li>
+              <li>Mention when optimistic concurrency (version column) beats a distributed lock for low-contention writes.</li>
+              <li>Common pitfall: Redis lock without fencing token — a paused process can resume and corrupt shared state after TTL expiry.</li>
             </ul>
           </section>
         </div>
@@ -276,8 +332,8 @@ If holder crashes → thread stops → lock expires naturally
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
-      icon: "⇑",
+      title: "Engineering Trade-offs",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -289,7 +345,7 @@ If holder crashes → thread stops → lock expires naturally
           </section>
 
           <section>
-            <h3>Redlock Algorithm — Step-by-Step</h3>
+            <h3>Redlock Algorithm: Step-by-Step</h3>
             <CodeBlock language="text" code={`Lock acquisition for resource "inventory:item-42":
   Generate: lock_key = "lock:inventory:item-42", owner_id = UUID "abc-123", ttl = 10s
   
@@ -301,7 +357,7 @@ If holder crashes → thread stops → lock expires naturally
           </section>
 
           <section>
-            <h3>ZooKeeper Lock — Why It's Stronger (and Slower)</h3>
+            <h3>ZooKeeper Lock: Why It's Stronger (and Slower)</h3>
             <CodeBlock language="text" code={`Why ZK is correct:
   - ZAB consensus: CREATE is linearizable → total order guaranteed
   - Ephemeral: if client crashes → session expires → znode deleted → lock released

@@ -74,15 +74,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">High-speed in-memory caches (Redis, Memcached) deployed to intercept slow database read patterns before they hit durable disk storage.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Minimizing read query latencies, boosting system throughput, and offloading transactional load from databases.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">User session storage, precomputed feeds, heavy analytics, and API gateway rate limiters.</p>
             </div>
           </div>
@@ -98,15 +98,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔋 The Transient Cache Rule</span>
+              <p className="text-xs font-bold mt-1">🔋 The Transient Cache Rule</p>
               <p className="text-xs mt-1">Caches are NOT the source of truth. They must remain ephemeral and safely rebuildable from the database at any moment.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🎯 Lazy Cache-Aside</span>
+              <p className="text-xs font-bold mt-1">🎯 Lazy Cache-Aside</p>
               <p className="text-xs mt-1">Check the cache first. On miss, query the database, populate the cache, and return. Delete keys on write to prevent stale states.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔀 Decoupled Write-Back</span>
+              <p className="text-xs font-bold mt-1">🔀 Decoupled Write-Back</p>
               <p className="text-xs mt-1">Acknowledge writes instantly in-memory, queueing changes asynchronously to flush to PostgreSQL in background micro-batches.</p>
             </div>
           </div>
@@ -121,15 +121,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Read-to-write ratios are massive (e.g. 99:1), database disk I/O bottlenecks, or sub-millisecond latencies are strict SLAs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Database CPU exhaustion, slow point-lookup sequential scans, expensive duplicate calculations, and high cloud database hosting costs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Sub-millisecond query response speeds, scalable read concurrency, and backend resource preservation.</p>
             </div>
           </div>
@@ -265,6 +265,20 @@ export const content: ConceptContent = {
             <li>The cache now stores stale value $V1$ indefinitely until the next TTL or write.</li>
           </ol>
           <p className="text-sm"><strong>Mitigation:</strong> Enforce short TTL values as a safety net, or use transactional locking layers (e.g., MySQL locks or Redis locks) during cache recomputation.</p>
+
+          <h3>Multi-Layer Cache Stack</h3>
+          <p className="text-sm">Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack layers — each with different TTL, invalidation cost, and hit ratio:</p>
+          <ol className="list-decimal pl-4 text-xs space-y-1">
+            <li><strong>Client / browser cache</strong>: HTTP Cache-Control headers for static assets and idempotent GET responses — zero server load on repeat visits.</li>
+            <li><strong>CDN edge</strong>: Geo-distributed cache for images, video segments, and public API GETs with short TTL — see CDN &amp; Edge Delivery.</li>
+            <li><strong>In-process (local) cache</strong>: Caffeine/Guava map inside each app pod — microsecond reads for config and hot keys; invalidated via pub/sub on change.</li>
+            <li><strong>Distributed cache (Redis/Memcached)</strong>: Shared across pods; survives pod restarts; handles hot keys with replication or key splitting.</li>
+            <li><strong>Database buffer pool</strong>: OS/page cache and InnoDB buffer — last line before disk; not a substitute for application-level design.</li>
+          </ol>
+          <p className="text-sm">Interview signal: walk the read path top-down — &quot;CDN miss → Redis miss → read replica → primary&quot; — and state where each layer adds value vs complexity.</p>
+
+          <h3>Hot Key Mitigation</h3>
+          <p className="text-sm">A viral post or celebrity profile concentrates reads on one cache key. A single Redis node serving that key becomes a bottleneck. Mitigations: replicate the hot key across Redis nodes with random read selection, local in-process caching on app servers for ultra-hot keys, or pre-warm CDN/edge caches before traffic spikes.</p>
         </div>
       )
     }

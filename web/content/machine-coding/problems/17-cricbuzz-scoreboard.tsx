@@ -1,0 +1,630 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Cricbuzz Scoreboard";
+export const summary = "Design a real-time cricket scoring system supporting live score updates, multiple subscriber dashboards, dynamic final score projections, and historical ball-by-ball commentary.";
+export const category = "Real-time";
+export const difficulty = 3;
+export const keyFocus = "Observer Pattern, Strategy Pattern, Thread Safety";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.*;
+
+enum OutcomeType {
+    RUNS, WICKET, EXTRA_WIDE, EXTRA_NO_BALL, BYE
+}
+
+class Delivery {
+    private final int over;
+    private final int ball;
+    private final String bowler;
+    private final String batsman;
+    private final int runs;
+    private final OutcomeType type;
+    private final String commentary;
+
+    public Delivery(int over, int ball, String bowler, String batsman, int runs, OutcomeType type, String commentary) {
+        this.over = over;
+        this.ball = ball;
+        this.bowler = bowler;
+        this.batsman = batsman;
+        this.runs = runs;
+        this.type = type;
+        this.commentary = commentary;
+    }
+
+    public int getOver() { return over; }
+    public int getBall() { return ball; }
+    public String getBowler() { return bowler; }
+    public String getBatsman() { return batsman; }
+    public int getRuns() { return runs; }
+    public OutcomeType getType() { return type; }
+    public String getCommentary() { return commentary; }
+}
+
+interface ProjectionStrategy {
+    int projectFinalScore(int currentRuns, int ballsBowled, int totalBalls, int wickets);
+}
+
+class CurrentRunRateProjector implements ProjectionStrategy {
+    @Override
+    public int projectFinalScore(int currentRuns, int ballsBowled, int totalBalls, int wickets) {
+        if (ballsBowled == 0) return 0;
+        double crr = (double) currentRuns / ((double) ballsBowled / 6.0);
+        return (int) Math.round(crr * (totalBalls / 6.0));
+    }
+}
+
+class DefensiveMatchProjector implements ProjectionStrategy {
+    @Override
+    public int projectFinalScore(int currentRuns, int ballsBowled, int totalBalls, int wickets) {
+        int remainingBalls = totalBalls - ballsBowled;
+        int remainingOvers = remainingBalls / 6;
+        int expectedRate = (wickets > 7) ? 4 : (wickets > 4) ? 6 : 8;
+        return currentRuns + (remainingOvers * expectedRate);
+    }
+}
+
+interface ScoreObserver {
+    void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary);
+}
+
+class WebDashboardObserver implements ScoreObserver {
+    @Override
+    public void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary) {
+        System.out.println(String.format("[Web Dashboard] Match: %s | Score: %d/%d (%.1f overs) | Projected Score: %d | Last Action: %s",
+                matchId, runs, wickets, overs, projectedScore, commentary));
+    }
+}
+
+class FantasySportsObserver implements ScoreObserver {
+    @Override
+    public void onScoreUpdate(String matchId, int runs, int wickets, double overs, int projectedScore, String commentary) {
+        System.out.println(String.format("[Fantasy Platform] Syncing points for Match %s. Live score runs: %d", matchId, runs));
+    }
+}
+
+class MatchScorecard {
+    private final String matchId;
+    private final int totalBalls = 300; // 50-over match
+    private int totalRuns = 0;
+    private int wickets = 0;
+    private int ballsBowled = 0;
+    private final List<Delivery> deliveries = new ArrayList<>();
+    private final List<ScoreObserver> observers = new CopyOnWriteArrayList<>();
+    private ProjectionStrategy projectionStrategy;
+    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+
+    public MatchScorecard(String matchId, ProjectionStrategy initialStrategy) {
+        this.matchId = matchId;
+        this.projectionStrategy = initialStrategy;
+    }
+
+    public void addObserver(ScoreObserver obs) {
+        observers.add(obs);
+    }
+
+    public void removeObserver(ScoreObserver obs) {
+        observers.remove(obs);
+    }
+
+    public void setProjectionStrategy(ProjectionStrategy strategy) {
+        lock.writeLock().lock();
+        try {
+            this.projectionStrategy = strategy;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    public void recordBall(int over, int ball, String bowler, String batsman, int runs, OutcomeType type, String extraCommentary) {
+        lock.writeLock().lock();
+        try {
+            int runsScored = runs;
+            if (type == OutcomeType.EXTRA_WIDE || type == OutcomeType.EXTRA_NO_BALL) {
+                runsScored += 1;
+            }
+            if (type == OutcomeType.WICKET) {
+                wickets++;
+            }
+            totalRuns += runsScored;
+            if (type != OutcomeType.EXTRA_WIDE && type != OutcomeType.EXTRA_NO_BALL) {
+                ballsBowled++;
+            }
+
+            String commentary = String.format("Over %d.%d: %s to %s -> %s (Runs: %d)", 
+                over, ball, bowler, batsman, type, runsScored);
+            if (extraCommentary != null && !extraCommentary.isEmpty()) {
+                commentary += " | " + extraCommentary;
+            }
+
+            Delivery delivery = new Delivery(over, ball, bowler, batsman, runsScored, type, commentary);
+            deliveries.add(delivery);
+
+            double overs = (ballsBowled / 6) + ((ballsBowled % 6) / 10.0);
+            int projected = projectionStrategy.projectFinalScore(totalRuns, ballsBowled, totalBalls, wickets);
+
+            notifyObservers(overs, projected, commentary);
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    private void notifyObservers(double overs, int projected, String commentary) {
+        for (ScoreObserver obs : observers) {
+            obs.onScoreUpdate(matchId, totalRuns, wickets, overs, projected, commentary);
+        }
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== Cricbuzz Scoreboard Concurrent Simulation ===");
+        MatchScorecard scorecard = new MatchScorecard("IND-vs-AUS-2026", new CurrentRunRateProjector());
+        
+        ScoreObserver dashboard = new WebDashboardObserver();
+        ScoreObserver fantasy = new FantasySportsObserver();
+        scorecard.addObserver(dashboard);
+        scorecard.addObserver(fantasy);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        executor.submit(() -> {
+            scorecard.recordBall(1, 1, "Mitchell Starc", "Rohit Sharma", 4, OutcomeType.RUNS, "Stunning drive!");
+            scorecard.recordBall(1, 2, "Mitchell Starc", "Rohit Sharma", 0, OutcomeType.WICKET, "Bowled him!");
+        });
+
+        executor.submit(() -> {
+            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+            scorecard.recordBall(1, 3, "Mitchell Starc", "Virat Kohli", 1, OutcomeType.RUNS, "Quick single");
+        });
+
+        executor.shutdown();
+        executor.awaitTermination(2, TimeUnit.SECONDS);
+
+        System.out.println("\\n--- Switching Scorecard to Defensive Projection Strategy ---");
+        scorecard.setProjectionStrategy(new DefensiveMatchProjector());
+        scorecard.recordBall(1, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Massive pull shot!");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
+export enum OutcomeType {
+  RUNS = "RUNS",
+  WICKET = "WICKET",
+  EXTRA_WIDE = "EXTRA_WIDE",
+  EXTRA_NO_BALL = "EXTRA_NO_BALL",
+  BYE = "BYE"
+}
+
+export class Delivery {
+  constructor(
+    public readonly over: number,
+    public readonly ball: number,
+    public readonly bowler: string,
+    public readonly batsman: string,
+    public readonly runs: number,
+    public readonly type: OutcomeType,
+    public readonly commentary: string
+  ) {}
+}
+
+export interface ProjectionStrategy {
+  projectFinalScore(currentRuns: number, ballsBowled: number, totalBalls: number, wickets: number): number;
+}
+
+export class CurrentRunRateProjector implements ProjectionStrategy {
+  public projectFinalScore(currentRuns: number, ballsBowled: number, totalBalls: number, wickets: number): number {
+    if (ballsBowled === 0) return 0;
+    const crr = currentRuns / (ballsBowled / 6);
+    return Math.round(crr * (totalBalls / 6));
+  }
+}
+
+export class DefensiveMatchProjector implements ProjectionStrategy {
+  public projectFinalScore(currentRuns: number, ballsBowled: number, totalBalls: number, wickets: number): number {
+    const remainingBalls = totalBalls - ballsBowled;
+    const remainingOvers = remainingBalls / 6;
+    const expectedRate = wickets > 7 ? 4 : wickets > 4 ? 6 : 8;
+    return currentRuns + Math.round(remainingOvers * expectedRate);
+  }
+}
+
+export interface ScoreObserver {
+  onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void;
+}
+
+export class WebDashboardObserver implements ScoreObserver {
+  public onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
+    console.log(\`[Web Dashboard] Match \${matchId}: \${runs}/\${wickets} (\${overs.toFixed(1)} overs) | Projected: \${projectedScore} | \${commentary}\`);
+  }
+}
+
+export class FantasySportsObserver implements ScoreObserver {
+  public onScoreUpdate(matchId: string, runs: number, wickets: number, overs: number, projectedScore: number, commentary: string): void {
+    console.log(\`[Fantasy Platform] Live Sync Match \${matchId}: \${runs} runs, \${wickets} wkts. Updating fantasy team points...\`);
+  }
+}
+
+export class MatchScorecard {
+  private totalRuns = 0;
+  private wickets = 0;
+  private ballsBowled = 0;
+  private readonly deliveries: Delivery[] = [];
+  private readonly observers: ScoreObserver[] = [];
+  private totalBalls = 300;
+
+  constructor(
+    public readonly matchId: string,
+    private projectionStrategy: ProjectionStrategy
+  ) {}
+
+  public addObserver(observer: ScoreObserver): void {
+    this.observers.push(observer);
+  }
+
+  public removeObserver(observer: ScoreObserver): void {
+    const index = this.observers.indexOf(observer);
+    if (index > -1) {
+      this.observers.splice(index, 1);
+    }
+  }
+
+  public setProjectionStrategy(strategy: ProjectionStrategy): void {
+    this.projectionStrategy = strategy;
+  }
+
+  public recordBall(
+    over: number,
+    ball: number,
+    bowler: string,
+    batsman: string,
+    runs: number,
+    type: OutcomeType,
+    extraCommentary: string = ""
+  ): void {
+    let runsScored = runs;
+    if (type === OutcomeType.EXTRA_WIDE || type === OutcomeType.EXTRA_NO_BALL) {
+      runsScored += 1;
+    }
+    if (type === OutcomeType.WICKET) {
+      this.wickets++;
+    }
+    this.totalRuns += runsScored;
+
+    if (type !== OutcomeType.EXTRA_WIDE && type !== OutcomeType.EXTRA_NO_BALL) {
+      this.ballsBowled++;
+    }
+
+    const commentary = \`Over \${over}.\text{\${ball}}: \${bowler} to \text{\${batsman}} -> \${type} (\${runsScored} runs) \${extraCommentary ? "| " + extraCommentary : ""}\`;
+    const delivery = new Delivery(over, ball, bowler, batsman, runsScored, type, commentary);
+    this.deliveries.push(delivery);
+
+    const overs = Math.floor(this.ballsBowled / 6) + (this.ballsBowled % 6) / 10;
+    const projected = this.projectionStrategy.projectFinalScore(this.totalRuns, this.ballsBowled, this.totalBalls, this.wickets);
+
+    this.notifyObservers(overs, projected, commentary);
+  }
+
+  private notifyObservers(overs: number, projected: number, commentary: string): void {
+    this.observers.forEach((obs) => obs.onScoreUpdate(this.matchId, this.totalRuns, this.wickets, overs, projected, commentary));
+  }
+}
+
+export function runDriver(): void {
+  console.log("=== Cricbuzz Scoreboard Simulation ===");
+  const scorecard = new MatchScorecard("IND-vs-AUS-2026", new CurrentRunRateProjector());
+
+  const webDashboard = new WebDashboardObserver();
+  const fantasyPlatform = new FantasySportsObserver();
+
+  scorecard.addObserver(webDashboard);
+  scorecard.addObserver(fantasyPlatform);
+
+  scorecard.recordBall(0, 1, "Mitchell Starc", "Rohit Sharma", 4, OutcomeType.RUNS, "Elegant cover drive for four!");
+  scorecard.recordBall(0, 2, "Mitchell Starc", "Rohit Sharma", 0, OutcomeType.WICKET, "Clean bowled! Starc strikes!");
+  scorecard.recordBall(0, 3, "Mitchell Starc", "Virat Kohli", 1, OutcomeType.EXTRA_WIDE, "Wide down leg side");
+  scorecard.recordBall(0, 3, "Mitchell Starc", "Virat Kohli", 1, OutcomeType.RUNS, "Off the mark with a tuck to leg");
+
+  console.log("\\n--- Switching Projection Strategy to DefensiveMatchProjector ---");
+  scorecard.setProjectionStrategy(new DefensiveMatchProjector());
+  scorecard.recordBall(0, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Pulled over deep square leg! Massive six!");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
+import threading
+from enum import Enum
+import math
+
+class OutcomeType(Enum):
+    RUNS = "RUNS"
+    WICKET = "WICKET"
+    EXTRA_WIDE = "EXTRA_WIDE"
+    EXTRA_NO_BALL = "EXTRA_NO_BALL"
+    BYE = "BYE"
+
+class Delivery:
+    def __init__(self, over: int, ball: int, bowler: str, batsman: str, runs: int, outcome_type: OutcomeType, commentary: str):
+        self.over = over
+        self.ball = ball
+        self.bowler = bowler
+        self.batsman = batsman
+        self.runs = runs
+        self.type = outcome_type
+        self.commentary = commentary
+
+class ProjectionStrategy:
+    def project_final_score(self, current_runs: int, balls_bowled: int, total_balls: int, wickets: int) -> int:
+        pass
+
+class CurrentRunRateProjector(ProjectionStrategy):
+    def project_final_score(self, current_runs: int, balls_bowled: int, total_balls: int, wickets: int) -> int:
+        if balls_bowled == 0:
+            return 0
+        crr = current_runs / (balls_bowled / 6.0)
+        return round(crr * (total_balls / 6.0))
+
+class DefensiveMatchProjector(ProjectionStrategy):
+    def project_final_score(self, current_runs: int, balls_bowled: int, total_balls: int, wickets: int) -> int:
+        remaining_balls = total_balls - balls_bowled
+        remaining_overs = remaining_balls / 6.0
+        expected_rate = 4 if wickets > 7 else (6 if wickets > 4 else 8)
+        return current_runs + round(remaining_overs * expected_rate)
+
+class ScoreObserver:
+    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+        pass
+
+class WebDashboardObserver(ScoreObserver):
+    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+        print(f"[Web Dashboard] Match {match_id}: {runs}/{wickets} ({overs:.1f} overs) | Projected: {projected_score} | {commentary}")
+
+class FantasySportsObserver(ScoreObserver):
+    def on_score_update(self, match_id: str, runs: int, wickets: int, overs: float, projected_score: int, commentary: str):
+        print(f"[Fantasy Platform] Live Sync Match {match_id}: {runs} runs, {wickets} wkts. Updating fantasy stats.")
+
+class MatchScorecard:
+    def __init__(self, match_id: str, projection_strategy: ProjectionStrategy):
+        self.match_id = match_id
+        self.projection_strategy = projection_strategy
+        self.total_runs = 0
+        self.wickets = 0
+        self.balls_bowled = 0
+        self.total_balls = 300
+        self.deliveries = []
+        self.observers = []
+        self._lock = threading.Lock()
+
+    def add_observer(self, observer: ScoreObserver):
+        with self._lock:
+            self.observers.append(observer)
+
+    def remove_observer(self, observer: ScoreObserver):
+        with self._lock:
+            if observer in self.observers:
+                self.observers.remove(observer)
+
+    def set_projection_strategy(self, strategy: ProjectionStrategy):
+        with self._lock:
+            self.projection_strategy = strategy
+
+    def record_ball(self, over: int, ball: int, bowler: str, batsman: str, runs: int, outcome_type: OutcomeType, extra_commentary: str = ""):
+        with self._lock:
+            runs_scored = runs
+            if outcome_type in (OutcomeType.EXTRA_WIDE, OutcomeType.EXTRA_NO_BALL):
+                runs_scored += 1
+            if outcome_type == OutcomeType.WICKET:
+                self.wickets += 1
+            
+            self.total_runs += runs_scored
+            
+            if outcome_type not in (OutcomeType.EXTRA_WIDE, OutcomeType.EXTRA_NO_BALL):
+                self.balls_bowled += 1
+
+            commentary = f"Over {over}.{ball}: {bowler} to {batsman} -> {outcome_type.value} ({runs_scored} runs)"
+            if extra_commentary:
+                commentary += f" | {extra_commentary}"
+
+            delivery = Delivery(over, ball, bowler, batsman, runs_scored, outcome_type, commentary)
+            self.deliveries.append(delivery)
+
+            overs = (self.balls_bowled // 6) + (self.balls_bowled % 6) / 10.0
+            projected = self.projection_strategy.project_final_score(self.total_runs, self.balls_bowled, self.total_balls, self.wickets)
+            
+            self._notify_observers(overs, projected, commentary)
+
+    def _notify_observers(self, overs: float, projected: int, commentary: str):
+        for observer in self.observers:
+            observer.on_score_update(self.match_id, self.total_runs, self.wickets, overs, projected, commentary)
+
+# Driver Execution
+if __name__ == "__main__":
+    scorecard = MatchScorecard("IND-vs-AUS-2026", CurrentRunRateProjector())
+    web_observer = WebDashboardObserver()
+    fantasy_observer = FantasySportsObserver()
+    
+    scorecard.add_observer(web_observer)
+    scorecard.add_observer(fantasy_observer)
+    
+    scorecard.record_ball(0, 1, "Mitchell Starc", "Rohit Sharma", 4, OutcomeType.RUNS, "Cover drive boundary!")
+    scorecard.record_ball(0, 2, "Mitchell Starc", "Rohit Sharma", 0, OutcomeType.WICKET, "Clean bowled!")
+`;
+
+export const content: ProblemContent = {
+  slug: "17-cricbuzz-scoreboard",
+  title: "Cricbuzz Scoreboard",
+  order: 17,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Match Hierarchy Structuring</strong>: Support structured Innings, Overs, and Ball records cleanly.</li>
+              <li><strong>Dynamic Score Calculations</strong>: Automatically aggregate totals, wickets, and averages as balls are inputted.</li>
+              <li><strong>Decoupled Observer Dashboard updates</strong>: Register and update multiple frontend, notifications, and analytics platforms dynamically.</li>
+              <li><strong>Flexible Final Score Projection</strong>: Support multiple strategy-based calculations for forecasting match outcomes.</li>
+              <li><strong>Ball Commentary Logs</strong>: Record commentary entries for each delivery.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>No Intelligent Video Streaming Rendering</strong>: Does not stream media frames or process live video feeds.</li>
+              <li><strong>No Ticket Sales / Gate Management</strong>: Strictly handles cricket match stats and commentators scoring inputs.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Structural layout showing relationships between match scorecard elements, projection strategies, and score update observers:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    MatchScorecard                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - matchId: String                                    │
+  │ - totalBalls: int                                    │
+  │ - totalRuns: int                                     │
+  │ - wickets: int                                       │
+  │ - ballsBowled: int                                   │
+  │ - deliveries: List<Delivery>                         │
+  │ - observers: List<ScoreObserver>                     │
+  │ - projectionStrategy: ProjectionStrategy             │
+  │ - lock: ReadWriteLock                                │
+  └──────────────────────────────────────────────────────┘
+   │
+   ├──► [has-a] 1 ── maintains ──► (Many) Deliveries
+   ├──► [has-a] 1 ── uses ────── ──► (1) ProjectionStrategy
+   └──► [has-a] 1 ── notifies ─ ──► (Many) ScoreObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       Delivery                       │
+  ├──────────────────────────────────────────────────────┤
+  │ - over: int                                          │
+  │ - ball: int                                          │
+  │ - bowler: String                                     │
+  │ - batsman: String                                    │
+  │ - runs: int                                          │
+  │ - type: OutcomeType                                  │
+  │ - commentary: String                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    ScoreObserver                     │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: WebDashboardObserver, FantasySportsObserver
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  ProjectionStrategy                  │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [is-a] inherited by: CurrentRunRateProjector, DefensiveMatchProjector
+
+`
+          } />
+          <ul>
+            <li><strong>Polymorphic Observers</strong>: Dashboards and external alert systems register via a unified <code>ScoreObserver</code> contract, letting notifications run smoothly.</li>
+            <li><strong>Strategy Pattern for Projections</strong>: The scorecard calculates projected final scores dynamically using pluggable projection algorithms.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Observer Pattern (Scoreboard updates)</strong>:
+              Decoupling the scoring engine from live presentation dashboards satisfies OCP, enabling developers to attach new dashboards without modifying core scorecard components.
+            </li>
+            <li><strong>Strategy Pattern (Dynamic Projections)</strong>:
+              Encapsulates scoring projection algorithms (e.g., current run-rate extrapolation vs defensive scenario modeling) into dedicated interchangeable classes.
+            </li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>:
+              Scorecard tracks and aggregates live deliveries; ProjectionStrategy focuses solely on mathematical projection models; Observers process and render live updates.
+            </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Ball Score Aggregator Pipeline</h3>
+          <ol>
+            <li>Scorer inputs details: <code>recordBall(over, ball, bowler, batsman, runs, type, extraCommentary)</code>.</li>
+            <li>Instantiate new <code>Delivery</code> object and push to delivery history array.</li>
+            <li>Acquire exclusive scorecard lock:
+              <ol type="a">
+                <li>If outcome is a Wicket, increment wickets counter.</li>
+                <li>Otherwise, parse runs and increment total runs (accounting for extra runs like Wide or No Ball).</li>
+              </ol>
+            </li>
+            <li>Execute the selected <code>ProjectionStrategy</code> to estimate final innings score.</li>
+            <li>Loop over registered observers, dispatching scoring updates dynamically.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            When thousands of users poll scorecards while scorers enter delivery outcomes in real-time, concurrency issues arise:
+          </p>
+          <ul>
+            <li><strong>Read-Write Locks (ReentrantReadWriteLock)</strong>: Allow high-throughput concurrent reads of match statistics while ensuring that recording a ball has exclusive write-lock protection to keep statistics consistent.</li>
+            <li><strong>Copy-On-Write Observers</strong>: Manage observer registers using safe collection wrappers (<code>CopyOnWriteArrayList</code>) to prevent thread collision during updates.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Thread-safe real-time scoring blueprints in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

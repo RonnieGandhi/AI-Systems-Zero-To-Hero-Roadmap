@@ -1,13 +1,14 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Active coupons", value: "100K" },
-  { metric: "Coupon validation / sec", value: "5K" },
-  { metric: "Redemptions / day", value: "10M" },
-  { metric: "Bulk code generation", value: "Up to 1M codes per campaign" },
+  { metric: "Active coupons", calculation: "Given", value: "100K" },
+  { metric: "Coupon validation / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5K" },
+  { metric: "Redemptions / day", calculation: "Given (assumption documented in value)", value: "10M" },
+  { metric: "Bulk code generation", calculation: "Given", value: "Up to 1M codes per campaign" },
 ];
 
 const couponApis = `POST /api/v1/coupons/validate
@@ -56,6 +57,9 @@ const ftRows = [
   { concern: "Redis/PG divergence", solution: "Periodic reconciliation; PG is source of truth" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("72-coupon-discount-engine");
 export const content: ProblemContent = {
   slug: "72-coupon-discount-engine",
   title: "Design a Coupon and Discount Engine",
@@ -85,9 +89,9 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Coupon validation in &lt; 50 ms (in checkout critical path)</li>
-          <li><strong>Strong Consistency</strong>: Usage count must be accurate — no over-redemption</li>
+          <li><strong>Strong Consistency</strong>: Usage count must be accurate: no over-redemption</li>
           <li><strong>Scale</strong>: 100K+ active coupons, 10M+ redemptions/day</li>
-          <li><strong>Availability</strong>: 99.99% — coupon failure blocks checkout</li>
+          <li><strong>Availability</strong>: 99.99%: coupon failure blocks checkout</li>
           <li><strong>Fraud Resistant</strong>: Prevent coupon abuse (sharing, scripted redemption)</li>
         </ul>
       ),
@@ -96,11 +100,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -242,12 +246,20 @@ Edge case: auto-promo + manual coupon
       title: "Data Model",
       icon: "◫",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>PostgreSQL</h4>
           <CodeBlock code={pgCoupons} />
           <h4>Redis</h4>
           <CodeBlock code={redisCoupons} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -257,8 +269,29 @@ Edge case: auto-promo + manual coupon
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate validate (read-only, fast) from redeem (write, atomic) — users expect instant feedback before committing checkout.</li>
+              <li>Walk through the rule engine: eligibility checks (min cart, category, user segment, expiry, usage limits) evaluated in deterministic order.</li>
+              <li>Explain atomic redemption in Redis via Lua script or PostgreSQL transaction — increment used_count only if under max_uses.</li>
+              <li>Cover stacking rules: which coupons combine, which are mutually exclusive, and how to apply best-discount-first automatically.</li>
+              <li>Mention per-user unique codes for targeted campaigns — prevents viral sharing on coupon aggregator sites.</li>
+              <li>Discuss abuse detection: velocity limits on invalid attempts, device fingerprint for multi-account farming, auto-disable on Reddit leaks.</li>
+              <li>Common pitfall: validating coupon at cart-add but not re-checking at payment capture — expired or exhausted codes slip through after a delay.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
-      title: "Deep Dive",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <>

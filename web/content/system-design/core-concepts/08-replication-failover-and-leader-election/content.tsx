@@ -65,15 +65,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Replication clones database states to backup servers. Failover promotes a replica when primary fails, coordinated by leader election protocols (Raft/Paxos).</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Ensuring high availability, surviving hardware crashes, and scaling read query throughput globally.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Primary-replica database clusters, stateful messaging pools, and decentralized consensus networks.</p>
             </div>
           </div>
@@ -89,15 +89,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🚦 Replication Latency Bounds</span>
+              <p className="text-xs font-bold mt-1">🚦 Replication Latency Bounds</p>
               <p className="text-xs mt-1">Balance consistency: pick Synchronous for financials; choose Asynchronous for read-heavy social profiles.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🗳️ Majority Quorum (N/2 + 1)</span>
+              <p className="text-xs font-bold mt-1">🗳️ Majority Quorum (N/2 + 1)</p>
               <p className="text-xs mt-1">Leader election require consensus agreement from over 50% of the cluster nodes to prevent partitioned updates.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔄 Heartbeat Monitors</span>
+              <p className="text-xs font-bold mt-1">🔄 Heartbeat Monitors</p>
               <p className="text-xs mt-1">Deploy strict periodic heartbeat signals to monitor master health. Trigger failover sweeps when nodes drop heartbeats.</p>
             </div>
           </div>
@@ -112,15 +112,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Designing active-passive database tiers, highly-available queues, or resilient coordination rings.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Single-point-of-failure downtimes, permanent data losses from disk crashes, and split-brain dual leaders conflicts.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Continuous uptime SLAs, disaster recovery speeds, read throughput capacity, and state consensus stability.</p>
             </div>
           </div>
@@ -148,7 +148,7 @@ export const content: ConceptContent = {
             <li><strong>Replication Topology Classifications</strong>: Structuring client writes sync:</li>
           </ul>
           <ContentTable headers={["Type Model", "Behavioral Mechanic", "Durability Benefit", "Latency Cost"]} rows={tableReplication} />
-          
+
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Election Consensus Algorithms</strong>: Coordinating master promotions:</li>
           </ul>

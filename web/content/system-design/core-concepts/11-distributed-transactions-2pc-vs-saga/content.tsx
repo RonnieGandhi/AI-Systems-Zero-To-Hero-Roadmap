@@ -68,15 +68,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Distributed transaction protocols to manage atomic states spanning multiple database partitions or independent microservices.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Avoiding data inconsistency split states when operations succeed in one service but crash in another.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Multi-step payments, distributed ledger transfers, and order fulfillment pipelines.</p>
             </div>
           </div>
@@ -92,15 +92,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔒 Two-Phase Commit (2PC)</span>
+              <p className="text-xs font-bold mt-1">🔒 Two-Phase Commit (2PC)</p>
               <p className="text-xs mt-1">Strict locking. Coordinator prepares all workers first. If all say YES, they commit together. If any say NO, they all roll back.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔄 Compensating Sagas</span>
+              <p className="text-xs font-bold mt-1">🔄 Compensating Sagas</p>
               <p className="text-xs mt-1">Asynchronous chain. Services commit local transactions instantly. On mid-pipeline crash, fire reverse undo actions (refunds, cancellations).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📬 Reliable Outbox Sync</span>
+              <p className="text-xs font-bold mt-1">📬 Reliable Outbox Sync</p>
               <p className="text-xs mt-1">Write transaction data and event lines inside the SAME database. A background relay tails updates to guarantee event deliveries.</p>
             </div>
           </div>
@@ -115,15 +115,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Operations cross service boundaries (e.g. charge credit card AND reserve warehouse items in separate DBs).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Dangling partial states (e.g. charging credit card without issuing tickets), database locks, and lost event lines.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Data consistency guarantees, transaction availability throughput, lock footprint minimizations, and failure recoveries.</p>
             </div>
           </div>

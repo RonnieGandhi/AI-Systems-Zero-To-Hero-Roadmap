@@ -128,23 +128,55 @@ export function AsciiDiagram({ diagram }: Props) {
     };
   }, [maxLineLen, isFullscreen]);
 
+  const isDark = theme === "hld-dark";
+
   return (
-    <div className="code-viewer" ref={containerRef}>
-      <div className="code-viewer-controls">
-        <button className="code-viewer-btn" onClick={handleCopy} title="Copy to clipboard">
-          {copied
-            ? <Check size={20} style={{ color: "#4ade80" }} />
-            : <Copy size={20} />}
+    <div
+      className="code-viewer"
+      ref={containerRef}
+      style={{
+        background: isDark ? "#22303d" : "#fffaf0",
+        borderColor: isDark ? "#314252" : "#d7d1c4",
+      }}
+    >
+      <div
+        className="code-viewer-controls"
+        style={{
+          background: isDark ? "#1a232c" : "#f5efe6",
+          borderBottom: `1px solid ${isDark ? "#314252" : "#d7d1c4"}`,
+        }}
+      >
+        <button
+          className="code-viewer-btn"
+          onClick={handleCopy}
+          title="Copy to clipboard"
+          style={{
+            color: isDark ? "#a9b5bf" : "#5a6874",
+          }}
+        >
+          {copied ? (
+            <Check size={20} style={{ color: "#4ade80" }} />
+          ) : (
+            <Copy size={20} />
+          )}
         </button>
         <button
           className="code-viewer-btn"
           onClick={toggleFullscreen}
           title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+          style={{
+            color: isDark ? "#a9b5bf" : "#5a6874",
+          }}
         >
           {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
         </button>
       </div>
-      <div className="code-viewer-editor-wrap">
+      <div
+        className="code-viewer-editor-wrap"
+        style={{
+          background: isDark ? "#22303d" : "#fffaf0",
+        }}
+      >
         <Editor
           height={isFullscreen ? "calc(100vh - 56px)" : `${Math.min(lines.length * 19 + 32, 800)}px`}
           defaultLanguage="plaintext"

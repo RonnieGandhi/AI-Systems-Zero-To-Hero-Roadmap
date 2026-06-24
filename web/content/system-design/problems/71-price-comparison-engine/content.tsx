@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Products tracked", value: "100M" },
-  { metric: "Retailers", value: "50+" },
-  { metric: "Price data points / day", value: "500M (100M products x ~5 price updates avg)" },
-  { metric: "Search queries / sec", value: "10K" },
-  { metric: "Price alert checks / day", value: "50M" },
-  { metric: "Price history storage", value: "~2 TB/year" },
+  { metric: "Products tracked", calculation: "Given", value: "100M" },
+  { metric: "Retailers", calculation: "Given", value: "50+" },
+  { metric: "Price data points / day", calculation: "100M products × ~5 price updates", value: "500M (100M products x ~5 price updates avg)" },
+  { metric: "Search queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10K" },
+  { metric: "Price alert checks / day", calculation: "Given (assumption documented in value)", value: "50M" },
+  { metric: "Price history storage", calculation: "Given", value: "~2 TB/year" },
 ];
 
 const getPricesApi = `GET /api/v1/products/{product_id}/prices
@@ -57,6 +58,25 @@ const ftRows = [
   { concern: "Alert notification lost", solution: "Kafka at-least-once; dedup by (alert_id, trigger_time)" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: price_comparison_engine-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "price_comparison_engine-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: price_comparison_engine-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Price Comparison Engine: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("71-price-comparison-engine");
 export const content: ProblemContent = {
   slug: "71-price-comparison-engine",
   title: "Design a Price Comparison Engine",
@@ -97,11 +117,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -110,34 +130,12 @@ export const content: ProblemContent = {
       title: "Product Matching",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Same product, different retailers:
-  Amazon: "Apple AirPods Pro 2nd Gen USB-C" - $199.99
-  BestBuy: "AirPods Pro (2nd generation) with USB-C" - $189.99
-  Walmart: "Apple AirPods Pro 2 USB-C Charging" - $194.00
-
-How to identify these as the SAME product?
-
-Layer 1: UPC/EAN/GTIN matching (if available)
-  Universal Product Code is globally unique per product
-  If two listings share UPC -> same product (99.9% confidence)
-  Problem: many listings don't include UPC
-
-Layer 2: Brand + Model Number matching
-  Extract brand ("Apple") + model ("AirPods Pro 2nd Gen") from title
-  NER (Named Entity Recognition) to extract structured attributes
-  Normalize: "2nd Gen" = "2nd generation" = "Gen 2"
-  Match if brand + model match after normalization
-
-Layer 3: ML-based fuzzy matching
-  Features: title similarity (cosine of TF-IDF), category match,
-    price proximity (same product should have similar price), image similarity
-  Model: Siamese network or gradient boosted classifier
-  Output: P(same_product) for each pair of listings
-  Threshold: > 0.9 -> auto-match, 0.7-0.9 -> human review, < 0.7 -> different
-
-Scaling: 100M products x 50 retailers = 5B potential pairs -> impossible to compare all
-  Blocking: only compare products in same category + similar price range
-  Reduces to ~1M comparisons -> tractable`} />
+        <div className="stack-md">
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+        </div>
       ),
     },
     {
@@ -206,9 +204,17 @@ Implementation:
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <CodeBlock code={getPricesApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -217,9 +223,9 @@ Implementation:
       icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL — Products &amp; Current Prices</h4>
+          <h4>PostgreSQL: Products &amp; Current Prices</h4>
           <CodeBlock code={pgPriceCompare} />
-          <h4>ClickHouse — Price History</h4>
+          <h4>ClickHouse: Price History</h4>
           <CodeBlock code={chPriceHistory} />
         </>
       ),
@@ -231,8 +237,29 @@ Implementation:
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
     },
     {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a crawl-and-serve system: 100M+ products with tiered refresh rates — hot products hourly, long tail every 24-48 hours.</li>
+              <li>Explain product matching across retailers via UPC/GTIN normalization plus fuzzy title matching for products without barcodes.</li>
+              <li>Cover total-cost comparison (price + shipping + estimated tax) — sorting by sticker price alone misleads shoppers.</li>
+              <li>Walk through scraper fleet architecture: headless Chromium workers, residential proxies, 1 req/sec/domain rate limit.</li>
+              <li>Mention ClickHouse for price history — rolling 90-day median detects fake "was $200, now $100" sale manipulation.</li>
+              <li>Discuss price alert service: user sets target → background job compares on each crawl → push notification on drop.</li>
+              <li>Common pitfall: crawling every product at the same frequency — burning proxy budget on dead listings while hot SKUs go stale.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
       type: "trade-offs",
-      title: "Deep Dive",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <>

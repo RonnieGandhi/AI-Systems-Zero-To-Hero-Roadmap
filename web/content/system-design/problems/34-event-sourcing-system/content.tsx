@@ -1,17 +1,18 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { "Metric": "Events / day", "Value": "5 Billion" },
-  { "Metric": "Events / sec", "Value": "~58K avg (peak 200K)" },
-  { "Metric": "Avg event size", "Value": "500 bytes" },
-  { "Metric": "Write throughput", "Value": "29 MB/s avg, 100 MB/s peak" },
-  { "Metric": "Storage / day", "Value": "2.5 TB" },
-  { "Metric": "Storage / year", "Value": "~900 TB" },
-  { "Metric": "Aggregates (entities)", "Value": "500 Million" },
-  { "Metric": "Avg events per aggregate", "Value": "50" }
+  { metric: "Events / day", calculation: "Given (typical workload assumption)", value: "5 Billion" },
+  { metric: "Events / sec", calculation: "From Events / day ÷ 86400 (+ peak factor in value)", value: "~58K avg (peak 200K)" },
+  { metric: "Avg event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
+  { metric: "Write throughput", calculation: "Derived", value: "29 MB/s avg, 100 MB/s peak" },
+  { metric: "Storage / day", calculation: "Derived from upstream throughput × size", value: "2.5 TB" },
+  { metric: "Storage / year", calculation: "Daily storage × 365", value: "~900 TB" },
+  { metric: "Aggregates (entities)", calculation: "Derived", value: "500 Million" },
+  { metric: "Avg events per aggregate", calculation: "Given (typical workload assumption)", value: "50" },
 ];
 
 const dbComparisonHeaders = ["Feature", "PostgreSQL", "EventStoreDB", "Kafka"];
@@ -116,7 +117,7 @@ CREATE TABLE snapshots (
 const kafkaTopicDesign = `Topic: domain-events
 - Partition Key: stream_id (Guarantees strict per-aggregate message ordering)
 - Payload: { stream_id, event_type, data, metadata, version, timestamp }
-- Config: cleanup.policy=compact (Retain history indefinitely)`;
+- Config: cleanup.policy=delete, retention.ms=-1 (Retain full event history indefinitely; do NOT compact, which would drop superseded events per stream_id key)`;
 
 const upcastCode = `V1 Schema: OrderCreated { items: [...], total: 100 }
 V2 Schema: OrderCreated { items: [...], subtotal: 100, tax: 8, total: 108 }
@@ -128,6 +129,9 @@ if event.version == 1:
     event.version = 2
 return event;`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("34-event-sourcing-system");
 export const content: ProblemContent = {
   slug: "34-event-sourcing-system",
   category: "data-engineering",
@@ -147,7 +151,7 @@ export const content: ProblemContent = {
           <li><strong>Dynamic projections</strong>: Build and update multiple independent, read-optimized projection stores from the single unified write stream.</li>
           <li><strong>Temporal queries</strong>: Enable seamless time-travel capability to query the exact state of any aggregate at any past timestamp.</li>
           <li><strong>Schema evolution</strong>: Support robust schema versioning strategies to upcast historical event structures smoothly.</li>
-          <li><strong>Pub/Sub streaming</strong>: Allow downstream downstream microservices to subscribe to aggregate streams reactively.</li>
+          <li><strong>Pub/Sub streaming</strong>: Allow downstream microservices to subscribe to aggregate streams reactively.</li>
         </ul>
       ),
     },
@@ -173,10 +177,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 1. Daily Telemetry/Data Ingestion:
    - 5 Billion events/day × 500 bytes/event = 2.5 TB per day.
@@ -196,8 +197,8 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>
             The write path handles incoming commands by validating them against the current domain aggregate state (assembled using snapshots and events). 
-            Validated commands write immutable events to the **Event Store** (PostgreSQL). Change Data Capture (CDC via Debezium) forwards 
-            events to **Kafka** to push them down to projection engines, maintaining eventual consistency in read databases.
+            Validated commands write immutable events to the <strong>Event Store</strong> (PostgreSQL). Change Data Capture (CDC via Debezium) forwards 
+            events to <strong>Kafka</strong> to push them down to projection engines, maintaining eventual consistency in read databases.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -210,9 +211,9 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Event Store — Aggregate Streams & CAS Locking ⭐</h3>
+            <h3>1. Event Store: Aggregate Streams & CAS Locking ⭐</h3>
             <p>
-              Each domain entity is modeled as an independent stream of sequential events. The database enforces **Optimistic Concurrency Control** 
+              Each domain entity is modeled as an independent stream of sequential events. The database enforces <strong>Optimistic Concurrency Control</strong> 
               using an expected revision version check, preventing parallel writers from overwriting concurrent state shifts.
             </p>
             <CodeBlock language="text" code={eventStreamStreamCode} />
@@ -223,7 +224,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>2. Snapshots — Performance Optimization ⭐</h3>
+            <h3>2. Snapshots: Performance Optimization ⭐</h3>
             <p>
               If an aggregate accumulates thousands of changes, replaying them from version 1 on every command is extremely slow. 
               The system periodically snapshots the materialized aggregate state:
@@ -232,7 +233,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>3. Projections — CQRS Denormalized Read Models</h3>
+            <h3>3. Projections: CQRS Denormalized Read Models</h3>
             <p>
               Command Query Responsibility Segregation (CQRS) decouples writing from reading. The Write store is optimized exclusively 
               for fast, sequential appends. Read models are generated asynchronously by projection builders consuming from the Kafka bus:
@@ -244,7 +245,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -257,6 +258,11 @@ export const content: ProblemContent = {
             <h3>2. Event Queries (Read Path)</h3>
             <CodeBlock language="http" code={readApiCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -344,6 +350,20 @@ export const content: ProblemContent = {
               or absolute synchronous read consistency is a firm bottleneck.
             </p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start by contrasting CRUD (state overwritten) with append-only events (full audit trail) — justify when history and replay matter.</li>
+              <li>Draw the CQRS split: PostgreSQL event store for writes, Kafka-driven projection builders for denormalized read models.</li>
+              <li>Explain optimistic concurrency with expected stream version — reject conflicting writes instead of row locking.</li>
+              <li>Introduce snapshots for long-lived aggregates so command handlers replay only recent events, not thousands.</li>
+              <li>Solve the dual-write problem with Outbox pattern or Debezium CDC — never publish to Kafka outside the DB transaction.</li>
+              <li>Mention upcasters for schema evolution since stored events are immutable and cannot be rewritten in place.</li>
+              <li>Quantify write load: 5B events/day × 500 bytes ≈ 2.5 TB/day — partition streams by aggregate ID for horizontal scale.</li>
+              <li>Common pitfall: serving UI reads by replaying the event store on every request — projections exist precisely to avoid this.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
@@ -360,7 +380,7 @@ export const content: ProblemContent = {
               rows={dbComparisonRows}
             />
             <p>
-              **Recommendation**: Use PostgreSQL for write rates &lt; 100K events/second (extremely simple, reliable SQL). 
+              <strong>Recommendation</strong>: Use PostgreSQL for write rates &lt; 100K events/second (extremely simple, reliable SQL). 
               Adopt EventStoreDB for specialized native event sourcing, and leverage Kafka primarily as a message delivery bus 
               rather than a transactional source of truth, due to Kafka's lack of key-level optimistic concurrency controls.
             </p>

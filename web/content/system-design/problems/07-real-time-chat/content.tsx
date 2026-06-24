@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total users", value: "2B" },
-  { metric: "DAU", value: "500M" },
-  { metric: "Concurrent connections", value: "100M" },
-  { metric: "Messages / day", value: "50B (~100 msgs per user/day)" },
-  { metric: "Messages / sec", value: "~580K" },
-  { metric: "Avg message size", value: "200 bytes (text)" },
-  { metric: "Storage / day", value: "50B × 200B = 10 TB" },
-  { metric: "Storage / year", value: "~3.6 PB" },
-  { metric: "Media messages (10%)", value: "5B/day × 500KB avg = 2.5 PB/day" },
+  { metric: "Total users", calculation: "Given (product assumption)", value: "2B" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
+  { metric: "Concurrent connections", calculation: "Given (peak load assumption)", value: "100M" },
+  { metric: "Messages / day", calculation: "500M DAU × 100 msgs", value: "50B (~100 msgs per user/day)" },
+  { metric: "Messages / sec", calculation: "50B ÷ 86400", value: "~580K" },
+  { metric: "Avg message size", calculation: "Given (typical workload assumption)", value: "200 bytes (text)" },
+  { metric: "Storage / day", calculation: "50B × 200B", value: "10 TB" },
+  { metric: "Storage / year", calculation: "Given", value: "~3.6 PB" },
+  { metric: "Media messages (10%)", calculation: "5B/day × 500KB avg", value: "2.5 PB/day" },
 ];
 
 const sendMsgExample = `WebSocket Frame:
@@ -105,6 +106,9 @@ CREATE TABLE group_members (
     PRIMARY KEY (group_id, user_id)
 );`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("07-real-time-chat");
 export const content: ProblemContent = {
   slug: "07-real-time-chat",
   category: "messaging",
@@ -122,7 +126,7 @@ export const content: ProblemContent = {
           <li><strong>1:1 messaging</strong>: Send and receive text messages between two users in real-time</li>
           <li><strong>Group messaging</strong>: Support group chats with up to 256 members (WhatsApp) or thousands (Slack channels)</li>
           <li><strong>Online/Offline presence</strong>: Show whether a user is online, offline, or last seen</li>
-          <li><strong>Read receipts</strong>: Show sent ✓, delivered ??, and read (blue ??) status</li>
+          <li><strong>Read receipts</strong>: Show sent ✓, delivered ✓✓, and read (blue ✓✓) status</li>
           <li><strong>Media sharing</strong>: Send images, videos, documents, voice messages</li>
           <li><strong>Message history</strong>: Persist messages and allow history retrieval with pagination</li>
           <li><strong>Push notifications</strong>: Notify offline users of new messages</li>
@@ -133,11 +137,11 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Ultra-Low Latency</strong>: Message delivered in &lt; 100 ms between online users</li>
-          <li><strong>High Availability</strong>: 99.99% uptime — chat is a core communication tool</li>
+          <li><strong>High Availability</strong>: 99.99% uptime: chat is a core communication tool</li>
           <li><strong>Message Ordering</strong>: Messages within a conversation must appear in correct order</li>
           <li><strong>Durability</strong>: Messages must never be lost (stored reliably)</li>
           <li><strong>Scalability</strong>: Support 1B+ users, 100M+ concurrent connections</li>
@@ -149,18 +153,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -168,13 +169,13 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
             <h3>WebSocket Connection &amp; Chat Servers</h3>
             <ul>
-              <li><strong>Why WebSocket</strong>: HTTP is request-response (half-duplex). WebSocket provides full-duplex, persistent connection — essential for real-time messaging</li>
+              <li><strong>Why WebSocket</strong>: HTTP is request-response (half-duplex). WebSocket provides full-duplex, persistent connection: essential for real-time messaging</li>
               <li><strong>How</strong>:
                 <ol>
                   <li>Client opens WebSocket connection to a chat server (via load balancer)</li>
@@ -189,7 +190,7 @@ export const content: ProblemContent = {
                 </ul>
               </li>
               <li><strong>Sticky sessions</strong>: A user's WebSocket must remain on the same server for the duration of the connection. Use consistent hashing on <code>user_id</code> at the L4 load balancer</li>
-              <li><strong>Connection state</strong>: Each server maintains an in-memory map: <code>user_id ? WebSocket connection</code></li>
+              <li><strong>Connection state</strong>: Each server maintains an in-memory map: <code>user_id → WebSocket connection</code></li>
             </ul>
           </section>
 
@@ -197,7 +198,7 @@ export const content: ProblemContent = {
             <h3>Session Service + Redis</h3>
             <ul>
               <li><strong>Purpose</strong>: Track which chat server each user is connected to</li>
-              <li><strong>Data</strong>: <code>session:{'\u007b'}user_id{'\u007d'}</code> ? <code>{'\u007b'}server_id, connected_at, last_active{'\u007d'}</code></li>
+              <li><strong>Data</strong>: <code>session:{'\u007b'}user_id{'\u007d'}</code> → <code>{'\u007b'}server_id, connected_at, last_active{'\u007d'}</code></li>
               <li><strong>Why Redis</strong>: In-memory, sub-ms lookups, supports TTL for auto-cleanup</li>
               <li><strong>Flow</strong>: When user connects, chat server registers in Redis. When user disconnects, entry is removed</li>
             </ul>
@@ -207,7 +208,7 @@ export const content: ProblemContent = {
             <h3>Message Router (Cross-Server Communication)</h3>
             <ul>
               <li><strong>Problem</strong>: User A is on Chat Server 1, User B is on Chat Server 2. How does the message get from Server 1 to Server 2?</li>
-              <li><strong>Solution 1 — Redis Pub/Sub</strong>:
+              <li><strong>Solution 1: Redis Pub/Sub</strong>:
                 <ul>
                   <li>Each chat server subscribes to a Redis channel named after its server_id</li>
                   <li>To route a message: look up recipient's server_id in Session Service → publish to that server's channel</li>
@@ -215,7 +216,7 @@ export const content: ProblemContent = {
                   <li><strong>Cons</strong>: Redis Pub/Sub is fire-and-forget (no persistence). If the subscriber is slow, messages can be lost</li>
                 </ul>
               </li>
-              <li><strong>Solution 2 — Kafka</strong> (recommended for durability):
+              <li><strong>Solution 2: Kafka</strong> (recommended for durability):
                 <ul>
                   <li>Topic per chat server or per user-range</li>
                   <li>Each chat server is a consumer for its assigned partitions</li>
@@ -223,7 +224,7 @@ export const content: ProblemContent = {
                   <li><strong>Cons</strong>: Slightly higher latency (~5-10ms) vs Redis Pub/Sub (~1ms)</li>
                 </ul>
               </li>
-              <li><strong>Hybrid</strong>: Use Redis Pub/Sub for online?online delivery (fast path). Use Kafka as durable fallback for offline users and reliability</li>
+              <li><strong>Hybrid</strong>: Use Redis Pub/Sub for online → online delivery (fast path). Use Kafka as durable fallback for offline users and reliability</li>
             </ul>
           </section>
 
@@ -264,7 +265,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>How</strong>:
                 <ul>
-                  <li>When user connects ? set <code>presence:{'\u007b'}user_id{'\u007d'}</code> = "online" in Redis (with TTL 60s)</li>
+                  <li>When user connects → set <code>presence:{'\u007b'}user_id{'\u007d'}</code> = "online" in Redis (with TTL 60s)</li>
                   <li>Heartbeat every 30s resets the TTL</li>
                   <li>If no heartbeat → key expires → user is "offline"</li>
                   <li>Last seen = <code>last_active</code> timestamp from session entry</li>
@@ -300,13 +301,13 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Flow</strong>:
                 <ol>
-                  <li>Client uploads media to Media Service (HTTP, not WebSocket — WebSocket is for text)</li>
+                  <li>Client uploads media to Media Service (HTTP, not WebSocket: WebSocket is for text)</li>
                   <li>Media Service stores in S3, generates a CDN URL</li>
                   <li>Client sends a message with the media URL (not the binary) over WebSocket</li>
                   <li>Recipient fetches media from CDN</li>
                 </ol>
               </li>
-              <li><strong>Thumbnail generation</strong>: For images/videos, generate a low-res thumbnail (&lt; 10 KB) stored inline in the message — displayed before full media is downloaded</li>
+              <li><strong>Thumbnail generation</strong>: For images/videos, generate a low-res thumbnail (&lt; 10 KB) stored inline in the message: displayed before full media is downloaded</li>
               <li><strong>Size limits</strong>: Max file size ~100 MB. For large files, use multipart upload with resumable support</li>
             </ul>
           </section>
@@ -322,7 +323,7 @@ export const content: ProblemContent = {
                   <li><strong>Web Push</strong> for browser clients</li>
                 </ul>
               </li>
-              <li><strong>Notification content</strong>: "Alice sent you a message" (NOT the full message content — for E2EE, server can't read it)</li>
+              <li><strong>Notification content</strong>: "Alice sent you a message" (NOT the full message content: for E2EE, server can't read it)</li>
               <li><strong>Batching / collapsing</strong>: If multiple messages arrive while user is offline, collapse into "Alice sent you 5 messages" (not 5 separate push notifications)</li>
               <li><strong>Badge count</strong>: Update unread badge count via silent push (iOS) or data message (Android)</li>
               <li><strong>Rate limiting</strong>: Max 1 push per conversation per 30 seconds to avoid spamming</li>
@@ -342,7 +343,7 @@ export const content: ProblemContent = {
                 </ol>
               </li>
               <li><strong>Pre-key rotation</strong>: One-time pre-keys are consumed on use. Client periodically uploads new batches (100 pre-keys at a time). If exhausted → fall back to signed pre-key (less forward secrecy)</li>
-              <li><strong>Double Ratchet</strong>: After initial key exchange, each message derives a new key — so compromise of one key doesn't expose other messages</li>
+              <li><strong>Double Ratchet</strong>: After initial key exchange, each message derives a new key: so compromise of one key doesn't expose other messages</li>
             </ul>
           </section>
 
@@ -354,7 +355,7 @@ export const content: ProblemContent = {
                   <li>Each user generates a key pair (public + private)</li>
                   <li>Public key registered with the server</li>
                   <li>Messages encrypted with recipient's public key on sender's device</li>
-                  <li>Server stores encrypted ciphertext — cannot read the content</li>
+                  <li>Server stores encrypted ciphertext: cannot read the content</li>
                   <li>Key exchange uses X3DH (Extended Triple Diffie-Hellman)</li>
                   <li>Forward secrecy via Double Ratchet algorithm</li>
                 </ul>
@@ -366,7 +367,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -386,6 +387,11 @@ export const content: ProblemContent = {
             <h3>REST APIs (for non-real-time operations)</h3>
             <CodeBlock language="http" code={restExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -396,15 +402,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra — Messages</h3>
+            <h3>Cassandra: Messages</h3>
             <CodeBlock language="sql" code={messagesSchema} />
           </section>
           <section>
-            <h3>Cassandra — Conversations per User</h3>
+            <h3>Cassandra: Conversations per User</h3>
             <CodeBlock language="sql" code={userConvSchema} />
           </section>
           <section>
-            <h3>Redis — Session &amp; Presence</h3>
+            <h3>Redis: Session &amp; Presence</h3>
             <CodeBlock language="text" code={`# Session (which server is user connected to)
 Key:    session:{user_id}
 Value:  Hash { server_id, connected_at, device_type }
@@ -420,7 +426,7 @@ Key:    last_seen:{user_id}
 Value:  epoch_timestamp`} />
           </section>
           <section>
-            <h3>MySQL — User &amp; Group Metadata</h3>
+            <h3>MySQL: User &amp; Group Metadata</h3>
             <CodeBlock language="sql" code={usersSchema} />
             <CodeBlock language="sql" code={groupsSchema} />
           </section>
@@ -471,7 +477,7 @@ Topic: push-notifications`} />
                 <ul>
                   <li>Messages have Snowflake IDs (time-ordered within sender)</li>
                   <li>Client sorts by message_id before displaying</li>
-                  <li>Server stores with clustering by message_id ? reads are ordered</li>
+                  <li>Server stores with clustering by message_id → reads are ordered</li>
                 </ul>
               </li>
             </ul>
@@ -514,7 +520,7 @@ Topic: push-notifications`} />
             <h4>6. Split Brain (Network Partition Between DCs)</h4>
             <ul>
               <li>Users in DC-A and DC-B both send messages to the same conversation</li>
-              <li><strong>Solution</strong>: Cassandra's eventual consistency + LWW (Last-Write-Wins) with Snowflake timestamps. Both messages are preserved (no conflict for chat — append-only model)</li>
+              <li><strong>Solution</strong>: Cassandra's eventual consistency + LWW (Last-Write-Wins) with Snowflake timestamps. Both messages are preserved (no conflict for chat: append-only model)</li>
             </ul>
           </section>
         </div>
@@ -538,7 +544,7 @@ Topic: push-notifications`} />
           <section>
             <h3>Typing Indicators</h3>
             <ul>
-              <li>User A starts typing ? send <code>{'\u007b'}&quot;type&quot;: &quot;typing&quot;, &quot;conversation_id&quot;: &quot;...&quot;, &quot;user_id&quot;: &quot;...&quot;{'\u007d'}</code> over WebSocket</li>
+              <li>User A starts typing → send <code>{'\u007b'}&quot;type&quot;: &quot;typing&quot;, &quot;conversation_id&quot;: &quot;...&quot;, &quot;user_id&quot;: &quot;...&quot;{'\u007d'}</code> over WebSocket</li>
               <li>Ephemeral: not persisted, only forwarded to online participants</li>
               <li>Auto-expires after 5 seconds of inactivity</li>
             </ul>
@@ -557,7 +563,7 @@ Topic: push-notifications`} />
             <h3>Multi-Device Support</h3>
             <ul>
               <li>One user on phone + tablet + web simultaneously</li>
-              <li>Session Service stores multiple sessions per user: <code>sessions:{'\u007b'}user_id{'\u007d'}</code> ? SET of <code>{'{'}server_id, device_id{'}'}</code></li>
+              <li>Session Service stores multiple sessions per user: <code>sessions:{'\u007b'}user_id{'\u007d'}</code> → SET of <code>{'{'}server_id, device_id{'}'}</code></li>
               <li>Messages delivered to ALL active devices</li>
               <li>Read receipts synced across devices</li>
             </ul>
@@ -579,24 +585,38 @@ Topic: push-notifications`} />
               <li>Or indefinitely (Slack enterprise) with archival to cold storage (S3 Glacier)</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Scope the chat modes first — 1:1, group, and channels have different fan-out and storage costs; pick one to depth, mention others.</li>
+              <li>Draw the connection lifecycle: WebSocket handshake → session registry → heartbeat/reconnect — this is where scaling interviews focus.</li>
+              <li>Guarantee per-conversation message ordering with a monotonic sequence ID; cross-conversation ordering is not required.</li>
+              <li>Frame delivery guarantees using CAP Theorem and Consistency Models — online users get real-time push; offline users sync on reconnect.</li>
+              <li>Persist messages through Kafka or a write-ahead log before acknowledging delivery, so crashes do not lose in-flight messages.</li>
+              <li>For large groups, avoid naive broadcast — use a fan-out service or channel-based pub/sub rather than N individual WebSocket writes.</li>
+              <li>Address multi-device sync: deliver to all active sessions and reconcile read receipts across devices.</li>
+              <li>Common pitfall: storing every WebSocket on a single server without a connection registry and sticky routing strategy.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>WebSocket vs Long Polling vs SSE: Why WebSocket?</h3>
             <ContentTable
-              headers={["Protocol", "How", "Latency", "Bi-directional", "Best For"]}
+              headers={["Protocol", "How", "Latency", "Bi-directional", "Connection Cost", "Best For"]}
               rows={[
-                { protocol: "WebSocket ?", how: "Persistent TCP connection, full-duplex", latency: "< 100ms", bidir: "? (both ways)", best: "Chat, gaming, collaborative editing" },
-                { protocol: "Long Polling", how: "Client sends request, server holds until data available", latency: "100-500ms", bidir: "? (simulated)", best: "Fallback when WebSocket not available" },
-                { protocol: "SSE", how: "Persistent HTTP connection, server to client only", latency: "< 100ms", bidir: "? (server to client only)", best: "News feeds, notifications" },
-                { protocol: "HTTP Polling", how: "Client polls every N seconds", latency: "N seconds", bidir: "?", best: "Not suitable for chat" },
+                { protocol: "WebSocket ⭐", how: "Persistent TCP connection, full-duplex", latency: "< 100ms", bidir: "✓ (both ways)", cost: "1 TCP connection per client", best: "Chat, gaming, collaborative editing" },
+                { protocol: "Long Polling", how: "Client sends request, server holds until data available", latency: "100-500ms", bidir: "✗ (simulated)", cost: "New HTTP request per message received", best: "Fallback when WebSocket not available" },
+                { protocol: "SSE", how: "Persistent HTTP connection, server to client only", latency: "< 100ms", bidir: "✗ (server to client only)", cost: "1 HTTP connection per client", best: "News feeds, notifications" },
+                { protocol: "HTTP Polling", how: "Client polls every N seconds", latency: "N seconds", bidir: "✗", cost: "New HTTP request every N seconds", best: "Not suitable for chat" },
               ]}
             />
             <p><strong>Why WebSocket is ideal for chat</strong>:</p>
@@ -605,7 +625,7 @@ Topic: push-notifications`} />
               <li>Low latency: No HTTP overhead per message (WebSocket frames are tiny: 2-14 bytes header vs 200+ bytes for HTTP headers)</li>
               <li>Efficient: 500M users × 1 WebSocket each = 500M connections. With HTTP polling every 1s, that's 500M HTTP requests/sec (30× the load)</li>
             </ol>
-            <p><strong>When Long Polling is acceptable</strong>: As a WebSocket fallback behind corporate proxies that block WebSocket upgrades.</p>
+            <p><strong>When Long Polling is acceptable</strong>: As a WebSocket fallback behind corporate proxies that block WebSocket upgrades. Implement auto-detection: try WebSocket → if fails, fall back to Long Polling.</p>
           </section>
 
           <section>
@@ -616,15 +636,15 @@ Topic: push-notifications`} />
   3. Search messages (not on Cassandra — use Elasticsearch)
   4. Never: JOINs, transactions, or complex queries on messages
 
-Cassandra ?:
-  - Partition key = conversation_id ? all messages for a conversation on same node
-  - Clustering key = message_id (time-sorted) ? efficient range reads
+Cassandra ✓:
+  - Partition key = conversation_id → all messages for a conversation on same node
+  - Clustering key = message_id (time-sorted) → efficient range reads
   - LSM-tree storage → optimized for high write throughput (50K msgs/sec easily)
   - TTL support → auto-expire messages after retention period
   - Linear horizontal scaling → add nodes as message volume grows
   - Multi-DC replication built-in → low latency reads globally
 
-MySQL/PostgreSQL ?:
+MySQL/PostgreSQL ✗:
   - Single-writer primary → write bottleneck at scale
   - Sharding required (by conversation_id) — Cassandra gives this natively
   - No built-in TTL → need cron jobs for data cleanup
@@ -648,13 +668,13 @@ Option 2: PGP (Pretty Good Privacy)
   ✓ End-to-end encrypted
   ✗ No forward secrecy (one key compromise exposes ALL past messages)
   ✗ Manual key management (user must manage public/private keys)
-  ? No key ratcheting → same key for all messages in a session
+  ✗ No key ratcheting → same key for all messages in a session
 
 Option 3: Signal Protocol ⭐ (Double Ratchet)
   ✓ End-to-end encrypted
-  ✓ Forward secrecy (new ephemeral key per message → past messages safe)
-  ? Post-compromise security (future messages safe after recovery)
-  ? Transparent key exchange (Diffie-Hellman, no manual key sharing)
+  ✓ Forward secrecy (new ephemeral key per message → past messages safe even if key leaked)
+  ✓ Post-compromise security (future messages safe after device recovers from compromise)
+  ✓ Transparent key exchange (Diffie-Hellman, no manual key sharing)
   ✗ Complex implementation
   ✗ Server cannot index/search message content (search must be client-side)
 
@@ -677,7 +697,7 @@ Solutions:
      - Within a single server: guaranteed ordered
      - Across servers: approximately ordered (Snowflake embeds timestamp)
      - Per-conversation ordering: route all messages for a conversation to
-       the same Kafka partition (partition key = conversation_id) ? strict FIFO
+       the same Kafka partition (partition key = conversation_id) → strict FIFO
 
   3. Lamport Clock / Vector Clock:
      - Tracks causal ordering (A happened before B)
@@ -692,6 +712,7 @@ Solutions:
           <section>
             <h3>Connection Management: The WebSocket Server Scaling Problem</h3>
             <CodeBlock language="text" code={`Problem: 500M WebSocket connections. Each connection is stateful (tied to one server).
+  If a server dies, all its connections are lost.
 
 Solution 1: Sticky Load Balancing
   - L4 LB hashes client IP → always routes to same WS server
@@ -699,7 +720,7 @@ Solution 1: Sticky Load Balancing
   - ✗ Uneven distribution; server failure drops all its clients
 
 Solution 2: Connection Registry (Redis) ⭐
-  - Redis stores: user_id ? {ws_server_id, device_id}
+  - Redis stores: user_id → {ws_server_id, device_id}
   - When message needs to be delivered:
     1. Lookup recipient's WS server from Redis
     2. Send message to that server via internal RPC
@@ -712,7 +733,8 @@ Solution 3: Pub/Sub Fan-Out
   - Each WS server subscribes to user-specific Redis Pub/Sub channels
   - Message for user X → PUBLISH to channel "user:X" → reaches the right server
   - ✓ Simpler than direct RPC routing
-  - ? Redis Pub/Sub doesn't persist → if server is down, message lost
+  - ✗ Redis Pub/Sub doesn't persist → if server is down, message lost from this channel
+  - → Combine with message store (Cassandra) for durability
 
 Production approach:
   Redis for connection registry + internal gRPC for message delivery +
@@ -732,11 +754,11 @@ Large Channels (1000+ members, Slack/Discord-style):
   - Channel messages stored in Cassandra
   - Client polls for new messages or subscribes to channel WebSocket room
   - Unread count tracked per user per channel (Redis counter)
-  - Threading: messages have parent_id ? tree structure (like Reddit comments)
+  - Threading: messages have parent_id → tree structure (like Reddit comments)
 
   Why fan-out-on-read for large channels:
     10K members × 100 messages/hour = 1M deliveries/hour per channel
-    With 1000 active channels = 1B deliveries/hour ? infeasible with fan-out-on-write
+    With 1000 active channels = 1B deliveries/hour → infeasible with fan-out-on-write
     Instead: each member fetches new messages when they open the channel`} />
           </section>
         </div>

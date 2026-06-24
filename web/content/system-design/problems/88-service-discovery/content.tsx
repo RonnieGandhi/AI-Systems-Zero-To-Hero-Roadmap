@@ -1,18 +1,38 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Services", value: "5,000 distinct names" },
-  { metric: "Instances (total)", value: "100,000" },
-  { metric: "Registrations / sec", value: "50 (deploys, autoscaling)" },
-  { metric: "Health checks / sec", value: "10K/sec" },
-  { metric: "Lookups / sec", value: "1M (with client caching, most served locally)" },
-  { metric: "Watch subscribers", value: "50K (one per client instance)" },
-  { metric: "Metadata per instance", value: "~500 bytes" },
+  { metric: "Services", calculation: "Given", value: "5,000 distinct names" },
+  { metric: "Instances (total)", calculation: "Given", value: "100,000" },
+  { metric: "Registrations / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50 (deploys, autoscaling)" },
+  { metric: "Health checks / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10K/sec" },
+  { metric: "Lookups / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "1M (with client caching, most served locally)" },
+  { metric: "Watch subscribers", calculation: "Given", value: "50K (one per client instance)" },
+  { metric: "Metadata per instance", calculation: "Given", value: "~500 bytes" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: service_discovery-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "service_discovery-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: service_discovery-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Service Discovery System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("88-service-discovery");
 export const content: ProblemContent = {
   slug: "88-service-discovery",
   title: "Design a Service Discovery System",
@@ -42,7 +62,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.999% — if discovery is down, no service can call another</li>
+          <li><strong>High Availability</strong>: 99.999%: if discovery is down, no service can call another</li>
           <li><strong>Low Latency</strong>: Lookup in &lt; 1ms (client-side caching with server push)</li>
           <li><strong>Consistency</strong>: Eventually consistent with &lt; 5s propagation of changes</li>
           <li><strong>Scalability</strong>: 100K+ service instances, 1M+ lookups/sec</li>
@@ -56,10 +76,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -94,31 +111,38 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Health Check Strategies</h3>
-            <p><strong>Level 0 — TCP Check</strong>: Is port open? Catches process crash. &lt; 1ms.</p>
-            <p><strong>Level 1 — HTTP Shallow ⭐</strong>: GET /healthz → 200. Catches HTTP server failure. &lt; 5ms.</p>
-            <p><strong>Level 2 — HTTP Deep</strong>: Checks DB connection, cache, external APIs. Catches dependency failures but risks cascading. 10-100ms.</p>
-            <p><strong>Level 3 — Liveness + Readiness (K8s)</strong>: /healthz/live (is process stuck?) vs /healthz/ready (can it handle traffic?). Service starting: live=true, ready=false. DB lost: live=true, ready=false. Deadlocked: live=false → K8s KILLS pod.</p>
+            <p><strong>Level 0: TCP Check</strong>: Is port open? Catches process crash. &lt; 1ms.</p>
+            <p><strong>Level 1: HTTP Shallow ⭐</strong>: GET /healthz → 200. Catches HTTP server failure. &lt; 5ms.</p>
+            <p><strong>Level 2: HTTP Deep</strong>: Checks DB connection, cache, external APIs. Catches dependency failures but risks cascading. 10-100ms.</p>
+            <p><strong>Level 3: Liveness + Readiness (K8s)</strong>: /healthz/live (is process stuck?) vs /healthz/ready (can it handle traffic?). Service starting: live=true, ready=false. DB lost: live=true, ready=false. Deadlocked: live=false → K8s KILLS pod.</p>
             <p><strong>Recommendation</strong>: SD health check = Level 1 (shallow, every 5s). Application readiness = Level 2 (deep, every 30s). K8s liveness = Level 0 or 1. NEVER use deep health checks at high frequency with SD.</p>
           </section>
 
           <section>
             <h3>Anti-Entropy & Convergence</h3>
-            <p>Consul uses SERF gossip protocol: nodes share state updates peer-to-peer. Anti-entropy sync every 30s: each agent syncs full state with servers. On conflict: latest write wins (LWW with Lamport timestamps). All nodes converge within seconds (&lt; 5s). Health checks are NOT centralized on servers — each local agent health-checks services on its node and gossips status to servers.</p>
+            <p>Consul uses SERF gossip protocol: nodes share state updates peer-to-peer. Anti-entropy sync every 30s: each agent syncs full state with servers. On conflict: latest write wins (LWW with Lamport timestamps). All nodes converge within seconds (&lt; 5s). Health checks are NOT centralized on servers: each local agent health-checks services on its node and gossips status to servers.</p>
           </section>
 
           <section>
             <h3>Graceful Deployment with Service Discovery</h3>
-            <p><strong>Blue-Green</strong>: Deploy v2, register with tag "v2", gradually shift weight v1→v2, deregister v1. <strong>Canary</strong>: Register 1 canary with tag "canary", route 5% to canary via metadata, monitor, promote or deregister. <strong>Connection Draining</strong>: Before deregistration, mark as "draining" — SD stops sending new requests, waits 30s for in-flight requests to complete, then fully deregisters.</p>
+            <p><strong>Blue-Green</strong>: Deploy v2, register with tag "v2", gradually shift weight v1→v2, deregister v1. <strong>Canary</strong>: Register 1 canary with tag "canary", route 5% to canary via metadata, monitor, promote or deregister. <strong>Connection Draining</strong>: Before deregistration, mark as "draining": SD stops sending new requests, waits 30s for in-flight requests to complete, then fully deregisters.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="text" code={`# Registration
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="text" code={`# Registration
 PUT /v1/agent/service/register
 {
   "id": "payment-svc-i-abc123",
@@ -150,11 +174,17 @@ GET /v1/health/service/{service_name}?passing=true&index=42&wait=30s
 dig payment-svc.service.consul SRV
 → 1 0 8080 i-abc123.node.dc1.consul.
 → 1 0 8080 i-def456.node.dc1.consul.`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -204,7 +234,7 @@ dig payment-svc.service.consul SRV
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -215,9 +245,9 @@ dig payment-svc.service.consul SRV
 
           <section>
             <h3>Race Conditions in Service Discovery</h3>
-            <p><strong>Race 1 — Stale Cache During Rolling Deployment</strong>: Service B1 deregisters, but A's cache still has B1 (TTL: 30s). A sends request to B1 → connection refused. Mitigation: client-side retry with next instance, circuit breaker, watch-based (not poll-based) cache refresh, and connection draining (B1 sends "draining" status before deregistering).</p>
-            <p><strong>Race 2 — Split-Brain During Network Partition</strong>: Minority partition (2/5) becomes read-only. Majority partition (3/5) elects new leader. Clients in minority serve stale but valid data. When partition heals: minority catches up via Raft log replay. Key: clients MUST work with stale data during partition.</p>
-            <p><strong>Race 3 — Zombie Instance</strong>: Process hangs but TCP port is open. Health check times out. After 3 consecutive timeouts → deregistered. Window: 30 seconds. Solution: passive health check (if actual request fails, immediately mark unhealthy) + shallow every 5s + deep every 30s.</p>
+            <p><strong>Race 1: Stale Cache During Rolling Deployment</strong>: Service B1 deregisters, but A's cache still has B1 (TTL: 30s). A sends request to B1 → connection refused. Mitigation: client-side retry with next instance, circuit breaker, watch-based (not poll-based) cache refresh, and connection draining (B1 sends "draining" status before deregistering).</p>
+            <p><strong>Race 2: Split-Brain During Network Partition</strong>: Minority partition (2/5) becomes read-only. Majority partition (3/5) elects new leader. Clients in minority serve stale but valid data. When partition heals: minority catches up via Raft log replay. Key: clients MUST work with stale data during partition.</p>
+            <p><strong>Race 3: Zombie Instance</strong>: Process hangs but TCP port is open. Health check times out. After 3 consecutive timeouts → deregistered. Window: 30 seconds. Solution: passive health check (if actual request fails, immediately mark unhealthy) + shallow every 5s + deep every 30s.</p>
           </section>
         </div>
       ),
@@ -235,6 +265,18 @@ dig payment-svc.service.consul SRV
           <section>
             <h3>Self-Registration vs Third-Party Registration</h3>
             <p><strong>Self-Registration</strong> (Eureka, Consul agent): Service registers itself on startup, sends heartbeats. ✅ Service knows its own state best. ❌ Every service needs registration logic. <strong>Third-Party Registration</strong> (Kubernetes, Registrator): External component watches for new instances and registers/deregisters on behalf of services. ✅ Services don't need discovery-aware code. ❌ Registrator is another component to manage.</p>
+          </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Contrast discovery patterns: server-side (LB/K8s Service), client-side (Consul/Eureka), and service mesh (Envoy sidecar) — pick based on latency vs simplicity trade-off.</li>
+              <li>Health check tiers: shallow HTTP <code>/healthz</code> every 5s for SD; deep dependency checks only at low frequency — never deep-check at SD cadence.</li>
+              <li>Client-side cache with layered refresh: watch (blocking query) + poll backup + on-failure immediate refresh + disk persistence for SD outage survival.</li>
+              <li>Connection draining before deregistration: mark instance as draining → stop new requests → wait 30s for in-flight → fully deregister.</li>
+              <li>Raft-backed registry (Consul/etcd) tolerates node failures; clients must degrade gracefully to stale cache rather than fail entirely.</li>
+              <li>DNS SRV records as a fallback interface — useful for legacy clients that cannot embed a discovery SDK.</li>
+              <li>Common pitfall: deep health checks that verify database connectivity at 5s intervals — one DB blip deregisters all healthy instances and causes a cascading outage.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -261,7 +303,10 @@ dig payment-svc.service.consul SRV
 
           <section>
             <h3>Health Check Depth Spectrum</h3>
-            <p><strong>Level 0 (TCP)</strong>: &lt; 1ms, catches process crash. <strong>Level 1 ⭐ (HTTP Shallow)</strong>: &lt; 5ms, catches HTTP failure. Safe for SD at 5s intervals. <strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (DB slow → all services marked unhealthy). <strong>Level 3 (Liveness + Readiness)</strong>: K8s pattern. SD health check = Level 1. Application readiness = Level 2 (every 30s). K8s liveness = Level 0 or 1. NEVER use deep checks at high frequency.</p>
+            <p><strong>Level 0 (TCP)</strong>: &lt; 1ms, catches process crash.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 1 ⭐ (HTTP Shallow)</strong>: &lt; 5ms, catches HTTP failure. Safe for SD at 5s intervals.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (DB slow → all services marked unhealthy).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 3 (Liveness + Readiness)</strong>: K8s pattern. SD health check = Level 1. Application readiness = Level 2 (every 30s). K8s liveness = Level 0 or 1. NEVER use deep checks at high frequency.</p>
           </section>
         </div>
       ),

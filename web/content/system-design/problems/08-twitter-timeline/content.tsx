@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "400M" },
-  { metric: "Tweets / day", value: "500M" },
-  { metric: "Tweets / sec", value: "~6,000 (peak ~30K)" },
-  { metric: "Home timeline reads / day", value: "10B (25 views per user/day)" },
-  { metric: "Reads / sec", value: "~115K (peak ~500K)" },
-  { metric: "Avg tweet size (metadata)", value: "1 KB" },
-  { metric: "Storage / day (tweets only)", value: "500M × 1 KB = 500 GB" },
-  { metric: "Media storage / day", value: "50M media tweets × 2 MB = 100 TB" },
-  { metric: "Fan-out: avg followers = 200", value: "500M × 200 = 100B fan-out writes/day" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "400M" },
+  { metric: "Tweets / day", calculation: "Given (~1.25 tweets/user)", value: "500M" },
+  { metric: "Tweets / sec", calculation: "500M ÷ 86400", value: "~6,000 (peak ~30K)" },
+  { metric: "Home timeline reads / day", calculation: "400M DAU × 25 views", value: "10B (25 views per user/day)" },
+  { metric: "Reads / sec", calculation: "10B ÷ 86400", value: "~115K (peak ~500K)" },
+  { metric: "Avg tweet size (metadata)", calculation: "Given (typical workload assumption)", value: "1 KB" },
+  { metric: "Storage / day (tweets only)", calculation: "500M × 1 KB", value: "500 GB" },
+  { metric: "Media storage / day", calculation: "50M media tweets × 2 MB", value: "100 TB" },
+  { metric: "Fan-out: avg followers = 200", calculation: "500M × 200", value: "100B fan-out writes/day" },
 ];
 
 const hybridStrategyRows = [
@@ -94,6 +95,25 @@ const followsSchema = `CREATE TABLE follows (
     INDEX idx_followee (followee_id, follower_id)
 );`;
 
+
+
+const kafkaEventDesign = `Topic: twitter_timeline-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "twitter_timeline-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: twitter_timeline-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Timeline and Tweet Service (Twitter): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("08-twitter-timeline");
 export const content: ProblemContent = {
   slug: "08-twitter-timeline",
   category: "social",
@@ -122,7 +142,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Home timeline loads in &lt; 200 ms</li>
@@ -137,22 +157,19 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <>
           <AsciiDiagram diagram={architectureAscii} />
-          <h3>Hybrid Fan-Out Strategy (Same as News Feed — Critical for Twitter)</h3>
+          <h3>Hybrid Fan-Out Strategy (Same as News Feed: Critical for Twitter)</h3>
           <p>Twitter's core architectural challenge:</p>
           <ContentTable
             headers={["User Type", "Followers", "Strategy", "Reason"]}
@@ -162,8 +179,8 @@ export const content: ProblemContent = {
           <ol>
             <li>User A tweets → Tweet Service publishes to Kafka</li>
             <li>Fan-out Service consumes event, checks follower count</li>
-            <li>If &lt; 10K followers ? fetch follower list ? write tweet_id to each follower's Redis timeline</li>
-            <li>If = 10K followers → skip fan-out; store tweet in author's timeline only</li>
+            <li>If &lt; 10K followers → fetch follower list → write tweet_id to each follower's Redis timeline</li>
+            <li>If ≥ 10K followers → skip fan-out; store tweet in author's timeline only</li>
             <li>When User B reads home timeline:
               <ul>
                 <li>Fetch pre-computed timeline from Redis (fan-out-on-write results)</li>
@@ -178,7 +195,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -205,7 +222,7 @@ export const content: ProblemContent = {
             <h3>Fan-Out Service</h3>
             <ul>
               <li>Kafka consumer group processing <code>tweet-events</code></li>
-              <li>For each tweet: queries Social Graph for follower list ? writes tweet_id to each follower's Redis timeline</li>
+              <li>For each tweet: queries Social Graph for follower list → writes tweet_id to each follower's Redis timeline</li>
               <li><strong>Performance</strong>: With Kafka parallelism, can process 100B fan-out writes/day</li>
               <li><strong>Handles</strong>: New tweet, delete tweet (remove from timelines), retweet</li>
             </ul>
@@ -243,7 +260,7 @@ export const content: ProblemContent = {
             <h3>Social Graph Service</h3>
             <ul>
               <li>Stores follow/following relationships</li>
-              <li><strong>Redis</strong>: For fast lookups during fan-out (<code>followers:{'\u007b'}user_id{'\u007d'}</code> ? SET)</li>
+              <li><strong>Redis</strong>: For fast lookups during fan-out (<code>followers:{'\u007b'}user_id{'\u007d'}</code> → SET)</li>
               <li><strong>MySQL</strong>: Durable storage for relationships</li>
             </ul>
           </section>
@@ -255,7 +272,7 @@ export const content: ProblemContent = {
               <li><strong>Triggers</strong>:
                 <ul>
                   <li><code>@mention</code> in a tweet → push notification to mentioned user</li>
-                  <li>Like/retweet ? notification to tweet author (batched: "Alice and 15 others liked your tweet")</li>
+                  <li>Like/retweet → notification to tweet author (batched: "Alice and 15 others liked your tweet")</li>
                   <li>New follower → "X started following you"</li>
                   <li>Reply → notification to parent tweet author</li>
                 </ul>
@@ -268,18 +285,23 @@ export const content: ProblemContent = {
           <section>
             <h3>ML Ranking Service</h3>
             <ul>
-              <li>Timeline is NOT purely reverse-chronological — it's ranked by relevance</li>
+              <li>Timeline is NOT purely reverse-chronological: it's ranked by relevance</li>
               <li><strong>Features</strong>: tweet recency, engagement velocity (likes/retweets per minute), user affinity (how often you interact with author), content type (image/video/text), author verification status</li>
               <li><strong>Model</strong>: Lightweight gradient boosted tree for online scoring (&lt; 10ms per candidate set)</li>
               <li><strong>Fallback</strong>: If ranking service is unavailable → return reverse-chronological feed</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -308,6 +330,11 @@ POST /api/v1/tweets/{tweet_id}/retweet`} />
             <h3>Get Trending</h3>
             <CodeBlock language="http" code={trendingExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -318,15 +345,15 @@ POST /api/v1/tweets/{tweet_id}/retweet`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL (Sharded by tweet_id) — Tweets</h3>
+            <h3>MySQL (Sharded by tweet_id): Tweets</h3>
             <CodeBlock language="sql" code={tweetsSchema} />
           </section>
           <section>
-            <h3>Cassandra — User Timeline</h3>
+            <h3>Cassandra: User Timeline</h3>
             <CodeBlock language="sql" code={userTimelineSchema} />
           </section>
           <section>
-            <h3>Redis — Home Timeline Cache</h3>
+            <h3>Redis: Home Timeline Cache</h3>
             <CodeBlock language="text" code={`Key:    timeline:home:{user_id}
 Type:   Sorted Set
 Members: tweet_id
@@ -335,18 +362,18 @@ Max:     800 entries
 TTL:     48 hours`} />
           </section>
           <section>
-            <h3>Redis — Trending Topics</h3>
+            <h3>Redis: Trending Topics</h3>
             <CodeBlock language="text" code={`Key:    trending:{country_code}
 Type:   Sorted Set
 Members: hashtag
 Scores:  trend_score`} />
           </section>
           <section>
-            <h3>Elasticsearch — Tweet Search Index</h3>
+            <h3>Elasticsearch: Tweet Search Index</h3>
             <CodeBlock language="json" code={elasticSchema} />
           </section>
           <section>
-            <h3>MySQL — Social Graph</h3>
+            <h3>MySQL: Social Graph</h3>
             <CodeBlock language="sql" code={followsSchema} />
           </section>
         </div>
@@ -366,9 +393,9 @@ Scores:  trend_score`} />
               { concern: "Fan-out lag", solution: "Kafka buffers events; fan-out workers catch up after recovery" },
               { concern: "Redis timeline loss", solution: "Reconstructable from DB (fan-out service can rebuild)" },
               { concern: "Celebrity fan-out storm", solution: "Hybrid model avoids this entirely" },
-              { concern: "Search index lag", solution: "Consumers process Kafka with at-least-once semantics" },
-              { concern: "Trending accuracy", solution: "Flink checkpointing ensures exactly-once processing" },
-              { concern: "Delete propagation", solution: "Tweet deletion published to Kafka ? fan-out removes from timelines" },
+              { concern: "Search index lag", solution: "Consumers process Kafka with at-least-once semantics; Elasticsearch is eventually consistent" },
+              { concern: "Trending accuracy", solution: "Flink checkpointing ensures exactly-once processing; Count-Min Sketch allows bounded error" },
+              { concern: "Delete propagation", solution: "Tweet deletion published to Kafka → fan-out service removes from timelines + search index marked as deleted" },
               { concern: "Hot tweet (viral)", solution: "Cache full tweet object in distributed Redis; use read replicas" },
             ]}
           />
@@ -393,7 +420,7 @@ Scores:  trend_score`} />
           <section>
             <h3>Trending Algorithm Deep Dive</h3>
             <ul>
-              <li><strong>Not just "most tweets"</strong> — that would always show popular permanent hashtags</li>
+              <li><strong>Not just "most tweets"</strong>: that would always show popular permanent hashtags</li>
               <li><strong>Velocity-based</strong>: <code>score = (count_in_current_window - count_in_previous_window) / count_in_previous_window</code></li>
               <li>Topics with sudden spikes rank higher than consistently popular ones</li>
               <li>Filter out spam/bot-generated trends</li>
@@ -426,7 +453,7 @@ Scores:  trend_score`} />
             <ul>
               <li>Recursive data model: <code>reply_to</code> forms a tree</li>
               <li>To render a thread: fetch root tweet, then all replies recursively</li>
-              <li>Optimize with a <code>conversation_id</code> field ? fetch all tweets in a conversation in one query</li>
+              <li>Optimize with a <code>conversation_id</code> field → fetch all tweets in a conversation in one query</li>
             </ul>
           </section>
 
@@ -438,17 +465,30 @@ Scores:  trend_score`} />
               <li>Automated actions: Shadow ban (reduce visibility), warning labels, account suspension</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Open with fan-out on write vs read — this single decision shapes storage, latency, and celebrity handling for the entire design.</li>
+              <li>Propose the hybrid model: precompute timelines for normal users (&lt;10K followers), merge celebrity tweets at read time for power users.</li>
+              <li>Store home timelines in Redis sorted sets (tweet_id as score) for O(log N) range reads with cursor-based pagination.</li>
+              <li>Walk through the home timeline merge: fetch precomputed feed + query recent tweets from followed celebrities + k-way merge by timestamp.</li>
+              <li>Apply Sharding and Partitioning by user_id for tweet storage and timeline caches to isolate hot accounts.</li>
+              <li>Use Back-of-the-Envelope Estimation on write amplification: 500M tweets/day × 200 avg followers = 100B fan-out writes — justify the hybrid threshold.</li>
+              <li>Common pitfall: fan-out on write for all users including celebrities, stalling the post API for minutes during high-follower events.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Home Timeline Assembly — The Merge Walkthrough</h3>
+            <h3>Home Timeline Assembly: The Merge Walkthrough</h3>
             <CodeBlock language="text" code={`User B opens home feed. B follows 300 normal users + 5 celebrities.
 
 Step 1: Fetch pre-computed timeline from Redis (1 ms)
@@ -467,17 +507,19 @@ Step 3: Merge and Rank (5 ms in-process)
   Combine 200 + 100 = 300 candidate tweet_ids
 
   For each candidate, compute ranking score:
-    score = a × recency + ß × engagement + ? × affinity + d × content_type
+    score = α × recency + β × engagement + γ × affinity + δ × content_type
 
     recency:      decay function → tweets from 5 min ago > 5 hours ago
     engagement:   like_count + 2 × retweet_count + 3 × reply_count
     affinity:     how often does B interact with this author?
+                  (likes, replies, profile views in last 30 days)
     content_type: photos > text > links (engagement data shows this)
 
   Sort by score → top 20 for the first page
 
   Reverse-chronological as fallback:
     If user has algorithmic timeline disabled → sort by timestamp only
+    (Twitter's "Latest Tweets" toggle)
 
 Step 4: Hydrate tweet objects (3 ms)
   For each of top 20 tweet_ids:
@@ -502,7 +544,7 @@ Why the merge doesn't bottleneck:
           </section>
 
           <section>
-            <h3>The Celebrity Threshold — 10K Followers, Why?</h3>
+            <h3>The Celebrity Threshold: 10K Followers, Why?</h3>
             <CodeBlock language="text" code={`Fan-out-on-write cost per tweet:
   1 tweet × N followers = N Redis ZADD operations
 
@@ -533,8 +575,8 @@ Fallback if fan-out is slow:
           </section>
 
           <section>
-            <h3>Delete Propagation — The Consistency Challenge</h3>
-            <CodeBlock language="text" code={`User tweets ? fan-out to 5000 followers → user deletes tweet
+            <h3>Delete Propagation: The Consistency Challenge</h3>
+            <CodeBlock language="text" code={`User tweets → fan-out to 5000 followers → user deletes tweet
 
 Deletion must undo the fan-out:
   1. Mark tweet as deleted in DB (soft delete, instant)
@@ -545,12 +587,12 @@ Deletion must undo the fan-out:
   4. Remove from Elasticsearch search index
 
 Problem: between steps 1 and 3, some followers may still SEE the tweet
-  They fetch their timeline ? tweet_id is there → hydrate from cache →
+  They fetch their timeline → tweet_id is there → hydrate from cache →
   cache still has the tweet? Maybe.
 
   Solution: Tweet Cache check
     During hydration (Step 4 of timeline assembly):
-    Fetch tweet from cache ? check is_deleted flag ? if deleted, skip
+    Fetch tweet from cache → check is_deleted flag → if deleted, skip
     Even if timeline still has the tweet_id, it's filtered out at read time
 
     Belt and suspenders: deletion in timeline (eventual) + filtering at read (immediate)

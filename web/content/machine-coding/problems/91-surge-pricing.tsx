@@ -1,0 +1,951 @@
+"use client";
+
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React, { useState, useEffect, useMemo } from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Surge Pricing Engine";
+export const summary = "Design a surge pricing engine for a ride-hailing or delivery platform that computes real-time price multipliers per geo-zone based on supply/demand ratio, with caps and gradual ramp-down.";
+export const category = "Commerce";
+export const difficulty = 4;
+export const keyFocus = "Dynamic Multiplier, Zone-based";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+class GeoZone {
+    private final String zoneId;
+    private final String zoneName;
+    private final String h3Index;
+
+    public GeoZone(String zoneId, String zoneName, String h3Index) {
+        this.zoneId = zoneId;
+        this.zoneName = zoneName;
+        this.h3Index = h3Index;
+    }
+
+    public String getZoneId() { return zoneId; }
+    public String getZoneName() { return zoneName; }
+    public String getH3Index() { return h3Index; }
+}
+
+class SupplyDemandSnapshot {
+    private final int activeDrivers;
+    private final int pendingRequests;
+    private final long timestamp;
+
+    public SupplyDemandSnapshot(int activeDrivers, int pendingRequests) {
+        this.activeDrivers = activeDrivers;
+        this.pendingRequests = pendingRequests;
+        this.timestamp = System.currentTimeMillis();
+    }
+
+    public int getActiveDrivers() { return activeDrivers; }
+    public int getPendingRequests() { return pendingRequests; }
+    public long getTimestamp() { return timestamp; }
+    
+    public double getRatio() {
+        if (activeDrivers == 0) {
+            return pendingRequests > 0 ? 5.0 : 1.0; // Avoid division by zero
+        }
+        return (double) pendingRequests / activeDrivers;
+    }
+}
+
+class SurgeRuleConfig {
+    private final double baseMultiplier = 1.0;
+    private final double maxMultiplier = 4.5;
+    private final double surgeThreshold = 1.2; // Ratio at which surge starts
+    private final double multiplierCoeff = 0.5; // Multiplier step size
+    private final double maxRampDownStep = 0.2; // Max decrease in multiplier per interval
+
+    public double getBaseMultiplier() { return baseMultiplier; }
+    public double getMaxMultiplier() { return maxMultiplier; }
+    public double getSurgeThreshold() { return surgeThreshold; }
+    public double getMultiplierCoeff() { return multiplierCoeff; }
+    public double getMaxRampDownStep() { return maxRampDownStep; }
+}
+
+class SurgeCalculator {
+    private final SurgeRuleConfig config;
+
+    public SurgeCalculator(SurgeRuleConfig config) {
+        this.config = config;
+    }
+
+    public double calculateMultiplier(SupplyDemandSnapshot snapshot, double previousMultiplier) {
+        double ratio = snapshot.getRatio();
+        double targetMultiplier = config.getBaseMultiplier();
+
+        if (ratio > config.getSurgeThreshold()) {
+            double excess = ratio - config.getSurgeThreshold();
+            targetMultiplier = config.getBaseMultiplier() + (excess * config.getMultiplierCoeff());
+            targetMultiplier = Math.min(targetMultiplier, config.getMaxMultiplier());
+        }
+
+        // Apply gradual ramp-down policy to avoid sharp price drops
+        if (targetMultiplier < previousMultiplier) {
+            double maxDrop = config.getMaxRampDownStep();
+            if (previousMultiplier - targetMultiplier > maxDrop) {
+                targetMultiplier = previousMultiplier - maxDrop;
+            }
+        }
+
+        return Math.max(1.0, targetMultiplier);
+    }
+}
+
+class SurgeCache {
+    private final Map<String, Double> zoneMultipliers = new ConcurrentHashMap<>();
+    private final Map<String, SupplyDemandSnapshot> snapshots = new ConcurrentHashMap<>();
+    private final SurgeCalculator calculator;
+
+    public SurgeCache(SurgeCalculator calculator) {
+        this.calculator = calculator;
+    }
+
+    public void updateSnapshot(String zoneId, int activeDrivers, int pendingRequests) {
+        SupplyDemandSnapshot newSnapshot = new SupplyDemandSnapshot(activeDrivers, pendingRequests);
+        snapshots.put(zoneId, newSnapshot);
+        
+        // Dynamic re-calculation
+        double prev = zoneMultipliers.getOrDefault(zoneId, 1.0);
+        double next = calculator.calculateMultiplier(newSnapshot, prev);
+        zoneMultipliers.put(zoneId, next);
+    }
+
+    public double getMultiplier(String zoneId) {
+        return zoneMultipliers.getOrDefault(zoneId, 1.0);
+    }
+
+    public SupplyDemandSnapshot getSnapshot(String zoneId) {
+        return snapshots.get(zoneId);
+    }
+}
+
+class PriceEstimator {
+    private final SurgeCache surgeCache;
+
+    public PriceEstimator(SurgeCache surgeCache) {
+        this.surgeCache = surgeCache;
+    }
+
+    public double estimateFare(String zoneId, double baseFare) {
+        double multiplier = surgeCache.getMultiplier(zoneId);
+        return baseFare * multiplier;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== JAVA SURGE PRICING SIMULATION ===");
+        SurgeRuleConfig config = new SurgeRuleConfig();
+        SurgeCalculator calculator = new SurgeCalculator(config);
+        SurgeCache cache = new SurgeCache(calculator);
+        PriceEstimator estimator = new PriceEstimator(cache);
+
+        String zoneId = "ZONE_1";
+        
+        System.out.println("Initial state: 10 drivers, 5 requests (low demand)...");
+        cache.updateSnapshot(zoneId, 10, 5);
+        System.out.println("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x");
+        System.out.println("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+        System.out.println("\\nSpike demand: 2 drivers, 20 requests (severe mismatch)...");
+        cache.updateSnapshot(zoneId, 2, 20);
+        System.out.println("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x");
+        System.out.println("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+        System.out.println("\\nDemand resolves instantly: 20 drivers, 0 requests...");
+        cache.updateSnapshot(zoneId, 20, 0);
+        System.out.println("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x (smooth gradual ramp-down)");
+        System.out.println("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export interface GeoZone {
+  zoneId: string;
+  zoneName: string;
+  h3Index: string;
+}
+
+export interface SupplyDemandSnapshot {
+  activeDrivers: number;
+  pendingRequests: number;
+  timestamp: number;
+}
+
+export class SurgeRuleConfig {
+  public baseMultiplier = 1.0;
+  public maxMultiplier = 4.5;
+  public surgeThreshold = 1.2;
+  public multiplierCoeff = 0.5;
+  public maxRampDownStep = 0.2;
+}
+
+export class SurgeCalculator {
+  constructor(private config: SurgeRuleConfig) {}
+
+  public calculateMultiplier(snapshot: SupplyDemandSnapshot, previousMultiplier: number): number {
+    const ratio = snapshot.activeDrivers === 0 
+      ? (snapshot.pendingRequests > 0 ? 5.0 : 1.0)
+      : snapshot.pendingRequests / snapshot.activeDrivers;
+
+    let target = this.config.baseMultiplier;
+
+    if (ratio > this.config.surgeThreshold) {
+      const excess = ratio - this.config.surgeThreshold;
+      target = this.config.baseMultiplier + excess * this.config.multiplierCoeff;
+      target = Math.min(target, this.config.maxMultiplier);
+    }
+
+    // Gradual ramp-down check
+    if (target < previousMultiplier) {
+      const drop = previousMultiplier - target;
+      if (drop > this.config.maxRampDownStep) {
+        target = previousMultiplier - this.config.maxRampDownStep;
+      }
+    }
+
+    return Math.max(1.0, target);
+  }
+}
+
+export class SurgeCache {
+  private zoneMultipliers = new Map<string, number>();
+  private snapshots = new Map<string, SupplyDemandSnapshot>();
+
+  constructor(private calculator: SurgeCalculator) {}
+
+  public updateSnapshot(zoneId: string, activeDrivers: number, pendingRequests: number): void {
+    const snapshot: SupplyDemandSnapshot = {
+      activeDrivers,
+      pendingRequests,
+      timestamp: Date.now()
+    };
+    this.snapshots.set(zoneId, snapshot);
+
+    const prev = this.zoneMultipliers.get(zoneId) ?? 1.0;
+    const next = this.calculator.calculateMultiplier(snapshot, prev);
+    this.zoneMultipliers.set(zoneId, next);
+  }
+
+  public getMultiplier(zoneId: string): number {
+    return this.zoneMultipliers.get(zoneId) ?? 1.0;
+  }
+}
+
+export class PriceEstimator {
+  constructor(private surgeCache: SurgeCache) {}
+
+  public estimateFare(zoneId: string, baseFare: number): number {
+    const multiplier = this.surgeCache.getMultiplier(zoneId);
+    return baseFare * multiplier;
+  }
+}
+
+export function runDemo(): void {
+  console.log("=== TYPESCRIPT SURGE PRICING SIMULATION ===");
+  const config = new SurgeRuleConfig();
+  const calculator = new SurgeCalculator(config);
+  const cache = new SurgeCache(calculator);
+  const estimator = new PriceEstimator(cache);
+
+  const zoneId = "ZONE_1";
+  
+  console.log("Initial state: 10 drivers, 5 requests (low demand)...");
+  cache.updateSnapshot(zoneId, 10, 5);
+  console.log("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x");
+  console.log("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+  console.log("\\nSpike demand: 2 drivers, 20 requests (severe mismatch)...");
+  cache.updateSnapshot(zoneId, 2, 20);
+  console.log("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x");
+  console.log("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+  console.log("\\nDemand resolves instantly: 20 drivers, 0 requests...");
+  cache.updateSnapshot(zoneId, 20, 0);
+  console.log("Zone 1 Multiplier: " + cache.getMultiplier(zoneId) + "x (smooth gradual ramp-down)");
+  console.log("Fare for $15 base: $" + estimator.estimateFare(zoneId, 15.0));
+
+  console.log("=== END OF TYPESCRIPT SIMULATION ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+from typing import Dict
+
+class SupplyDemandSnapshot:
+    def __init__(self, active_drivers: int, pending_requests: int):
+        self.active_drivers = active_drivers
+        self.pending_requests = pending_requests
+        self.timestamp = int(time.time() * 1000)
+
+    @property
+    def ratio(self) -> float:
+        if self.active_drivers == 0:
+            return 5.0 if self.pending_requests > 0 else 1.0
+        return self.pending_requests / self.active_drivers
+
+class SurgeRuleConfig:
+    def __init__(self):
+        self.base_multiplier = 1.0
+        self.max_multiplier = 4.5
+        self.surge_threshold = 1.2
+        self.multiplier_coeff = 0.5
+        self.max_ramp_down_step = 0.2
+
+class SurgeCalculator:
+    def __init__(self, config: SurgeRuleConfig):
+        self.config = config
+
+    def calculate_multiplier(self, snapshot: SupplyDemandSnapshot, previous_multiplier: float) -> float:
+        ratio = snapshot.ratio
+        target = self.config.base_multiplier
+
+        if ratio > self.config.surge_threshold:
+            excess = ratio - self.config.surge_threshold
+            target = self.config.base_multiplier + (excess * self.config.multiplier_coeff)
+            target = min(target, self.config.max_multiplier)
+
+        # Gradual ramp-down check
+        if target < previous_multiplier:
+            diff = previous_multiplier - target
+            if diff > self.config.max_ramp_down_step:
+                target = previous_multiplier - self.config.max_ramp_down_step
+
+        return max(1.0, target)
+
+class SurgeCache:
+    def __init__(self, calculator: SurgeCalculator):
+        self.calculator = calculator
+        self.zone_multipliers: Dict[str, float] = {}
+        self.snapshots: Dict[str, SupplyDemandSnapshot] = {}
+
+    def update_snapshot(self, zone_id: str, active_drivers: int, pending_requests: int) -> None:
+        snapshot = SupplyDemandSnapshot(active_drivers, pending_requests)
+        self.snapshots[zone_id] = snapshot
+        
+        prev = self.zone_multipliers.get(zone_id, 1.0)
+        next_val = self.calculator.calculate_multiplier(snapshot, prev)
+        self.zone_multipliers[zone_id] = next_val
+
+    def get_multiplier(self, zone_id: str) -> float:
+        return self.zone_multipliers.get(zone_id, 1.0)
+
+class PriceEstimator:
+    def __init__(self, surge_cache: SurgeCache):
+        self.surge_cache = surge_cache
+
+    def estimate_fare(self, zone_id: str, base_fare: float) -> float:
+        multiplier = self.surge_cache.get_multiplier(zone_id)
+        return base_fare * multiplier
+
+if __name__ == "__main__":
+    print("=== PYTHON SURGE PRICING SIMULATION ===")
+    config = SurgeRuleConfig()
+    calculator = SurgeCalculator(config)
+    cache = SurgeCache(calculator)
+    estimator = PriceEstimator(cache)
+
+    zone_id = "ZONE_1"
+    
+    print("Initial state: 10 drivers, 5 requests (low demand)...")
+    cache.update_snapshot(zone_id, 10, 5)
+    print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x")
+    print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
+
+    print("\\\nSpike demand: 2 drivers, 20 requests (severe mismatch)...")
+    cache.update_snapshot(zone_id, 2, 20)
+    print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x")
+    print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
+
+    print("\\nDemand resolves instantly: 20 drivers, 0 requests...")
+    cache.update_snapshot(zone_id, 20, 0)
+    print("Zone 1 Multiplier: " + str(cache.get_multiplier(zone_id)) + "x (smooth gradual ramp-down)")
+    print("Fare for $15 base: $" + str(estimator.estimate_fare(zone_id, 15.0)))
+
+    print("=== END OF PYTHON SIMULATION ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "91-surge-pricing",
+  title: "Surge Pricing Engine",
+  order: 91,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Specifications</h3>
+            <ul>
+              <li><strong>Dynamic Geofenced Pricing</strong>: Adjusts fares dynamically per coordinate zone depending on realtime supply/demand dynamics.</li>
+              <li><strong>Gradual Price Smoothness (Ramp-Down)</strong>: Multipliers decrement smoothly over multiple update cycles rather than sharp sudden drops.</li>
+              <li><strong>Driver Attraction Feedbacks</strong>: Higher multiplier incentives trigger system events that relocate nearby supply into high-value cells.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Out of Scope</h3>
+            <ul>
+              <li><strong>Complex Route Math</strong>: Complex traffic routing is delegated to external maps microservices.</li>
+              <li><strong>Customer Credit Check</strong>: Driver payout or card pre-auth states are decoupled.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Architecture & System Entities",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>System components map for dynamic calculations, updates, and spatial routing:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SurgeRuleConfig                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - baseMultiplier: double                             │
+  │ - maxMultiplier: double                              │
+  │ - surgeThreshold: double                             │
+  │ - multiplierCoeff: double                            │
+  │ - maxRampDownStep: double                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 SupplyDemandSnapshot                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - activeDrivers: int                                 │
+  │ - pendingRequests: int                               │
+  │ - timestamp: long                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoZone                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - zoneName: String                                   │
+  │ - h3Index: String                                    │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      SurgeCache                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneMultipliers: Map<String, Double>               │
+  │ - snapshots: Map<String, SupplyDemandSnapshot>       │
+  │ - calculator: SurgeCalculator                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   SurgeCalculator                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - config: SurgeRuleConfig                            │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    PriceEstimator                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - surgeCache: SurgeCache                             │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
+          <ul>
+            <li><strong>SurgeCalculator</strong>: Resolves demand/supply ratios into multipliers using an exponential or step-coeff curve.</li>
+            <li><strong>SurgeCache</strong>: Multi-region high-read cache offering microsecond lookup bounds during bookings.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern</strong>: Allows the surge pricing curve calculator to choose dynamic curves (e.g. logarithmic, exponential, step curves) at runtime.</li>
+            <li><strong>Observer Pattern</strong>: Dispatches zone surge change events to active drivers, inviting dynamic spatial relocations.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Calculation Flow",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Surge Pricing Workflow</h3>
+          <ol>
+            <li><strong>Read Supply &amp; Demand</strong>: Count free driver beacons and booking attempts in matching zone within past window.</li>
+            <li><strong>Calculate Ratio</strong>: <code>Ratio = Demand / Supply</code>.</li>
+            <li><strong>Evaluate Surge</strong>: If <code>Ratio &gt; Threshold</code>, compute surge.</li>
+            <li><strong>Apply Gradual Smoothness</strong>: Clamp the output to prevent drops exceeding <code>maxRampDownStep</code> per interval.</li>
+            <li><strong>Flush Cache</strong>: Broadcast update to ride matchers.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating ratio curves, cached indexes, and ramp down smoothing checks:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "interactive-simulator",
+      title: "Interactive Simulator",
+      icon: "❖",
+      content: <Simulator />,
+    },
+  ],
+};
+
+// Stateful React Simulator
+interface ZoneState {
+  id: string;
+  name: string;
+  h3Index: string;
+  drivers: number;
+  requests: number;
+  multiplier: number;
+  targetMultiplier: number;
+}
+
+interface SimLog {
+  time: string;
+  message: string;
+  type: "info" | "success" | "warn";
+}
+
+function Simulator() {
+  const [zones, setZones] = useState<ZoneState[]>([
+    { id: "Z1", name: "Downtown Core", h3Index: "8326a1fffffffff", drivers: 5, requests: 25, multiplier: 2.5, targetMultiplier: 2.5 },
+    { id: "Z2", name: "International Airport", h3Index: "8326a5fffffffff", drivers: 2, requests: 18, multiplier: 3.2, targetMultiplier: 3.2 },
+    { id: "Z3", name: "Residential Suburbs", h3Index: "8326a7fffffffff", drivers: 15, requests: 4, multiplier: 1.0, targetMultiplier: 1.0 },
+    { id: "Z4", name: "Tech Park / Hub", h3Index: "8326a9fffffffff", drivers: 8, requests: 12, multiplier: 1.25, targetMultiplier: 1.25 }
+  ]);
+
+  const [coeff, setCoeff] = useState<number>(0.5);
+  const [threshold, setThreshold] = useState<number>(1.2);
+  const [rampDownStep, setRampDownStep] = useState<number>(0.2);
+
+  // Estimation state
+  const [selectedZone, setSelectedZone] = useState<string>("Z1");
+  const [baseFare, setBaseFare] = useState<number>(15.00);
+
+  const [logs, setLogs] = useState<SimLog[]>([
+    { time: "13:50:00", message: "Surge pricing daemon active. Sampling spatial coordinates...", type: "info" }
+  ]);
+
+  const addLog = (message: string, type: "info" | "success" | "warn" = "info") => {
+    const now = new Date().toTimeString().split(" ")[0];
+    setLogs(prev => [{ time: now, message, type }, ...prev]);
+  };
+
+  // Dynamic Multiplier Formula Calculator
+  const calculateMultiplier = (drivers: number, requests: number, prev: number) => {
+    const ratio = drivers === 0 ? (requests > 0 ? 5.0 : 1.0) : requests / drivers;
+    let target = 1.0;
+
+    if (ratio > threshold) {
+      target = 1.0 + (ratio - threshold) * coeff;
+      target = Math.min(4.5, target);
+    }
+
+    // Apply gradual ramp-down
+    if (target < prev) {
+      if (prev - target > rampDownStep) {
+        target = prev - rampDownStep;
+      }
+    }
+
+    return Number(target.toFixed(2));
+  };
+
+  // Tick simulation loop to update target & current multipliers
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setZones(prevZones =>
+        prevZones.map(zone => {
+          const ratio = zone.drivers === 0 ? (zone.requests > 0 ? 5.0 : 1.0) : zone.requests / zone.drivers;
+          let target = 1.0;
+          if (ratio > threshold) {
+            target = 1.0 + (ratio - threshold) * coeff;
+            target = Math.min(4.5, target);
+          }
+
+          let nextMult = zone.multiplier;
+          if (target > zone.multiplier) {
+            nextMult = target; // price hike is instant
+          } else if (target < zone.multiplier) {
+            nextMult = Math.max(target, zone.multiplier - rampDownStep); // ramp down is gradual
+          }
+
+          nextMult = Number(nextMult.toFixed(2));
+          return { ...zone, multiplier: nextMult, targetMultiplier: Number(target.toFixed(2)) };
+        })
+      );
+    }, 2000);
+
+    return () => clearInterval(timer);
+  }, [coeff, threshold, rampDownStep]);
+
+  const updateZoneDemand = (id: string, value: number) => {
+    setZones(prev => prev.map(z => z.id === id ? { ...z, requests: value } : z));
+    addLog(`Adjusted demand for zone ${id} to ${value} bookings/sec.`, "info");
+  };
+
+  const updateZoneSupply = (id: string, value: number) => {
+    setZones(prev => prev.map(z => z.id === id ? { ...z, drivers: value } : z));
+    addLog(`Adjusted supply for zone ${id} to ${value} vehicles.`, "info");
+  };
+
+  // relocation trigger: redistribute drivers from suburbs to high-surge cells
+  const handleRelocate = () => {
+    addLog("Relocating free drivers to high multiplier hotspots...", "success");
+    setZones(prev => {
+      // Find zone with highest multiplier
+      let highestZone = prev[0];
+      prev.forEach(z => {
+        if (z.multiplier > highestZone.multiplier) highestZone = z;
+      });
+
+      // Find residential suburbs (Zone 3) to take drivers from
+      return prev.map(z => {
+        if (z.id === highestZone.id) {
+          return { ...z, drivers: z.drivers + 4 };
+        }
+        if (z.id === "Z3") {
+          return { ...z, drivers: Math.max(1, z.drivers - 4) };
+        }
+        return z;
+      });
+    });
+  };
+
+  // Selected Zone multiplier helper
+  const selectedZoneData = zones.find(z => z.id === selectedZone);
+  const estimationResult = selectedZoneData ? (baseFare * selectedZoneData.multiplier).toFixed(2) : "0.00";
+
+  return (
+    <div style={{
+      padding: "24px",
+      background: "rgba(15, 17, 26, 0.95)",
+      borderRadius: "16px",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      color: "#f1f5f9",
+      fontFamily: "Inter, sans-serif",
+      display: "flex",
+      flexDirection: "column",
+      gap: "24px"
+    }}>
+
+      {/* Top Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h2 style={{ fontSize: "1.45rem", fontWeight: 700, color: "#fff", margin: 0, display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ color: "#38bdf8" }}>⚡</span> Dynamic Surge Pricing Visualizer
+          </h2>
+          <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginTop: "4px" }}>
+            Adjust drivers, bookings, thresholds, coefficients and monitor real-time spatial multipliers.
+          </p>
+        </div>
+        <button onClick={handleRelocate} style={{
+          background: "linear-gradient(135deg, #3b82f6, #8b5cf6)", border: "none", color: "#fff", padding: "8px 16px", borderRadius: "8px", fontSize: "0.8rem", cursor: "pointer", fontWeight: "bold"
+        }}>🚗 Auto Relocate Drivers</button>
+      </div>
+
+      {/* Configuration Widgets */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "1fr 1fr 1fr",
+        gap: "16px",
+        background: "rgba(255, 255, 255, 0.02)",
+        border: "1px solid rgba(255, 255, 255, 0.06)",
+        borderRadius: "12px",
+        padding: "16px"
+      }}>
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Surge Threshold Ratio (Demand/Supply):</label>
+          <input
+            type="range"
+            min="0.5"
+            max="2.5"
+            step="0.1"
+            value={threshold}
+            onChange={(e) => setThreshold(parseFloat(e.target.value))}
+            style={{ width: "100%", accentColor: "#38bdf8" }}
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.7rem", marginTop: "4px" }}>
+            <span>0.5x</span>
+            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{threshold}x ratio</span>
+            <span>2.5x</span>
+          </div>
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Surge Curve Coefficient (k):</label>
+          <input
+            type="range"
+            min="0.1"
+            max="1.5"
+            step="0.1"
+            value={coeff}
+            onChange={(e) => setCoeff(parseFloat(e.target.value))}
+            style={{ width: "100%", accentColor: "#38bdf8" }}
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.7rem", marginTop: "4px" }}>
+            <span>0.1 (low)</span>
+            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{coeff} step</span>
+            <span>1.5 (steep)</span>
+          </div>
+        </div>
+
+        <div>
+          <label style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: "6px" }}>Ramp-Down Decay Step (per 2s):</label>
+          <input
+            type="range"
+            min="0.05"
+            max="0.5"
+            step="0.05"
+            value={rampDownStep}
+            onChange={(e) => setRampDownStep(parseFloat(e.target.value))}
+            style={{ width: "100%", accentColor: "#38bdf8" }}
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.7rem", marginTop: "4px" }}>
+            <span>0.05 (gradual)</span>
+            <span style={{ color: "#38bdf8", fontWeight: "bold" }}>{rampDownStep} per tick</span>
+            <span>0.5 (fast)</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Grid mapping Zones vs Estimation */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "24px" }}>
+
+        {/* Spatial Zone Cards */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+          {zones.map(zone => {
+            const ratio = zone.drivers === 0 ? (zone.requests > 0 ? 5.0 : 1.0) : zone.requests / zone.drivers;
+            const isHighSurge = zone.multiplier >= 2.0;
+            const isNormal = zone.multiplier === 1.0;
+
+            return (
+              <div key={zone.id} style={{
+                background: "rgba(255, 255, 255, 0.02)",
+                border: `1px solid ${isHighSurge ? "rgba(239, 68, 68, 0.3)" : isNormal ? "rgba(255,255,255,0.06)" : "rgba(234, 179, 8, 0.3)"}`,
+                borderRadius: "12px",
+                padding: "16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+                transition: "all 0.3s"
+              }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: "0.9rem", color: "#fff" }}>{zone.name}</h4>
+                    <span style={{ fontFamily: "monospace", fontSize: "0.7rem", color: "#64748b" }}>h3: {zone.h3Index}</span>
+                  </div>
+                  <span style={{
+                    background: isHighSurge ? "rgba(239, 68, 68, 0.12)" : isNormal ? "rgba(255,255,255,0.04)" : "rgba(234, 179, 8, 0.12)",
+                    color: isHighSurge ? "#f87171" : isNormal ? "#94a3b8" : "#fbbf24",
+                    fontSize: "0.95rem",
+                    fontWeight: "bold",
+                    padding: "4px 8px",
+                    borderRadius: "6px"
+                  }}>{zone.multiplier.toFixed(2)}x</span>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "4px" }}>
+                      <span style={{ color: "#94a3b8" }}>Demand (Requests/s):</span>
+                      <span style={{ fontWeight: "bold" }}>{zone.requests}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="40"
+                      value={zone.requests}
+                      onChange={(e) => updateZoneDemand(zone.id, parseInt(e.target.value))}
+                      style={{ width: "100%", accentColor: isHighSurge ? "#f87171" : "#fbbf24" }}
+                    />
+                  </div>
+
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "4px" }}>
+                      <span style={{ color: "#94a3b8" }}>Supply (Active Drivers):</span>
+                      <span style={{ fontWeight: "bold" }}>{zone.drivers}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="30"
+                      value={zone.drivers}
+                      onChange={(e) => updateZoneSupply(zone.id, parseInt(e.target.value))}
+                      style={{ width: "100%", accentColor: "#10b981" }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{
+                  background: "rgba(255,255,255,0.02)",
+                  padding: "8px",
+                  borderRadius: "6px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "0.75rem"
+                }}>
+                  <span style={{ color: "#64748b" }}>Ratio (D/S):</span>
+                  <span style={{ fontWeight: "bold", color: ratio > threshold ? "#fbbf24" : "#94a3b8" }}>{ratio.toFixed(2)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Live Booking & Calculations */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+
+          {/* Fare Estimator */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            border: "1px solid rgba(255, 255, 255, 0.06)",
+            borderRadius: "12px",
+            padding: "20px"
+          }}>
+            <h3 style={{ fontSize: "0.95rem", color: "#38bdf8", margin: "0 0 16px 0", fontWeight: 650 }}>🚕 Live Fare Estimation Tool</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.85rem" }}>
+
+              <div>
+                <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Select Geozoned Hub:</label>
+                <select
+                  value={selectedZone}
+                  onChange={(e) => setSelectedZone(e.target.value)}
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.5)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    padding: "8px",
+                    borderRadius: "6px",
+                    outline: "none"
+                  }}
+                >
+                  {zones.map(z => (
+                    <option key={z.id} value={z.id}>{z.name} ({z.multiplier.toFixed(2)}x)</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", color: "#94a3b8", marginBottom: "6px" }}>Base Fare Amt ($):</label>
+                <input
+                  type="number"
+                  value={baseFare}
+                  onChange={(e) => setBaseFare(Math.max(1, parseFloat(e.target.value) || 0))}
+                  style={{
+                    width: "100%",
+                    background: "rgba(0,0,0,0.5)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    padding: "8px",
+                    borderRadius: "6px",
+                    outline: "none"
+                  }}
+                />
+              </div>
+
+              <div style={{ height: "1px", background: "rgba(255,255,255,0.08)", margin: "8px 0" }}></div>
+
+              <div style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+                background: "rgba(56, 189, 248, 0.05)",
+                border: "1px solid rgba(56, 189, 248, 0.15)",
+                borderRadius: "8px",
+                padding: "12px"
+              }}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Base Booking Fare:</span>
+                  <span>${baseFare.toFixed(2)}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#fbbf24" }}>
+                  <span>Surge Multiplier Applied:</span>
+                  <span>{selectedZoneData?.multiplier.toFixed(2)}x</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.1rem", fontWeight: "bold", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "8px", marginTop: "4px" }}>
+                  <span>Final Estimated Fare:</span>
+                  <span style={{ color: "#38bdf8" }}>${estimationResult}</span>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          {/* Console logs */}
+          <div style={{
+            background: "rgba(0, 0, 0, 0.4)",
+            border: "1px solid rgba(255, 255, 255, 0.08)",
+            borderRadius: "12px",
+            padding: "16px",
+            height: "180px",
+            display: "flex",
+            flexDirection: "column"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "bold", color: "#94a3b8", textTransform: "uppercase" }}>🖳 Surge Calculator Engine Logs</span>
+              <button onClick={() => setLogs([])} style={{ background: "none", border: "none", color: "#64748b", fontSize: "0.7rem", cursor: "pointer" }}>Clear</button>
+            </div>
+            <div style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              fontFamily: "monospace",
+              fontSize: "0.75rem"
+            }}>
+              {logs.map((log, idx) => (
+                <div key={idx} style={{
+                  color: log.type === "success" ? "#4ade80" : log.type === "warn" ? "#fbbf24" : "#94a3b8"
+                }}>
+                  [{log.time}] {log.message}
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  );
+}

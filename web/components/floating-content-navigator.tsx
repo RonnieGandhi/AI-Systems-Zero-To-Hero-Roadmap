@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "@/components/link";
 
 type Props = {
   prevHref: string | null;
@@ -10,10 +12,35 @@ type Props = {
 };
 
 export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTitle }: Props) {
+  const router = useRouter();
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger if user is typing in an input or textarea
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA" ||
+        (document.activeElement as HTMLElement)?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key === "ArrowLeft" && prevHref) {
+        router.push(prevHref);
+      } else if (e.key === "ArrowRight" && nextHref) {
+        router.push(nextHref);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [prevHref, nextHref, router]);
+
   return (
     <>
       {prevHref && (
         <Link
+          prefetch={false}
           href={prevHref}
           className="floating-nav-btn prev"
           aria-label={`Previous: ${prevTitle}`}
@@ -40,6 +67,7 @@ export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTi
 
       {nextHref && (
         <Link
+          prefetch={false}
           href={nextHref}
           className="floating-nav-btn next"
           aria-label={`Next: ${nextTitle}`}

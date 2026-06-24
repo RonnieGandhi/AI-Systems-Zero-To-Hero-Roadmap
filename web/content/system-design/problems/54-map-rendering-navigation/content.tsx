@@ -1,5 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -94,6 +95,25 @@ Key: traffic:{segment_id} -> Hash { avg_speed, congestion_level, updated_at }
 # Popular geocoding locations (stale in 24 hours)
 Key: geocode:{address_hash} -> JSON { lat, lng, formatted_address }`;
 
+
+
+const kafkaEventDesign = `Topic: map_rendering_navigation-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "map_rendering_navigation-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: map_rendering_navigation-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Map Rendering and Navigation System like Google Maps: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("54-map-rendering-navigation");
 export const content: ProblemContent = {
   slug: "54-map-rendering-navigation",
   category: "gis",
@@ -141,10 +161,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
-          <ContentTable
-            headers={["Metric", "Calculation", "Value"]}
-            rows={capacityRows}
-          />
+          <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={tileIoEstCode} />
         </div>
       ),
@@ -171,7 +188,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Map Tile System — Pyramids & Vector Formats ⭐</h3>
+            <h3>1. Map Tile System: Pyramids & Vector Formats ⭐</h3>
             <p>
               The world map is represented as a tile pyramid. Zoom Level 0 covers the entire planet in one 256×256 px tile. 
               Each subsequent zoom level quadruples the number of tiles (2<sup>z</sup> × 2<sup>z</sup> grid). Zoom 18 street-level 
@@ -192,7 +209,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>2. Routing Engine — Algorithms & Customizations ⭐</h3>
+            <h3>2. Routing Engine: Algorithms & Customizations ⭐</h3>
             <p>
               The road network is modeled as a weighted directed graph (~2B nodes, ~5B edges). Since a standard Dijkstra search 
               would take minutes for continental paths, optimized variations are deployed:
@@ -208,7 +225,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>3. Traffic Service — Real-Time Map Matching (HMM) ⭐</h3>
+            <h3>3. Traffic Service: Real-Time Map Matching (HMM) ⭐</h3>
             <p>
               Telemetric GPS coordinates sent by mobile clients are inherently noisy (±10m drift). Snapping these coordinates to the road graph 
               requires the <strong>Hidden Markov Model (HMM)</strong>.
@@ -221,19 +238,24 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>4. Navigation Service — Maneuvers & Rerouting</h3>
+            <h3>4. Navigation Service: Maneuvers & Rerouting</h3>
             <p>
               The initial route is computed server-side due to complete access to historical/live traffic data. The client monitors progression 
               locally (allowing offline guidance). If the GPS coordinates deviate &gt; 50m from the planned path, a local routing fallback triggers 
               immediate rerouting, while asynchronously updating the server for optimal traffic adjustments.
             </p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -251,6 +273,11 @@ export const content: ProblemContent = {
             <h3>Get Route Path</h3>
             <CodeBlock language="http" code={getRouteCode} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -344,12 +371,26 @@ export const content: ProblemContent = {
               <li><strong>Total Weight</strong>: ~700 MB. Delivers full search and navigation offline, pulling delta updates weekly.</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate tile serving (CDN-cached vector MVT pyramids) from routing (graph-based pathfinding) — they have different latency and storage profiles.</li>
+              <li>Serve map tiles as vector MVT bundles at zoom levels 0–18, cached at CDN edge — clients render locally, saving bandwidth vs raster PNGs.</li>
+              <li>Preprocess road networks with Contraction Hierarchies offline so A* queries on mobile complete in &lt;50ms on a simplified local graph.</li>
+              <li>Compress route polylines with Google's encoded polyline algorithm — 5000 coordinates shrink from ~200 KB to ~15 KB (13× reduction).</li>
+              <li>Support offline city packs: pre-fetch zoom 0–16 tiles + simplified road graph + local POI SQLite (~700 MB per city).</li>
+              <li>Apply tile cache invalidation by versioning tile sets — push delta updates weekly rather than re-downloading full packs.</li>
+              <li>Quantify tile storage: zoom 0–18 global coverage ≈ billions of tiles — only pre-render and cache tiles within active viewport + buffer.</li>
+              <li>Common pitfall: serving raster PNG tiles at high zoom levels — storage and bandwidth scale exponentially and mobile rendering becomes sluggish.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Engineering Trade-offs & Deep Dives",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

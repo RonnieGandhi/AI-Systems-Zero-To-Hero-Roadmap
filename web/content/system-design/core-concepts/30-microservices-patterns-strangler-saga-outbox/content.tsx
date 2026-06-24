@@ -62,15 +62,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Core architectural patterns designed to decouple monolithic databases and applications into independent, resilient microservices.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Enabling incremental code migrations, maintaining atomic multi-service transactions, and guaranteeing reliable system integration streams.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Monolith-to-microservices migrations, distributed e-commerce transactions, and outbox event streams.</p>
             </div>
           </div>
@@ -86,15 +86,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🌿 The Strangler Fig</span>
+              <p className="text-xs font-bold mt-1">🌿 The Strangler Fig</p>
               <p className="text-xs mt-1">Never execute a 'big bang' rewrite. Wrap the old monolith in an API gateway proxy, gradually strangling old features as new microservices replace them.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚖️ Sagas & Compensations</span>
+              <p className="text-xs font-bold mt-1">⚖️ Sagas & Compensations</p>
               <p className="text-xs mt-1">Avoid locking distributed transactions. Run local updates instantly. On failure, fire undo actions in reverse chronological order.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📬 Atomic Outbox Delivery</span>
+              <p className="text-xs font-bold mt-1">📬 Atomic Outbox Delivery</p>
               <p className="text-xs mt-1">Avoid dual-write failures. Write database state updates and outbox events in a single SQL transaction, using CDC relays to publish events to Kafka.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Migrating legacy monolithic codebases to microservices, or building reliable transactional e-commerce checkout systems.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Dual-write data inconsistencies, high-risk migrations outages, tight code dependencies coupling, and lost transactional events.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Software release frequencies, deployment independence, transaction consistency boundaries, and migration safeties.</p>
             </div>
           </div>

@@ -1,0 +1,781 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Geofencing Library";
+export const summary = "Design a geofencing library supporting polygon zone creation, point-in-polygon containment tests, entry/exit event generation, and efficient spatial indexing for large numbers of zones.";
+export const category = "Geo";
+export const difficulty = 3;
+export const keyFocus = "Point-in-Polygon Tests";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+class Point {
+    private final double lat;
+    private final double lng;
+
+    public Point(double lat, double lng) {
+        this.lat = lat;
+        this.lng = lng;
+    }
+
+    public double getLat() { return lat; }
+    public double getLng() { return lng; }
+}
+
+class BoundingBox {
+    private final double minLat;
+    private final double maxLat;
+    private final double minLng;
+    private final double maxLng;
+
+    public BoundingBox(List<Point> polygon) {
+        double minLa = Double.MAX_VALUE;
+        double maxLa = Double.MIN_VALUE;
+        double minLn = Double.MAX_VALUE;
+        double maxLn = Double.MIN_VALUE;
+
+        for (Point p : polygon) {
+            if (p.getLat() < minLa) minLa = p.getLat();
+            if (p.getLat() > maxLa) maxLa = p.getLat();
+            if (p.getLng() < minLn) minLn = p.getLng();
+            if (p.getLng() > maxLn) maxLn = p.getLng();
+        }
+        this.minLat = minLa;
+        this.maxLat = maxLa;
+        this.minLng = minLn;
+        this.maxLng = maxLn;
+    }
+
+    public boolean contains(Point p) {
+        return p.getLat() >= minLat && p.getLat() <= maxLat &&
+               p.getLng() >= minLng && p.getLng() <= maxLng;
+    }
+}
+
+class GeoZone {
+    private final String zoneId;
+    private final String name;
+    private final List<Point> polygon;
+    private final BoundingBox boundingBox;
+
+    public GeoZone(String zoneId, String name, List<Point> polygon) {
+        this.zoneId = zoneId;
+        this.name = name;
+        this.polygon = new ArrayList<>(polygon);
+        this.boundingBox = new BoundingBox(polygon);
+    }
+
+    public String getZoneId() { return zoneId; }
+    public String getName() { return name; }
+    public List<Point> getPolygon() { return polygon; }
+    public BoundingBox getBoundingBox() { return boundingBox; }
+}
+
+class PointInPolygonTester {
+    public static boolean contains(Point point, GeoZone zone) {
+        List<Point> poly = zone.getPolygon();
+        int n = poly.size();
+        if (n < 3) return false;
+
+        boolean inside = false;
+        double px = point.getLng();
+        double py = point.getLat();
+
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            Point vi = poly.get(i);
+            Point vj = poly.get(j);
+
+            double vix = vi.getLng();
+            double viy = vi.getLat();
+            double vjx = vj.getLng();
+            double vjy = vj.getLat();
+
+            // Ray-Casting Point-in-Polygon validation
+            boolean intersect = ((viy > py) != (vjy > py))
+                && (px < (vjx - vix) * (py - viy) / (vjy - viy) + vix);
+            
+            if (intersect) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+}
+
+class SpatialIndex {
+    private final List<GeoZone> zones = new ArrayList<>();
+
+    public synchronized void addZone(GeoZone zone) {
+        zones.add(zone);
+    }
+
+    public synchronized void removeZone(String zoneId) {
+        zones.removeIf(z -> z.getZoneId().equals(zoneId));
+    }
+
+    // Bounding Box Pre-Filter narrows candidates from N to O(K)
+    public synchronized List<GeoZone> getCandidates(Point point) {
+        List<GeoZone> candidates = new ArrayList<>();
+        for (GeoZone zone : zones) {
+            if (zone.getBoundingBox().contains(point)) {
+                candidates.add(zone);
+            }
+        }
+        return candidates;
+    }
+}
+
+enum EventType {
+    ENTER, EXIT
+}
+
+class GeofenceEvent {
+    private final String userId;
+    private final String zoneId;
+    private final EventType type;
+    private final long timestampMs;
+
+    public GeofenceEvent(String userId, String zoneId, EventType type) {
+        this.userId = userId;
+        this.zoneId = zoneId;
+        this.type = type;
+        this.timestampMs = System.currentTimeMillis();
+    }
+
+    public String getUserId() { return userId; }
+    public String getZoneId() { return zoneId; }
+    public EventType getType() { return type; }
+    public long getTimestampMs() { return timestampMs; }
+}
+
+class GeofenceMonitor {
+    private final SpatialIndex spatialIndex;
+    private final ConcurrentHashMap<String, Set<String>> userActiveZonesMap = new ConcurrentHashMap<>();
+
+    public GeofenceMonitor(SpatialIndex spatialIndex) {
+        this.spatialIndex = spatialIndex;
+    }
+
+    public synchronized List<GeofenceEvent> updateLocation(String userId, Point point) {
+        List<GeofenceEvent> events = new ArrayList<>();
+
+        // 1. Fast bounding-box pre-filtering
+        List<GeoZone> candidates = spatialIndex.getCandidates(point);
+
+        // 2. Ray-casting point-in-polygon containment check
+        Set<String> newActiveZones = new HashSet<>();
+        for (GeoZone candidate : candidates) {
+            if (PointInPolygonTester.contains(point, candidate)) {
+                newActiveZones.add(candidate.getZoneId());
+            }
+        }
+
+        // 3. Diff old vs new zones to track transitions
+        Set<String> previousActiveZones = userActiveZonesMap.getOrDefault(userId, Collections.emptySet());
+
+        // Emit ENTER
+        for (String zoneId : newActiveZones) {
+            if (!previousActiveZones.contains(zoneId)) {
+                events.add(new GeofenceEvent(userId, zoneId, EventType.ENTER));
+            }
+        }
+
+        // Emit EXIT
+        for (String zoneId : previousActiveZones) {
+            if (!newActiveZones.contains(zoneId)) {
+                events.add(new GeofenceEvent(userId, zoneId, EventType.EXIT));
+            }
+        }
+
+        // Update local session register
+        if (newActiveZones.isEmpty()) {
+            userActiveZonesMap.remove(userId);
+        } else {
+            userActiveZonesMap.put(userId, newActiveZones);
+        }
+
+        return events;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== JAVA GEOFENCING LIBRARY SIMULATION ===");
+        SpatialIndex index = new SpatialIndex();
+
+        List<Point> polygon = Arrays.asList(
+            new Point(10.0, 10.0),
+            new Point(10.0, 20.0),
+            new Point(20.0, 20.0),
+            new Point(20.0, 10.0)
+        );
+        GeoZone zone = new GeoZone("zone-1", "HQ", polygon);
+        index.addZone(zone);
+
+        GeofenceMonitor monitor = new GeofenceMonitor(index);
+
+        System.out.println("User is outside zone. Updating location to (5, 5)...");
+        List<GeofenceEvent> events = monitor.updateLocation("user-1", new Point(5.0, 5.0));
+        System.out.println("Events: " + events.size());
+
+        System.out.println("User moves inside zone. Updating location to (15, 15)...");
+        events = monitor.updateLocation("user-1", new Point(15.0, 15.0));
+        for (GeofenceEvent e : events) {
+            System.out.println("Event: " + e.getType() + " zone: " + e.getZoneId());
+        }
+
+        System.out.println("User moves outside zone again. Updating location to (25, 25)...");
+        events = monitor.updateLocation("user-1", new Point(25.0, 25.0));
+        for (GeofenceEvent e : events) {
+            System.out.println("Event: " + e.getType() + " zone: " + e.getZoneId());
+        }
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export interface Point {
+  lat: number;
+  lng: number;
+}
+
+export class BoundingBox {
+  public minLat: number;
+  public maxLat: number;
+  public minLng: number;
+  public maxLng: number;
+
+  constructor(polygon: Point[]) {
+    let minLa = Infinity;
+    let maxLa = -Infinity;
+    let minLn = Infinity;
+    let maxLn = -Infinity;
+
+    for (const p of polygon) {
+      if (p.lat < minLa) minLa = p.lat;
+      if (p.lat > maxLa) maxLa = p.lat;
+      if (p.lng < minLn) minLn = p.lng;
+      if (p.lng > maxLn) maxLn = p.lng;
+    }
+    this.minLat = minLa;
+    this.maxLat = maxLa;
+    this.minLng = minLn;
+    this.maxLng = maxLn;
+  }
+
+  public contains(p: Point): boolean {
+    return p.lat >= this.minLat && p.lat <= this.maxLat &&
+           p.lng >= this.minLng && p.lng <= this.maxLng;
+  }
+}
+
+export class GeoZone {
+  public zoneId: string;
+  public name: string;
+  public polygon: Point[];
+  public boundingBox: BoundingBox;
+
+  constructor(zoneId: string, name: string, polygon: Point[]) {
+    this.zoneId = zoneId;
+    this.name = name;
+    this.polygon = [...polygon];
+    this.boundingBox = new BoundingBox(polygon);
+  }
+}
+
+export class PointInPolygonTester {
+  public static contains(point: Point, zone: GeoZone): boolean {
+    const poly = zone.polygon;
+    const n = poly.length;
+    if (n < 3) return false;
+
+    let inside = false;
+    const px = point.lng;
+    const py = point.lat;
+
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const vi = poly[i];
+      const vj = poly[j];
+
+      const vix = vi.lng;
+      const viy = vi.lat;
+      const vjx = vj.lng;
+      const vjy = vj.lat;
+
+      const intersect = ((viy > py) !== (vjy > py))
+        && (px < (vjx - vix) * (py - viy) / (vjy - viy) + vix);
+
+      if (intersect) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+}
+
+export class SpatialIndex {
+  private zones: GeoZone[] = [];
+
+  public addZone(zone: GeoZone): void {
+    this.zones.push(zone);
+  }
+
+  public removeZone(zoneId: string): void {
+    this.zones = this.zones.filter(z => z.zoneId !== zoneId);
+  }
+
+  public getCandidates(point: Point): GeoZone[] {
+    return this.zones.filter(z => z.boundingBox.contains(point));
+  }
+}
+
+export enum EventType {
+  ENTER = "ENTER",
+  EXIT = "EXIT"
+}
+
+export interface GeofenceEvent {
+  userId: string;
+  zoneId: string;
+  type: EventType;
+  timestampMs: number;
+}
+
+export class GeofenceMonitor {
+  private userActiveZonesMap = new Map<string, Set<string>>();
+
+  constructor(private spatialIndex: SpatialIndex) {}
+
+  public updateLocation(userId: string, point: Point): GeofenceEvent[] {
+    const events: GeofenceEvent[] = [];
+    const candidates = this.spatialIndex.getCandidates(point);
+
+    const newActiveZones = new Set<string>();
+    for (const candidate of candidates) {
+      if (PointInPolygonTester.contains(point, candidate)) {
+        newActiveZones.add(candidate.zoneId);
+      }
+    }
+
+    const previousActiveZones = this.userActiveZonesMap.get(userId) || new Set<string>();
+
+    for (const zoneId of newActiveZones) {
+      if (!previousActiveZones.has(zoneId)) {
+        events.push({
+          userId,
+          zoneId,
+          type: EventType.ENTER,
+          timestampMs: Date.now()
+        });
+      }
+    }
+
+    for (const zoneId of previousActiveZones) {
+      if (!newActiveZones.has(zoneId)) {
+        events.push({
+          userId,
+          zoneId,
+          type: EventType.EXIT,
+          timestampMs: Date.now()
+        });
+      }
+    }
+
+    if (newActiveZones.size === 0) {
+      this.userActiveZonesMap.delete(userId);
+    } else {
+      this.userActiveZonesMap.set(userId, newActiveZones);
+    }
+
+    return events;
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS GEOFENCING DEMO ===");
+  const index = new SpatialIndex();
+
+  const polygon = [
+    { lat: 10, lng: 10 },
+    { lat: 10, lng: 20 },
+    { lat: 20, lng: 20 },
+    { lat: 20, lng: 10 }
+  ];
+  const zone = new GeoZone("zone-1", "HQ", polygon);
+  index.addZone(zone);
+
+  const monitor = new GeofenceMonitor(index);
+
+  console.log("Updating to (5, 5)...");
+  let events = monitor.updateLocation("user-1", { lat: 5, lng: 5 });
+  console.log(\`Events: \${events.length}\`);
+
+  console.log("Updating to (15, 15)...");
+  events = monitor.updateLocation("user-1", { lat: 15, lng: 15 });
+  for (const e of events) {
+    console.log(\`Event: \${e.type} zone: \${e.zoneId}\`);
+  }
+
+  console.log("Updating to (25, 25)...");
+  events = monitor.updateLocation("user-1", { lat: 25, lng: 25 });
+  for (const e of events) {
+    console.log(\`Event: \${e.type} zone: \${e.zoneId}\`);
+  }
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+from enum import Enum
+from typing import List, Set, Dict, Optional
+
+import threading
+
+class Point:
+    def __init__(self, lat: float, lng: float):
+        self.lat = lat
+        self.lng = lng
+
+class BoundingBox:
+    def __init__(self, polygon: List[Point]):
+        min_la = float("inf")
+        max_la = float("-inf")
+        min_ln = float("inf")
+        max_ln = float("-inf")
+
+        for p in polygon:
+            if p.lat < min_la:
+                min_la = p.lat
+            if p.lat > max_la:
+                max_la = p.lat
+            if p.lng < min_ln:
+                min_ln = p.lng
+            if p.lng > max_ln:
+                max_ln = p.lng
+
+        self.min_lat = min_la
+        self.max_lat = max_la
+        self.min_lng = min_ln
+        self.max_lng = max_ln
+
+    def contains(self, p: Point) -> bool:
+        return self.min_lat <= p.lat <= self.max_lat and self.min_lng <= p.lng <= self.max_lng
+
+class GeoZone:
+    def __init__(self, zone_id: str, name: str, polygon: List[Point]):
+        self.zone_id = zone_id
+        self.name = name
+        self.polygon = list(polygon)
+        self.bounding_box = BoundingBox(polygon)
+
+class PointInPolygonTester:
+    @staticmethod
+    def contains(point: Point, zone: GeoZone) -> bool:
+        poly = zone.polygon
+        n = len(poly)
+        if n < 3:
+            return False
+
+        inside = False
+        px = point.lng
+        py = point.lat
+
+        j = n - 1
+        for i in range(n):
+            vi = poly[i]
+            vj = poly[j]
+
+            vix, viy = vi.lng, vi.lat
+            vjx, vjy = vj.lng, vj.lat
+
+            intersect = ((viy > py) != (vjy > py)) and (
+                px < (vjx - vix) * (py - viy) / (vjy - viy) + vix
+            )
+            if intersect:
+                inside = not inside
+            j = i
+
+        return inside
+
+class SpatialIndex:
+    def __init__(self):
+        self.zones: List[GeoZone] = []
+        self.lock = threading.Lock()
+
+    def add_zone(self, zone: GeoZone) -> None:
+        with self.lock:
+            self.zones.append(zone)
+
+    def remove_zone(self, zone_id: str) -> None:
+        with self.lock:
+            self.zones = [z for z in self.zones if z.zone_id != zone_id]
+
+    def get_candidates(self, point: Point) -> List[GeoZone]:
+        with self.lock:
+            return [z for z in self.zones if z.bounding_box.contains(point)]
+
+class EventType(Enum):
+    ENTER = "ENTER"
+    EXIT = "EXIT"
+
+class GeofenceEvent:
+    def __init__(self, user_id: str, zone_id: str, event_type: EventType):
+        self.user_id = user_id
+        self.zone_id = zone_id
+        self.type = event_type
+        self.timestamp_ms = int(time.time() * 1000)
+
+class GeofenceMonitor:
+    def __init__(self, spatial_index: SpatialIndex):
+        self.spatial_index = spatial_index
+        self.user_active_zones_map: Dict[str, Set[str]] = {}
+        self.lock = threading.RLock()
+
+    def update_location(self, user_id: str, point: Point) -> List[GeofenceEvent]:
+        with self.lock:
+            events: List[GeofenceEvent] = []
+            candidates = self.spatial_index.get_candidates(point)
+
+            new_active_zones = set()
+            for candidate in candidates:
+                if PointInPolygonTester.contains(point, candidate):
+                    new_active_zones.add(candidate.zone_id)
+
+            previous_active_zones = self.user_active_zones_map.get(user_id, set())
+
+            for zone_id in new_active_zones:
+                if zone_id not in previous_active_zones:
+                    events.append(GeofenceEvent(user_id, zone_id, EventType.ENTER))
+
+            for zone_id in previous_active_zones:
+                if zone_id not in new_active_zones:
+                    events.append(GeofenceEvent(user_id, zone_id, EventType.EXIT))
+
+            if not new_active_zones:
+                self.user_active_zones_map.pop(user_id, None)
+            else:
+                self.user_active_zones_map[user_id] = new_active_zones
+
+            return events
+
+# ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
+if __name__ == '__main__':
+    print("=== PYTHON GEOFENCING DEMO ===")
+    index = SpatialIndex()
+    
+    polygon = [
+        Point(10.0, 10.0),
+        Point(10.0, 20.0),
+        Point(20.0, 20.0),
+        Point(20.0, 10.0)
+    ]
+    zone = GeoZone("zone-1", "HQ", polygon)
+    index.add_zone(zone)
+    
+    monitor = GeofenceMonitor(index)
+    
+    print("Updating to (5, 5)...")
+    events = monitor.update_location("user-1", Point(5.0, 5.0))
+    print(f"Events: {len(events)}")
+    
+    print("Updating to (15, 15)...")
+    events = monitor.update_location("user-1", Point(15.0, 15.0))
+    for e in events:
+        print(f"Event: {e.type.value} zone: {e.zone_id}")
+        
+    print("Updating to (25, 25)...")
+    events = monitor.update_location("user-1", Point(25.0, 25.0))
+    for e in events:
+        print(f"Event: {e.type.value} zone: {e.zone_id}")
+    print("=== END OF PYTHON DEMO ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "78-geofencing-lib",
+  title: "Geofencing Library",
+  order: 78,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic GeoZone Creation</strong>: Generates multi-vertex polygons complete with spatial bounding box attributes.</li>
+              <li><strong>Ray-Casting Containment Validator</strong>: Implements point-in-polygon ray crossing geometry to precisely determine zone boundaries.</li>
+              <li><strong>Spatial Index Pre-Filtering</strong>: Optimizes lookup checks from <code>{"O(N)"}</code> to candidate overlaps of <code>{"O(K)"}</code> using pre-computed bounding boxes.</li>
+              <li><strong>Stateful ENTER/EXIT Crossings</strong>: Tracks user location changes over time, firing events exactly as state boundaries are crossed.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Physical Map Canvas Rendering</strong>: Excludes front-end maps, visualizing polygons and paths with structured logs.</li>
+              <li><strong>H3/S2 Hexagonal Discretization</strong>: Models boundaries with standard polygons to focus on ray-casting mathematics and local spatial index models.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Geo-filtering processes, Ray-Casting checks, and transition workflows:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    GeofenceEvent                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - userId: String                                     │
+  │ - zoneId: String                                     │
+  │ - type: EventType                                    │
+  │ - timestampMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     BoundingBox                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - minLat: double                                     │
+  │ - maxLat: double                                     │
+  │ - minLng: double                                     │
+  │ - maxLng: double                                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                       GeoZone                        │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - name: String                                       │
+  │ - polygon: List<Point>                               │
+  │ - boundingBox: BoundingBox                           │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Point                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   GeofenceMonitor                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - spatialIndex: SpatialIndex                         │
+  │ - userActiveZonesMap: ConcurrentHashMap<String, ...  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     SpatialIndex                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - zones: List<GeoZone>                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                 PointInPolygonTester                 │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
+          <ul>
+            <li><strong>GeoZone</strong>: Contains polygon vertices and a fast bounding box pre-filter coordinate window.</li>
+            <li><strong>SpatialIndex</strong>: Maintains registered zones, returning candidate lists for location points.</li>
+            <li><strong>GeofenceMonitor</strong>: Manages user active zone maps and builds ENTER/EXIT event timelines.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Proxy Pattern (Bounding Box Guard)</strong>: acts as a fast check proxy in front of the ray-casting algorithm, bypassing expensive mathematical calculations for distant polygons.</li>
+            <li><strong>State Transition Observer Pattern</strong>: Listens for location coordinates and translates changes into geofence crossings.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates coordinates representation, polygon bounding boxes, crossing geometry, index lookups, and lifecycle state changes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Ray-Casting Mathematics & Crossing Diffs</h3>
+          <ol>
+            <li><strong>Fast Candidate Filtering</strong>:
+              <ol type="a">
+                <li>Receive user location update <code>{"(lat, lng)"}</code>.</li>
+                <li>Search the <code>SpatialIndex</code>. For each zone, verify if: <code>{"minLat <= lat <= maxLat"}</code> and <code>{"minLng <= lng <= maxLng"}</code>.</li>
+              </ol>
+            </li>
+            <li><strong>Point-in-Polygon Ray Casting</strong>:
+              <ol type="a">
+                <li>Cast a horizontal ray to the right from the test point.</li>
+                <li>For each polygon edge, check if the ray intersects the segment.</li>
+                <li>Tally intersections: if the total number of crossings is odd, the point is inside the polygon; if even, it is outside.</li>
+              </ol>
+            </li>
+            <li><strong>Zone Transition Eviction</strong>:
+              <ol type="a">
+                <li>Compare current zones with previous records.</li>
+                <li>Generate <code>ENTER</code> alerts for new active overlaps and <code>EXIT</code> alerts for evicted ones.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Handling spatial indexing under dynamic, multi-threaded zone additions and updates:
+          </p>
+          <ul>
+            <li><strong>Thread-Safe Indexing</strong>: Enforces strict synchronization boundaries around spatial zone registries, preventing index corruption during query sweeps.</li>
+            <li><strong>Concurrent State Lookups</strong>: Utilizes thread-safe memory stores for tracking active user locations, ensuring multiple incoming device updates do not conflict.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

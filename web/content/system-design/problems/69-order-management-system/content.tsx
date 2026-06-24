@@ -1,16 +1,17 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Orders / day", value: "10M" },
-  { metric: "Orders / sec", value: "~115 (peak 10K during sales)" },
-  { metric: "Order status checks / day", value: "50M" },
-  { metric: "Avg items per order", value: "3" },
-  { metric: "Order record size", value: "~5 KB (with items, addresses, payment)" },
-  { metric: "Storage / day", value: "10M x 5 KB = 50 GB" },
-  { metric: "Storage / year", value: "~18 TB" },
+  { metric: "Orders / day", calculation: "Given (assumption documented in value)", value: "10M" },
+  { metric: "Orders / sec", calculation: "10M ÷ 86400", value: "~115 (peak 10K during sales)" },
+  { metric: "Order status checks / day", calculation: "Given (assumption documented in value)", value: "50M" },
+  { metric: "Avg items per order", calculation: "Given (typical workload assumption)", value: "3" },
+  { metric: "Order record size", calculation: "Given", value: "~5 KB (with items, addresses, payment)" },
+  { metric: "Storage / day", calculation: "10M x 5 KB", value: "50 GB" },
+  { metric: "Storage / year", calculation: "Given", value: "~18 TB" },
 ];
 
 const placeOrderApi = `POST /api/v1/orders
@@ -161,6 +162,25 @@ const ftRows = [
   { concern: "DB failover", solution: "PostgreSQL synchronous replication; promote standby with zero data loss" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: order_management_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "order_management_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: order_management_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an Order Management System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("69-order-management-system");
 export const content: ProblemContent = {
   slug: "69-order-management-system",
   title: "Design an Order Management System",
@@ -191,8 +211,8 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>Strong Consistency</strong>: Order state transitions must be ACID — no lost orders, no double charges</li>
-          <li><strong>Availability</strong>: 99.99% — order placement is revenue-critical</li>
+          <li><strong>Strong Consistency</strong>: Order state transitions must be ACID: no lost orders, no double charges</li>
+          <li><strong>Availability</strong>: 99.99%: order placement is revenue-critical</li>
           <li><strong>Low Latency</strong>: Order placement in &lt; 2 seconds (including payment)</li>
           <li><strong>Scalability</strong>: 10M+ orders/day; 50M+ order status checks/day</li>
           <li><strong>Idempotent</strong>: Duplicate order submission must not create two orders</li>
@@ -205,11 +225,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -218,23 +238,12 @@ export const content: ProblemContent = {
       title: "Order State Machine",
       icon: "⇌",
       content: (
-        <>
-          <p>Order lifecycle states: placed → payment_confirmed → processing → shipped → out_for_delivery → delivered. Transitions also include returned, cancelled, and payment_failed.</p>
-          <CodeBlock code={`State machine transitions (simplified):
-
-  placed ────→ payment_confirmed ──→ processing ──→ shipped ──→ out_for_delivery ──→ delivered
-     │                │                                                                    │
-     ├──→ cancelled   ├──→ payment_failed ──→ cancelled                                   │
-     │                │                                                                    │
-     │                └────────────────────────────────────────────────────────────────────┤
-     │                                                                                    │
-     └────────────────────────────────────────────────────────────────────────────────────┘  returned
-
-  Partial states:
-    If any shipment SHIPPED → order = PARTIALLY_SHIPPED
-    All shipments DELIVERED → order = DELIVERED
-    Partial cancellation → cancelled items removed, remaining items continue`} />
-        </>
+        <div className="stack-md">
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+        </div>
       ),
     },
     {
@@ -331,7 +340,9 @@ Solution:
       title: "API Design",
       icon: "{ }",
       content: (
-        <>
+        <div className="stack-md">
+          <section>
+            <>
           <h4>Place Order</h4>
           <CodeBlock code={placeOrderApi} />
           <h4>Get Order Status</h4>
@@ -341,6 +352,12 @@ Solution:
           <h4>Initiate Return</h4>
           <CodeBlock code={returnOrderApi} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -349,9 +366,9 @@ Solution:
       icon: "◫",
       content: (
         <>
-          <h4>PostgreSQL — Source of Truth</h4>
+          <h4>PostgreSQL: Source of Truth</h4>
           <CodeBlock code={pgOrders} />
-          <h4>Redis — Caching + Idempotency</h4>
+          <h4>Redis: Caching + Idempotency</h4>
           <CodeBlock code={redisOrders} />
           <h4>Kafka Topics</h4>
           <CodeBlock code={kafkaOrders} />
@@ -363,6 +380,27 @@ Solution:
       title: "Fault Tolerance",
       icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with the order state machine: CREATED → PAYMENT_PENDING → CONFIRMED → SHIPPED → DELIVERED — each transition is an event, not a silent UPDATE.</li>
+              <li>Explain saga orchestration over 2PC: reserve inventory → charge payment → create shipment, with compensating transactions on failure.</li>
+              <li>Cover idempotency keys on place-order — at 10M orders/day even 1% retries means 100K potential duplicates without dedup.</li>
+              <li>Walk through PostgreSQL as write path (ACID state transitions) and Elasticsearch as read path (customer-service search via CDC).</li>
+              <li>Mention Kafka events for downstream: warehouse pick lists, email notifications, analytics — none block the synchronous order response.</li>
+              <li>Discuss cancellation rules: only allow cancel before SHIPPED; release inventory reservation and initiate refund as compensating steps.</li>
+              <li>Common pitfall: using 2PC across inventory, payment, and shipping — one slow service blocks all participants and the coordinator becomes a SPOF.</li>
+            </ul>
+          </section>
+        </div>
+      ),
     },
     {
       type: "trade-offs",

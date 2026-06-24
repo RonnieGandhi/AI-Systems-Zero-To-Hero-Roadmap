@@ -65,15 +65,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Horizontal partitioning (sharding) splits single tables horizontally into separate database servers; vertical partitioning splits table columns into separate tables.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Scaling write throughput and storage capacity beyond the physical hardware limits of a single master server.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">High-volume transactional databases, heavy social timeline layers, and multi-tenant SaaS backends.</p>
             </div>
           </div>
@@ -89,15 +89,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🔑 The Sharding Key Rule</span>
+              <p className="text-xs font-bold mt-1">🔑 The Sharding Key Rule</p>
               <p className="text-xs mt-1">Select a key (e.g. `user_id` or `tenant_id`) that routes over 90% of your common queries to a single shard, entirely avoiding cross-shard lookups.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚖️ Even Distribution</span>
+              <p className="text-xs font-bold mt-1">⚖️ Even Distribution</p>
               <p className="text-xs mt-1">Choose keys with high cardinality to distribute storage and write QPS uniformly across your database node pool.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧬 Application Routing</span>
+              <p className="text-xs font-bold mt-1">🧬 Application Routing</p>
               <p className="text-xs mt-1">Move routing logic either into an application middleware library (e.g., Vitess) or deploy a dedicated proxy tier (e.g., Citus).</p>
             </div>
           </div>
@@ -112,15 +112,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Database write volume outgrows physical disk write I/O speeds, or total storage requirements exceed single SSD arrays.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Primary database CPU locks during writes, slow sequential table scans, index cache churns, and massive hardware migration costs.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Write concurrency scaling, distributed storage limits, data locality latencies, and transaction boundary isolations.</p>
             </div>
           </div>
@@ -237,6 +237,18 @@ export const content: ConceptContent = {
           <h4>2. Vertical Partitioning</h4>
           <p className="text-xs text-muted mb-2">Splits table **columns** into separate tables stored on different disks or servers. For example, moving a large text column (`user_bio`) or blob column (`profile_photo_blob`) out of the core `users` table into a secondary `user_profiles` table.</p>
           <p className="text-xs">**Benefit**: Reduces the size of the primary table's memory-mapped pages, significantly boosting scan speeds for common narrow queries (e.g. `SELECT username FROM users`).</p>
+
+          <h3>When Sharding Is Premature</h3>
+          <p className="text-sm">Sharding is an operational tax — cross-shard JOINs disappear, distributed transactions get harder, and rebalancing shards is a multi-week project. Before partitioning horizontally, exhaust vertical scaling and simpler wins: read replicas, connection pooling, query/index tuning, caching hot keys, and archiving cold data. A single well-tuned PostgreSQL instance often carries millions of DAU; interviewers reward candidates who shard <strong>only when measured QPS or disk size forces it</strong>, not because the problem mentions &quot;scale.&quot;</p>
+
+          <h3>Cross-Shard Operations</h3>
+          <p className="text-sm">Once sharded, queries that span keys on different partitions become expensive:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Scatter-gather</strong>: Fan out to all shards, merge results in the app layer — acceptable for rare admin reports, deadly for user-facing search at high QPS.</li>
+            <li><strong>Global secondary indexes</strong>: Maintain a separate index shard keyed differently (e.g., email → user_id lookup) with async replication — adds write amplification.</li>
+            <li><strong>Co-locate related data</strong>: Choose shard key so hot queries hit one partition — user_id shards user posts, orders, and settings together.</li>
+          </ul>
+          <p className="text-sm">Design the shard key around your <strong>hottest access path</strong>, not around entity nouns in isolation.</p>
         </div>
       )
     }

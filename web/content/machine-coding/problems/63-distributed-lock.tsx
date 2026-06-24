@@ -1,0 +1,789 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Distributed Lock Manager";
+export const summary = "Design an LLD model of a distributed lock manager supporting lease-based locking, lock renewal, fencing tokens to prevent stale-lock actions, and deadlock detection.";
+export const category = "Infrastructure";
+export const difficulty = 4;
+export const keyFocus = "Lease Management, Fencing";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+
+class DistributedLock {
+    private final String lockId;
+    private final ReentrantLock internalLock = new ReentrantLock();
+    
+    private String holderClientId;
+    private long leaseExpiryTime;
+    private int reentrancyCount = 0;
+    private final AtomicLong fencingTokenCounter = new AtomicLong(0);
+    private long activeFencingToken = 0;
+
+    public DistributedLock(String lockId) {
+        this.lockId = lockId;
+    }
+
+    public String getLockId() { return lockId; }
+    
+    public String getHolderClientId() { 
+        internalLock.lock();
+        try { return holderClientId; } finally { internalLock.unlock(); }
+    }
+
+    public long getLeaseExpiryTime() { 
+        internalLock.lock();
+        try { return leaseExpiryTime; } finally { internalLock.unlock(); }
+    }
+
+    public long getActiveFencingToken() { 
+        internalLock.lock();
+        try { return activeFencingToken; } finally { internalLock.unlock(); }
+    }
+
+    public long tryAcquire(String clientId, long ttlMillis, long now) {
+        internalLock.lock();
+        try {
+            if (holderClientId == null || leaseExpiryTime < now) {
+                // Free or expired lock acquisition
+                this.holderClientId = clientId;
+                this.leaseExpiryTime = now + ttlMillis;
+                this.reentrancyCount = 1;
+                this.activeFencingToken = fencingTokenCounter.incrementAndGet();
+                return activeFencingToken;
+            } else if (holderClientId.equals(clientId)) {
+                // Reentrant acquire
+                this.reentrancyCount++;
+                this.leaseExpiryTime = now + ttlMillis; // Renew lease
+                return activeFencingToken;
+            }
+            return -1; // Failed to acquire
+        } finally {
+            internalLock.unlock();
+        }
+    }
+
+    public boolean tryRelease(String clientId) {
+        internalLock.lock();
+        try {
+            if (holderClientId != null && holderClientId.equals(clientId)) {
+                reentrancyCount--;
+                if (reentrancyCount == 0) {
+                    this.holderClientId = null;
+                    this.leaseExpiryTime = 0;
+                }
+                return true;
+            }
+            return false;
+        } finally {
+            internalLock.unlock();
+        }
+    }
+
+    public boolean tryRenew(String clientId, long ttlMillis, long now) {
+        internalLock.lock();
+        try {
+            if (holderClientId != null && holderClientId.equals(clientId) && leaseExpiryTime >= now) {
+                this.leaseExpiryTime = now + ttlMillis;
+                return true;
+            }
+            return false;
+        } finally {
+            internalLock.unlock();
+        }
+    }
+}
+
+class FencingTokenValidator {
+    // Resource ID -> Last Accepted Monotonic Fencing Token
+    private final ConcurrentHashMap<String, Long> resourceTokens = new ConcurrentHashMap<>();
+
+    public boolean validateAndWrite(String resourceId, long incomingFencingToken, String payload) {
+        // Atomic compare-and-swap update via compute
+        final boolean[] accepted = { false };
+        resourceTokens.compute(resourceId, (id, currentToken) -> {
+            if (currentToken == null || incomingFencingToken > currentToken) {
+                accepted[0] = true;
+                return incomingFencingToken;
+            }
+            return currentToken;
+        });
+
+        if (accepted[0]) {
+            System.out.println("  [WRITE ACCEPTED] Token " + incomingFencingToken + " wrote: " + payload);
+            return true;
+        } else {
+            System.out.println("  [WRITE REJECTED] Stale Token " + incomingFencingToken + " blocked for write: " + payload);
+            return false;
+        }
+    }
+}
+
+class DeadlockDetector {
+    // Wait-For Graph: Client A waiting for Client B
+    private final Map<String, Set<String>> waitForGraph = new ConcurrentHashMap<>();
+
+    public synchronized void addWaitRelation(String clientA, String clientB) {
+        waitForGraph.computeIfAbsent(clientA, k -> new HashSet<>()).add(clientB);
+    }
+
+    public synchronized void removeWaitRelation(String clientA, String clientB) {
+        Set<String> relations = waitForGraph.get(clientA);
+        if (relations != null) {
+            relations.remove(clientB);
+            if (relations.isEmpty()) waitForGraph.remove(clientA);
+        }
+    }
+
+    public synchronized boolean detectDeadlock() {
+        Set<String> visited = new HashSet<>();
+        Set<String> stack = new HashSet<>();
+
+        for (String node : waitForGraph.keySet()) {
+            if (hasCycleDFS(node, visited, stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasCycleDFS(String node, Set<String> visited, Set<String> stack) {
+        if (stack.contains(node)) return true;
+        if (visited.contains(node)) return false;
+
+        visited.add(node);
+        stack.add(node);
+
+        Set<String> neighbors = waitForGraph.get(node);
+        if (neighbors != null) {
+            for (String neighbor : neighbors) {
+                if (hasCycleDFS(neighbor, visited, stack)) {
+                    return true;
+                }
+            }
+        }
+
+        stack.remove(node);
+        return false;
+    }
+}
+
+class DistributedLockManager {
+    private final ConcurrentHashMap<String, DistributedLock> lockStore = new ConcurrentHashMap<>();
+    private final DeadlockDetector deadlockDetector = new DeadlockDetector();
+
+    public long acquireLock(String lockId, String clientId, long ttlMillis) {
+        DistributedLock lock = lockStore.computeIfAbsent(lockId, k -> new DistributedLock(lockId));
+        long now = System.currentTimeMillis();
+
+        long token = lock.tryAcquire(clientId, ttlMillis, now);
+        if (token != -1) {
+            return token;
+        }
+
+        // Wait-for graph checking
+        String currentHolder = lock.getHolderClientId();
+        if (currentHolder != null && !currentHolder.equals(clientId)) {
+            deadlockDetector.addWaitRelation(clientId, currentHolder);
+            if (deadlockDetector.detectDeadlock()) {
+                deadlockDetector.removeWaitRelation(clientId, currentHolder);
+                throw new IllegalStateException("Deadlock cycle detected! Locking aborted.");
+            }
+        }
+        return -1;
+    }
+
+    public boolean releaseLock(String lockId, String clientId) {
+        DistributedLock lock = lockStore.get(lockId);
+        if (lock != null) {
+            String currentHolder = lock.getHolderClientId();
+            boolean released = lock.tryRelease(clientId);
+            if (released && currentHolder != null) {
+                deadlockDetector.removeWaitRelation(clientId, currentHolder);
+            }
+            return released;
+        }
+        return false;
+    }
+
+    public boolean renewLock(String lockId, String clientId, long ttlMillis) {
+        DistributedLock lock = lockStore.get(lockId);
+        if (lock != null) {
+            return lock.tryRenew(clientId, ttlMillis, System.currentTimeMillis());
+        }
+        return false;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== STARTING DISTRIBUTED LOCK MANAGER SIMULATION ===");
+        DistributedLockManager manager = new DistributedLockManager();
+        FencingTokenValidator storageValidator = new FencingTokenValidator();
+
+        // Scenario 1: Reentrancy Test
+        System.out.println("--- Testing Reentrant Locking ---");
+        long tokenA1 = manager.acquireLock("lock-1", "client-A", 1000);
+        System.out.println("  Acquired lock-1 (Token: " + tokenA1 + ")");
+        long tokenA2 = manager.acquireLock("lock-1", "client-A", 1000);
+        System.out.println("  Reentered lock-1 successfully (Token: " + tokenA2 + ")");
+        manager.releaseLock("lock-1", "client-A");
+        manager.releaseLock("lock-1", "client-A");
+        System.out.println("  Released reentrant lock.");
+
+        // Scenario 2: Fencing Token Race Condition Resolution (Martin Kleppmann's classic scenario)
+        System.out.println("\\n--- Testing Fencing Token Race Condition Resolution ---");
+        
+        // Client A acquires lock-2 with 100ms TTL
+        long clientAToken = manager.acquireLock("lock-2", "client-A", 100);
+        System.out.println("  Client A acquires lock-2 (Token: " + clientAToken + ")");
+        
+        // Client A goes to sleep simulating a long Stop-the-World GC Pause
+        System.out.println("  [STW GC] Client A enters deep GC pause...");
+        Thread.sleep(200); // 200ms sleep (> 100ms TTL)
+        
+        // Lock expires. Client B acquires lock-2 and gets a newer token
+        long clientBToken = manager.acquireLock("lock-2", "client-B", 1000);
+        System.out.println("  Client B acquires lock-2 (Token: " + clientBToken + ")");
+        
+        // Client B successfully writes to storage
+        storageValidator.validateAndWrite("db-row-777", clientBToken, "Client B Update");
+        
+        // Client A wakes up from GC and tries to write with stale token
+        System.out.println("  [GC OVER] Client A wakes up and attempts stale write...");
+        storageValidator.validateAndWrite("db-row-777", clientAToken, "Client A Stale Update");
+
+        // Scenario 3: Deadlock Detection
+        System.out.println("\\n--- Testing Deadlock Detection ---");
+        manager.acquireLock("resource-X", "client-1", 5000);
+        manager.acquireLock("resource-Y", "client-2", 5000);
+
+        // Simulate wait-for graph: Client 1 wants Y, Client 2 wants X
+        System.out.println("  Constructing wait-for relations...");
+        try {
+            manager.acquireLock("resource-Y", "client-1", 5000);
+        } catch (Exception e) {
+            System.out.println("  Immediate request tracking failed or blocked.");
+        }
+        
+        try {
+            System.out.println("  Client 2 attempting lock on resource-X...");
+            manager.acquireLock("resource-X", "client-2", 5000);
+        } catch (IllegalStateException e) {
+            System.out.println("  [DEADLOCK BLOCKED] " + e.getMessage());
+        }
+
+        System.out.println("=== DISTRIBUTED LOCK MANAGER SIMULATION COMPLETE ===");
+    }
+}
+`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export class DistributedLock {
+  public holderClientId: string | null = null;
+  public leaseExpiryTime = 0;
+  private reentrancyCount = 0;
+  private fencingTokenCounter = 0;
+  private activeFencingToken = 0;
+
+  constructor(public readonly lockId: string) {}
+
+  public getActiveFencingToken(): number {
+    return this.activeFencingToken;
+  }
+
+  public tryAcquire(clientId: string, ttlMillis: number, now: number): number {
+    if (this.holderClientId === null || this.leaseExpiryTime < now) {
+      this.holderClientId = clientId;
+      this.leaseExpiryTime = now + ttlMillis;
+      this.reentrancyCount = 1;
+      this.fencingTokenCounter++;
+      this.activeFencingToken = this.fencingTokenCounter;
+      return this.activeFencingToken;
+    } else if (this.holderClientId === clientId) {
+      this.reentrancyCount++;
+      this.leaseExpiryTime = now + ttlMillis;
+      return this.activeFencingToken;
+    }
+    return -1;
+  }
+
+  public tryRelease(clientId: string): boolean {
+    if (this.holderClientId !== null && this.holderClientId === clientId) {
+      this.reentrancyCount--;
+      if (this.reentrancyCount === 0) {
+        this.holderClientId = null;
+        this.leaseExpiryTime = 0;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  public tryRenew(clientId: string, ttlMillis: number, now: number): boolean {
+    if (this.holderClientId !== null && this.holderClientId === clientId && this.leaseExpiryTime >= now) {
+      this.leaseExpiryTime = now + ttlMillis;
+      return true;
+    }
+    return false;
+  }
+}
+
+export class FencingTokenValidator {
+  private resourceTokens = new Map<string, number>();
+
+  public validateAndWrite(resourceId: string, incomingFencingToken: number, payload: string): boolean {
+    const lastToken = this.resourceTokens.get(resourceId);
+    if (lastToken === undefined || incomingFencingToken > lastToken) {
+      this.resourceTokens.set(resourceId, incomingFencingToken);
+      console.log("  [WRITE ACCEPTED] TS Token " + incomingFencingToken + " wrote: " + payload);
+      return true;
+    }
+    console.log("  [WRITE REJECTED] TS Stale Token " + incomingFencingToken + " blocked.");
+    return false;
+  }
+}
+
+export class DeadlockDetector {
+  private waitForGraph = new Map<string, Set<string>>();
+
+  public addWaitRelation(clientA: string, clientB: string): void {
+    if (!this.waitForGraph.has(clientA)) {
+      this.waitForGraph.set(clientA, new Set());
+    }
+    this.waitForGraph.get(clientA)!.add(clientB);
+  }
+
+  public removeWaitRelation(clientA: string, clientB: string): void {
+    const relations = this.waitForGraph.get(clientA);
+    if (relations) {
+      relations.delete(clientB);
+      if (relations.size === 0) {
+        this.waitForGraph.delete(clientA);
+      }
+    }
+  }
+
+  public detectDeadlock(): boolean {
+    const visited = new Set<string>();
+    const stack = new Set<string>();
+
+    for (const node of Array.from(this.waitForGraph.keys())) {
+      if (this.hasCycleDFS(node, visited, stack)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private hasCycleDFS(node: string, visited: Set<string>, stack: Set<string>): boolean {
+    if (stack.has(node)) return true;
+    if (visited.has(node)) return false;
+
+    visited.add(node);
+    stack.add(node);
+
+    const neighbors = this.waitForGraph.get(node);
+    if (neighbors) {
+      for (const neighbor of Array.from(neighbors)) {
+        if (this.hasCycleDFS(neighbor, visited, stack)) {
+          return true;
+        }
+      }
+    }
+
+    stack.delete(node);
+    return false;
+  }
+}
+
+export class DistributedLockManager {
+  private lockStore = new Map<string, DistributedLock>();
+  private deadlockDetector = new DeadlockDetector();
+
+  public acquireLock(lockId: string, clientId: string, ttlMillis: number): number {
+    if (!this.lockStore.has(lockId)) {
+      this.lockStore.set(lockId, new DistributedLock(lockId));
+    }
+
+    const lock = this.lockStore.get(lockId)!;
+    const now = Date.now();
+    const token = lock.tryAcquire(clientId, ttlMillis, now);
+
+    if (token !== -1) {
+      return token;
+    }
+
+    const currentHolder = lock.holderClientId;
+    if (currentHolder !== null && currentHolder !== clientId) {
+      this.deadlockDetector.addWaitRelation(clientId, currentHolder);
+      if (this.deadlockDetector.detectDeadlock()) {
+        this.deadlockDetector.removeWaitRelation(clientId, currentHolder);
+        throw new Error("Deadlock cycle detected! Locking aborted.");
+      }
+    }
+    return -1;
+  }
+
+  public releaseLock(lockId: string, clientId: string): boolean {
+    const lock = this.lockStore.get(lockId);
+    if (lock) {
+      const currentHolder = lock.holderClientId;
+      const released = lock.tryRelease(clientId);
+      if (released && currentHolder !== null) {
+        this.deadlockDetector.removeWaitRelation(clientId, currentHolder);
+      }
+      return released;
+    }
+    return false;
+  }
+
+  public renewLock(lockId: string, clientId: string, ttlMillis: number): boolean {
+    const lock = this.lockStore.get(lockId);
+    if (lock) {
+      return lock.tryRenew(clientId, ttlMillis, Date.now());
+    }
+    return false;
+  }
+}
+
+export function runDemoSimulation(): void {
+  console.log("=== RUNNING TS DISTRIBUTED LOCK SIMULATION ===");
+  const manager = new DistributedLockManager();
+  const validator = new FencingTokenValidator();
+
+  const token = manager.acquireLock("shared-lock", "client-1", 1000);
+  console.log("TS client-1 Token: " + token);
+  validator.validateAndWrite("res-1", token, "Active Write");
+
+  console.log("=== TS DISTRIBUTED LOCK SIMULATION COMPLETE ===");
+}
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+from typing import Dict, Set, Optional
+import threading
+
+class DistributedLock:
+    def __init__(self, lock_id: str):
+        self.lock_id = lock_id
+        self.holder_client_id: Optional[str] = None
+        self.lease_expiry_time = 0.0
+        self.reentrancy_count = 0
+        self._token_counter = 0
+        self.active_fencing_token = 0
+        self._lock = threading.Lock()
+
+    def try_acquire(self, client_id: str, ttl_ms: float, now: float) -> int:
+        with self._lock:
+            if self.holder_client_id is None or self.lease_expiry_time < now:
+                self.holder_client_id = client_id
+                self.lease_expiry_time = now + (ttl_ms / 1000.0)
+                self.reentrancy_count = 1
+                self._token_counter += 1
+                self.active_fencing_token = self._token_counter
+                return self.active_fencing_token
+            elif self.holder_client_id == client_id:
+                self.reentrancy_count += 1
+                self.lease_expiry_time = now + (ttl_ms / 1000.0)
+                return self.active_fencing_token
+            return -1
+
+    def try_release(self, client_id: str) -> bool:
+        with self._lock:
+            if self.holder_client_id is not None and self.holder_client_id == client_id:
+                self.reentrancy_count -= 1
+                if self.reentrancy_count == 0:
+                    self.holder_client_id = None
+                    self.lease_expiry_time = 0.0
+                return True
+            return False
+
+    def try_renew(self, client_id: str, ttl_ms: float, now: float) -> bool:
+        with self._lock:
+            if self.holder_client_id is not None and self.holder_client_id == client_id and self.lease_expiry_time >= now:
+                self.lease_expiry_time = now + (ttl_ms / 1000.0)
+                return True
+            return False
+
+class FencingTokenValidator:
+    def __init__(self):
+        self.resource_tokens: Dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def validate_and_write(self, resource_id: str, incoming_token: int, payload: str) -> bool:
+        with self._lock:
+            last_token = self.resource_tokens.get(resource_id)
+            if last_token is None or incoming_token > last_token:
+                self.resource_tokens[resource_id] = incoming_token
+                print(f"  [WRITE ACCEPTED] Py Token {incoming_token} wrote: {payload}")
+                return True
+            print(f"  [WRITE REJECTED] Py Stale Token {incoming_token} blocked.")
+            return False
+
+class DeadlockDetector:
+    def __init__(self):
+        self.wait_for_graph: Dict[str, Set[str]] = {}
+        self._lock = threading.Lock()
+
+    def add_wait_relation(self, client_a: str, client_b: str) -> None:
+        with self._lock:
+            self.wait_for_graph.setdefault(client_a, set()).add(client_b)
+
+    def remove_wait_relation(self, client_a: str, client_b: str) -> None:
+        with self._lock:
+            relations = self.wait_for_graph.get(client_a)
+            if relations:
+                relations.discard(client_b)
+                if not relations:
+                    del self.wait_for_graph[client_a]
+
+    def detect_deadlock(self) -> bool:
+        with self._lock:
+            visited: Set[str] = set()
+            stack: Set[str] = set()
+            for node in list(self.wait_for_graph.keys()):
+                if self._has_cycle_dfs(node, visited, stack):
+                    return True
+            return False
+
+    def _has_cycle_dfs(self, node: str, visited: Set[str], stack: Set[str]) -> bool:
+        if node in stack:
+            return True
+        if node in visited:
+            return False
+
+        visited.add(node)
+        stack.add(node)
+
+        neighbors = self.wait_for_graph.get(node, set())
+        for neighbor in neighbors:
+            if self._has_cycle_dfs(neighbor, visited, stack):
+                return True
+
+        stack.remove(node)
+        return False
+
+class DistributedLockManager:
+    def __init__(self):
+        self.lock_store: Dict[str, DistributedLock] = {}
+        self.deadlock_detector = DeadlockDetector()
+        self._lock = threading.Lock()
+
+    def acquire_lock(self, lock_id: str, client_id: str, ttl_ms: float) -> int:
+        with self._lock:
+            if lock_id not in self.lock_store:
+                self.lock_store[lock_id] = DistributedLock(lock_id)
+            lock = self.lock_store[lock_id]
+
+        now = time.time()
+        token = lock.try_acquire(client_id, ttl_ms, now)
+        if token != -1:
+            return token
+
+        current_holder = lock.holder_client_id
+        if current_holder is not None and current_holder != client_id:
+            self.deadlock_detector.add_wait_relation(client_id, current_holder)
+            if self.deadlock_detector.detect_deadlock():
+                self.deadlock_detector.remove_wait_relation(client_id, current_holder)
+                raise RuntimeError("Deadlock cycle detected! Locking aborted.")
+        return -1
+
+    def release_lock(self, lock_id: str, client_id: str) -> bool:
+        with self._lock:
+            lock = self.lock_store.get(lock_id)
+        if lock:
+            current_holder = lock.holder_client_id
+            released = lock.try_release(client_id)
+            if released and current_holder is not None:
+                self.deadlock_detector.remove_wait_relation(client_id, current_holder)
+            return released
+        return False
+
+    def renew_lock(self, lock_id: str, client_id: str, ttl_ms: float) -> bool:
+        with self._lock:
+            lock = self.lock_store.get(lock_id)
+        if lock:
+            return lock.try_renew(client_id, ttl_ms, time.time())
+        return False
+
+if __name__ == "__main__":
+    print("=== STARTING PYTHON LOCK SYSTEM SIMULATION ===")
+    manager = DistributedLockManager()
+    validator = FencingTokenValidator()
+
+    t = manager.acquire_lock("global-lock", "worker-1", 500)
+    print(f"Acquired Token: {t}")
+    validator.validate_and_write("storage-block", t, "Python Data Write")
+    
+    print("=== PYTHON LOCK SYSTEM SIMULATION COMPLETE ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "63-distributed-lock",
+  title: "Distributed Lock Manager",
+  order: 63,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Monotonic Fencing Tokens Engine</strong>: Generates incrementing numeric keys per lease to block outdated client calls on resources.</li>
+              <li><strong>Lease-Based Auto-Expiration</strong>: Releases locks automatically on expiration to prevent system lockouts if a client crashes.</li>
+              <li><strong>Compare-And-Swap (CAS) Mechanics</strong>: Performs atomic in-memory lock changes securely to prevent collision risks.</li>
+              <li><strong>Deadlock Wait-For Dependency Graph</strong>: Constructs client lock dependencies and analyzes loops to abort cyclic blocks immediately.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Network Packet Transport Sockets</strong>: Ignores physical RPC protocol formats, REST endpoints, and UDP packets.</li>
+              <li><strong>Continuous Hard Disk Logging</strong>: Skips file sync write barriers and sequential WAL records.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Relationship blueprint tracking CAS operations, fencing tokens, and cycle detectors:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DistributedLock                    │
+  ├──────────────────────────────────────────────────────┤
+  │ - lockId: String                                     │
+  │ - internalLock: ReentrantLock                        │
+  │ - holderClientId: String                             │
+  │ - leaseExpiryTime: long                              │
+  │ - reentrancyCount: int                               │
+  │ - fencingTokenCounter: AtomicLong                    │
+  │ - activeFencingToken: long                           │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── updates ──► (1) Monotonic
+
+  ┌──────────────────────────────────────────────────────┐
+  │                DistributedLockManager                │
+  ├──────────────────────────────────────────────────────┤
+  │ - lockStore: ConcurrentHashMap<String, Distribut...  │
+  │ - deadlockDetector: DeadlockDetector                 │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── manages ──► (Many) DistributedLocks
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   DeadlockDetector                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - waitForGraph: Map<String, Set<String>>             │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── constructs wait-for relationships ──► (1) Dependency
+
+  ┌──────────────────────────────────────────────────────┐
+  │                FencingTokenValidator                 │
+  ├──────────────────────────────────────────────────────┤
+  │ - resourceTokens: ConcurrentHashMap<String, Long>    │
+  └──────────────────────────────────────────────────────┘
+   │
+   └──► [has-a] 1 ── asserts writes ──► (1) Last
+
+`
+          } />
+          <ul>
+            <li><strong>DistributedLock Instance</strong>: Maintains client owner strings, lease timestamps, and thread-safe lock fields.</li>
+            <li><strong>FencingTokenValidator Class</strong>: Keeps track of monotonic write values for individual data nodes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern</strong>: Enables swappable lease calculation logic based on specific configurations.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates dependency cycle calculations from primary locking storage.</li>
+            <li><strong>Interface Segregation Principle (ISP)</strong>: Clients consume clear, narrow methods for locking without exposing validator details.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Lock Operations & Fencing Validation</h3>
+          <ol>
+            <li><strong>Lease-Based Acquisition</strong>:
+              <ol type="a">
+                <li>Acquire the target lock record and check holder status.</li>
+                <li>If the lock is free or expired, assign client ID, generate next fencing token, and calculate lease time limit.</li>
+                <li>If unowned and busy, add wait relation A ➔ B in the cycle detector. Assert cycle safety before blocking.</li>
+              </ol>
+            </li>
+            <li><strong>Downstream Resource Protection</strong>:
+              <ol type="a">
+                <li>Receive incoming payload and fencing token from the client.</li>
+                <li>Compare incoming token with the last accepted write token.</li>
+                <li>If the incoming token is larger, update the last-accepted token and complete the write. Otherwise, block the stale write.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Enforcing thread-safe lease renewals and preventing stale client resource overwrites:
+          </p>
+          <ul>
+            <li><strong>Atomic Monotonic Counters</strong>: Implements thread-safe increments for fencing tokens to prevent duplication issues under load.</li>
+            <li><strong>Fine-Grained Reentrant Locks</strong>: Protects lock changes via fine-grained synchronization to avoid thundering herd contention.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

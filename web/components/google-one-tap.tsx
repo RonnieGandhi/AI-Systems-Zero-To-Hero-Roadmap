@@ -125,12 +125,14 @@ export function GoogleOneTap() {
     async function pullAndMergeProgress() {
       try {
         const res = await fetch("/api/progress", {
-          headers: {
-            "x-user-id": currentUserId,
-          },
+          headers: {},
         });
+        
         if (res.status === 401) {
-          return; // Session expired/unauthorized
+          // Session expired or cookie deleted. Force local logout.
+          localStorage.removeItem("tdr_user");
+          window.dispatchEvent(new Event("tdr-auth-change"));
+          return;
         }
         
         const data = await res.json();
@@ -140,6 +142,9 @@ export function GoogleOneTap() {
             "hld-progress",
             "hld-starred",
             "hld-notes",
+            "hld-core-progress",
+            "hld-core-starred",
+            "hld-core-notes",
             "machine-coding-problems-progress",
             "machine-coding-problems-starred",
             "machine-coding-problems-notes",
@@ -207,7 +212,6 @@ export function GoogleOneTap() {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "x-user-id": currentUserId,
             },
             body: JSON.stringify({ progress: mergedProgress }),
           });

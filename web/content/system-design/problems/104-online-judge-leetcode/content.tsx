@@ -1,0 +1,287 @@
+import { AsciiDiagram } from "@/components/ascii-diagram";
+import { architectureAscii, executionEngineAscii } from "./ascii";
+import type { ProblemContent } from "@/content/content-types";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
+
+const capacityRows = [
+  { metric: "Daily Active Users (DAU)", calculation: "Given", value: "1M" },
+  { metric: "Peak concurrent users", calculation: "DAU × 10%", value: "100K" },
+  { metric: "Submissions / sec (peak)", calculation: "100K × (1 sub / min)", value: "~1,600 subs/s" },
+  { metric: "Problem reads / sec", calculation: "10x submissions", value: "~16,000 reads/s" },
+  { metric: "Storage per submission", calculation: "Code + Meta", value: "~2 KB" },
+  { metric: "Storage per year (subs)", calculation: "1M DAU × 2 subs/day × 365 × 2KB", value: "~1.5 TB/year" },
+  { metric: "Compute power (Sandboxes)", calculation: "1600/s × 2s execution", value: "~3,200 cores" },
+];
+
+const submitCodeExample = `POST /api/v1/submissions
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "problem_id": 123,
+  "language": "python3",
+  "code": "def twoSum(nums, target):\\n    d = {}\\n    for i, n in enumerate(nums):\\n        if target - n in d:\\n            return [d[target - n], i]\\n        d[n] = i"
+}
+
+Response: 202 Accepted
+{
+  "submission_id": "sub_987654321",
+  "status": "PENDING"
+}`;
+
+const sseExample = `GET /api/v1/submissions/sub_987654321/stream
+Authorization: Bearer <token>
+
+Response: 200 OK
+Content-Type: text/event-stream
+
+data: {"status": "IN_PROGRESS", "testcases_passed": 10}
+data: {"status": "IN_PROGRESS", "testcases_passed": 30}
+data: {"status": "ACCEPTED", "runtime_ms": 45, "memory_kb": 14200}`;
+
+const sqlSchema = `CREATE TABLE problems (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    difficulty ENUM('EASY', 'MEDIUM', 'HARD'),
+    time_limit_ms INT DEFAULT 2000,
+    memory_limit_kb INT DEFAULT 256000
+);
+
+CREATE TABLE submissions (
+    id VARCHAR(50) PRIMARY KEY,
+    user_id UUID REFERENCES users(id),
+    problem_id INT REFERENCES problems(id),
+    language VARCHAR(20),
+    code_s3_url VARCHAR(255), -- Offloaded to S3!
+    status ENUM('PENDING', 'ACCEPTED', 'WRONG_ANSWER', 'TLE', 'MLE', 'ERROR'),
+    runtime_ms INT,
+    memory_kb INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE test_cases (
+    id SERIAL PRIMARY KEY,
+    problem_id INT REFERENCES problems(id),
+    input_s3_key VARCHAR(255), -- Massive test cases stored in S3
+    output_s3_key VARCHAR(255),
+    is_hidden BOOLEAN
+);`;
+
+const commonApiErrors = buildApiErrorsForProblem("104-leetcode");
+
+export const content: ProblemContent = {
+  slug: "104-online-judge-leetcode",
+  category: "web-services",
+  difficulty: "hard",
+  stars: 4,
+  title: "Design an Online Judge System (Leetcode)",
+  order: 104,
+  sections: [
+    {
+      type: "functional-requirements",
+      title: "Functional Requirements",
+      icon: "✦",
+      content: (
+        <ul>
+          <li><strong>View Problems</strong>: Users can browse and view coding problems, including descriptions, constraints, and public test cases.</li>
+          <li><strong>Code Submission</strong>: Users can write and submit code in multiple programming languages (e.g., Python, Java, C++).</li>
+          <li><strong>Code Execution</strong>: The system evaluates submitted code against hidden test cases.</li>
+          <li><strong>Results Reporting</strong>: Return execution results (Accepted, Wrong Answer, Time Limit Exceeded (TLE), Memory Limit Exceeded (MLE), Runtime Error).</li>
+          <li><strong>Leaderboard</strong>: Rank users based on problems solved and competition ratings.</li>
+        </ul>
+      ),
+    },
+    {
+      type: "non-functional-requirements",
+      title: "Non-Functional Requirements",
+      icon: "◈",
+      content: (
+        <ul>
+          <li><strong>High Availability</strong>: The platform must be highly available for browsing and submissions.</li>
+          <li><strong>Scalability</strong>: Must handle sudden spikes during contests (e.g., 100x normal load).</li>
+          <li><strong>Security & Isolation</strong>: User-submitted code must be executed in a strictly isolated environment to prevent malicious actions (e.g., infinite loops, network access, file system tampering).</li>
+          <li><strong>Low Latency Execution</strong>: The overhead of setting up the environment should be minimal so users get feedback quickly (&lt; 2-3 seconds for normal execution).</li>
+          <li><strong>Fairness</strong>: Resource allocation (CPU, RAM) must be strictly enforced so execution times are consistent and deterministic.</li>
+        </ul>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "⊞",
+      content: (
+        <>
+          <CapacityTable rows={capacityRows} />
+          <h4>Compute Constraints</h4>
+          <p>
+            If a peak submission spike during a contest reaches 1,600 submissions/sec, and each submission takes ~2 seconds to compile and run against 50 test cases, 
+            we need <code>1600 × 2 = 3200</code> concurrent sandbox environments available. This necessitates a horizontally scalable fleet of execution workers.
+          </p>
+        </>
+      ),
+    },
+    {
+      type: "high-level-design",
+      title: "High-Level Design (HLD)",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <p>The architecture is split between a standard web tier for browsing problems and a specialized async execution pipeline for running untrusted code. We can break this down into three distinct layers:</p>
+          <AsciiDiagram diagram={architectureAscii} />
+          <ul>
+            <li><strong>API / Gateway Layer</strong>: Handles SSL termination, rate limiting, and authenticates the user's JWT. It routes read requests to the standard web tier, and pushes code submissions directly to the message broker.</li>
+            <li><strong>Service Layer</strong>: Consists of the <em>Submission Service</em> (validates constraints), the <em>Execution Fleet</em> (spawns secure Firecracker MicroVM sandboxes to run user code), and the <em>Result Aggregator</em> (listens for execution results and streams them back to the user via SSE).</li>
+            <li><strong>Data / Storage Layer</strong>: Relies on <em>Kafka</em> for durable async queueing of submissions, <em>AWS S3</em> for storing massive test case files and raw user code, and <em>PostgreSQL</em> for managing user metadata and problem schemas.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "component-deep-dive",
+      title: "Component Deep Dives",
+      icon: "⇌",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>1. Submission Queue & Dispatcher (Kafka & Worker Fleet)</h3>
+            <p>
+              Synchronous execution is impossible at scale; a slow Python script could lock an API thread for 10 seconds. Thus, the API Gateway immediately pushes submission payloads to a <strong>Kafka Topic</strong> partitioned by <code>problem_id</code> or user geography.
+            </p>
+            <ul>
+              <li><strong>Why Kafka?</strong> It provides extreme throughput and durability. If the execution fleet crashes during a contest, Kafka retains the submissions until workers recover.</li>
+              <li><strong>Dispatcher/Consumer Group</strong>: A pool of Go/Rust worker nodes listens to the Kafka topic. Each worker pulls a batch of code submissions, provisions a sandbox, and streams the standard output and execution metrics back to a Result Aggregator.</li>
+              <li><strong>Backpressure</strong>: If Kafka lag grows (e.g., during a coding contest), an Auto-Scaler triggers the provisioning of additional EC2 Spot Instances to expand the worker fleet dynamically.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>2. Execution Engine & Secure Sandboxing</h3>
+            <AsciiDiagram diagram={executionEngineAscii} />
+            <p>
+              Executing untrusted code is the most critical vulnerability vector. A user could write code to mine crypto, read host environment variables, or launch a DDoS attack.
+            </p>
+            <ul>
+              <li><strong>Container Isolation (Docker/containerd)</strong>: Each submission runs in an ephemeral container. The filesystem is entirely read-only except for a tiny <code>/tmp</code> scratch space.</li>
+              <li><strong>Resource Quotas (cgroups v2)</strong>: We strictly enforce CPU (e.g., 1 core max) and Memory (e.g., 256MB max). If a user's code exceeds this, the kernel OOM Killer immediately terminates the process, resulting in an <code>MLE (Memory Limit Exceeded)</code>.</li>
+              <li><strong>System Call Filtering (seccomp/AppArmor)</strong>: We drop almost all Linux capabilities. The code is forbidden from calling <code>fork()</code> (preventing fork bombs), <code>socket()</code> (preventing network access), and <code>execve()</code>.</li>
+              <li><strong>MicroVMs (Firecracker / gVisor)</strong>: For absolute security, standard Docker is often insufficient. Platforms like Leetcode/AWS Lambda use Firecracker MicroVMs—hardware-level virtualization that boots a tiny Linux kernel in &lt;125ms, ensuring perfect tenant isolation.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>3. Test Case Execution Strategy</h3>
+            <p>
+              A single problem might have 150 hidden test cases. Booting 150 isolated containers per submission would be disastrously slow.
+            </p>
+            <ul>
+              <li><strong>In-Memory Injection</strong>: We boot <em>one</em> container per submission. Inside the container, a specialized runner script (written by the platform) dynamically loads the user's compiled code/function.</li>
+              <li><strong>Batch Execution</strong>: The runner script iterates through all 150 test cases, capturing the output and timing for each. If a test case fails, the runner immediately halts and reports <code>Wrong Answer</code> or <code>Runtime Error</code>.</li>
+              <li><strong>Test Data Storage</strong>: Huge test cases (e.g., arrays with 100,000 elements) are not sent over Kafka. They are pulled directly from AWS S3 or a local read-heavy Redis cache by the worker node before booting the sandbox.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>4. Result Aggregation & Real-time Delivery</h3>
+            <p>
+              Once the sandbox completes, the execution worker publishes the result to a Kafka <code>results</code> topic. A dedicated Result Aggregator consumes this and updates the PostgreSQL database.
+            </p>
+            <ul>
+              <li><strong>Client Delivery (SSE / WebSockets / Polling)</strong>: The user UI needs the result fast. Instead of forcing the UI to poll the DB heavily, the API can use Server-Sent Events (SSE). When the result hits Kafka, a routing layer forwards the event directly to the specific API server holding the user's open SSE connection.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "api-design",
+      title: "API Design",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Submit Code</h3>
+            <CodeBlock language="http" code={submitCodeExample} />
+          </section>
+          <section>
+            <h3>Stream Submission Status (SSE)</h3>
+            <CodeBlock language="http" code={sseExample} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "data-model",
+      title: "Data Model",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>We use a relational database (PostgreSQL) for managing problems, users, and submission metadata.</p>
+          <CodeBlock language="sql" code={sqlSchema} />
+          <p>
+            <em>Note on Code & Test Storage:</em> The actual raw text for the submitted code and massive test cases (which can be gigabytes of integers) are completely offloaded to <strong>AWS S3</strong>. The PostgreSQL database only holds the URI pointers (<code>code_s3_url</code>), maintaining strict B-Tree index efficiency and preventing DB bloat.
+          </p>
+        </div>
+      ),
+    },
+    {
+      type: "fault-tolerance",
+      title: "Fault Tolerance & Scaling",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <ContentTable
+            headers={["Scenario", "Handling Strategy"]}
+            rows={[
+              { scenario: "Contest Spikes (100x traffic)", handling: "Auto-scale the Execution Worker fleet based on the Kafka topic lag. Use pre-warmed container pools to avoid cold start latency." },
+              { scenario: "Infinite Loops (TLE)", handling: "The container runtime monitors CPU time using cgroups. A supervisor process kills the container if execution exceeds the problem's time limit." },
+              { scenario: "Worker Node Crash", handling: "If a worker dies mid-execution, the message is not ACKed in Kafka. Another worker will pick up the message and re-run it." },
+              { scenario: "Malicious Code Escape", handling: "Network access is disabled inside the sandbox. seccomp blocks dangerous syscalls. Firecracker microVMs provide a hardware-level isolation barrier." },
+            ]}
+          />
+        </div>
+      ),
+    },
+    {
+      type: "trade-offs",
+      title: "Engineering Trade-offs",
+      icon: "⇆",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>1. Container Isolation vs. MicroVMs</h3>
+            <p>
+              Standard Docker containers share the host kernel. A kernel vulnerability (like a zero-day in eBPF) could allow a user to break out of the sandbox and compromise the worker node.
+              MicroVMs (like AWS Firecracker) provide hardware-virtualized isolation, which is much safer, but have slightly higher cold-start times (~120ms vs ~50ms). 
+              Modern OJ systems trade the slight overhead of MicroVMs for the absolute security they provide against kernel exploits.
+            </p>
+          </section>
+          
+          <section>
+            <h3>2. Real-time Delivery: SSE vs. WebSockets vs. Polling</h3>
+            <p>
+              For returning execution results, we need real-time UI updates.
+            </p>
+            <ul>
+              <li><strong>Polling</strong>: Simplest to implement, entirely stateless. But polling every 500ms creates massive read-heavy load on the DB/Redis layer.</li>
+              <li><strong>WebSockets</strong>: Full duplex, low latency. But highly stateful, requiring sticky sessions or complex Pub/Sub routing, overkill for a unidirectional status update.</li>
+              <li><strong>Server-Sent Events (SSE)</strong>: The perfect middle ground. Unidirectional (Server to Client), runs over standard HTTP, natively supported by browsers, and much easier to scale than WebSockets.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>3. Code Storage: DB vs. Object Storage</h3>
+            <p>
+              Storing submitted code strings directly in PostgreSQL is convenient but degrades DB performance as the table grows to Terabytes of text.
+              A better architecture offloads the actual code string to <strong>AWS S3</strong> (or a similar object store) and only stores the S3 URI path in PostgreSQL. This keeps the relational database lean and index-efficient, trading slight read latency for massive scalability.
+            </p>
+          </section>
+        </div>
+      ),
+    },
+  ],
+};

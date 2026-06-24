@@ -1,5 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import {
   architectureAscii,
@@ -8,15 +9,15 @@ import {
 } from "./ascii";
 
 const capacityRows = [
-  { metric: "Pages to crawl", value: "15B (entire web, roughly)" },
-  { metric: "Target crawl rate", value: "1B pages/day" },
-  { metric: "Pages / sec", value: "~11,500" },
-  { metric: "Avg page size", value: "100 KB" },
-  { metric: "Download / day", value: "1B × 100 KB = 100 TB" },
-  { metric: "Download bandwidth", value: "~10 Gbps" },
-  { metric: "URL frontier size", value: "10B URLs × 100 bytes = 1 TB" },
-  { metric: "Content storage / month", value: "3 PB" },
-  { metric: "Crawl workers", value: "~1000 machines (each handles ~12 pages/sec)" },
+  { metric: "Pages to crawl", calculation: "Given (assumption documented in value)", value: "15B (entire web, roughly)" },
+  { metric: "Target crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
+  { metric: "Pages / sec", calculation: "Given", value: "~11,500" },
+  { metric: "Avg page size", calculation: "Given (typical workload assumption)", value: "100 KB" },
+  { metric: "Download / day", calculation: "1B × 100 KB", value: "100 TB" },
+  { metric: "Download bandwidth", calculation: "Given", value: "~10 Gbps" },
+  { metric: "URL frontier size", calculation: "10B URLs × 100 bytes", value: "1 TB" },
+  { metric: "Content storage / month", calculation: "Given (assumption documented in value)", value: "3 PB" },
+  { metric: "Crawl workers", calculation: "Given", value: "~1000 machines (each handles ~12 pages/sec)" },
 ];
 
 const ftRows = [
@@ -28,6 +29,25 @@ const ftRows = [
   { concern: "Bloom filter loss", solution: "Rebuild from frontier + content store URLs (takes hours but possible)" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: web_crawler-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "web_crawler-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: web_crawler-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Web Crawler (Googlebot): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("13-web-crawler");
 export const content: ProblemContent = {
   slug: "13-web-crawler",
   category: "data-analytics",
@@ -56,13 +76,13 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Throughput</strong>: Crawl 1 billion pages per day</li>
           <li><strong>Politeness</strong>: Don't overload any single web server (rate limit per domain)</li>
           <li><strong>Robustness</strong>: Handle spider traps, infinite loops, malformed HTML, server errors</li>
-          <li><strong>Scalability</strong>: Horizontally scalable — add machines to crawl faster</li>
+          <li><strong>Scalability</strong>: Horizontally scalable: add machines to crawl faster</li>
           <li><strong>Freshness</strong>: Re-crawl pages based on change frequency</li>
           <li><strong>Extensible</strong>: Easy to add new modules (content extraction, language detection, etc.)</li>
           <li><strong>Fault Tolerant</strong>: A single node failure should not lose crawl progress</li>
@@ -72,12 +92,9 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -95,7 +112,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>URL Frontier — The Most Complex Component</h3>
+            <h3>URL Frontier: The Most Complex Component</h3>
             <p>The URL frontier is NOT a simple queue. It has two sub-systems:</p>
             <p><strong>1. Priority Queue (Front Queue)</strong>: Determines WHICH URLs to crawl first. Priority based on PageRank, change frequency, domain authority, and freshness requirement. Implementation: Multiple priority queues (P0, P1, P2, ..., PN).</p>
             <p><strong>2. Politeness Queue (Back Queue)</strong>: Ensures we don't overwhelm any single domain. One FIFO queue per domain. A rate limiter enforces max 1 request per domain per second (or per Crawl-delay in robots.txt).</p>
@@ -123,7 +140,7 @@ export const content: ProblemContent = {
           <section>
             <h3>URL Deduplication (Seen URLs)</h3>
             <ul>
-              <li><strong>Solution</strong>: Bloom filter with 100 billion entries (~10 GB for 1% false positive rate)</li>
+              <li><strong>Solution</strong>: Bloom filter with 100 billion entries (~120 GB for 1% false positive rate)</li>
               <li>Before adding a URL to the frontier, check the Bloom filter</li>
               <li>URL normalization: lowercase scheme/host, remove fragment, remove default ports, sort query parameters, resolve relative paths, remove tracking parameters</li>
             </ul>
@@ -145,12 +162,17 @@ export const content: ProblemContent = {
               <li>Handle JavaScript-rendered pages via headless browser (expensive) or only crawl server-rendered HTML</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -166,6 +188,11 @@ export const content: ProblemContent = {
             <h3>Block Domain</h3>
             <CodeBlock language="http" code={"POST /api/v1/crawler/block\n{\n  \"domain\": \"spam-site.com\",\n  \"reason\": \"spam\"\n}"} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -188,7 +215,7 @@ export const content: ProblemContent = {
             <CodeBlock language="text" code={"Key:    robots:{domain}\nValue:  {\n          rules: [\n            {user_agent: \"*\", disallow: [\"/admin\", \"/private\"]},\n            {user_agent: \"Googlebot\", allow: [\"/api\"]}\n          ],\n          crawl_delay: 2,\n          sitemaps: [\"https://example.com/sitemap.xml\"],\n          fetched_at: \"2026-03-13T00:00:00Z\"\n        }\nTTL:    86400 (24 hours)"} />
           </section>
           <section>
-            <h3>Bloom Filter — Seen URLs</h3>
+            <h3>Bloom Filter: Seen URLs</h3>
             <CodeBlock language="text" code={"Type:       Distributed Bloom Filter (Redis-backed or custom)\nCapacity:   100 billion URLs\nFPR:        1%\nSize:       ~120 GB (10 bits per element × 100B)\nHash functions: 7"} />
           </section>
         </div>
@@ -254,13 +281,27 @@ export const content: ProblemContent = {
               <li>Sitemaps can reference other sitemaps (sitemap index files)</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the URL frontier as the central scheduler — it decides what to crawl next while enforcing politeness constraints.</li>
+              <li>Explain the two-tier frontier: priority queues (importance) feeding per-domain back queues (rate limiting) — this is the pattern interviewers probe.</li>
+              <li>Use a Bloom filter for visited-URL deduplication to keep the frontier memory-efficient at billions of URLs.</li>
+              <li>Describe worker distribution: master-worker for simplicity or consistent-hashing workers by domain for fault tolerance.</li>
+              <li>Cover recrawl scheduling — adaptive intervals based on page change frequency, not a fixed global timer.</li>
+              <li>Emphasize robots.txt and crawl-delay compliance; ignoring politeness gets your crawler blocked and is an instant red flag.</li>
+              <li>Quantify throughput with Back-of-the-Envelope Estimation: pages/sec × average page size = bandwidth and storage needs.</li>
+              <li>Common pitfall: a global BFS queue with no per-domain throttle — you hammer one host and trigger IP bans.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇄",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -304,7 +345,7 @@ export const content: ProblemContent = {
           </section>
           
           <section>
-            <h3>Crawl Execution Flow — One URL End-to-End</h3>
+            <h3>Crawl Execution Flow: One URL End-to-End</h3>
             <p>Processing a single target URL (e.g., <code>https://example.com/products/shoes</code>) follows a strictly ordered synchronous timeline to maximize efficiency while validating constraints:</p>
             <ol>
               <li>
@@ -313,19 +354,19 @@ export const content: ProblemContent = {
                 Checks eligibility of the back queue (e.g., <code>[example.com]</code>). If <code>last_fetch</code> was 3s ago and <code>crawl_delay</code> is 2s, the queue is eligible. Pops the URL from the queue.
               </li>
               <li>
-                <strong>Step 2: DNS Resolution (1 ms — Cached)</strong>
+                <strong>Step 2: DNS Resolution (1 ms: Cached)</strong>
                 <br />
                 Checks the local DNS cache for the host ip (e.g., <code>example.com → 93.184.216.34</code>). On a cache miss, queries recursive DNS resolvers and updates the cache with a standard TTL (e.g., 300s).
                 <br />
                 <i>Optimization:</i> Custom batch DNS prefetching executes in the background for upcoming back-queue items.
               </li>
               <li>
-                <strong>Step 3: Robots.txt Constraint Validation (0.1 ms — Cached)</strong>
+                <strong>Step 3: Robots.txt Constraint Validation (0.1 ms: Cached)</strong>
                 <br />
                 Fetches cached robots rules from Redis (e.g., key <code>robots:example.com</code>). If the URL is matched against a block pattern (e.g. <code>Disallow: /products/shoes</code>) for our user agent, the crawler drops the URL instantly, logs a rejection, and moves to the next candidate.
               </li>
               <li>
-                <strong>Step 4: HTTP Fetch (200 ms — Network)</strong>
+                <strong>Step 4: HTTP Fetch (200 ms: Network)</strong>
                 <br />
                 Leases a connection from the HTTP client pool for the domain. Transmits a `GET` request declaring a distinct User-Agent:
                 <br />
@@ -363,7 +404,8 @@ export const content: ProblemContent = {
                 Sets `last_fetch_time = now()` for <code>example.com</code>, locking the back queue from worker dequeues for the duration of the crawl delay.
               </li>
             </ol>
-            <p><strong>Timeline Summary:</strong> Total time per URL: <strong>~220 ms</strong> (dominated by network I/O). A single thread achieves ~4.5 URLs/sec. To scale to 1 billion pages per day, we scale up to <strong>~2,500 active worker processes</strong>.</p>
+            <p><strong>Timeline Summary:</strong> Total time per URL:</p>
+            <p style={{ marginTop: "1rem" }}><strong>~220 ms</strong> (dominated by network I/O). A single thread achieves ~4.5 URLs/sec. To scale to 1 billion pages per day, we scale up to <strong>~2,500 active worker processes</strong>.</p>
           </section>
 
           <section>

@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total production data", value: "500 TB" },
-  { metric: "Daily change rate", value: "5% ? 25 TB/day incremental" },
-  { metric: "Full backup size", value: "500 TB (compressed: ~200 TB)" },
-  { metric: "Full backup frequency", value: "Weekly" },
-  { metric: "Incremental backup frequency", value: "Hourly" },
-  { metric: "Retention", value: "30 days hot, 1 year warm, 7 years cold" },
-  { metric: "Total backup storage", value: "~5 PB (with retention + dedup)" },
-  { metric: "Restore throughput needed (RTO=15min)", value: "556 GB/sec" },
+  { metric: "Total production data", calculation: "Given", value: "500 TB" },
+  { metric: "Daily change rate", calculation: "Given", value: "5% → 25 TB/day incremental" },
+  { metric: "Full backup size", calculation: "Given", value: "500 TB (compressed: ~200 TB)" },
+  { metric: "Full backup frequency", calculation: "Given", value: "Weekly" },
+  { metric: "Incremental backup frequency", calculation: "Given", value: "Hourly" },
+  { metric: "Retention", calculation: "Given", value: "30 days hot, 1 year warm, 7 years cold" },
+  { metric: "Total backup storage", calculation: "Given", value: "~5 PB (with retention + dedup)" },
+  { metric: "Restore throughput needed (RTO=15min)", calculation: "Given", value: "556 GB/sec" },
 ];
 
 const drStrategyTiers = `| Strategy | RPO | RTO | Cost | Description |
@@ -28,7 +29,7 @@ Automated sequence:
   T=5s:   Alert PagerDuty + Slack channel
   T=10s:  Fence old primary (revoke DNS, block writes via security group)
   T=15s:  Promote DR PostgreSQL replica to primary (pg_promote(), < 5s)
-  T=20s:  Update service discovery (Consul/etcd) ? DR endpoints
+  T=20s:  Update service discovery (Consul/etcd) → DR endpoints
   T=25s:  Scale DR auto-scaling groups to full capacity
   T=30s:  DNS failover: Route53 switches to DR region
   T=60s:  Traffic flowing to DR region
@@ -38,7 +39,7 @@ Automated sequence:
 Total RTO: ~3 minutes (automated) vs 30+ minutes (manual)
 
 CRITICAL: Fence old primary BEFORE promoting DR
-  If old primary comes back online ? split-brain ? data corruption`;
+  If old primary comes back online → split-brain → data corruption`;
 
 const rpoVsRto = `RPO 0 (zero data loss):
   Requires: synchronous replication to DR site
@@ -48,7 +49,7 @@ const rpoVsRto = `RPO 0 (zero data loss):
 
 RPO 1 minute:
   Requires: async replication + WAL shipping every minute
-  Primary writes freely ? ships WAL logs to DR every 60 seconds
+  Primary writes freely → ships WAL logs to DR every 60 seconds
   Use for: E-commerce orders, user data
 
 RPO 1 hour:
@@ -56,21 +57,21 @@ RPO 1 hour:
   Cheapest approach — no replication, just scheduled backups
   Use for: Analytics, non-critical data
 
-RTO ? cost relationship:
+RTO → cost relationship:
   RTO = 4 hours: ~$500/month (just S3 storage)
   RTO = 15 minutes: ~$10,000/month (duplicate infrastructure)
   RTO = 30 seconds: ~$50,000/month (full infra in 2+ regions)`;
 
 const splitBrainPrevention = `1. Fencing (STONITH — Shoot The Other Node In The Head):
    Before promoting DR: revoke IAM write permissions, block traffic, shut DB
-   Only AFTER fencing succeeds ? promote DR
+   Only AFTER fencing succeeds → promote DR
 
 2. Witness/Quorum:
    Deploy "witness" node in third region. Failover requires 2-of-3 agreement.
 
 3. Lease-based leadership:
    Primary holds lease in distributed lock, expires every 30s
-   If primary can't renew ? safe to promote
+   If primary can't renew → safe to promote
 
 4. Epoch-based writes:
    Every write includes epoch number. On failover: new primary increments epoch.
@@ -86,7 +87,7 @@ Weekly automated restore test:
    b. Checksums of critical tables match
    c. Application can connect and query
    d. Measure actual restore time vs RTO target
-4. Report results ? dashboard + alert on failure
+4. Report results → dashboard + alert on failure
 5. Tear down isolated environment`;
 
 const immutableBackups = `Solution: S3 Object Lock (WORM — Write Once Read Many)
@@ -101,7 +102,7 @@ const cryptoshredding = `Problem: User requests data deletion, but data exists i
 
 Crypto-shredding:
   1. Each user's data encrypted with per-user key before backup
-  2. User deletion request ? delete their encryption key from KMS
+  2. User deletion request → delete their encryption key from KMS
   3. Backup data still exists but is unreadable (key is gone)
   4. Effectively deleted without modifying backup files
   5. Immutable backups + GDPR compliance = both satisfied`;
@@ -137,16 +138,19 @@ Why it's hard:
   Referential integrity: route user + all related entities to same region
 
 When active-active makes sense:
-  ? Read-heavy workloads (global CDN-like caching)
-  ? Partition-able data (each user assigned to home region)
-  ? CRDT-compatible operations (counters, sets, append-only logs)
+  ✓ Read-heavy workloads (global CDN-like caching)
+  ✓ Partition-able data (each user assigned to home region)
+  ✓ CRDT-compatible operations (counters, sets, append-only logs)
 
 When active-passive is better:
-  ? Strong consistency required (financial, inventory)
-  ? Complex transactions spanning multiple entities
+  ✓ Strong consistency required (financial, inventory)
+  ✓ Complex transactions spanning multiple entities
   ? Write-heavy workloads
   ? Simpler operations`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("97-backup-disaster-recovery");
 export const content: ProblemContent = {
   slug: "97-backup-disaster-recovery",
   title: "Design a Backup and Disaster Recovery System",
@@ -190,7 +194,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -248,25 +252,33 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={`POST /api/backups/trigger        ? Trigger manual backup {source, type}
-GET  /api/backups                ? List backups with status
-GET  /api/backups/{id}/status    ? Backup job status
-POST /api/restore                ? Initiate restore {backup_id, target}
-POST /api/dr/failover            ? Initiate DR failover (manual trigger)
-GET  /api/dr/status              ? DR region health, replication lag`} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={`POST /api/backups/trigger        → Trigger manual backup {source, type}
+GET  /api/backups                → List backups with status
+GET  /api/backups/{id}/status    → Backup job status
+POST /api/restore                → Initiate restore {backup_id, target}
+POST /api/dr/failover            → Initiate DR failover (manual trigger)
+GET  /api/dr/status              → DR region health, replication lag`} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL (Backup Metadata — Control Plane)</h3>
+            <h3>PostgreSQL (Backup Metadata: Control Plane)</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
         </div>
@@ -274,7 +286,7 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Deep Dives",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">
@@ -305,23 +317,37 @@ GET  /api/dr/status              ? DR region health, replication lag`} />
       title: "Additional Considerations",
       icon: "◎",
       content: (
-        <ul>
-          <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10×</li>
-          <li><strong>Chaos engineering</strong>: Regularly test DR failover (GameDay exercises)</li>
-          <li><strong>Multi-database consistency</strong>: Coordinated snapshot across systems (or accept small inconsistency window)</li>
-          <li><strong>Backup bandwidth</strong>: Use incremental + local snapshot + async replication</li>
-          <li><strong>Monitoring</strong>: Track backup success rate, size trends, replication lag, last successful restore test date</li>
-        </ul>
+        <div className="stack-md">
+          <ul>
+            <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10×</li>
+            <li><strong>Chaos engineering</strong>: Regularly test DR failover (GameDay exercises)</li>
+            <li><strong>Multi-database consistency</strong>: Coordinated snapshot across systems (or accept small inconsistency window)</li>
+            <li><strong>Backup bandwidth</strong>: Use incremental + local snapshot + async replication</li>
+            <li><strong>Monitoring</strong>: Track backup success rate, size trends, replication lag, last successful restore test date</li>
+          </ul>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start by defining RPO (max acceptable data loss) and RTO (max acceptable downtime) — every architectural choice flows from these two numbers.</li>
+              <li>3-2-1 backup rule: 3 copies, 2 media types, 1 offsite — immutable/object-lock backups protect against ransomware that encrypts live systems.</li>
+              <li>Incremental backups + WAL/binlog archiving for databases — full snapshots weekly, incrementals daily, continuous log shipping for point-in-time recovery.</li>
+              <li>Active-passive DR with documented failover runbooks — DNS/load balancer switch, promote replica, validate data integrity before accepting traffic.</li>
+              <li>Quarterly restore tests are non-negotiable — a backup never tested is a backup you cannot trust during an actual outage.</li>
+              <li>Crypto-shredding for GDPR: encrypt PII with per-user keys, destroy keys on erasure request — data in backups becomes unreadable without rewriting tapes.</li>
+              <li>Common pitfall: backing up without ever performing a full restore test — corrupted or incomplete backups are discovered only during a real disaster.</li>
+            </ul>
+          </section>
+        </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>RPO vs RTO — The Fundamental Trade-off</h3>
+            <h3>RPO vs RTO: The Fundamental Trade-off</h3>
             <CodeBlock language="text" code={rpoVsRto} />
           </section>
 

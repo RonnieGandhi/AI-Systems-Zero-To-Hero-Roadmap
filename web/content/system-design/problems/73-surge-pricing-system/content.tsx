@@ -1,15 +1,16 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 const capacityRows = [
-  { metric: "Geographic zones (H3 res 7)", value: "~10M globally" },
-  { metric: "Active zones (with activity)", value: "~500K" },
-  { metric: "Recalculation frequency", value: "Every 60 seconds" },
-  { metric: "Ride requests / sec", value: "100K" },
-  { metric: "Driver location updates / sec", value: "2M" },
-  { metric: "Surge lookups / sec", value: "100K" },
+  { metric: "Geographic zones (H3 res 7)", calculation: "Given", value: "~10M globally" },
+  { metric: "Active zones (with activity)", calculation: "Given", value: "~500K" },
+  { metric: "Recalculation frequency", calculation: "Given (assumption documented in value)", value: "Every 60 seconds" },
+  { metric: "Ride requests / sec", calculation: "From Ride requests / day ÷ 86400 (+ peak factor in value)", value: "100K" },
+  { metric: "Driver location updates / sec", calculation: "From Driver location updates / day ÷ 86400 (+ peak factor in value)", value: "2M" },
+  { metric: "Surge lookups / sec", calculation: "From Surge lookups / day ÷ 86400 (+ peak factor in value)", value: "100K" },
 ];
 
 const surgeApis = `GET /api/v1/surge?lat=37.7749&lng=-122.4194
@@ -39,13 +40,16 @@ const chSurge = `CREATE TABLE surge_history (
   ORDER BY (zone_id, timestamp);`;
 
 const ftRows = [
-  { concern: "Surge service down", solution: "Default to 1.0x — underprice rather than block rides" },
+  { concern: "Surge service down", solution: "Default to 1.0x: underprice rather than block rides" },
   { concern: "Stale surge data", solution: "TTL 120s; if expired, use historical pattern or 1.0x" },
   { concern: "Location data lag", solution: "Use last known positions; degrade gracefully" },
-  { concern: "Emergency events", solution: "Admin override: SET surge_cap:{city} 1.0 — instant" },
+  { concern: "Emergency events", solution: "Admin override: SET surge_cap:{city} 1.0: instant" },
   { concern: "Oscillation", solution: "Exponential smoothing prevents wild swings" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("73-surge-pricing-system");
 export const content: ProblemContent = {
   slug: "73-surge-pricing-system",
   title: "Design a Surge Pricing System like Uber or Lyft",
@@ -77,7 +81,7 @@ export const content: ProblemContent = {
           <li><strong>Low Latency</strong>: Surge lookup per zone in &lt; 10 ms</li>
           <li><strong>Freshness</strong>: Current conditions reflected within 2 minutes</li>
           <li><strong>Scale</strong>: 500K active zones, 100K surge lookups/sec, 2M driver GPS/sec</li>
-          <li><strong>Availability</strong>: 99.99% — in critical path for every ride request</li>
+          <li><strong>Availability</strong>: 99.99%: in critical path for every ride request</li>
         </ul>
       ),
     },
@@ -85,11 +89,11 @@ export const content: ProblemContent = {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />,
+      content: <CapacityTable rows={capacityRows} />,
     },
     {
       type: "high-level-design",
-      title: "High-Level Design",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: <AsciiDiagram diagram={architectureAscii} />,
     },
@@ -188,12 +192,20 @@ Watermark strategy:
       title: "Data Model",
       icon: "◫",
       content: (
-        <>
-          <h4>Redis — Current Surge</h4>
+        <div className="stack-md">
+          <section>
+            <>
+          <h4>Redis: Current Surge</h4>
           <CodeBlock code={redisSurge} />
-          <h4>ClickHouse — Historical Surge</h4>
+          <h4>ClickHouse: Historical Surge</h4>
           <CodeBlock code={chSurge} />
         </>
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
@@ -201,6 +213,27 @@ Watermark strategy:
       title: "Fault Tolerance",
       icon: "⛨",
       content: <ContentTable headers={["Concern", "Solution"]} rows={ftRows} />,
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame surge as a supply-demand feedback loop, not price gouging — explain how multiplier attracts drivers and dampens rider demand.</li>
+              <li>Walk through H3 hex zones (resolution 7, ~5 km²) with neighbor blending to avoid cliff-edge pricing at zone boundaries.</li>
+              <li>Explain the ratio: surge = f(demand/supply) with exponential smoothing (α ≈ 0.3) to prevent ping-pong oscillation.</li>
+              <li>Cover real-time pipeline: ride requests + driver heartbeats → Flink windowed aggregation → Redis current multiplier per zone.</li>
+              <li>Mention transparency: show multiplier before booking with a "wait and save" estimate when surge is decaying.</li>
+              <li>Discuss ethical guardrails: auto-cap at 1.0× during detected emergencies, manual ops override, regulatory caps (NYC 2.5×).</li>
+              <li>Common pitfall: updating surge instantly on every request — drivers chase a spike that vanishes before they arrive, causing supply whiplash.</li>
+            </ul>
+          </section>
+        </div>
+      ),
     },
     {
       type: "trade-offs",
@@ -235,7 +268,7 @@ Small zones (0.5 km^2):
 
 Sweet spot: H3 resolution 7 (~5 km^2) with neighbor blending.
 For airports/stadiums: use resolution 8 (~1 km^2) custom zones.`} />
-          <h4>Driver Supply Response — Feedback Loop</h4>
+          <h4>Driver Supply Response: Feedback Loop</h4>
           <CodeBlock code={`Surge creates a feedback loop:
 
   High demand -> surge rises -> drivers see high-surge zone on heatmap

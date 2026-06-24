@@ -1,0 +1,1039 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Bike Sharing System";
+export const summary = "Design a bike-sharing platform supporting dock/dockless bikes, QR/PIN-based unlock, trip lifecycle management, geofenced parking zones, and per-minute billing.";
+export const category = "Marketplace";
+export const difficulty = 3;
+export const keyFocus = "IoT Lock, Trip Lifecycle";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+enum BikeStatus {
+    AVAILABLE, IN_USE, MAINTENANCE
+}
+
+enum TripStatus {
+    ACTIVE, COMPLETED, UNPAID
+}
+
+class Point {
+    private final double lat;
+    private final double lng;
+
+    public Point(double lat, double lng) {
+        this.lat = lat;
+        this.lng = lng;
+    }
+
+    public double getLat() { return lat; }
+    public double getLng() { return lng; }
+
+    public double distanceTo(Point other) {
+        double R = 6371000.0; // Earth's radius in meters
+        double latDist = Math.toRadians(other.lat - this.lat);
+        double lngDist = Math.toRadians(other.lng - this.lng);
+        double a = Math.sin(latDist / 2) * Math.sin(latDist / 2)
+                + Math.cos(Math.toRadians(this.lat)) * Math.cos(Math.toRadians(other.lat))
+                * Math.sin(lngDist / 2) * Math.sin(lngDist / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+    }
+}
+
+class Bike {
+    private final String bikeId;
+    private final AtomicReference<BikeStatus> status = new AtomicReference<>(BikeStatus.AVAILABLE);
+    private volatile Point location;
+    private volatile String currentDockId = null;
+
+    public Bike(String bikeId, Point initialLocation) {
+        this.bikeId = bikeId;
+        this.location = initialLocation;
+    }
+
+    public String getBikeId() { return bikeId; }
+    public BikeStatus getStatus() { return status.get(); }
+    public boolean compareAndSetStatus(BikeStatus expect, BikeStatus update) {
+        return status.compareAndSet(expect, update);
+    }
+    public void setStatus(BikeStatus s) { status.set(s); }
+    public Point getLocation() { return location; }
+    public void setLocation(Point location) { this.location = location; }
+    public String getCurrentDockId() { return currentDockId; }
+    public void setCurrentDockId(String currentDockId) { this.currentDockId = currentDockId; }
+}
+
+class Dock {
+    private final String dockId;
+    private final Point location;
+    private final int capacity;
+    private int occupiedSlots = 0;
+
+    public Dock(String dockId, Point location, int capacity) {
+        this.dockId = dockId;
+        this.location = location;
+        this.capacity = capacity;
+    }
+
+    public synchronized boolean hasAvailableSlots() {
+        return occupiedSlots < capacity;
+    }
+
+    public synchronized boolean incrementOccupied() {
+        if (occupiedSlots < capacity) {
+            occupiedSlots++;
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized void decrementOccupied() {
+        if (occupiedSlots > 0) {
+            occupiedSlots--;
+        }
+    }
+
+    public String getDockId() { return dockId; }
+    public Point getLocation() { return location; }
+    public int getCapacity() { return capacity; }
+    public synchronized int getOccupiedSlots() { return occupiedSlots; }
+}
+
+class ParkingZone {
+    private final String zoneId;
+    private final Point center;
+    private final double radiusMeters;
+
+    public ParkingZone(String zoneId, Point center, double radiusMeters) {
+        this.zoneId = zoneId;
+        this.center = center;
+        this.radiusMeters = radiusMeters;
+    }
+
+    public boolean contains(Point point) {
+        return center.distanceTo(point) <= radiusMeters;
+    }
+
+    public String getZoneId() { return zoneId; }
+}
+
+class Trip {
+    private final String tripId;
+    private final String userId;
+    private final String bikeId;
+    private final long startTimeMs;
+    private final Point startLocation;
+    private volatile long endTimeMs = 0L;
+    private volatile Point endLocation = null;
+    private volatile double fare = 0.0;
+    private volatile TripStatus status = TripStatus.ACTIVE;
+
+    public Trip(String tripId, String userId, String bikeId, Point startLocation) {
+        this.tripId = tripId;
+        this.userId = userId;
+        this.bikeId = bikeId;
+        this.startTimeMs = System.currentTimeMillis();
+        this.startLocation = startLocation;
+    }
+
+    public void completeTrip(Point endLocation, double fare) {
+        this.endTimeMs = System.currentTimeMillis();
+        this.endLocation = endLocation;
+        this.fare = fare;
+        this.status = TripStatus.COMPLETED;
+    }
+
+    public String getTripId() { return tripId; }
+    public String getUserId() { return userId; }
+    public String getBikeId() { return bikeId; }
+    public long getStartTimeMs() { return startTimeMs; }
+    public Point getStartLocation() { return startLocation; }
+    public long getEndTimeMs() { return endTimeMs; }
+    public Point getEndLocation() { return endLocation; }
+    public double getFare() { return fare; }
+    public TripStatus getStatus() { return status; }
+}
+
+class BillingEngine {
+    private static final double BASE_FEE = 2.0;
+    private static final double RATE_PER_MINUTE = 0.15;
+    private static final double DAILY_MAX_CAP = 20.0;
+
+    public static double calculateFare(long startTimeMs, long endTimeMs) {
+        long durationMs = endTimeMs - startTimeMs;
+        if (durationMs < 0) durationMs = 0;
+        
+        double durationMinutes = durationMs / 60000.0;
+        double charge = BASE_FEE + (durationMinutes * RATE_PER_MINUTE);
+        return Math.min(charge, DAILY_MAX_CAP);
+    }
+}
+
+class LockController {
+    // Simulates an IoT Lock gateway unlock command
+    public boolean sendUnlockSignal(String bikeId) {
+        System.out.println("IOT SIGNAL -> Unlocking Bike: " + bikeId);
+        return true; // Return successful hardware feedback
+    }
+
+    public boolean sendLockSignal(String bikeId) {
+        System.out.println("IOT SIGNAL -> Locking Bike: " + bikeId);
+        return true;
+    }
+}
+
+class BikeSharingService {
+    private final ConcurrentHashMap<String, Bike> bikes = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Dock> docks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ParkingZone> geofences = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Trip> activeTrips = new ConcurrentHashMap<>(); // userId -> Trip
+    private final ConcurrentHashMap<String, List<Trip>> userHistory = new ConcurrentHashMap<>();
+    
+    private final LockController lockController = new LockController();
+
+    public void registerBike(Bike bike) {
+        bikes.put(bike.getBikeId(), bike);
+    }
+
+    public void registerDock(Dock dock) {
+        docks.put(dock.getDockId(), dock);
+    }
+
+    public void registerParkingZone(ParkingZone zone) {
+        geofences.put(zone.getZoneId(), zone);
+    }
+
+    // Dynamic Unlock Sequence
+    public Trip unlockBike(String userId, String bikeId) {
+        Bike bike = bikes.get(bikeId);
+        if (bike == null) throw new IllegalArgumentException("Bike does not exist!");
+
+        if (activeTrips.containsKey(userId)) {
+            throw new IllegalStateException("User already has an active trip!");
+        }
+
+        // Atomically transitions bike state
+        if (!bike.compareAndSetStatus(BikeStatus.AVAILABLE, BikeStatus.IN_USE)) {
+            throw new IllegalStateException("Bike is not available for booking!");
+        }
+
+        // Dispatch hardware signal
+        boolean hardwareSuccess = lockController.sendUnlockSignal(bikeId);
+        if (!hardwareSuccess) {
+            bike.setStatus(BikeStatus.AVAILABLE); // Rollback state
+            throw new RuntimeException("Hardware failed to unlock bike!");
+        }
+
+        // Release occupied slot if bike was in a dock
+        if (bike.getCurrentDockId() != null) {
+            Dock dock = docks.get(bike.getCurrentDockId());
+            if (dock != null) {
+                dock.decrementOccupied();
+            }
+            bike.setCurrentDockId(null);
+        }
+
+        String tripId = UUID.randomUUID().toString();
+        Trip trip = new Trip(tripId, userId, bikeId, bike.getLocation());
+        activeTrips.put(userId, trip);
+
+        System.out.println("TRIP STARTED -> User: " + userId + " | Trip: " + tripId + " | Bike: " + bikeId);
+        return trip;
+    }
+
+    // Dynamic Return & End Trip Sequence
+    public void lockBike(String userId, Point returnLocation) {
+        Trip trip = activeTrips.get(userId);
+        if (trip == null) {
+            throw new IllegalStateException("No active trip found for user!");
+        }
+
+        String bikeId = trip.getBikeId();
+        Bike bike = bikes.get(bikeId);
+        if (bike == null) return;
+
+        // Verify IoT lock feedback
+        boolean hardwareSuccess = lockController.sendLockSignal(bikeId);
+        if (!hardwareSuccess) {
+            throw new RuntimeException("Hardware failed to confirm lock status!");
+        }
+
+        // Parking zone verification (Dock or Dockless geofence)
+        boolean validParking = false;
+        String dockIdMatched = null;
+
+        // 1. Check if parked at a dock
+        for (Dock dock : docks.values()) {
+            if (dock.getLocation().distanceTo(returnLocation) <= 15.0) { // Within 15 meters
+                if (dock.incrementOccupied()) {
+                    validParking = true;
+                    dockIdMatched = dock.getDockId();
+                    break;
+                }
+            }
+        }
+
+        // 2. Check if parked inside a dockless geofence zone
+        if (!validParking) {
+            for (ParkingZone zone : geofences.values()) {
+                if (zone.contains(returnLocation)) {
+                    validParking = true;
+                    break;
+                }
+            }
+        }
+
+        if (!validParking) {
+            System.out.println("OUT-OF-BOUNDS WARNING -> User parked outside permitted zone. Applying surcharge penalty!");
+            // Surcharges could be applied to fare calculations here
+        }
+
+        // Finalize state updates
+        long now = System.currentTimeMillis();
+        double fare = BillingEngine.calculateFare(trip.getStartTimeMs(), now);
+
+        trip.completeTrip(returnLocation, fare);
+        bike.setLocation(returnLocation);
+        bike.setCurrentDockId(dockIdMatched);
+        bike.setStatus(BikeStatus.AVAILABLE);
+
+        activeTrips.remove(userId);
+        userHistory.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>()).add(trip);
+
+        System.out.println("TRIP CONCLUDED -> User: " + userId + " | Fare: $" + fare + " | Parked Dock: " + (dockIdMatched != null ? dockIdMatched : "Dockless Zone"));
+    }
+
+    public List<Trip> getUserHistory(String userId) {
+        return userHistory.getOrDefault(userId, Collections.emptyList());
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println("=== JAVA BIKE SHARING SYSTEM SIMULATION ===");
+        BikeSharingService service = new BikeSharingService();
+
+        Point startLoc = new Point(40.7128, -74.0060);
+        Bike bike1 = new Bike("bike-101", startLoc);
+        service.registerBike(bike1);
+
+        Dock dock1 = new Dock("dock-001", new Point(40.7129, -74.0061), 5);
+        dock1.incrementOccupied(); // bike1 is in this dock initially
+        bike1.setCurrentDockId("dock-001");
+        service.registerDock(dock1);
+
+        ParkingZone zone1 = new ParkingZone("zone-south", new Point(40.7100, -74.0090), 100.0);
+        service.registerParkingZone(zone1);
+
+        // Unlock
+        Trip trip = service.unlockBike("user-1", "bike-101");
+        
+        Thread.sleep(100); // simulate a tiny delay
+        
+        // Return location (near the parking zone)
+        Point endLoc = new Point(40.7102, -74.0091);
+        service.lockBike("user-1", endLoc);
+
+        System.out.println("User trip count: " + service.getUserHistory("user-1").size());
+        System.out.println("=== END OF JAVA SIMULATION ===");
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum BikeStatus {
+  AVAILABLE = "AVAILABLE",
+  IN_USE = "IN_USE",
+  MAINTENANCE = "MAINTENANCE"
+}
+
+export enum TripStatus {
+  ACTIVE = "ACTIVE",
+  COMPLETED = "COMPLETED",
+  UNPAID = "UNPAID"
+}
+
+export class Point {
+  constructor(public lat: number, public lng: number) {}
+
+  public distanceTo(other: Point): number {
+    const R = 6371000; // Earth radius in meters
+    const latDist = (other.lat - this.lat) * Math.PI / 180;
+    const lngDist = (other.lng - this.lng) * Math.PI / 180;
+    const a = Math.sin(latDist / 2) * Math.sin(latDist / 2)
+            + Math.cos(this.lat * Math.PI / 180) * Math.cos(other.lat * Math.PI / 180)
+            * Math.sin(lngDist / 2) * Math.sin(lngDist / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+}
+
+export class Bike {
+  public currentDockId: string | null = null;
+
+  constructor(
+    public bikeId: string,
+    public status: BikeStatus,
+    public location: Point
+  ) {}
+}
+
+export class Dock {
+  public occupiedSlots = 0;
+
+  constructor(
+    public dockId: string,
+    public location: Point,
+    public capacity: number
+  ) {}
+
+  public hasAvailableSlots(): boolean {
+    return this.occupiedSlots < this.capacity;
+  }
+
+  public incrementOccupied(): boolean {
+    if (this.occupiedSlots < this.capacity) {
+      this.occupiedSlots++;
+      return true;
+    }
+    return false;
+  }
+
+  public decrementOccupied(): void {
+    if (this.occupiedSlots > 0) {
+      this.occupiedSlots--;
+    }
+  }
+}
+
+export class ParkingZone {
+  constructor(
+    public zoneId: string,
+    public center: Point,
+    public radiusMeters: number
+  ) {}
+
+  public contains(point: Point): boolean {
+    return this.center.distanceTo(point) <= this.radiusMeters;
+  }
+}
+
+export interface Trip {
+  tripId: string;
+  userId: string;
+  bikeId: string;
+  startTimeMs: number;
+  startLocation: Point;
+  endTimeMs?: number;
+  endLocation?: Point;
+  fare?: number;
+  status: TripStatus;
+}
+
+export class BillingEngine {
+  private static readonly BASE_FEE = 2.00;
+  private static readonly RATE_PER_MINUTE = 0.15;
+  private static readonly DAILY_MAX_CAP = 20.00;
+
+  public static calculateFare(startTimeMs: number, endTimeMs: number): number {
+    const durationMs = endTimeMs - startTimeMs;
+    const durationMinutes = Math.max(0, durationMs / 60000);
+    const charge = this.BASE_FEE + (durationMinutes * this.RATE_PER_MINUTE);
+    return Math.min(charge, this.DAILY_MAX_CAP);
+  }
+}
+
+export class LockController {
+  public sendUnlockSignal(bikeId: string): boolean {
+    console.log("IOT SIGNAL -> Unlocking Bike: " + bikeId);
+    return true;
+  }
+
+  public sendLockSignal(bikeId: string): boolean {
+    console.log("IOT SIGNAL -> Locking Bike: " + bikeId);
+    return true;
+  }
+}
+
+export class BikeSharingService {
+  private bikes = new Map<string, Bike>();
+  private docks = new Map<string, Dock>();
+  private geofences = new Map<string, ParkingZone>();
+  private activeTrips = new Map<string, Trip>(); // userId -> Trip
+  private userHistory = new Map<string, Trip[]>();
+  private lockController = new LockController();
+
+  public registerBike(bike: Bike): void {
+    this.bikes.set(bike.bikeId, bike);
+  }
+
+  public registerDock(dock: Dock): void {
+    this.docks.set(dock.dockId, dock);
+  }
+
+  public registerParkingZone(zone: ParkingZone): void {
+    this.geofences.set(zone.zoneId, zone);
+  }
+
+  public unlockBike(userId: string, bikeId: string): Trip {
+    const bike = this.bikes.get(bikeId);
+    if (!bike) throw new Error("Bike does not exist!");
+
+    if (this.activeTrips.has(userId)) {
+      throw new Error("User already has an active trip!");
+    }
+
+    if (bike.status !== BikeStatus.AVAILABLE) {
+      throw new Error("Bike is not available for booking!");
+    }
+
+    const unlocked = this.lockController.sendUnlockSignal(bikeId);
+    if (!unlocked) {
+      throw new Error("Hardware failed to unlock bike!");
+    }
+
+    bike.status = BikeStatus.IN_USE;
+
+    if (bike.currentDockId) {
+      const dock = this.docks.get(bike.currentDockId);
+      if (dock) {
+        dock.decrementOccupied();
+      }
+      bike.currentDockId = null;
+    }
+
+    const tripId = Math.random().toString(36).substring(2, 9);
+    const trip: Trip = {
+      tripId,
+      userId,
+      bikeId,
+      startTimeMs: Date.now(),
+      startLocation: bike.location,
+      status: TripStatus.ACTIVE
+    };
+
+    this.activeTrips.set(userId, trip);
+    return trip;
+  }
+
+  public lockBike(userId: string, returnLocation: Point): void {
+    const trip = this.activeTrips.get(userId);
+    if (!trip) throw new Error("No active trip found for user!");
+
+    const bike = this.bikes.get(trip.bikeId);
+    if (!bike) return;
+
+    const locked = this.lockController.sendLockSignal(bike.bikeId);
+    if (!locked) throw new Error("Hardware failed to confirm lock status!");
+
+    let validParking = false;
+    let dockIdMatched: string | null = null;
+
+    for (const dock of this.docks.values()) {
+      if (dock.location.distanceTo(returnLocation) <= 15) {
+        if (dock.incrementOccupied()) {
+          validParking = true;
+          dockIdMatched = dock.dockId;
+          break;
+        }
+      }
+    }
+
+    if (!validParking) {
+      for (const zone of this.geofences.values()) {
+        if (zone.contains(returnLocation)) {
+          validParking = true;
+          break;
+        }
+      }
+    }
+
+    if (!validParking) {
+      console.log("OUT-OF-BOUNDS WARNING -> User parked outside permitted zone.");
+    }
+
+    const now = Date.now();
+    const fare = BillingEngine.calculateFare(trip.startTimeMs, now);
+
+    trip.endTimeMs = now;
+    trip.endLocation = returnLocation;
+    trip.fare = parseFloat(fare.toFixed(2));
+    trip.status = TripStatus.COMPLETED;
+
+    bike.location = returnLocation;
+    bike.currentDockId = dockIdMatched;
+    bike.status = BikeStatus.AVAILABLE;
+
+    this.activeTrips.delete(userId);
+    if (!this.userHistory.has(userId)) {
+      this.userHistory.set(userId, []);
+    }
+    this.userHistory.get(userId)!.push(trip);
+  }
+
+  public getUserHistory(userId: string): Trip[] {
+    return this.userHistory.get(userId) || [];
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS BIKE SHARING PLATFORM DEMO ===");
+  const service = new BikeSharingService();
+
+  const startLoc = new Point(40.7128, -74.0060);
+  const bike1 = new Bike("bike-101", BikeStatus.AVAILABLE, startLoc);
+  service.registerBike(bike1);
+
+  const dock1 = new Dock("dock-001", new Point(40.7129, -74.0061), 5);
+  dock1.incrementOccupied();
+  bike1.currentDockId = "dock-001";
+  service.registerDock(dock1);
+
+  const zone1 = new ParkingZone("zone-south", new Point(40.7100, -74.0090), 100);
+  service.registerParkingZone(zone1);
+
+  const trip = service.unlockBike("user-1", "bike-101");
+  console.log("Trip started: " + trip.tripId);
+
+  // Complete trip at zone-south
+  const endLoc = new Point(40.7102, -74.0091);
+  service.lockBike("user-1", endLoc);
+
+  const history = service.getUserHistory("user-1");
+  console.log("History count: " + history.length + ", fare of last trip: $" + history[0].fare);
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import math
+import uuid
+from enum import Enum
+from typing import List, Dict, Set, Optional
+
+class BikeStatus(Enum):
+    AVAILABLE = "AVAILABLE"
+    IN_USE = "IN_USE"
+    MAINTENANCE = "MAINTENANCE"
+
+class TripStatus(Enum):
+    ACTIVE = "ACTIVE"
+    COMPLETED = "COMPLETED"
+    UNPAID = "UNPAID"
+
+class Point:
+    def __init__(self, lat: float, lng: float):
+        self.lat = lat
+        self.lng = lng
+
+    def distance_to(self, other: "Point") -> float:
+        R = 6371000.0 # Earth radius in meters
+        lat_dist = math.radians(other.lat - self.lat)
+        lng_dist = math.radians(other.lng - self.lng)
+        a = (math.sin(lat_dist / 2.0) ** 2 +
+             math.cos(math.radians(self.lat)) * math.cos(math.radians(other.lat)) *
+             (math.sin(lng_dist / 2.0) ** 2))
+        c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+        return R * c
+
+class Bike:
+    def __init__(self, bike_id: str, location: Point):
+        self.bike_id = bike_id
+        self.status = BikeStatus.AVAILABLE
+        self.location = location
+        self.current_dock_id: Optional[str] = None
+
+class Dock:
+    def __init__(self, dock_id: str, location: Point, capacity: int):
+        self.dock_id = dock_id
+        self.location = location
+        self.capacity = capacity
+        self.occupied_slots = 0
+
+    def has_available_slots(self) -> bool:
+        return self.occupied_slots < self.capacity
+
+    def increment_occupied(self) -> bool:
+        if self.occupied_slots < self.capacity:
+            self.occupied_slots += 1
+            return True
+        return False
+
+    def decrement_occupied(self) -> None:
+        if self.occupied_slots > 0:
+            self.occupied_slots -= 1
+
+class ParkingZone:
+    def __init__(self, zone_id: str, center: Point, radius_meters: float):
+        self.zone_id = zone_id
+        self.center = center
+        self.radius_meters = radius_meters
+
+    def contains(self, point: Point) -> bool:
+        return self.center.distance_to(point) <= self.radius_meters
+
+class Trip:
+    def __init__(self, trip_id: str, user_id: str, bike_id: str, start_location: Point):
+        self.trip_id = trip_id
+        self.user_id = user_id
+        self.bike_id = bike_id
+        self.start_time_ms = int(time.time() * 1000)
+        self.start_location = start_location
+        self.end_time_ms: Optional[int] = None
+        self.end_location: Optional[Point] = None
+        self.fare: float = 0.0
+        self.status = TripStatus.ACTIVE
+
+    def complete_trip(self, end_location: Point, fare: float) -> None:
+        self.end_time_ms = int(time.time() * 1000)
+        self.end_location = end_location
+        self.fare = fare
+        self.status = TripStatus.COMPLETED
+
+class BillingEngine:
+    BASE_FEE = 2.00
+    RATE_PER_MINUTE = 0.15
+    DAILY_MAX_CAP = 20.00
+
+    @classmethod
+    def calculate_fare(cls, start_time_ms: int, end_time_ms: int) -> float:
+        duration_ms = end_time_ms - start_time_ms
+        duration_minutes = max(0.0, duration_ms / 60000.0)
+        charge = cls.BASE_FEE + (duration_minutes * cls.RATE_PER_MINUTE)
+        return min(charge, cls.DAILY_MAX_CAP)
+
+class LockController:
+    def send_unlock_signal(self, bike_id: str) -> bool:
+        print("IOT SIGNAL -> Unlocking Bike: " + bike_id)
+        return True
+
+    def send_lock_signal(self, bike_id: str) -> bool:
+        print("IOT SIGNAL -> Locking Bike: " + bike_id)
+        return True
+
+class BikeSharingService:
+    def __init__(self):
+        self.bikes: Dict[str, Bike] = {}
+        self.docks: Dict[str, Dock] = {}
+        self.geofences: Dict[str, ParkingZone] = {}
+        self.active_trips: Dict[str, Trip] = {}
+        self.user_history: Dict[str, List[Trip]] = {}
+        self.lock_controller = LockController()
+
+    def register_bike(self, bike: Bike) -> None:
+        self.bikes[bike.bike_id] = bike
+
+    def register_dock(self, dock: Dock) -> None:
+        self.docks[dock.dock_id] = dock
+
+    def register_parking_zone(self, zone: ParkingZone) -> None:
+        self.geofences[zone.zone_id] = zone
+
+    def unlock_bike(self, user_id: str, bike_id: str) -> Trip:
+        bike = self.bikes.get(bike_id)
+        if not bike:
+            raise ValueError("Bike does not exist!")
+
+        if user_id in self.active_trips:
+            raise ValueError("User already has an active trip!")
+
+        if bike.status != BikeStatus.AVAILABLE:
+            raise ValueError("Bike is not available for booking!")
+
+        unlocked = self.lock_controller.send_unlock_signal(bike_id)
+        if not unlocked:
+            raise RuntimeError("Hardware failed to unlock bike!")
+
+        bike.status = BikeStatus.IN_USE
+
+        if bike.current_dock_id:
+            dock = self.docks.get(bike.current_dock_id)
+            if dock:
+                dock.decrement_occupied()
+            bike.current_dock_id = None
+
+        trip_id = str(uuid.uuid4())
+        trip = Trip(trip_id, user_id, bike_id, bike.location)
+        self.active_trips[user_id] = trip
+        return trip
+
+    def lock_bike(self, user_id: str, return_location: Point) -> None:
+        trip = self.active_trips.get(user_id)
+        if not trip:
+            raise ValueError("No active trip found for user!")
+
+        bike = self.bikes.get(trip.bike_id)
+        if not bike:
+            return
+
+        locked = self.lock_controller.send_lock_signal(bike.bike_id)
+        if not locked:
+            raise RuntimeError("Hardware failed to confirm lock status!")
+
+        valid_parking = False
+        dock_id_matched = None
+
+        for dock in self.docks.values():
+            if dock.location.distance_to(return_location) <= 15.0:
+                if dock.increment_occupied():
+                    valid_parking = True
+                    dock_id_matched = dock.dock_id
+                    break
+
+        if not valid_parking:
+            for zone in self.geofences.values():
+                if zone.contains(return_location):
+                    valid_parking = True
+                    break
+
+        if not valid_parking:
+            print("OUT-OF-BOUNDS WARNING -> User parked outside permitted zone.")
+
+        now = int(time.time() * 1000)
+        fare = BillingEngine.calculate_fare(trip.start_time_ms, now)
+
+        trip.complete_trip(return_location, round(fare, 2))
+        bike.location = return_location
+        bike.current_dock_id = dock_id_matched
+        bike.status = BikeStatus.AVAILABLE
+
+        self.active_trips.pop(user_id, None)
+        if user_id not in self.user_history:
+            self.user_history[user_id] = []
+        self.user_history[user_id].append(trip)
+        
+    def get_user_history(self, user_id: str) -> List[Trip]:
+        return self.user_history.get(user_id, [])
+
+if __name__ == "__main__":
+    print("=== PYTHON BIKE SHARING PLATFORM SIMULATION ===")
+    service = BikeSharingService()
+
+    start_loc = Point(40.7128, -74.0060)
+    bike1 = Bike("bike-101", start_loc)
+    service.register_bike(bike1)
+
+    dock1 = Dock("dock-001", Point(40.7129, -74.0061), 5)
+    dock1.increment_occupied()
+    bike1.current_dock_id = "dock-001"
+    service.register_dock(dock1)
+
+    zone1 = ParkingZone("zone-south", Point(40.7100, -74.0090), 100.0)
+    service.register_parking_zone(zone1)
+
+    trip = service.unlock_bike("user-1", "bike-101")
+    print("Trip started: " + str(trip.trip_id))
+
+    # Return location inside zone-south
+    end_loc = Point(40.7102, -74.0091)
+    service.lock_bike("user-1", end_loc)
+
+    history = service.get_user_history("user-1")
+    print("History count: " + str(len(history)) + ", fare of last trip: $" + str(history[0].fare))
+    print("=== END OF PYTHON SIMULATION ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "81-bike-sharing",
+  title: "Bike Sharing System",
+  order: 81,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Physical IoT Unlock Cycles</strong>: Validates bike states atomically, triggers virtual hardware lock controllers, and tracks trip beginnings.</li>
+              <li><strong>Hybrid Dock/Dockless Parking Validators</strong>: Enforces returns within either physical station slots or virtual geofenced circles.</li>
+              <li><strong>Adaptive Per-Minute Billing Engine</strong>: Calculates trip cost base rates, running duration minutes, and caps charges at a daily maximum.</li>
+              <li><strong>Stateful Trip Management</strong>: Restricts users to one active bike booking at a time and logs completed coordinates.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Dynamic Maintenance Dispatching</strong>: Focuses on on-trip state changes rather than rebalancing truck routing algorithms.</li>
+              <li><strong>Real-time GPS Tracking Channels</strong>: Excludes handling WebSockets or telemetry data feeds to focus on start/end coordinate validation.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>IoT triggers, trip states, geofence zones, and billing structures:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Trip                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - tripId: String                                     │
+  │ - userId: String                                     │
+  │ - bikeId: String                                     │
+  │ - startTimeMs: long                                  │
+  │ - startLocation: Point                               │
+  │ - endTimeMs: long                                    │
+  │ - endLocation: Point                                 │
+  │ - fare: double                                       │
+  │ - status: TripStatus                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                  BikeSharingService                  │
+  ├──────────────────────────────────────────────────────┤
+  │ - bikes: ConcurrentHashMap<String, Bike>             │
+  │ - docks: ConcurrentHashMap<String, Dock>             │
+  │ - geofences: ConcurrentHashMap<String, ParkingZone>  │
+  │ - activeTrips: ConcurrentHashMap<String, Trip>       │
+  │ - userHistory: ConcurrentHashMap<String, List<Tr...  │
+  │ - lockController: LockController                     │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Bike                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - bikeId: String                                     │
+  │ - status: AtomicReference<BikeStatus>                │
+  │ - location: Point                                    │
+  │ - currentDockId: String                              │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                         Dock                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - dockId: String                                     │
+  │ - location: Point                                    │
+  │ - capacity: int                                      │
+  │ - occupiedSlots: int                                 │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ParkingZone                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - zoneId: String                                     │
+  │ - center: Point                                      │
+  │ - radiusMeters: double                               │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    BillingEngine                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - BASE_FEE: final double                             │
+  │ - RATE_PER_MINUTE: final double                      │
+  │ - DAILY_MAX_CAP: final double                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                        Point                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - lat: double                                        │
+  │ - lng: double                                        │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                    LockController                    │
+  ├──────────────────────────────────────────────────────┤
+  │                                                      │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
+          <ul>
+            <li><strong>Bike & Dock</strong>: Tracks location arrays and physical slots.</li>
+            <li><strong>Trip</strong>: Logs coordinates, timestamps, and fees.</li>
+            <li><strong>LockController</strong>: Connects core servers to hardware IoT locks.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>State Machine Pattern</strong>: Governs bike lifecycle transitions (Available, In Use, Maintenance) to prevent illegal double-booking operations.</li>
+            <li><strong>Proxy Pattern (IoT Hardware Proxy)</strong>: Simulates hardware interactions using a dedicated mock lock controller, decoupled from core business services.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates fare calculations, physical geofence validations, IoT command routing, and trip session storage.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Booking, Lock Sequences, and Parking Enforcement</h3>
+          <ol>
+            <li><strong>Lock/Unlock IoT Workflows</strong>:
+              <ol type="a">
+                <li>Verify if the target bike status is `AVAILABLE` and update it to `IN_USE` using comparison checks.</li>
+                <li>Dispatch the unlock signal to the <code>LockController</code>. If the signal fails, roll back the status update.</li>
+                <li>If the bike is docked, decrement the dock's occupied slots and set the bike's current dock reference to null.</li>
+              </ol>
+            </li>
+            <li><strong>Trip Conclution & Billing Calculations</strong>:
+              <ol type="a">
+                <li>Upon receiving a return signal, lock the bike using the <code>LockController</code>.</li>
+                <li>Check if the user is parked at a physical dock or inside a geofenced area. If neither, log an out-of-bounds warning.</li>
+                <li>Calculate the trip duration: <code>{"duration = now - start"}</code>. Apply billing rules and transition the bike back to `AVAILABLE`.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Securing parallel bookings and dock tallies under high concurrent demand:
+          </p>
+          <ul>
+            <li><strong>Atomic CAS Transitions</strong>: Uses comparison check operations to update bike statuses, ensuring a bike can never be rented by multiple users simultaneously.</li>
+            <li><strong>Synchronized Dock Counters</strong>: Synchronizes slot modifications to prevent double-allocation errors when multiple riders return bikes to the same dock.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

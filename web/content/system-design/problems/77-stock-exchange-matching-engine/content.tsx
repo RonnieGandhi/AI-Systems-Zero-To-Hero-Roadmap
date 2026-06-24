@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderFlowSequenceAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Instruments", value: "10,000" },
-  { metric: "Orders / sec (peak)", value: "1M across all instruments" },
-  { metric: "Orders per instrument / sec", value: "100 avg, 10K for hot stocks" },
-  { metric: "Trades / sec", value: "100K" },
-  { metric: "Cancels / sec", value: "500K" },
-  { metric: "Order book depth", value: "~1,000 price levels per side" },
-  { metric: "Market data updates / sec", value: "5M" },
-  { metric: "WAL write throughput", value: "1M events/sec × ~200 bytes = 200 MB/sec" },
-  { metric: "Daily trade records", value: "~500M" },
+  { metric: "Instruments", calculation: "Given (assumption documented in value)", value: "10,000" },
+  { metric: "Orders / sec (peak)", calculation: "From Orders / day ÷ 86400 (+ peak factor in value)", value: "1M across all instruments" },
+  { metric: "Orders per instrument / sec", calculation: "From Orders per instrument / day ÷ 86400 (+ peak factor in value)", value: "100 avg, 10K for hot stocks" },
+  { metric: "Trades / sec", calculation: "From Trades / day ÷ 86400 (+ peak factor in value)", value: "100K" },
+  { metric: "Cancels / sec", calculation: "From Cancels / day ÷ 86400 (+ peak factor in value)", value: "500K" },
+  { metric: "Order book depth", calculation: "Given", value: "~1,000 price levels per side" },
+  { metric: "Market data updates / sec", calculation: "From Market data updates / day ÷ 86400 (+ peak factor in value)", value: "5M" },
+  { metric: "WAL write throughput", calculation: "1M events/sec × ~200 bytes", value: "200 MB/sec" },
+  { metric: "Daily trade records", calculation: "Given", value: "~500M" },
 ];
 
 const latencyBudgetRows = [
@@ -29,7 +30,7 @@ const latencyBudgetRows = [
 const faultToleranceRows = [
   { concern: "Matching engine crash", solution: "Replay from sequencer WAL; rebuild order book deterministically; recovery < 1 second" },
   { concern: "Sequencer failure", solution: "Hot standby with replicated WAL; automatic failover in < 1 sec; bounded event loss (~10μs)" },
-  { concern: "Network partition", solution: "Reject orders during partition (safety over availability during market hours) — CP, not AP" },
+  { concern: "Network partition", solution: "Reject orders during partition (safety over availability during market hours): CP, not AP" },
   { concern: "Duplicate orders", solution: "Seq_num dedup; each order processed exactly once; ClOrdID dedup at gateway level" },
   { concern: "Market data loss", solution: "Clients request snapshot + subscribe to stream; gap detection via seq_num; automatic re-sync" },
   { concern: "Split-brain", solution: "Fencing token: new sequencer epoch_id embedded in seq_num; old sequencer's messages rejected" },
@@ -38,6 +39,25 @@ const faultToleranceRows = [
   { concern: "Algo gone rogue", solution: "Kill switch per firm; circuit breaker per instrument (LULD); order rate throttle" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: stock_exchange_matching_engine-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "stock_exchange_matching_engine-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: stock_exchange_matching_engine-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Stock Exchange Matching Engine: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("77-stock-exchange-matching-engine");
 export const content: ProblemContent = {
   slug: "77-stock-exchange-matching-engine",
   title: "Design a Stock Exchange Matching Engine",
@@ -83,7 +103,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -113,7 +133,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Matching Algorithm — Price-Time Priority</h3>
+            <h3>1. Matching Algorithm: Price-Time Priority</h3>
             <p>Order book is split into Bid and Ask sides. Within the same price level, priority is strictly determined by arrival time.</p>
             <CodeBlock language="text" code={`Order Book for AAPL:
 BUY (Bids)                          SELL (Asks)
@@ -130,7 +150,7 @@ Data structure:
           </section>
 
           <section>
-            <h3>2. Sequencer — Total Ordering of Events</h3>
+            <h3>2. Sequencer: Total Ordering of Events</h3>
             <p>Fairness is paramount. The order that reaches the sequencer first must be processed first. Single-threaded assignment ensures exact sequencing.</p>
             <CodeBlock language="text" code={`Why total ordering? Fairness. The order that arrives first MUST be processed first.
 
@@ -161,7 +181,7 @@ Per-instrument parallelism:
           </section>
 
           <section>
-            <h3>4. Pre-Trade Risk Engine — Sub-Microsecond Checks</h3>
+            <h3>4. Pre-Trade Risk Engine: Sub-Microsecond Checks</h3>
             <p>Shared memory allows non-blocking, sub-100ns checks across gateway threads.</p>
             <ul>
               <li><strong>Fat-Finger Detection</strong>: if order.price &gt; 2× last_traded_price → REJECT</li>
@@ -201,19 +221,24 @@ Per-instrument parallelism:
    On recovery: load snapshot + replay only events SINCE snapshot.
    Reduces replay from 6.5 hours (full day) to < 5 minutes of events.`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
           <section>
             <h3>FIX Protocol (Institutional / Algo)</h3>
             <p>The standard protocol for low-latency institutional trading. Text-tag value pairs parsed at the gateway, or optimized via Simple Binary Encoding (SBE).</p>
-            <CodeBlock language="text" code={`FIX 4.4 / 5.0 — Binary protocol for sub-millisecond communication.
+            <CodeBlock language="text" code={`FIX 4.4 / 5.0 — ASCII tag-value protocol; SBE binary encoding for sub-millisecond communication.
   New Order: MsgType=D, ClOrdID, Symbol, Side, OrdType, Price, OrderQty, TimeInForce
   Cancel: MsgType=F, OrigClOrdID
   Execution Report: MsgType=8, ExecType=0 (New), F (Fill), 4 (Cancelled), 8 (Rejected)`} />
@@ -232,6 +257,11 @@ DELETE /api/v1/orders/{order_id}
 GET /api/v1/orderbook/AAPL?depth=10
 → { "bids": [...], "asks": [...], "last_trade": {"price":150.10,"qty":100} }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -264,7 +294,7 @@ Order {
           </section>
 
           <section>
-            <h3>2. PostgreSQL — Durable Store (async write-behind)</h3>
+            <h3>2. PostgreSQL: Durable Store (async write-behind)</h3>
             <p>PostgreSQL partitions the trades and orders tables daily to handle high-write volumes without index fragmentation.</p>
             <CodeBlock language="sql" code={`CREATE TABLE orders (
     order_id UUID PRIMARY KEY, instrument VARCHAR(10),
@@ -284,7 +314,7 @@ CREATE TABLE trades (
           </section>
 
           <section>
-            <h3>3. Shared Memory — Risk Engine State</h3>
+            <h3>3. Shared Memory: Risk Engine State</h3>
             <p>Ensures Gateway threads access current position thresholds in lock-free, sub-100ns operations.</p>
             <CodeBlock language="cpp" code={`struct FirmRiskState {
   char firm_id[20];
@@ -299,7 +329,7 @@ CREATE TABLE trades (
           </section>
 
           <section>
-            <h3>4. Kafka — Async Downstream Fan-out</h3>
+            <h3>4. Kafka: Async Downstream Fan-out</h3>
             <p>Used strictly for non-blocking downstream processes. Kafka is never on the critical transaction path.</p>
             <CodeBlock language="text" code={`Topic: market-data-raw       (raw order book changes, trades — analytics)
 Topic: trade-reports         (executed fills — clearing, settlement, drop copy)
@@ -335,6 +365,18 @@ Topic: audit-trail           (comprehensive event records — SEC Rule 613 compl
       icon: "◎",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with the latency requirement: order-to-ACK in single-digit microseconds — this dictates single-threaded, lock-free architecture.</li>
+              <li>Walk through the sequencer: gateway → pre-trade risk checks → single-threaded matching engine → WAL append → ACK to client.</li>
+              <li>Explain price-time priority matching: best price first, then FIFO at each level — implemented as a sorted book per instrument.</li>
+              <li>Cover the WAL as the source of truth: every event gets a monotonic seq_num for deterministic replay and regulatory audit (SEC CAT).</li>
+              <li>Mention why Kafka is wrong for the hot path (2-5 ms p99) but right for async downstream market data and clearing feeds.</li>
+              <li>Discuss pre-trade risk gates (15c3-5): max order size, fat-finger collars, and self-trade prevention before the order hits the book.</li>
+              <li>Common pitfall: multi-threaded matching with locks — cancel/fill race conditions produce ambiguous state that regulators cannot reconstruct.</li>
+            </ul>
+          </section>
           <section>
             <h3>1. Regulatory Compliance</h3>
             <ul>
@@ -379,7 +421,7 @@ Topic: audit-trail           (comprehensive event records — SEC Rule 613 compl
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -408,7 +450,7 @@ Strategy: Use custom Sequencer with NVMe storage for hot path. Use Kafka only fo
           </section>
 
           <section>
-            <h3>3. Circuit Breakers — LULD Mechanics</h3>
+            <h3>3. Circuit Breakers: LULD Mechanics</h3>
             <p>A rogue algorithm or flash crash can wipe out billions. Limit Up-Limit Down (LULD) price bands protect market stability.</p>
             <CodeBlock language="python" code={`def after_trade(trade):
     # Band width: e.g. 5% for large-cap stocks
@@ -426,7 +468,7 @@ def on_timer_expire():
           </section>
 
           <section>
-            <h3>4. Market Order Edge Case — Sweeping the Book</h3>
+            <h3>4. Market Order Edge Case: Sweeping the Book</h3>
             <p>A thin order book combined with an aggressive market order can lead to disastrous execution prices (e.g. paying $200/share instead of $150).</p>
             <ul>
               <li><strong>Market Order Collar</strong>: Execution halts if the filled price deviates by more than 5% from the NBBO midpoint.</li>
@@ -460,7 +502,7 @@ Amend Price:
           </section>
 
           <section>
-            <h3>7. Market Data Distribution — Multicast UDP vs TCP</h3>
+            <h3>7. Market Data Distribution: Multicast UDP vs TCP</h3>
             <p>Distributing 5M updates/second to 10K clients requires optimized network routing.</p>
             <CodeBlock language="text" code={`TCP Unicast:
   5M updates × 10,000 clients = 50B packets/sec (overwhelming, doesn't scale).
@@ -484,7 +526,7 @@ Multicast UDP:
           </section>
 
           <section>
-            <h3>9. Clearing and Settlement — T+1</h3>
+            <h3>9. Clearing and Settlement: T+1</h3>
             <p>Clearing aggregates all executed trades from Kafka asynchronously, calculating net settlement positions at the end of the day. Because clearing occurs overnight, it resides entirely outside the microsecond critical path.</p>
           </section>
 

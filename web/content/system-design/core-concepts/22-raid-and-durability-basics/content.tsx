@@ -58,15 +58,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">RAID (Redundant Array of Independent Disks) coordinates multiple physical drives into a single logical volume managed by a hardware or software controller.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">Protecting physical hosts against hardware hard drive failures and increasing disk read/write throughput concurrency.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Bare-metal server storage clusters, network-attached storage (NAS) arrays, and database hosts disk pools.</p>
             </div>
           </div>
@@ -82,15 +82,15 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📊 Striping (Performance)</span>
+              <p className="text-xs font-bold mt-1">📊 Striping (Performance)</p>
               <p className="text-xs mt-1">RAID 0 splits data files across multiple disks sequentially. This doubles read/write concurrency, but guarantees data loss on single disk crash.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🪞 Mirroring (Redundancy)</span>
+              <p className="text-xs font-bold mt-1">🪞 Mirroring (Redundancy)</p>
               <p className="text-xs mt-1">RAID 1 duplicates the exact same bytes onto a secondary disk clone. Ideal for zero-latency data resilience.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🧮 XOR Parity (Efficiency)</span>
+              <p className="text-xs font-bold mt-1">🧮 XOR Parity (Efficiency)</p>
               <p className="text-xs mt-1">RAID 5 writes logical mathematical XOR blocks across drives. If one drive fails, the controller recomputes missing bytes on-the-fly.</p>
             </div>
           </div>
@@ -105,15 +105,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">Configuring bare-metal database instances, sizing cloud storage IOPS bounds, or planning physical high-availability datacenters.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Catastrophic host downtimes from routine hardware disk crashes, database write performance bottlenecks, and single-drive capacity halts.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Disk write IOPS throughputs, single-host liveness SLAs, hardware capacity ratios, and physical storage costs.</p>
             </div>
           </div>

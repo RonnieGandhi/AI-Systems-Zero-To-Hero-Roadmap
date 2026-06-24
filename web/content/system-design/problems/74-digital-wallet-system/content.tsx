@@ -1,16 +1,17 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total wallets", value: "100M" },
-  { metric: "Active wallets (monthly)", value: "30M" },
-  { metric: "Transactions / day", value: "50M" },
-  { metric: "Transactions / sec (peak)", value: "~600 (peak 5K)" },
-  { metric: "Ledger entries / day", value: "100M (double-entry)" },
-  { metric: "Ledger storage / year", value: "~18 TB" },
-  { metric: "Redis keys (active)", value: "~65M" },
+  { metric: "Total wallets", calculation: "Given", value: "100M" },
+  { metric: "Active wallets (monthly)", calculation: "Given", value: "30M" },
+  { metric: "Transactions / day", calculation: "Given (assumption documented in value)", value: "50M" },
+  { metric: "Transactions / sec (peak)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~600 (peak 5K)" },
+  { metric: "Ledger entries / day", calculation: "50M txns × 2 (double-entry)", value: "100M (double-entry)" },
+  { metric: "Ledger storage / year", calculation: "Given", value: "~18 TB" },
+  { metric: "Redis keys (active)", calculation: "Given", value: "~65M" },
 ];
 
 const faultToleranceRows = [
@@ -19,7 +20,7 @@ const faultToleranceRows = [
   { concern: "Ledger inconsistency", solution: "Double-entry: SUM(all entries) must = 0; hourly automated reconciliation" },
   { concern: "DB failover", solution: "Synchronous replication to standby; zero data loss on failover" },
   { concern: "Kafka publish failure", solution: "Transactional outbox pattern: event stored in DB atomically with txn" },
-  { concern: "Cross-shard P2P transfer", solution: "Saga with compensating transaction (debit ? credit; if credit fails ? reverse debit)" },
+  { concern: "Cross-shard P2P transfer", solution: "Saga with compensating transaction (debit → credit; if credit fails → reverse debit)" },
 ];
 
 const doubleEntryLedger = `Every transaction creates TWO ledger entries:
@@ -127,11 +128,11 @@ CREATE TABLE outbox (
     INDEX idx_unpublished (published, created_at) WHERE published = FALSE
 );`;
 
-const redisKeys = `balance:{user_id}:{currency}  ? DECIMAL (cached balance), TTL 60s
-idempotency:{key}             ? JSON (cached response), TTL 86400s
-daily_spent:{user_id}         ? DECIMAL (INCRBY on each spend), TTL resets at midnight
-fraud:velocity:{user_id}      ? ZSET (timestamps of recent txns), TTL 300s
-fraud:device:{user_id}        ? SET of known device fingerprints`;
+const redisKeys = `balance:{user_id}:{currency}  → DECIMAL (cached balance), TTL 60s
+idempotency:{key}             → JSON (cached response), TTL 86400s
+daily_spent:{user_id}         → DECIMAL (INCRBY on each spend), TTL resets at midnight
+fraud:velocity:{user_id}      → ZSET (timestamps of recent txns), TTL 300s
+fraud:device:{user_id}        → SET of known device fingerprints`;
 
 const topUpApi = `POST /api/v1/wallet/top-up
 Idempotency-Key: "topup-uuid"
@@ -154,7 +155,7 @@ GET /api/v1/wallet/balance
 const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
   PostgreSQL transaction wraps BOTH operations:
     BEGIN; UPDATE alice balance; INSERT ledger; UPDATE bob balance; INSERT ledger; COMMIT;
-    If any step fails ? entire transaction rolls back.
+    If any step fails → entire transaction rolls back.
 
 CROSS-SHARD (Alice on shard 1, Bob on shard 2):
   Cannot use single DB transaction across shards. Use saga pattern:
@@ -178,29 +179,48 @@ const pgVsDynamo = `PostgreSQL ?:
 
 DynamoDB:
   - Has transactions (up to 100 items in TransactWriteItems)
-  - No CHECK constraints ? application must enforce balance >= 0
-  - No JOINs ? reconciliation queries become application-level nightmares
+  - No CHECK constraints → application must enforce balance >= 0
+  - No JOINs → reconciliation queries become application-level nightmares
 
 Cassandra ? (critically inappropriate):
-  - No multi-row transactions ? CANNOT atomically debit + credit
-  - Eventual consistency ? two reads might show different balances
-  ? Financial regulators would reject this architecture`;
+  - No multi-row transactions → CANNOT atomically debit + credit
+  - Eventual consistency → two reads might show different balances
+  → Financial regulators would reject this architecture`;
 
 const transactionalOutbox = `Direct Kafka publish (naive approach):
   1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
   2. kafka.send("txn-events", event)  // ? this can fail!
-  ? No atomicity between DB commit and event publish.
+  ✗ No atomicity between DB commit and event publish.
 
 Transactional Outbox ? (recommended):
   1. BEGIN;
        UPDATE balance; INSERT ledger; INSERT INTO outbox (event_payload);
      COMMIT;  // all-or-nothing, including the outbox row
   2. Background poller: SELECT * FROM outbox WHERE published = FALSE ORDER BY created_at;
-  3. For each: kafka.send(event) ? on success: UPDATE outbox SET published = TRUE;
+  3. For each: kafka.send(event) → on success: UPDATE outbox SET published = TRUE;
   
-  ? Atomicity: outbox row committed with the transaction
-  ? At-least-once delivery: poller retries until published = TRUE`;
+  ✓ Atomicity: outbox row committed with the transaction
+  ✓ At-least-once delivery: poller retries until published = TRUE`;
 
+
+
+const kafkaEventDesign = `Topic: digital_wallet_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "digital_wallet_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: digital_wallet_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Digital Wallet System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("74-digital-wallet-system");
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",
   title: "Design a Digital Wallet System",
@@ -231,9 +251,9 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Strong Consistency (ACID)</strong>: Balance must NEVER go negative; no double-spend</li>
-          <li><strong>Exactly-once</strong>: Each transaction processed exactly once (idempotent)</li>
+          <li><strong>Effectively-once posting</strong>: At-least-once delivery with idempotency keys: duplicate requests return the same ledger entry</li>
           <li><strong>Low Latency</strong>: P2P transfer completes in &lt; 500 ms</li>
-          <li><strong>High Availability</strong>: 99.999% — wallet is the user's money</li>
+          <li><strong>High Availability</strong>: 99.999%: wallet is the user's money</li>
           <li><strong>Auditability</strong>: Every balance change has an immutable audit trail (double-entry ledger)</li>
           <li><strong>Security</strong>: PCI DSS, encryption at rest/transit, fraud detection</li>
           <li><strong>Scale</strong>: 100M+ wallets, 50M+ transactions/day</li>
@@ -245,7 +265,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -263,13 +283,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Double-Entry Ledger — The Foundation</h3>
+            <h3>Double-Entry Ledger: The Foundation</h3>
             <CodeBlock language="text" code={doubleEntryLedger} />
             <p><strong>Why double-entry?</strong> Self-validating (SUM=0), complete audit trail, regulatory requirement, reconciliation.</p>
           </section>
 
           <section>
-            <h3>Atomic Balance Update — Preventing Double-Spend</h3>
+            <h3>Atomic Balance Update: Preventing Double-Spend</h3>
             <CodeBlock language="text" code={atomicUpdate} />
           </section>
 
@@ -288,16 +308,26 @@ export const content: ProblemContent = {
             <h3>Settlement and Reconciliation</h3>
             <p>Daily batch process: Net position calculation, bank settlement via ACH/SEPA, reconciliation matching bank confirmations against ledger, merchant settlement weekly/daily.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
           <CodeBlock language="http" code={topUpApi} />
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -308,7 +338,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Source of Truth</h3>
+            <h3>PostgreSQL: Source of Truth</h3>
             <CodeBlock language="sql" code={walletsSchema} />
           </section>
           <section>
@@ -345,6 +375,18 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Lead with correctness over speed: a double-charge is worse than 500 ms latency — idempotency is the most critical pattern.</li>
+              <li>Walk through P2P transfer as a cross-shard saga: debit sender → credit suspense → debit suspense → credit recipient with compensating rollback.</li>
+              <li>Explain three-layer idempotency: Redis fast-path check, PostgreSQL UNIQUE on idempotency_key, application-level FOR UPDATE lock.</li>
+              <li>Cover KYC tier limits enforced at transfer time — Level 1 ($500/day) through Level 3 ($50K/day) based on verification depth.</li>
+              <li>Mention transactional outbox for Kafka events — never publish balance-change notifications outside the DB transaction.</li>
+              <li>Discuss real-time fraud tier (velocity, geo-anomaly) blocking transfers before ledger write, with batch graph analysis nightly.</li>
+              <li>Common pitfall: updating balance with read-modify-write without row locking — concurrent withdrawals on a $500 balance both succeed at $400 each.</li>
+            </ul>
+          </section>
+          <section>
             <h3>Regulatory Compliance (KYC / AML / CTR)</h3>
             <ul>
               <li>KYC: Level 1 (email+phone ? $500/day), Level 2 (govt ID ? $5K/day), Level 3 (address+income ? $50K/day)</li>
@@ -356,7 +398,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Fraud Detection — Real-Time + Batch</h3>
+            <h3>Fraud Detection: Real-Time + Batch</h3>
             <p><strong>Tier 1 (Real-time):</strong> Rule-based checks: velocity, amount anomaly, geo-anomaly, device fingerprint, recipient risk, time anomaly. Redis-backed with sliding window counters.</p>
             <p><strong>Tier 2 (Batch):</strong> ML model + graph analysis: network analysis (mule accounts), circular transfer detection, behavioral profiling. Spark + Kafka + ClickHouse.</p>
           </section>
@@ -365,7 +407,7 @@ export const content: ProblemContent = {
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -376,7 +418,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Sharding Strategy</h3>
-            <p>Shard key: user_id (hash-based). With 64 shards, ~98.5% of P2P transfers are cross-shard ? saga pattern is the common case. Saga adds ~50ms latency — well within 500ms SLA.</p>
+            <p>Shard key: user_id (hash-based). With 64 shards, ~98.5% of P2P transfers are cross-shard ? saga pattern is the common case. Saga adds ~50ms latency: well within 500ms SLA.</p>
           </section>
 
           <section>

@@ -1,16 +1,17 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total players", value: "100M" },
-  { metric: "Active players per leaderboard", value: "10M" },
-  { metric: "Score updates / sec (peak)", value: "100K" },
-  { metric: "Top-K queries / sec", value: "50K" },
-  { metric: "Rank lookup queries / sec", value: "200K" },
-  { metric: "Leaderboards (total)", value: "~1,000" },
-  { metric: "Memory per leaderboard", value: "~1.5 GB" },
+  { metric: "Total players", calculation: "Given (assumption documented in value)", value: "100M" },
+  { metric: "Active players per leaderboard", calculation: "Given (assumption documented in value)", value: "10M" },
+  { metric: "Score updates / sec (peak)", calculation: "From Score updates / day ÷ 86400 (+ peak factor in value)", value: "100K" },
+  { metric: "Top-K queries / sec", calculation: "From Top-K queries / day ÷ 86400 (+ peak factor in value)", value: "50K" },
+  { metric: "Rank lookup queries / sec", calculation: "From Rank lookup queries / day ÷ 86400 (+ peak factor in value)", value: "200K" },
+  { metric: "Leaderboards (total)", calculation: "Given", value: "~1,000" },
+  { metric: "Memory per leaderboard", calculation: "Given", value: "~1.5 GB" },
 ];
 
 const faultToleranceRows = [
@@ -29,22 +30,23 @@ ZREVRANGE lb:weekly rank-5 rank+5          → O(log N + K) neighbors
 
 Internal: Skip List — balanced probabilistic data structure
   10M members: ~20 operations per query (log₂(10M) ≈ 23)
-  Each operation: ~1Âµs → total: ~20Âµs per query
+  Each operation: ~1µs → total: ~20µs per query
   Memory: ~1.5 GB for 10M entries (key + score + overhead)`;
 
 const tieBreaking = `Problem: Two users have score=1000 → who ranks higher?
 Rule: Earlier achievement = higher rank
 
 Implementation: Encode timestamp into the score
-  score_key = score Ã— 10^10 + (MAX_TIMESTAMP - actual_timestamp)
+  score_key = score × 10^10 + (MAX_TIMESTAMP - actual_timestamp)
 
-Example:
-  User A: score=1000 at t=100 → key = 1000_0000000000 + 9999999989999
-  User B: score=1000 at t=200 → key = 1000_0000000000 + 9999999979999
+Example (MAX_TIMESTAMP = 9999999999, must be < 10^10 so it never
+         disturbs the score ordering):
+  User A: score=1000 at t=100 → key = 1000_0000000000 + 9999999899
+  User B: score=1000 at t=200 → key = 1000_0000000000 + 9999999799
   User A's key > User B's key → User A ranks higher ✓`;
 
 const scaling = `Approach 1: Single Redis Sorted Set (recommended up to ~100M)
-  100M Ã— 150 bytes = 15 GB → fits in single large Redis instance
+  100M × 150 bytes = 15 GB → fits in single large Redis instance
   All operations still O(log N) ≈ O(27)
 
 Approach 2: Sharded by Score Range (for > 100M)
@@ -118,6 +120,25 @@ Redis Sorted Set wins because:
   4. ZINCRBY for atomic score updates
   5. Fits in memory for realistic user counts (100M = 15 GB)`;
 
+
+
+const kafkaEventDesign = `Topic: leaderboard_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "leaderboard_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: leaderboard_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Leaderboard System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("95-leaderboard-system");
 export const content: ProblemContent = {
   slug: "95-leaderboard-system",
   title: "Design a Leaderboard System",
@@ -150,7 +171,7 @@ export const content: ProblemContent = {
           <li><strong>High Write Throughput</strong>: 100K score updates/sec during peak</li>
           <li><strong>Consistency</strong>: Eventual consistency OK (1-2 second delay acceptable)</li>
           <li><strong>Scalability</strong>: 100M+ players per leaderboard</li>
-          <li><strong>Availability</strong>: 99.99% — leaderboard is core game feature</li>
+          <li><strong>Availability</strong>: 99.99%: leaderboard is core game feature</li>
         </ul>
       ),
     },
@@ -159,7 +180,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Calculation", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -177,7 +198,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis Sorted Set — Core Data Structure</h3>
+            <h3>Redis Sorted Set: Core Data Structure</h3>
             <CodeBlock language="text" code={redisSortedSet} />
           </section>
 
@@ -200,20 +221,33 @@ export const content: ProblemContent = {
             <h3>Percentile Rank at Scale</h3>
             <p>Approach 1: ZCARD + ZREVRANK (exact, two Redis calls). Approach 2: Maintain 1000 score buckets, each tracking count. percentile = sum(buckets above user's score) / total_users. O(1) lookup, refreshed every 1 minute.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={leaderboardApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={leaderboardApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -237,7 +271,7 @@ export const content: ProblemContent = {
           <ContentTable headers={["Technique", "Application"]} rows={faultToleranceRows} />
 
           <section>
-            <h3>Leaderboard Rotation — Race Condition</h3>
+            <h3>Leaderboard Rotation: Race Condition</h3>
             <CodeBlock language="text" code={leaderboardRotation} />
           </section>
 
@@ -263,12 +297,24 @@ export const content: ProblemContent = {
             <h3>Score Decay</h3>
             <p>Inactive players sit at top forever → leaderboard feels stale. Solutions: Separate leaderboards with time windows (weekly resets), daily decay job (ZINCRBY), or recency-weighted score.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain Redis sorted set (ZADD/ZREVRANK) as the canonical leaderboard structure for O(log N) updates.</li>
+              <li>Cover sharded leaderboards for global vs friends vs weekly scopes.</li>
+              <li>Discuss approximate rank at billion-player scale via HyperLogLog or bucketed tiers.</li>
+              <li>Mention async score updates from game events via queue — don&apos;t block gameplay on leaderboard write.</li>
+              <li>Cover tie-breaking policy (timestamp, user_id) and state it explicitly.</li>
+              <li>Common pitfall: SQL ORDER BY on every read — relational DB cannot serve real-time global rankings at scale.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -279,12 +325,12 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Multi-Game, Multi-Region at Scale</h3>
-            <p>2,500 leaderboards Ã— 1.5 GB avg = 3.75 TB. Won't fit in single Redis cluster. Solution: Shard by leaderboard_id (consistent hashing). Hot leaderboards (&gt; 1M active): dedicated Redis shard. Cold (&lt; 100K): shared.</p>
+            <p>2,500 leaderboards × 1.5 GB avg = 3.75 TB. Won't fit in single Redis cluster. Solution: Shard by leaderboard_id (consistent hashing). Hot leaderboards (&gt; 1M active): dedicated Redis shard. Cold (&lt; 100K): shared.</p>
           </section>
 
           <section>
             <h3>Percentile at 1B+ Players</h3>
-            <p>Score Histogram: 1000 buckets Ã— 8 bytes = 8 KB. Accuracy Â±0.1%. Update: decrement old bucket, increment new. Precompute prefix sums → O(1) lookup. This is how games like Candy Crush show "Top 5%" without 15 GB Redis sorted sets.</p>
+            <p>Score Histogram: 1000 buckets × 8 bytes = 8 KB. Accuracy ±0.1%. Update: decrement old bucket, increment new. Precompute prefix sums → O(1) lookup. This is how games like Candy Crush show "Top 5%" without 15 GB Redis sorted sets.</p>
           </section>
         </div>
       ),

@@ -1,48 +1,49 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Users", value: "1B" },
-  { metric: "Emails sent / day", value: "300B (50% spam)" },
-  { metric: "Emails received per user / day", value: "50 (after spam filtering)" },
-  { metric: "Avg email size", value: "50 KB (body) + 200 KB avg attachment" },
-  { metric: "Storage per user", value: "15 GB" },
-  { metric: "Total storage", value: "1B × 15 GB = 15 EB" },
-  { metric: "Emails / sec (inbound)", value: "3.5M" },
-  { metric: "Search queries / sec", value: "100K" },
+  { metric: "Users", calculation: "Given (assumption documented in value)", value: "1B" },
+  { metric: "Emails sent / day", calculation: "300B ÷ 86400", value: "300B (50% spam)" },
+  { metric: "Emails received per user / day", calculation: "50 ÷ 86400", value: "50 (after spam filtering)" },
+  { metric: "Avg email size", calculation: "Given (typical workload assumption)", value: "50 KB (body) + 200 KB avg attachment" },
+  { metric: "Storage per user", calculation: "Given (assumption documented in value)", value: "15 GB" },
+  { metric: "Total storage", calculation: "1B × 15 GB", value: "15 EB" },
+  { metric: "Emails / sec (inbound)", calculation: "From Emails / day ÷ 86400 (+ peak factor in value)", value: "3.5M" },
+  { metric: "Search queries / sec", calculation: "From Search queries / day ÷ 86400 (+ peak factor in value)", value: "100K" },
 ];
 
-const emailSendFlow = `1. User clicks "Send" ? POST /api/messages/send
+const emailSendFlow = `1. User clicks "Send" → POST /api/messages/send
 2. Validate: recipients exist, attachment size < 25MB, rate limit check
 3. Store email body + attachments to Blob Store (S3)
 4. Store email metadata to Bigtable/Cassandra
 5. Enqueue to send queue (Kafka topic: outgoing-emails)
 6. SMTP Sender Worker picks up from queue:
-   a. DNS MX lookup: recipient domain ? find receiving mail server
+   a. DNS MX lookup: recipient domain → find receiving mail server
    b. Open TLS connection to receiving server (STARTTLS)
    c. Authenticate: sign with DKIM key for sender's domain
    d. Transmit email via SMTP protocol
-   e. Receiving server ACKs ? mark as delivered
-   f. If rejected ? generate bounce (DSN) ? deliver to sender's inbox
-7. If temporary failure: retry with exponential backoff (1min?72h)
-   After 72h of retries ? permanent failure ? bounce to sender
+   e. Receiving server ACKs → mark as delivered
+   f. If rejected → generate bounce (DSN) → deliver to sender's inbox
+7. If temporary failure: retry with exponential backoff (1min → 72h)
+   After 72h of retries → permanent failure → bounce to sender
 
-Optimization for internal emails (sender@gmail ? recipient@gmail):
-   Skip SMTP entirely ? directly store in recipient's mailbox ? 100ms delivery`;
+Optimization for internal emails (sender@gmail → recipient@gmail):
+   Skip SMTP entirely → directly store in recipient's mailbox → 100ms delivery`;
 
 const incomingFlow = `1. External sender's MTA connects to our SMTP gateway (MX record)
 2. SMTP handshake: EHLO, MAIL FROM, RCPT TO
 3. Before accepting DATA:
    a. SPF check: is sender's IP authorized for their domain?
-   b. Rate limiting: too many emails from this IP? ? 421 temporary reject
-   c. Recipient exists? ? 550 user unknown if not
-4. Accept DATA ? email content streamed
+   b. Rate limiting: too many emails from this IP? → 421 temporary reject
+   c. Recipient exists? → 550 user unknown if not
+4. Accept DATA → email content streamed
 5. DKIM verification: check cryptographic signature
-6. DMARC evaluation: combine SPF + DKIM ? pass/fail policy
+6. DMARC evaluation: combine SPF + DKIM → pass/fail policy
 7. Spam classification: ML model scores email (0-1)
-   Score > 0.7 ? spam folder; 0.3-0.7 ? show warning; < 0.3 ? inbox
+   Score > 0.7 → spam folder; 0.3-0.7 → show warning; < 0.3 → inbox
 8. Virus scan: check attachments for malware (ClamAV)
 9. Store body to Blob Store, metadata to Bigtable
 10. Index in Elasticsearch for search
@@ -51,53 +52,53 @@ const incomingFlow = `1. External sender's MTA connects to our SMTP gateway (MX 
 
 const spamFilterLayers = `Layer 1: Connection-level filters (< 1ms per connection)
   - IP reputation: is this IP in known spammer lists? (Spamhaus ZEN)
-  - Volume limits: > 1000 emails from this IP in last hour ? rate limit
+  - Volume limits: > 1000 emails from this IP in last hour → rate limit
   - DNS checks: does IP reverse-resolve to a legitimate hostname?
   Catches: ~70% of spam before content inspection
 
 Layer 2: Content analysis (10-50ms per email)
   - SPF/DKIM/DMARC: cryptographic proof of sender legitimacy
   - Spam rules: regex patterns, known spam phrases, HTML structure
-  - URL analysis: links in email ? check against phishing databases
+  - URL analysis: links in email → check against phishing databases
   - Attachment scanning: ClamAV for malware
   Catches: additional ~20% of spam
 
 Layer 3: ML classification (100-300ms per email)
   - NLP model: BERT fine-tuned on spam/ham corpus
   - Features: text, sender reputation, social graph, historical interaction
-  - Score > 0.85 ? spam folder; 0.5-0.85 ? warning; < 0.5 ? inbox
+  - Score > 0.85 → spam folder; 0.5-0.85 → warning; < 0.5 → inbox
   Catches: additional ~9% of spam
 
 Result: < 0.1% false positive rate (legitimate email marked as spam)`;
 
 const storageArch = `Gmail stores 100B+ emails for 1B+ users.
 
-Option 1: Bigtable (Google's actual choice) ?
+Option 1: Bigtable (Google's actual choice) ⭐
   Row key: {user_id}#{reverse_timestamp}#{email_id}
-  ? Single-key prefix scan gives inbox in order
-  ? Horizontally scalable to exabytes
-  ? No sorting needed
-  ? No secondary indexes ? search requires Elasticsearch sidecar
+  ✓ Single-key prefix scan gives inbox in order
+  ✓ Horizontally scalable to exabytes
+  ✓ No sorting needed
+  ✗ No secondary indexes → search requires Elasticsearch sidecar
 
 Option 2: Cassandra
   Partition key: user_id, Clustering: received_at DESC, email_id
-  ? Handles mailbox queries well
-  ? 2GB partition limit ? need bucket partitioning by (user_id, year_month)
+  ✓ Handles mailbox queries well
+  ✗ 2GB partition limit → need bucket partitioning by (user_id, year_month)
 
 Option 3: Sharded MySQL (Hotmail/Outlook approach)
-  ? Familiar, ACID
-  ? Cross-shard queries expensive
-  ? Schema migrations painful
+  ✓ Familiar, ACID
+  ✗ Cross-shard queries expensive
+  ✗ Schema migrations painful
 
 Decision: Cassandra for mailbox + Elasticsearch for search`;
 
 const attachmentDedup = `Content-addressable storage (dedup):
   1. Compute SHA-256 of attachment
-  2. Check blob store: exists(sha256) ? return existing blob_id
-  3. If not exists ? upload new blob, store with sha256 as key
+  2. Check blob store: exists(sha256) → return existing blob_id
+  3. If not exists → upload new blob, store with sha256 as key
   4. Email metadata references blob_id
   
-  Result: 50K emails referencing same PDF ? 1 S3 object (10 MB)
+  Result: 50K emails referencing same PDF → 1 S3 object (10 MB)
   Dedup ratio for corporate email: typically 60-80%
 
 Challenges:
@@ -106,17 +107,20 @@ Challenges:
   - Corruption: verify SHA-256 on read, auto-heal from replica`;
 
 const emailApi = `# Email operations
-GET    /api/messages?label=INBOX&page_token=...    ? List emails
-GET    /api/messages/{id}                          ? Get email
-POST   /api/messages/send                          ? Send email
-PUT    /api/messages/{id}/labels                   ? Add/remove labels
-PUT    /api/messages/{id}/read                     ? Mark read/unread
-DELETE /api/messages/{id}                          ? Move to trash
-POST   /api/messages/{id}/reply                    ? Reply
-POST   /api/messages/{id}/forward                  ? Forward
-GET    /api/threads/{thread_id}                    ? Get thread
-GET    /api/messages/search?q=from:alice+subject:meeting  ? Full-text search`;
+GET    /api/messages?label=INBOX&page_token=...    → List emails
+GET    /api/messages/{id}                          → Get email
+POST   /api/messages/send                          → Send email
+PUT    /api/messages/{id}/labels                   → Add/remove labels
+PUT    /api/messages/{id}/read                     → Mark read/unread
+DELETE /api/messages/{id}                          → Move to trash
+POST   /api/messages/{id}/reply                    → Reply
+POST   /api/messages/{id}/forward                  → Forward
+GET    /api/threads/{thread_id}                    → Get thread
+GET    /api/messages/search?q=from:alice+subject:meeting  → Full-text search`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("93-email-service-gmail");
 export const content: ProblemContent = {
   slug: "93-email-service-gmail",
   title: "Design an Email Service (like Gmail)",
@@ -147,7 +151,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <ul>
-          <li><strong>High Availability</strong>: 99.99% — email is mission-critical</li>
+          <li><strong>High Availability</strong>: 99.99%: email is mission-critical</li>
           <li><strong>Durability</strong>: Zero email loss (once accepted for delivery)</li>
           <li><strong>Low Latency</strong>: Email delivery &lt; 5 seconds (within same system)</li>
           <li><strong>Search Performance</strong>: Full-text search &lt; 500ms across millions of emails</li>
@@ -161,7 +165,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -207,15 +211,23 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
-        <CodeBlock language="http" code={emailApi} />
+        <div className="stack-md">
+          <section>
+            <CodeBlock language="http" code={emailApi} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
       ),
     },
     {
       type: "data-model",
-      title: "Data Models",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -266,12 +278,24 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
             <h3>Email Deduplication</h3>
             <CodeBlock language="text" code={attachmentDedup} />
           </section>
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Explain the federated SMTP model: anyone can run an MTA — your system is one node in a global store-and-forward network, not a closed platform.</li>
+              <li>Separate ingest (MTA receives → spam filter → blob store + metadata) from delivery (MDA pushes to user mailbox) — different scaling profiles.</li>
+              <li>Store email bodies in blob storage; metadata (headers, labels, thread ID) in a wide-column store optimized for user-scoped queries.</li>
+              <li>Spam filtering is critical infrastructure — 50%+ of all email is spam; multi-layer scoring (DNSBL, Bayesian, ML) runs before inbox delivery.</li>
+              <li>Attachment dedup via content hash — identical files across millions of emails stored once, saving 30–50% blob storage.</li>
+              <li>Search index rebuilt from metadata + blob pointers — the blob store is source of truth, not the index.</li>
+              <li>Common pitfall: storing full MIME bodies in the search database — bloated indexes and slow queries; bodies belong in object storage.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -285,10 +309,10 @@ Columns: subject, from, to[], cc[], bcc[], snippet,
             <ul>
               <li>Federated protocol: anyone can run an SMTP server (unlike WhatsApp)</li>
               <li>Store-and-forward: emails may bounce through multiple MTAs</li>
-              <li>Spam: 50%+ of all email is spam ? filtering is critical infrastructure</li>
-              <li>Standards: 40+ years of RFCs ? backward compatibility constraints</li>
+              <li>Spam: 50%+ of all email is spam → filtering is critical infrastructure</li>
+              <li>Standards: 40+ years of RFCs → backward compatibility constraints</li>
               <li>No real-time: unlike chat, email is async (seconds to hours delivery)</li>
-              <li>Delivery guarantee: RFC mandates no silent drops ? bounce on failure</li>
+              <li>Delivery guarantee: RFC mandates no silent drops → bounce on failure</li>
             </ul>
           </section>
         </div>

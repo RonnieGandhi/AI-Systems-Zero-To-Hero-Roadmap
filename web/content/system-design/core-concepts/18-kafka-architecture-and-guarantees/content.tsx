@@ -58,15 +58,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">What:</span>
+              <p className="text-xs font-bold mt-1">What:</p>
               <p className="text-sm mt-1">Kafka is a distributed, partitioned, replicated, append-only event log.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Primary purpose:</span>
+              <p className="text-xs font-bold mt-1">Primary purpose:</p>
               <p className="text-sm mt-1">High-throughput, durable asynchronous event streaming and ingestion.</p>
             </div>
             <div>
-              <span className="text-xs font-bold tracking-wider uppercase text-accent font-mono">Usually used for:</span>
+              <p className="text-xs font-bold mt-1">Usually used for:</p>
               <p className="text-sm mt-1">Event-driven pipelines, real-time analytics, decoupled microservices, and log aggregation.</p>
             </div>
           </div>
@@ -82,19 +82,19 @@ export const content: ConceptContent = {
           <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">⚡ Durable Event Pipeline</span>
+              <p className="text-xs font-bold mt-1">⚡ Durable Event Pipeline</p>
               <p className="text-xs mt-1">Unlike transient queues that delete items on consume, Kafka is a permanent record of truth on disk.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📥 Pull-Based Consumption</span>
+              <p className="text-xs font-bold mt-1">📥 Pull-Based Consumption</p>
               <p className="text-xs mt-1">Consumers poll the broker for data at their own pace, naturally resolving the backpressure problem.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">📊 Partitioned Ordered Log</span>
+              <p className="text-xs font-bold mt-1">📊 Partitioned Ordered Log</p>
               <p className="text-xs mt-1">Concurrency is scaled by breaking topics into partitions. Ordering is strictly guaranteed <strong>only</strong> within a partition.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <span className="text-xs font-bold text-accent-2 font-mono">🛡️ Shock-Absorbing Async Layer</span>
+              <p className="text-xs font-bold mt-1">🛡️ Shock-Absorbing Async Layer</p>
               <p className="text-xs mt-1">Acts as a massive buffer that isolates fast upstream systems from slower database updates downstream.</p>
             </div>
           </div>
@@ -109,15 +109,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
-              <span className="text-xs font-bold text-accent-2 font-mono">Needed When:</span>
+              <p className="text-xs font-bold mt-1">Needed When:</p>
               <p className="text-xs mt-1">You require high-volume data ingestion, async event decoupling, or replayable streams.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
-              <span className="text-xs font-bold text-accent font-mono">Avoids:</span>
+              <p className="text-xs font-bold mt-1">Avoids:</p>
               <p className="text-xs mt-1">Tight synchronous coupling, system cascading outages, and downstream write exhaustion.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
-              <span className="text-xs font-bold text-blue-400 font-mono">Optimizes For:</span>
+              <p className="text-xs font-bold mt-1">Optimizes For:</p>
               <p className="text-xs mt-1">Write scalability, event ordering per entity, high-throughput durability, and reliable retries.</p>
             </div>
           </div>
@@ -265,6 +265,14 @@ export const content: ConceptContent = {
 
           <h3>ZooKeeper vs KRaft Consensus</h3>
           <p className="text-sm">Historically, Kafka relied on ZooKeeper to manage cluster states, partition assignments, and broker membership. Under KRaft (modern Kafka), consensus is integrated directly into Kafka brokers using a customized <strong>Raft-based metadata log</strong>. This eliminates the external coordination dependency, allows instant cluster boots, and supports millions of partitions.</p>
+
+          <h3>Retention vs Compaction: Know Your Stream Type</h3>
+          <p className="text-sm">Kafka offers two log lifecycle modes — choosing wrong breaks downstream consumers:</p>
+          <ul className="list-disc pl-4 text-xs space-y-1">
+            <li><strong>Time/size retention (delete)</strong>: Old segments drop after N days or N GB. Correct for clickstreams, metrics, and audit logs where history beyond the window is worthless.</li>
+            <li><strong>Log compaction</strong>: Keeps the latest record per key forever; tombstones with null values delete keys. Correct for CDC changelog topics where consumers rebuild current state from the log.</li>
+          </ul>
+          <p className="text-sm"><strong>Event sourcing pitfall:</strong> Never enable compaction on an append-only event-sourcing topic where every state transition must be preserved — compaction garbage-collects intermediate events and destroys the audit trail. Pair event sourcing with infinite retention (delete policy disabled) or external snapshot + archive, not key compaction.</p>
         </div>
       )
     }

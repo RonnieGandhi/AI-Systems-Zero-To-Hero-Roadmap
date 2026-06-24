@@ -37,11 +37,11 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Durability</strong>: Messages must survive broker node crashes (persisted to disk WAL and replicated across a quorum).</li>
-          <li><strong>High Availability</strong>: 99.99% availability — queue blocks or downtime disrupts entire application processing pipelines.</li>
+          <li><strong>High Availability</strong>: 99.99% availability: queue blocks or downtime disrupts entire application processing pipelines.</li>
           <li><strong>Throughput</strong>: 50K–100K msg/sec per node for active-memory queues (RabbitMQ) and virtually infinite with auto-sharding (SQS).</li>
           <li><strong>Low Latency</strong>: Sub-5 ms p99 latency for in-memory broker operations; sub-20 ms for managed REST-based queues.</li>
           <li><strong>Horizontal Scalability</strong>: Dynamically add nodes to increase storage capacity, message routing, and concurrent worker processing limits.</li>
-          <li><strong>Message Deduplication</strong>: Exactly-once delivery capabilities within a configured time window using deduplication IDs.</li>
+          <li><strong>Message Deduplication</strong>: Near-exactly-once within a deduplication window (at-least-once transport + dedup IDs on consumers).</li>
           <li><strong>Backpressure Flow Control</strong>: Credit-based flow control to prevent workers from being overwhelmed (push model) and broker protection limits.</li>
         </ul>
       ),
@@ -65,7 +65,7 @@ export const content: ProblemContent = {
               { "Metric": "Active distinct queues", "Value": "50,000" },
               { "Metric": "Workers / consumers", "Value": "200,000" },
               { "Metric": "In-flight messages (unACKed)", "Value": "58K × 30s = ~1.74 Million" },
-              { "Metric": "Storage (7-day TTL worst-case)", "Value": "5B × 2 KB = 10 TB (Transient Storage)" },
+              { "Metric": "Storage (1-day backlog worst-case)", "Value": "5B × 2 KB = 10 TB (Transient Storage)" },
             ]}
           />
           <CodeBlock language="text" code={`Key Design Distinction from Kafka:
@@ -96,10 +96,10 @@ never scaling to petabytes of historical logs.`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Exchange / Router — Message Routing (RabbitMQ model) ⭐</h3>
+            <h3>1. Exchange / Router: Message Routing (RabbitMQ model) ⭐</h3>
             <p>
-              Producers never send messages directly to a queue. Instead, they publish messages to an **Exchange**, which 
-              routes the messages to one or more queues based on **Bindings** and a **Routing Key**.
+              Producers never send messages directly to a queue. Instead, they publish messages to an <strong>Exchange</strong>, which 
+              routes the messages to one or more queues based on <strong>Bindings</strong> and a <strong>Routing Key</strong>.
             </p>
             <ContentTable
               headers={["Exchange Type", "Routing Mechanics", "Common Use Case"]}
@@ -146,7 +146,7 @@ never scaling to petabytes of historical logs.`} />
           <section>
             <h3>3. Storage Engine: Handling Random Deletes</h3>
             <p>
-              Because messages are deleted instantly upon ACK, storage engines must handle **random deletes** efficiently. 
+              Because messages are deleted instantly upon ACK, storage engines must handle <strong>random deletes</strong> efficiently. 
               This prevents append-only performance degradation and database fragmentation.
             </p>
             <ul>
@@ -173,7 +173,7 @@ never scaling to petabytes of historical logs.`} />
           </section>
 
           <section>
-            <h3>4. Visibility Timeout — The Core Mechanism ⭐</h3>
+            <h3>4. Visibility Timeout: The Core Mechanism ⭐</h3>
             <p>
               This mechanism is the core protocol that achieves at-least-once delivery without heavy distributed transactions.
             </p>
@@ -242,7 +242,7 @@ Always set the visibility timeout to 2-3x the expected message processing time.
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -376,10 +376,10 @@ channel.consume("order-processing-queue", (msg) => {
           />
 
           <section>
-            <h3>1. Publisher Confirms — Absolute Zero Data Loss ⭐</h3>
+            <h3>1. Publisher Confirms: Absolute Zero Data Loss ⭐</h3>
             <p>
               Producers should never assume a sent message is safe. By default, standard publishers are asynchronous and fire-and-forget.
-              **Publisher Confirms** guarantee message delivery.
+              <strong>Publisher Confirms</strong> guarantee message delivery.
             </p>
             <ol>
               <li>The producer puts the channel into confirm mode.</li>
@@ -521,12 +521,25 @@ Fix: Keep the prefetch_count small (e.g. 10). This ensures fair work distributio
               <li>The client receives the response, matches the correlation ID, and returns the result.</li>
             </ol>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a decoupling problem: producers enqueue work, workers pull at their own pace — the queue absorbs traffic spikes.</li>
+              <li>Explain at-least-once delivery: message stays invisible during processing (visibility timeout), returns to queue if not acked in time.</li>
+              <li>Design the ack flow: worker processes {'\u2192'} deletes or acks message {'\u2192'} on failure, message reappears after visibility timeout expires.</li>
+              <li>Introduce dead-letter queue (DLQ) for messages that exceed max retry count — prevents poison pills from blocking the main queue.</li>
+              <li>Discuss priority queues and separate queues per task type to isolate slow jobs (video transcode) from fast ones (email send).</li>
+              <li>Cover horizontal scaling: add workers freely because the queue is the shared buffer — no sticky routing required.</li>
+              <li>Common pitfall: processing without idempotency when at-least-once delivery can duplicate messages — double charges or duplicate emails.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
-      title: "Engineering Trade-offs & Deep Dives",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">

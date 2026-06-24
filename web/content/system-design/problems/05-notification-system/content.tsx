@@ -1,18 +1,19 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", value: "100M" },
-  { metric: "Notifications / day", value: "1B (10 per user/day average)" },
-  { metric: "Notifications / sec", value: "~12K (peak 5×: ~60K)" },
-  { metric: "Push notifications", value: "60% ? 600M/day" },
-  { metric: "Emails", value: "30% ? 300M/day" },
-  { metric: "SMS", value: "10% ? 100M/day" },
-  { metric: "Notification record size", value: "~500 bytes" },
-  { metric: "Storage / day", value: "1B × 500B = 500 GB" },
-  { metric: "Storage / year", value: "~180 TB" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "100M" },
+  { metric: "Notifications / day", calculation: "100M DAU × 10/user", value: "1B (10 per user/day average)" },
+  { metric: "Notifications / sec", calculation: "1B ÷ 86400", value: "~12K (peak 5×: ~60K)" },
+  { metric: "Push notifications", calculation: "Given (assumption documented in value)", value: "60% → 600M/day" },
+  { metric: "Emails", calculation: "Given (assumption documented in value)", value: "30% → 300M/day" },
+  { metric: "SMS", calculation: "Given (assumption documented in value)", value: "10% → 100M/day" },
+  { metric: "Notification record size", calculation: "Given", value: "~500 bytes" },
+  { metric: "Storage / day", calculation: "1B × 500B", value: "500 GB" },
+  { metric: "Storage / year", calculation: "Given", value: "~180 TB" },
 ];
 
 const sendNotifExample = `POST /api/v1/notifications
@@ -140,6 +141,25 @@ const notifTemplatesSchema = `CREATE TABLE notification_templates (
     UNIQUE KEY (template_id, version, channel, language)
 );`;
 
+
+
+const kafkaEventDesign = `Topic: notification_system-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "notification_system-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: notification_system-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Notification System (Push, Email, SMS): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("05-notification-system");
 export const content: ProblemContent = {
   slug: "05-notification-system",
   category: "infrastructure",
@@ -169,7 +189,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Throughput</strong>: Send 1M+ notifications per minute</li>
@@ -186,18 +206,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -205,7 +222,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -254,9 +271,9 @@ export const content: ProblemContent = {
               <li><strong>Why Kafka over RabbitMQ/SQS</strong>:
                 <ul>
                   <li>Massive throughput (millions of messages/sec)</li>
-                  <li>Durable — messages persisted to disk with replication</li>
-                  <li>Consumer groups — easy to scale workers independently per channel</li>
-                  <li>Replay capability — if a worker has a bug, fix it and replay</li>
+                  <li>Durable: messages persisted to disk with replication</li>
+                  <li>Consumer groups: easy to scale workers independently per channel</li>
+                  <li>Replay capability: if a worker has a bug, fix it and replay</li>
                 </ul>
               </li>
               <li><strong>Topics</strong>: Separate topic per channel (<code>push_notifications</code>, <code>email_notifications</code>, <code>sms_notifications</code>)
@@ -265,7 +282,7 @@ export const content: ProblemContent = {
                   <li>If email provider is slow, email queue backs up without affecting push</li>
                 </ul>
               </li>
-              <li><strong>Partitioning</strong>: By <code>user_id</code> ? ensures notifications for the same user are processed in order</li>
+              <li><strong>Partitioning</strong>: By <code>user_id</code> → ensures notifications for the same user are processed in order</li>
               <li><strong>Config</strong>: RF=3, <code>min.insync.replicas=2</code>, retention = 7 days</li>
             </ul>
           </section>
@@ -327,16 +344,21 @@ export const content: ProblemContent = {
             <h3>Redis (Deduplication Cache)</h3>
             <ul>
               <li><strong>Purpose</strong>: Prevent duplicate notifications</li>
-              <li><strong>How</strong>: <code>SET notification:{'\u007b'}request_id{'\u007d'} 1 EX 86400 NX</code> — if key exists, it's a duplicate</li>
+              <li><strong>How</strong>: <code>SET notification:{'\u007b'}request_id{'\u007d'} 1 EX 86400 NX</code>: if key exists, it's a duplicate</li>
               <li><strong>Also used for</strong>: Rate limiting counters per user per channel</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -356,6 +378,11 @@ export const content: ProblemContent = {
             <h3>Get User's Notification History</h3>
             <CodeBlock language="http" code={getHistoryExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -366,17 +393,17 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — User Preferences</h3>
+            <h3>PostgreSQL: User Preferences</h3>
             <p><strong>Why PostgreSQL</strong>: Relational data with clear schema, strong consistency needed for preferences.</p>
             <CodeBlock language="sql" code={userPrefsSchema} />
           </section>
           <section>
-            <h3>Cassandra — Notification Log</h3>
+            <h3>Cassandra: Notification Log</h3>
             <p><strong>Why Cassandra</strong>: High write throughput (billions of notifications), time-series access pattern (user's recent notifications), TTL support.</p>
             <CodeBlock language="sql" code={notifLogSchema} />
           </section>
           <section>
-            <h3>Redis — Dedup &amp; Rate Limiting</h3>
+            <h3>Redis: Dedup &amp; Rate Limiting</h3>
             <CodeBlock language="text" code={`# Deduplication
 Key:    notif:dedup:{request_id}
 Value:  1
@@ -388,7 +415,7 @@ Value:  counter (INCR)
 TTL:    3600`} />
           </section>
           <section>
-            <h3>Redis — Device Tokens</h3>
+            <h3>Redis: Device Tokens</h3>
             <CodeBlock language="text" code={`Key:    device_tokens:{user_id}
 Value:  SET of {device_token, platform, app_version, last_active}`} />
             <p>Alternatively, store in PostgreSQL if you need complex queries.</p>
@@ -412,7 +439,7 @@ Message Schema (push_notifications):
 }`} />
           </section>
           <section>
-            <h3>MySQL — Notification Templates</h3>
+            <h3>MySQL: Notification Templates</h3>
             <CodeBlock language="sql" code={notifTemplatesSchema} />
           </section>
         </div>
@@ -485,7 +512,7 @@ Message Schema (push_notifications):
             <h4>5. User Device Offline</h4>
             <ul>
               <li>Push notification is sent to APNs/FCM but device is offline</li>
-              <li>APNs/FCM handle this — they store the notification and deliver when device comes online</li>
+              <li>APNs/FCM handle this: they store the notification and deliver when device comes online</li>
               <li>We track status as "sent" (not "delivered") until device acks</li>
             </ul>
           </section>
@@ -510,10 +537,10 @@ Message Schema (push_notifications):
           <section>
             <h3>Priority Queue Implementation</h3>
             <CodeBlock language="text" code={`Kafka topics by priority:
-  notifications_critical  ? immediate processing, dedicated worker pool
-  notifications_high      ? normal processing
-  notifications_normal    ? best-effort
-  notifications_low       ? batched processing (hourly digest)`} />
+  notifications_critical  → immediate processing, dedicated worker pool
+  notifications_high      → normal processing
+  notifications_normal    → best-effort
+  notifications_low       → batched processing (hourly digest)`} />
           </section>
 
           <section>
@@ -545,28 +572,41 @@ Message Schema (push_notifications):
               <li>Maintain a suppression list (bounced emails, unsubscribed users)</li>
             </ul>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Clarify channels upfront — push, email, SMS, in-app — each has different latency, cost, and delivery guarantees.</li>
+              <li>Separate the hot path (accept notification request, return 202) from the async delivery pipeline via a durable message queue.</li>
+              <li>Design per-channel workers with provider-specific rate limits (APNs, FCM, SendGrid, Twilio) and circuit breakers on provider failures.</li>
+              <li>Store user preferences and suppression lists before enqueueing — GDPR/CAN-SPAM compliance is a first-class filter, not an afterthought.</li>
+              <li>Use idempotency keys on the enqueue API so retries from client apps do not duplicate notifications.</li>
+              <li>Quantify throughput with Back-of-the-Envelope Estimation: batch similar notifications, prioritize transactional over marketing.</li>
+              <li>Common pitfall: synchronous delivery in the API handler — a slow SMS provider blocks the entire request and causes cascading timeouts.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
             <h3>Push vs Pull for Notification Delivery</h3>
-            <CodeBlock language="text" code={`Push (Server-initiated) ?:
+            <CodeBlock language="text" code={`Push (Server-initiated) ⭐:
   Server pushes notification to client via APNs/FCM/WebSocket
-  ? Real-time delivery (< 1 second)
+  ✓ Real-time delivery (< 1 second)
   ✓ No wasted bandwidth (only sent when there's something to send)
   ✗ Requires persistent connection or OS-level push service
-  ? APNs/FCM can throttle or drop notifications under load
+  ✗ APNs/FCM can throttle or drop notifications under load
   Best for: Real-time alerts, chat messages, critical notifications
 
 Pull (Client-initiated):
   Client polls server: "Any new notifications?"
-  ? Simple server-side implementation
+  ✓ Simple server-side implementation
   ✓ Client controls frequency
   ✗ Wastes bandwidth (most polls return nothing)
   ✗ Latency = poll interval (if polling every 30s, avg delay = 15s)
@@ -587,10 +627,10 @@ Hybrid:
   Problem: SMS delivery takes 2s; push takes 50ms; email takes 500ms
   A burst of 100K emails BLOCKS push notifications waiting in the same queue
 
-Per-channel topics ?:
-  notifications_push   ? fast consumers (50ms avg)
-  notifications_email  ? medium consumers (500ms avg)
-  notifications_sms    ? slow consumers (2s avg)
+Per-channel topics ⭐:
+  notifications_push   → fast consumers (50ms avg)
+  notifications_email  → medium consumers (500ms avg)
+  notifications_sms    → slow consumers (2s avg)
 
   Each channel scales independently:
     Push: 20 consumers (high volume, fast)
@@ -631,7 +671,7 @@ Exactly-Once:
             <CodeBlock language="text" code={`For each channel, maintain primary and fallback providers:
   Email:  Primary: AWS SES  → Fallback: SendGrid → Fallback: Mailgun
   SMS:    Primary: Twilio   → Fallback: AWS SNS  → Fallback: MessageBird
-  Push:   Primary: APNs/FCM ? (no fallback — platform-specific)
+  Push:   Primary: APNs/FCM → (no fallback — platform-specific)
 
 Failover logic:
   try:
@@ -673,7 +713,7 @@ Client-side rendering:
   Send template + data separately → client renders
   ✓ Reduces payload size (template cached on client)
   ✗ Only works for push/in-app (not email/SMS)
-  ? Client must handle rendering logic`} />
+  ✗ Client must handle rendering logic`} />
           </section>
         </div>
       ),

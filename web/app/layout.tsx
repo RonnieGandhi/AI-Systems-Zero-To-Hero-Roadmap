@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Sora } from "next/font/google";
+import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import { SyncNudgeModal } from "@/components/sync-nudge-modal";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 
 const sora = Sora({
   variable: "--font-sora",
   subsets: ["latin"],
+});
+
+const sourceSerif = Source_Serif_4({
+  variable: "--font-prose",
+  subsets: ["latin"],
+  weight: ["400", "600", "700"],
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -20,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://thedesignround.com"),
   title: {
     default: "The Design Round – System Design & Machine Coding Prep",
-    template: "%s | TDR",
+    template: "%s | The Design Round",
   },
   description:
     "The Design Round (TDR) is a structured interview prep platform for system design and machine coding rounds. Practice with Arch30, Arch70, MaCo30, and more curated problem sheets.",
@@ -55,12 +62,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="dark" className={`${sora.variable} ${plexMono.variable} h-full antialiased`}>
+    <html lang="en" data-theme="dark" className={`${sora.variable} ${sourceSerif.variable} ${plexMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <GoogleAnalytics />
         <GoogleOneTap />
         <SyncNudgeModal />
         {children}
+        <SpeedInsights />
       </body>
     </html>
   );

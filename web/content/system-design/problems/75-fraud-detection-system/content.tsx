@@ -1,17 +1,18 @@
 ﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Transactions scored / sec", value: "50K" },
-  { metric: "ML features per transaction", value: "~200" },
-  { metric: "Feature computation latency", value: "< 30 ms" },
-  { metric: "Model inference latency", value: "< 20 ms" },
-  { metric: "Rule evaluation latency", value: "< 10 ms" },
-  { metric: "Total fraud decision latency", value: "< 100 ms" },
-  { metric: "Fraud rate", value: "~0.5% of transactions" },
-  { metric: "Manual review queue", value: "~50K cases/day" },
+  { metric: "Transactions scored / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "ML features per transaction", calculation: "Given", value: "~200" },
+  { metric: "Feature computation latency", calculation: "Given", value: "< 30 ms" },
+  { metric: "Model inference latency", calculation: "Given", value: "< 20 ms" },
+  { metric: "Rule evaluation latency", calculation: "Given", value: "< 10 ms" },
+  { metric: "Total fraud decision latency", calculation: "Given", value: "< 100 ms" },
+  { metric: "Fraud rate", calculation: "Given", value: "~0.5% of transactions" },
+  { metric: "Manual review queue", calculation: "Given", value: "~50K cases/day" },
 ];
 
 const faultToleranceRows = [
@@ -22,6 +23,9 @@ const faultToleranceRows = [
   { concern: "Feedback loop delay", solution: "Weekly model retrain; interim: update rules for new patterns within hours" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("75-fraud-detection-system");
 export const content: ProblemContent = {
   slug: "75-fraud-detection-system",
   title: "Design a Fraud Detection System",
@@ -54,7 +58,7 @@ export const content: ProblemContent = {
           <li><strong>High Recall</strong>: Catch &gt; 95% of fraud (false negatives are costly)</li>
           <li><strong>Acceptable Precision</strong>: False positive rate &lt; 5% (blocking legitimate users is costly too)</li>
           <li><strong>Scale</strong>: 50K+ transactions/sec scoring</li>
-          <li><strong>Availability</strong>: 99.99% — fraud system down means either blocking all or allowing all</li>
+          <li><strong>Availability</strong>: 99.99%: fraud system down means either blocking all or allowing all</li>
           <li><strong>Adaptability</strong>: New fraud patterns detected and rules deployed within hours</li>
         </ul>
       ),
@@ -64,7 +68,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -82,7 +86,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Feature Computation — Real-Time + Historical</h3>
+            <h3>Feature Computation: Real-Time + Historical</h3>
             <p>200 features per transaction, computed in &lt; 30 ms:</p>
             <ul>
               <li><strong>Real-time features</strong> (Redis, &lt; 5 ms): transaction_count_last_1h, transaction_amount_last_24h, unique_merchants_last_7d, device_fingerprint_seen_before, ip_address_country</li>
@@ -93,7 +97,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>ML Model Architecture — Ensemble</h3>
+            <h3>ML Model Architecture: Ensemble</h3>
             <CodeBlock language="text" code={`1. XGBoost (primary, supervised):
    Trained on labeled data with all 200 features
    Output: P(fraud) 0.0-1.0, fast inference (< 5 ms)
@@ -113,7 +117,7 @@ Scoring:
           </section>
 
           <section>
-            <h3>Rule Engine — Fast, Configurable</h3>
+            <h3>Rule Engine: Fast, Configurable</h3>
             <CodeBlock language="json" code={`{
   "rule_id": "R001", "name": "high_amount_new_account",
   "condition": "transaction.amount > 500 AND user.account_age_days < 7",
@@ -135,7 +139,7 @@ Scoring:
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -166,6 +170,11 @@ Response: 200 OK (< 100 ms)
             <CodeBlock language="http" code={`POST /api/v1/fraud/feedback
 { "case_id": "case-uuid", "decision": "fraud_confirmed", "analyst_id": "..." }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -176,7 +185,7 @@ Response: 200 OK (< 100 ms)
       content: (
         <div className="stack-md">
           <section>
-            <h3>Redis — Real-Time Features</h3>
+            <h3>Redis: Real-Time Features</h3>
             <CodeBlock language="text" code={`txn_count_1h:{user_id}          -> INT, TTL 3600
 txn_amount_24h:{user_id}        -> Sorted Set, TTL 86400
 device_history:{user_id}        -> SET of fingerprints
@@ -185,7 +194,7 @@ ip_reputation:{ip}              -> FLOAT (risk score)`} />
           </section>
 
           <section>
-            <h3>PostgreSQL — Rules & Cases</h3>
+            <h3>PostgreSQL: Rules & Cases</h3>
             <CodeBlock language="sql" code={`CREATE TABLE fraud_rules (
     rule_id VARCHAR(20) PRIMARY KEY, name VARCHAR(100),
     condition TEXT NOT NULL, action ENUM('allow','review','block'),
@@ -231,6 +240,18 @@ CREATE TABLE fraud_cases (
       content: (
         <div className="stack-md">
           <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a latency-budget problem: scoring must complete in &lt;50 ms — rules first (deterministic, explainable), ML second (novel patterns).</li>
+              <li>Walk through the tiered pipeline: rule engine blocks known patterns instantly → feature store lookup → ML model score → decision (allow/review/decline).</li>
+              <li>Explain feature freshness: Flink-updated velocity counters in Redis with staleness detection that biases toward REVIEW when features lag.</li>
+              <li>Cover hybrid fail-open/fail-close: auto-allow low-amount trusted users, auto-decline high-amount when scorer is down, queue medium for async review.</li>
+              <li>Mention offline GNN batch pipeline for fraud rings — nightly community detection writes cluster risk scores back to Redis for O(1) lookup at scoring time.</li>
+              <li>Discuss champion/challenger model deployment with shadow scoring logged to ClickHouse before promoting a new model version.</li>
+              <li>Common pitfall: pure fail-close when the ML service hiccups — blocking every transaction costs more revenue than the fraud it prevents.</li>
+            </ul>
+          </section>
+          <section>
             <h3>Why Both Rules AND ML</h3>
             <CodeBlock language="text" code={`Rules: deterministic, explainable, instant deployment for known patterns.
   "Block all transactions from sanctioned countries" -> rule, not ML.
@@ -271,7 +292,7 @@ Strategy 3: Feature importance gating
     },
     {
       type: "trade-offs",
-      title: "Deep Dive: Engineering Trade-offs",
+      title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
         <div className="stack-md">
@@ -295,7 +316,7 @@ Rollback: Config flag in Redis, flip from "v13" to "v12" → 1 second`} />
           </section>
 
           <section>
-            <h3>Graph Neural Network (GNN) — Production Architecture</h3>
+            <h3>Graph Neural Network (GNN): Production Architecture</h3>
             <CodeBlock language="text" code={`GNN runs as OFFLINE batch pipeline (not in real-time scoring path):
 
 Nightly pipeline (Spark):

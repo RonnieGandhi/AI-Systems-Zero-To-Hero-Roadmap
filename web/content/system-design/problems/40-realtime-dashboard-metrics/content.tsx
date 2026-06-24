@@ -1,15 +1,16 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Active dashboards", value: "50K" },
-  { metric: "Panels per dashboard (avg)", value: "10" },
-  { metric: "Dashboard views / day", value: "2M" },
-  { metric: "Queries / sec (peak)", value: "50K" },
-  { metric: "Avg query response time", value: "500 ms" },
-  { metric: "Dashboard definitions storage", value: "< 1 GB (JSON configs)" },
+  { metric: "Active dashboards", calculation: "Given", value: "50K" },
+  { metric: "Panels per dashboard (avg)", calculation: "Given", value: "10" },
+  { metric: "Dashboard views / day", calculation: "Given", value: "2M" },
+  { metric: "Queries / sec (peak)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Avg query response time", calculation: "Given", value: "500 ms" },
+  { metric: "Dashboard definitions storage", calculation: "Given", value: "< 1 GB (JSON configs)" },
 ];
 
 const dashboardCrud = `POST /api/v1/dashboards      ← Create dashboard
@@ -47,6 +48,9 @@ CREATE TABLE dashboard_versions (
     PRIMARY KEY (dashboard_id, version)
 );`;
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("40-realtime-dashboard-metrics");
 export const content: ProblemContent = {
   slug: "40-realtime-dashboard-metrics",
   title: "Design a Real-time Dashboard and Metrics System",
@@ -76,7 +80,7 @@ export const content: ProblemContent = {
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Dashboard renders all panels in &lt; 3 seconds</li>
-          <li><strong>High Availability</strong>: 99.99% — dashboards used for incident response</li>
+          <li><strong>High Availability</strong>: 99.99%: dashboards used for incident response</li>
           <li><strong>Concurrent Users</strong>: Support 10K users viewing dashboards simultaneously</li>
           <li><strong>Scalability</strong>: Thousands of dashboards, each querying billions of data points</li>
           <li><strong>Responsive</strong>: Work on desktop and mobile</li>
@@ -88,10 +92,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -109,7 +110,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Query Proxy — The Performance Layer</h3>
+            <h3>Query Proxy: The Performance Layer</h3>
             <CodeBlock language="text" code={`Query Proxy:
   1. Parse dashboard template variables
   2. Route to correct data source
@@ -148,7 +149,7 @@ With caching: 1 query to backend, 99 served from cache`} />
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -160,6 +161,11 @@ With caching: 1 query to backend, 99 served from cache`} />
             <h3>Query Data for Panel</h3>
             <CodeBlock language="http" code={queryData} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -170,11 +176,11 @@ With caching: 1 query to backend, 99 served from cache`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL — Dashboard Definitions</h3>
+            <h3>PostgreSQL: Dashboard Definitions</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
-            <h3>Redis — Query Cache</h3>
+            <h3>Redis: Query Cache</h3>
             <CodeBlock language="text" code={`Key:    query_cache:{hash(datasource + query + time_range)}
 Value:  compressed JSON result
 TTL:    30 seconds (or dashboard refresh interval)`} />
@@ -206,7 +212,7 @@ TTL:    30 seconds (or dashboard refresh interval)`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Dashboard Stampede — Incident Causes Everyone to Open Dashboards</h3>
+            <h3>Dashboard Stampede: Incident Causes Everyone to Open Dashboards</h3>
             <CodeBlock language="text" code={`500 engineers open the same dashboard → 5000 queries fired simultaneously!
 
 Solutions:
@@ -216,7 +222,7 @@ Solutions:
   4. Pre-computed dashboards for P0 incidents`} />
           </section>
           <section>
-            <h3>Data Source Timeout — Panel Shows Error While Others Load</h3>
+            <h3>Data Source Timeout: Panel Shows Error While Others Load</h3>
             <CodeBlock language="text" code={`Bad UX: Entire dashboard waits for the slowest panel → 30s to load
 
 Solution: Independent panel loading ⭐
@@ -225,12 +231,26 @@ Solution: Independent panel loading ⭐
   Slow panels show "Loading..." then result or timeout`} />
           </section>
           <section>
-            <h3>Alert Evaluation — Avoiding False Positives</h3>
+            <h3>Alert Evaluation: Avoiding False Positives</h3>
             <CodeBlock language="text" code={`Rule: "Alert if error rate > 5% for 5 minutes"
 
 State machine: OK → (breached) → PENDING → (for duration) → FIRING → (normal) → OK
 
 Hysteresis: fire at 5%, resolve at 3% → prevents flapping`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Separate dashboard rendering (WebSocket push to browsers) from metric storage (time-series DB) — they scale independently.</li>
+              <li>Pre-aggregate common queries at ingest (1-minute rollups) so dashboard panels query pre-computed buckets, not raw samples.</li>
+              <li>Push live updates via WebSocket subscriptions keyed by dashboard ID — clients receive delta refreshes, not full re-queries.</li>
+              <li>Cache query results with TTL and singleflight coalescing so 500 engineers opening the same incident dashboard share one backend query.</li>
+              <li>Load each panel independently with per-panel timeouts — fast panels render immediately while slow data sources show loading states.</li>
+              <li>Implement alert evaluation as a state machine (OK → PENDING → FIRING) with hysteresis to prevent flapping on noisy metrics.</li>
+              <li>Add random jitter to auto-refresh intervals so all clients don't hit the backend on the same second.</li>
+              <li>Common pitfall: letting every dashboard viewer trigger a fresh backend query on each refresh — the query stampede during incidents takes down the metrics store.</li>
+            </ul>
           </section>
         </div>
       ),

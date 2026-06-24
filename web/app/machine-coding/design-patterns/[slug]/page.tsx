@@ -3,11 +3,15 @@ import { notFound } from "next/navigation";
 import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
 import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { TSXProblemContent } from "@/components/tsx-problem-content";
+import { ContentMetaHeader } from "@/components/content-meta-header";
+import { getPattern } from "@/content/machine-coding/design-patterns/registry";
 import {
   getAllMachineCodingDesignPatterns,
   getMachineCodingDesignPatternBySlug,
   getMachineCodingDesignPatternMarkdown,
 } from "@/lib/machine-coding-content";
+import { generateSEOKeywords } from "@/lib/seo";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -22,11 +26,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const item = getMachineCodingDesignPatternBySlug(slug);
   if (!item) return {};
   const pageTitle = `${item.title} Design Pattern – Clean Implementation`;
-  const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java/C++/Python/JS code structure, UML description, and software engineering trade-offs.`;
+  const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java code structure, UML description, and software engineering trade-offs.`;
   const pageUrl = `https://thedesignround.com/machine-coding/design-patterns/${slug}`;
+  const keywords = generateSEOKeywords(item.title, "lld", [slug, "design pattern", "java"]);
+  
   return {
     title: pageTitle,
     description: pageDesc,
+    keywords,
     alternates: {
       canonical: pageUrl,
     },
@@ -54,7 +61,9 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
     notFound();
   }
 
-  const markdown = getMachineCodingDesignPatternMarkdown(item);
+  const rawPattern = getPattern(slug);
+  const isTsx = rawPattern && typeof rawPattern.content !== "string";
+  const markdown = !isTsx ? getMachineCodingDesignPatternMarkdown(item) : "";
 
   const allPatterns = getAllMachineCodingDesignPatterns();
   const currentIndex = allPatterns.findIndex((p) => p.slug === slug);
@@ -67,11 +76,23 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
         <div className="stack-sm">
           <p className="eyebrow">Design Pattern</p>
           <h1>{item.title}</h1>
-          <p className="muted">Production-ready implementation with code in Java, Python, and C++.</p>
+          <p className="muted">Clean Java-only production-ready implementation.</p>
+          <ContentMetaHeader
+            author={item.author}
+            creationDate={item.creationDate}
+            readTime={item.readTime}
+          />
         </div>
+        <hr />
 
-        <article className="markdown">
-          <CodeTabsRenderer markdown={markdown} />
+        <article>
+          {isTsx ? (
+            <TSXProblemContent content={rawPattern.content} allowRelatedConcepts={false} section="machine-coding" />
+          ) : (
+            <div className="markdown">
+              <CodeTabsRenderer markdown={markdown} />
+            </div>
+          )}
         </article>
 
         <FloatingContentNavigator

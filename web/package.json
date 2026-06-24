@@ -4,16 +4,23 @@
   "private": true,
   "packageManager": "bun@1.2.17",
   "scripts": {
-    "dev": "next dev",
-    "build": "bun run validate:sheets && next build",
+    "dev": "NODE_OPTIONS='--max-old-space-size=16384' next dev --turbo",
+    "build": "bun run validate:sheets && bun run generate:internal-links && bun run validate:senior-depth && bun run validate:content-structure && next build",
     "start": "next start",
     "lint": "eslint",
-    "validate:sheets": "tsx scripts/validate-sheets.ts"
+    "validate:sheets": "tsx scripts/validate-sheets.ts",
+    "generate:senior-depth": "tsx scripts/generate-senior-depth.ts",
+    "generate:internal-links": "tsx scripts/generate-internal-links.ts",
+    "validate:content-structure": "tsx scripts/validate-content-structure.ts",
+    "validate:senior-depth": "tsx scripts/validate-senior-depth.ts",
+    "generate:readme": "tsx scripts/generate-seo-readme.ts",
+    "fix:encoding": "tsx scripts/fix-encoding.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@supabase/supabase-js": "^2.105.4",
     "@types/prismjs": "^1.26.6",
+    "@vercel/speed-insights": "^2.0.0",
     "google-auth-library": "^10.6.2",
     "lucide-react": "^1.16.0",
     "mermaid": "^11.14.0",

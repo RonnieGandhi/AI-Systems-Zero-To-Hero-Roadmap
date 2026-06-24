@@ -1,0 +1,803 @@
+import type { ProblemContent } from "@/content/content-types";
+import { CodeTabs } from "@/content/components";
+import React from "react";
+import { AsciiDiagram } from "@/components/ascii-diagram";
+
+export const title = "Thumbnail Service";
+export const summary = "Design a thumbnail generation service that accepts image upload events, generates multiple resolution variants asynchronously, stores results, and notifies callers on completion.";
+export const category = "Media";
+export const difficulty = 3;
+export const keyFocus = "Async Job Processing";
+
+const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+enum JobStatus {
+    PENDING, PROCESSING, DONE, FAILED
+}
+
+class Resolution {
+    private final int width;
+    private final int height;
+
+    public Resolution(int width, int height) {
+        this.width = width;
+        this.height = height;
+    }
+
+    public int getWidth() { return width; }
+    public int getHeight() { return height; }
+
+    @Override
+    public String toString() {
+        return width + "x" + height;
+    }
+}
+
+class ThumbnailJob {
+    private final String id;
+    private final String originalImageId;
+    private final List<Resolution> resolutions;
+    private JobStatus status;
+    private int retries;
+    private final int maxRetries;
+    private final Map<String, String> generatedPaths; // resolution -> storagePath
+    private String errorMessage;
+    private final long createdAtMs;
+
+    public ThumbnailJob(String id, String originalImageId, List<Resolution> resolutions, int maxRetries) {
+        this.id = id;
+        this.originalImageId = originalImageId;
+        this.resolutions = new ArrayList<>(resolutions);
+        this.status = JobStatus.PENDING;
+        this.retries = 0;
+        this.maxRetries = maxRetries;
+        this.generatedPaths = new ConcurrentHashMap<>();
+        this.createdAtMs = System.currentTimeMillis();
+    }
+
+    public String getId() { return id; }
+    public String getOriginalImageId() { return originalImageId; }
+    public List<Resolution> getResolutions() { return resolutions; }
+    public synchronized JobStatus getStatus() { return status; }
+    public synchronized void setStatus(JobStatus status) { this.status = status; }
+    public synchronized int getRetries() { return retries; }
+    public synchronized void incrementRetries() { this.retries++; }
+    public int getMaxRetries() { return maxRetries; }
+    public Map<String, String> getGeneratedPaths() { return generatedPaths; }
+    public synchronized String getErrorMessage() { return errorMessage; }
+    public synchronized void setErrorMessage(String msg) { this.errorMessage = msg; }
+}
+
+interface ImageProcessor {
+    String process(String imageId, Resolution resolution) throws Exception;
+}
+
+class HighQualityImageProcessor implements ImageProcessor {
+    @Override
+    public String process(String imageId, Resolution res) throws Exception {
+        // Simulating unstable imaging network
+        if (Math.random() < 0.15) {
+            throw new RuntimeException("Transcoder failed to load image buffers.");
+        }
+        return "/storage/thumbnails/hq_" + imageId + "_" + res.getWidth() + "x" + res.getHeight() + ".jpg";
+    }
+}
+
+class FastImageProcessor implements ImageProcessor {
+    @Override
+    public String process(String imageId, Resolution res) throws Exception {
+        return "/storage/thumbnails/fast_" + imageId + "_" + res.getWidth() + "x" + res.getHeight() + ".jpg";
+    }
+}
+
+class ThumbnailService {
+    private final ConcurrentHashMap<String, ThumbnailJob> jobs = new ConcurrentHashMap<>();
+    private final BlockingQueue<String> jobQueue = new LinkedBlockingQueue<>();
+    private final ConcurrentHashMap<String, List<String>> callbacks = new ConcurrentHashMap<>();
+    private final ExecutorService workerPool;
+    private final ScheduledExecutorService retryScheduler = Executors.newScheduledThreadPool(1);
+    private final int defaultMaxRetries = 3;
+    private final ImageProcessor imageProcessor;
+
+    public ThumbnailService(int threadCount, ImageProcessor processor) {
+        this.imageProcessor = Objects.requireNonNull(processor);
+        this.workerPool = Executors.newFixedThreadPool(threadCount);
+        for (int i = 0; i < threadCount; i++) {
+            workerPool.submit(this::processQueue);
+        }
+    }
+
+    // Submit Job with Idempotency Validation
+    public String submitJob(String imageId, List<Resolution> resolutions, String callbackUrl) {
+        String jobId = calculateIdempotencyKey(imageId, resolutions);
+
+        // Register callback url if provided
+        if (callbackUrl != null) {
+            callbacks.computeIfAbsent(jobId, k -> new CopyOnWriteArrayList<>()).add(callbackUrl);
+        }
+
+        // Idempotency Check
+        ThumbnailJob existing = jobs.get(jobId);
+        if (existing != null) {
+            if (existing.getStatus() == JobStatus.FAILED) {
+                // Retry/reset failed job
+                existing.setStatus(JobStatus.PENDING);
+                existing.setErrorMessage(null);
+                jobQueue.offer(jobId);
+            }
+            return jobId;
+        }
+
+        ThumbnailJob newJob = new ThumbnailJob(jobId, imageId, resolutions, defaultMaxRetries);
+        jobs.put(jobId, newJob);
+        jobQueue.offer(jobId);
+
+        return jobId;
+    }
+
+    public ThumbnailJob getJobStatus(String jobId) {
+        return jobs.get(jobId);
+    }
+
+    private void processQueue() {
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                String jobId = jobQueue.take(); // Blocks until job is ready
+                ThumbnailJob job = jobs.get(jobId);
+                if (job == null) continue;
+
+                processJob(job);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void processJob(ThumbnailJob job) {
+        job.setStatus(JobStatus.PROCESSING);
+
+        try {
+            for (Resolution res : job.getResolutions()) {
+                String resultPath = imageProcessor.process(job.getOriginalImageId(), res);
+                job.getGeneratedPaths().put(res.toString(), resultPath);
+            }
+            job.setStatus(JobStatus.DONE);
+            triggerCallbacks(job);
+        } catch (Exception e) {
+            job.incrementRetries();
+            if (job.getRetries() <= job.getMaxRetries()) {
+                long backoffDelayMs = (long) Math.pow(2, job.getRetries()) * 100L;
+                job.setStatus(JobStatus.PENDING);
+                job.setErrorMessage("Retrying. Error: " + e.getMessage());
+                
+                retryScheduler.schedule(() -> jobQueue.offer(job.getId()), backoffDelayMs, TimeUnit.MILLISECONDS);
+            } else {
+                job.setStatus(JobStatus.FAILED);
+                job.setErrorMessage("Max retries reached. Root cause: " + e.getMessage());
+                triggerCallbacks(job);
+            }
+        }
+    }
+
+    private void triggerCallbacks(ThumbnailJob job) {
+        List<String> urls = callbacks.get(job.getId());
+        if (urls == null) return;
+        
+        for (String url : urls) {
+            System.out.println("NOTIFY CALLBACK URL (" + url + ") -> Job: " + job.getId() + " Status: " + job.getStatus());
+        }
+    }
+
+    private String calculateIdempotencyKey(String imageId, List<Resolution> resolutions) {
+        List<Resolution> sorted = new ArrayList<>(resolutions);
+        sorted.sort(Comparator.comparingInt(Resolution::getWidth).thenComparingInt(Resolution::getHeight));
+        
+        StringBuilder sb = new StringBuilder(imageId);
+        for (Resolution res : sorted) {
+            sb.append("|").append(res.toString());
+        }
+
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) hexString.append('0');
+                hexString.append(hex);
+            }
+            return hexString.toString().substring(0, 16);
+        } catch (Exception e) {
+            return String.valueOf(sb.toString().hashCode());
+        }
+    }
+
+    public void shutdown() {
+        workerPool.shutdownNow();
+        retryScheduler.shutdownNow();
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        System.out.println("=== JAVA THUMBNAIL SERVICE DEMO ===");
+        ThumbnailService service = new ThumbnailService(2, new HighQualityImageProcessor());
+
+        List<Resolution> resolutions = Arrays.asList(
+            new Resolution(150, 150),
+            new Resolution(300, 300),
+            new Resolution(600, 600)
+        );
+
+        String imageId = "profile_pic_2026";
+        String callbackUrl = "https://myapi.com/webhooks/thumbnails";
+
+        System.out.println("Submitting image processing job...");
+        String jobId = service.submitJob(imageId, resolutions, callbackUrl);
+        System.out.println("Job submitted. Generated Job ID: " + jobId);
+
+        // Retrieve job status
+        ThumbnailJob job = service.getJobStatus(jobId);
+        System.out.println("Initial Job Status: " + job.getStatus());
+
+        // Wait a bit for processing to progress (mocking asynchronous delay)
+        System.out.println("Waiting for asynchronous workers to process...");
+        Thread.sleep(1500);
+
+        ThumbnailJob finalJobState = service.getJobStatus(jobId);
+        System.out.println("Final Job Status: " + finalJobState.getStatus());
+        System.out.println("Generated paths: " + finalJobState.getGeneratedPaths());
+        if (finalJobState.getErrorMessage() != null) {
+            System.out.println("Errors encountered: " + finalJobState.getErrorMessage());
+        }
+
+        // Test idempotency
+        System.out.println("Submitting identical job to test idempotency...");
+        String duplicateJobId = service.submitJob(imageId, resolutions, callbackUrl);
+        System.out.println("Duplicate request Job ID: " + duplicateJobId + " (Matches original: " + duplicateJobId.equals(jobId) + ")");
+
+        service.shutdown();
+        System.out.println("=== END OF DEMO ===");
+    }
+}`;
+
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+export enum JobStatus {
+  PENDING = "PENDING",
+  PROCESSING = "PROCESSING",
+  DONE = "DONE",
+  FAILED = "FAILED"
+}
+
+export interface Resolution {
+  width: number;
+  height: number;
+}
+
+export class ThumbnailJob {
+  public id: string;
+  public originalImageId: string;
+  public resolutions: Resolution[];
+  public status: JobStatus = JobStatus.PENDING;
+  public retries = 0;
+  public maxRetries: number;
+  public generatedPaths = new Map<string, string>();
+  public errorMessage: string | null = null;
+  public createdAtMs: number;
+
+  constructor(id: string, originalImageId: string, resolutions: Resolution[], maxRetries: number) {
+    this.id = id;
+    this.originalImageId = originalImageId;
+    this.resolutions = [...resolutions];
+    this.maxRetries = maxRetries;
+    this.createdAtMs = Date.now();
+  }
+}
+
+export interface ImageProcessor {
+  process(imageId: string, res: Resolution): Promise<string>;
+}
+
+export class HighQualityImageProcessor implements ImageProcessor {
+  public async process(imageId: string, res: Resolution): Promise<string> {
+    await new Promise(resolve => setTimeout(resolve, 100)); // processing mock latency
+    if (Math.random() < 0.15) {
+      throw new Error("Transcoder failed to load image buffers.");
+    }
+    return "/storage/thumbnails/hq_" + imageId + "_" + res.width + "x" + res.height + ".jpg";
+  }
+}
+
+export class FastImageProcessor implements ImageProcessor {
+  public async process(imageId: string, res: Resolution): Promise<string> {
+    return "/storage/thumbnails/fast_" + imageId + "_" + res.width + "x" + res.height + ".jpg";
+  }
+}
+
+export class ThumbnailService {
+  private jobs = new Map<string, ThumbnailJob>();
+  private jobQueue: string[] = [];
+  private callbacks = new Map<string, string[]>();
+  private isRunning = true;
+  private readonly maxRetries = 3;
+
+  constructor(private readonly processor: ImageProcessor, workerCount = 2) {
+    for (let i = 0; i < workerCount; i++) {
+      this.runWorker();
+    }
+  }
+
+  public submitJob(imageId: string, resolutions: Resolution[], callbackUrl?: string): string {
+    const jobId = this.calculateIdempotencyKey(imageId, resolutions);
+
+    if (callbackUrl) {
+      if (!this.callbacks.has(jobId)) {
+        this.callbacks.set(jobId, []);
+      }
+      this.callbacks.get(jobId)!.push(callbackUrl);
+    }
+
+    const existing = this.jobs.get(jobId);
+    if (existing) {
+      if (existing.status === JobStatus.FAILED) {
+        existing.status = JobStatus.PENDING;
+        existing.errorMessage = null;
+        this.enqueue(jobId);
+      }
+      return jobId;
+    }
+
+    const newJob = new ThumbnailJob(jobId, imageId, resolutions, this.maxRetries);
+    this.jobs.set(jobId, newJob);
+    this.enqueue(jobId);
+
+    return jobId;
+  }
+
+  public getJob(jobId: string): ThumbnailJob | null {
+    return this.jobs.get(jobId) || null;
+  }
+
+  private enqueue(jobId: string): void {
+    this.jobQueue.push(jobId);
+  }
+
+  private async dequeue(): Promise<string> {
+    while (this.isRunning && this.jobQueue.length === 0) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return this.jobQueue.shift()!;
+  }
+
+  private async runWorker(): Promise<void> {
+    while (this.isRunning) {
+      const jobId = await this.dequeue();
+      if (!jobId) continue;
+
+      const job = this.jobs.get(jobId);
+      if (!job) continue;
+
+      await this.processJob(job);
+    }
+  }
+
+  private async processJob(job: ThumbnailJob): Promise<void> {
+    job.status = JobStatus.PROCESSING;
+
+    try {
+      for (const res of job.resolutions) {
+        const resultPath = await this.processor.process(job.originalImageId, res);
+        job.generatedPaths.set(res.width + "x" + res.height, resultPath);
+      }
+      job.status = JobStatus.DONE;
+      this.triggerCallbacks(job);
+    } catch (err: any) {
+      job.retries++;
+      if (job.retries <= job.maxRetries) {
+        const backoffDelay = Math.pow(2, job.retries) * 100;
+        job.status = JobStatus.PENDING;
+        job.errorMessage = "Retrying after timeout: " + err.message;
+        
+        setTimeout(() => this.enqueue(job.id), backoffDelay);
+      } else {
+        job.status = JobStatus.FAILED;
+        job.errorMessage = "Max retries reached. Error: " + err.message;
+        this.triggerCallbacks(job);
+      }
+    }
+  }
+
+  private triggerCallbacks(job: ThumbnailJob): void {
+    const urls = this.callbacks.get(job.id);
+    if (!urls) return;
+
+    for (const url of urls) {
+      console.log("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status);
+    }
+  }
+
+  private calculateIdempotencyKey(imageId: string, resolutions: Resolution[]): string {
+    const sorted = [...resolutions].sort((a, b) => a.width - b.width || a.height - b.height);
+    const key = imageId + ":" + sorted.map(r => r.width + "x" + r.height).join(",");
+    
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) {
+      hash = (hash << 5) - hash + key.charCodeAt(i);
+      hash = hash & hash;
+    }
+    return Math.abs(hash).toString(16);
+  }
+
+  public shutdown(): void {
+    this.isRunning = false;
+  }
+}
+
+// ─── TYPESCRIPT RUNNER / TEST DRIVER ─────────────────────────────────────────
+async function runDemo() {
+  console.log("=== TS THUMBNAIL SERVICE DEMO ===");
+  const service = new ThumbnailService(new HighQualityImageProcessor(), 2);
+
+  const resolutions: Resolution[] = [
+    { width: 100, height: 100 },
+    { width: 250, height: 250 }
+  ];
+
+  const jobId = service.submitJob("user_avatar_55", resolutions, "https://webhook.org/target");
+  console.log(\`Submitted avatar job with ID: \${jobId}\`);
+
+  console.log("Waiting for processing...");
+  await new Promise(resolve => setTimeout(resolve, 1000));
+
+  const job = service.getJob(jobId);
+  console.log(\`Final status of job: \${job?.status}\`);
+  console.log(\`Paths: \${JSON.stringify(Array.from(job?.generatedPaths.entries() || []))}\`);
+
+  service.shutdown();
+  console.log("=== END OF TS DEMO ===");
+}
+runDemo();
+
+
+`;
+
+const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import time
+import queue
+import threading
+import hashlib
+import random
+from enum import Enum
+from typing import Dict, List, Optional
+
+class JobStatus(Enum):
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+class Resolution:
+    def __init__(self, width: int, height: int):
+        self.width = width
+        self.height = height
+
+    def __str__(self) -> str:
+        return f"{self.width}x{self.height}"
+
+class ThumbnailJob:
+    def __init__(self, job_id: str, original_image_id: str, resolutions: List[Resolution], max_retries: int):
+        self.id = job_id
+        self.original_image_id = original_image_id
+        self.resolutions = list(resolutions)
+        self.status = JobStatus.PENDING
+        self.retries = 0
+        self.max_retries = max_retries
+        self.generated_paths: Dict[str, str] = {}
+        self.error_message: Optional[str] = None
+        self.created_at_ms = int(time.time() * 1000)
+
+from abc import ABC, abstractmethod
+
+class ImageProcessor(ABC):
+    @abstractmethod
+    def process(self, image_id: str, res: Resolution) -> str:
+        pass
+
+class HighQualityImageProcessor(ImageProcessor):
+    def process(self, image_id: str, res: Resolution) -> str:
+        time.sleep(0.1) # Simulate CPU intensive processing
+        if random.random() < 0.15:
+            raise RuntimeError("Transcoding thread experienced write buffer block.")
+        return "/storage/thumbnails/hq_" + image_id + "_" + str(res) + ".jpg"
+
+class FastImageProcessor(ImageProcessor):
+    def process(self, image_id: str, res: Resolution) -> str:
+        return "/storage/thumbnails/fast_" + image_id + "_" + str(res) + ".jpg"
+
+class ThumbnailService:
+    def __init__(self, processor: ImageProcessor, worker_count: int = 2):
+        self.processor = processor
+        self.jobs: Dict[str, ThumbnailJob] = {}
+        self.job_queue = queue.Queue()
+        self.callbacks: Dict[str, List[str]] = {}
+        self.is_running = True
+        self.max_retries = 3
+        self.workers: List[threading.Thread] = []
+        self.lock = threading.RLock()
+
+        for _ in range(worker_count):
+            t = threading.Thread(target=self._run_worker, daemon=True)
+            t.start()
+            self.workers.append(t)
+
+    def submit_job(self, image_id: str, resolutions: List[Resolution], callback_url: Optional[str] = None) -> str:
+        job_id = self._calculate_idempotency_key(image_id, resolutions)
+
+        with self.lock:
+            if callback_url:
+                if job_id not in self.callbacks:
+                    self.callbacks[job_id] = []
+                self.callbacks[job_id].append(callback_url)
+
+            if job_id in self.jobs:
+                existing = self.jobs[job_id]
+                if existing.status == JobStatus.FAILED:
+                    existing.status = JobStatus.PENDING
+                    existing.error_message = None
+                    self.job_queue.put(job_id)
+                return job_id
+
+            new_job = ThumbnailJob(job_id, image_id, resolutions, self.max_retries)
+            self.jobs[job_id] = new_job
+            self.job_queue.put(job_id)
+
+            return job_id
+
+    def get_job(self, job_id: str) -> Optional[ThumbnailJob]:
+        with self.lock:
+            return self.jobs.get(job_id)
+
+    def _run_worker(self) -> None:
+        while self.is_running:
+            try:
+                job_id = self.job_queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+
+            with self.lock:
+                job = self.jobs.get(job_id)
+            if job:
+                self._process_job(job)
+            self.job_queue.task_done()
+
+    def _process_job(self, job: ThumbnailJob) -> None:
+        with self.lock:
+            job.status = JobStatus.PROCESSING
+
+        try:
+            for res in job.resolutions:
+                result_path = self.processor.process(job.original_image_id, res)
+                with self.lock:
+                    job.generated_paths[str(res)] = result_path
+            with self.lock:
+                job.status = JobStatus.DONE
+            self._trigger_callbacks(job)
+        except Exception as e:
+            with self.lock:
+                job.retries += 1
+                should_retry = job.retries <= job.max_retries
+
+            if should_retry:
+                backoff_delay = (2 ** job.retries) * 0.1
+                with self.lock:
+                    job.status = JobStatus.PENDING
+                    job.error_message = "Retrying. Error: " + str(e)
+                
+                def delayed_enqueue():
+                    time.sleep(backoff_delay)
+                    self.job_queue.put(job.id)
+                threading.Thread(target=delayed_enqueue, daemon=True).start()
+            else:
+                with self.lock:
+                    job.status = JobStatus.FAILED
+                    job.error_message = "Max retries reached. Cause: " + str(e)
+                self._trigger_callbacks(job)
+
+
+
+    def _trigger_callbacks(self, job: ThumbnailJob) -> None:
+        with self.lock:
+            urls = self.callbacks.get(job.id, [])
+        for url in urls:
+            print("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status.value)
+
+    def _calculate_idempotency_key(self, image_id: str, resolutions: List[Resolution]) -> str:
+        sorted_res = sorted(resolutions, key=lambda r: (r.width, r.height))
+        raw_key = image_id + ":" + ",".join([str(r) for r in sorted_res])
+        return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
+
+    def shutdown(self) -> None:
+        self.is_running = False
+
+# ─── PYTHON RUNNER / TEST DRIVER ──────────────────────────────────────────────
+if __name__ == '__main__':
+    print("=== PYTHON THUMBNAIL SERVICE DEMO ===")
+    service = ThumbnailService(HighQualityImageProcessor(), worker_count=2)
+
+    res_list = [Resolution(128, 128), Resolution(512, 512)]
+    jid = service.submit_job("cover_photo_xyz", res_list, "https://webhook.org/cover")
+    print(f"Submitted photo cover job: {jid}")
+
+    time.sleep(1.5)
+
+    job = service.get_job(jid)
+    print(f"Final job status: {job.status.value}")
+    print(f"Generated resolutions: {job.generated_paths}")
+
+    service.shutdown()
+    print("=== END OF PYTHON DEMO ===")
+`;
+
+export const content: ProblemContent = {
+  slug: "67-thumbnail-service",
+  title: "Thumbnail Service",
+  order: 67,
+  sections: [
+    {
+      type: "requirements-scope",
+      title: "Requirements & System Scope",
+      icon: "✦",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Functional Scope (In-Scope)</h3>
+            <ul>
+              <li><strong>Asynchronous Job Queueing</strong>: Offloads image transcoding from the API gateway using an in-memory Blocking Queue and worker pool.</li>
+              <li><strong>Idempotent Operations</strong>: Uses hashes computed from original Image IDs and Target Resolutions to reuse existing jobs.</li>
+              <li><strong>Robust Exponential Back-off Retries</strong>: Automatically re-schedules failed sub-jobs with adaptive back-off.</li>
+              <li><strong>Atomic State Updates & Event callbacks</strong>: Maintains strict thread safety and pushes callbacks to webhook endpoints on completion.</li>
+            </ul>
+          </section>
+          <section>
+            <h3>Explicit Boundaries (Out-of-Scope)</h3>
+            <ul>
+              <li><strong>Physical Image Resizing & Compression</strong>: Mocks pixel rendering pipelines and image decoders (like libjpeg).</li>
+              <li><strong>Webhooks / Dynamic Load Balancing</strong>: Simple console webhook logging replaces fully qualified web hook endpoints.</li>
+            </ul>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "class-diagram",
+      title: "Class Diagram & Entity Relationships",
+      icon: "◫",
+      content: (
+        <div className="stack-md">
+          <p>Worker-pool thread allocations, non-blocking queues, and job states:</p>
+          <AsciiDiagram diagram={
+            `
+Domain Class Diagram & Entity Relationships:
+======================================================
+
+  ┌──────────────────────────────────────────────────────┐
+  │                     ThumbnailJob                     │
+  ├──────────────────────────────────────────────────────┤
+  │ - id: String                                         │
+  │ - originalImageId: String                            │
+  │ - resolutions: List<Resolution>                      │
+  │ - status: JobStatus                                  │
+  │ - retries: int                                       │
+  │ - maxRetries: int                                    │
+  │ - generatedPaths: Map<String, String>                │
+  │ - errorMessage: String                               │
+  │ - createdAtMs: long                                  │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                   ThumbnailService                   │
+  ├──────────────────────────────────────────────────────┤
+  │ - jobs: ConcurrentHashMap<String, ThumbnailJob>      │
+  │ - jobQueue: BlockingQueue<String>                    │
+  │ - callbacks: ConcurrentHashMap<String, List<Stri...  │
+  │ - workerPool: ExecutorService                        │
+  │ - retryScheduler: ScheduledExecutorService           │
+  │ - defaultMaxRetries: int                             │
+  └──────────────────────────────────────────────────────┘
+
+  ┌──────────────────────────────────────────────────────┐
+  │                      Resolution                      │
+  ├──────────────────────────────────────────────────────┤
+  │ - width: int                                         │
+  │ - height: int                                        │
+  └──────────────────────────────────────────────────────┘
+
+`
+          } />
+          <ul>
+            <li><strong>ThumbnailJob Entity</strong>: Tracks execution variables, back-off counts, resolution sets, and destination paths.</li>
+            <li><strong>BlockingQueue Pool</strong>: Decouples high-volume API requests from active thumbnail generation threads.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "design-patterns",
+      title: "Design Patterns & SOLID Principles",
+      icon: "⬡",
+      content: (
+        <div className="stack-md">
+          <ul>
+            <li><strong>Strategy Pattern (Image Processing Strategy)</strong>:
+              Decouples the concrete image resizing/transcoding algorithm (e.g. <code>HighQualityImageProcessor</code> with Lanczos interpolation vs <code>FastImageProcessor</code> for high-throughput scaling) from the worker execution pool, facilitating runtime swappability and adhering to OCP.
+            </li>
+            <li><strong>Producer-Consumer Pattern</strong>: Drives task processing using concurrent threads consuming jobs from a shared blocking queue.</li>
+            <li><strong>Idempotent Consumer Pattern</strong>: Prevents duplicating resource-intensive image compression tasks for the same requested dimensions.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples file uploads, job queueing, image resizing, and completion webhooks into independent classes.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "execution-workflows",
+      title: "Core Execution Workflows",
+      icon: "{ }",
+      content: (
+        <div className="stack-md">
+          <h3>Stateless Retry Delays & Queue Workers</h3>
+          <ol>
+            <li><strong>Idempotency Verification & Registration</strong>:
+              <ol type="a">
+                <li>Receive image uploading events containing required target output dimensions.</li>
+                <li>Compute a SHA-256 hash of the image metadata. If the hash exists and matches an active job, link the callback to the existing job and return.</li>
+                <li>Otherwise, create a new pending job, insert it into the tracking index, and push the ID into the processing queue.</li>
+              </ol>
+            </li>
+            <li><strong>Exponential Back-off Rescheduling</strong>:
+              <ol type="a">
+                <li>If image buffer resizing fails due to transient faults, increment the retry counter.</li>
+                <li>Verify if the retry count is under the maximum limit. If yes, calculate a delayed schedule: <code>{"delay = 2 ^ retries * baseline"}</code>.</li>
+                <li>Re-queue the job after the calculated delay. If the retry limit is exceeded, update the job status to <code>FAILED</code> and invoke error callbacks.</li>
+              </ol>
+            </li>
+          </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            Ensuring reliable processing under heavy load:
+          </p>
+          <ul>
+            <li><strong>Concurrent Collections</strong>: Stores active job metadata and callbacks in concurrent hash maps to prevent race conditions during updates.</li>
+            <li><strong>Safe Queue Synchronization & Locks</strong>: Utilizes thread-safe blocking queues and Locks in Python to balance load across resizer workers without requiring manual synchronization.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "code-blueprint",
+      title: "Complete Clean Code Blueprint",
+      icon: "›",
+      content: (
+        <div className="stack-md">
+          <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in Java and Python:</p>
+          <CodeTabs
+            java={javaCode}
+            python={pythonCode}
+          />
+        </div>
+      ),
+    },
+  ],
+};

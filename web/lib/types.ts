@@ -14,6 +14,7 @@ export type CategoryKey =
   | "geo-location"
   | "data-analytics"
   | "machine-learning"
+  | "ai-applied-systems"
   | "observability-devops"
   | "security-trust";
 
@@ -34,6 +35,11 @@ export interface Problem {
   difficulty: "easy" | "medium" | "hard";
   score: number;
   sheets: SheetKey[];
+  companies?: string[];
+  creationDate?: string;
+  isoDate?: string;
+  author?: string;
+  readTime?: number;
 }
 
 export interface Sheet {

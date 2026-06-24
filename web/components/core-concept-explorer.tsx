@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 import { emitLocalStorageUpdate, saveMap, useLocalStorageMap } from "@/components/explorer/local-state";
 import { ConfirmDeleteModal, NoteModal } from "@/components/explorer/modals";
@@ -216,9 +216,9 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
             </button>
           </td>
           <td>
-            <Link href={`${hrefBase}/${concept.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+            <a href={`${hrefBase}/${concept.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
               {concept.title}
-            </Link>
+            </a>
             {/* <p className="muted" style={{ marginTop: "0.2rem" }}>{concept.summary}</p> */}
           </td>
           {showCategory ? (

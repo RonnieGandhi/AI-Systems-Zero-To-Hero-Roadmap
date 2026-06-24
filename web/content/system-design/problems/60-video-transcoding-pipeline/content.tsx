@@ -1,21 +1,41 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Videos uploaded / hour", value: "10,000" },
-  { metric: "Avg original video duration", value: "10 minutes" },
-  { metric: "Avg original file size", value: "1 GB" },
-  { metric: "Upload storage / day", value: "240 TB" },
-  { metric: "Transcoded variants per video", value: "6 resolutions Ã— 2 codecs = 12" },
-  { metric: "Expansion factor (transcoded/original)", value: "~3Ã—" },
-  { metric: "Transcoded storage / day", value: "720 TB" },
-  { metric: "CPU-hours per video (H.264)", value: "~2 CPU-hours" },
-  { metric: "GPU-hours per video (H.265/AV1)", value: "~0.5 GPU-hours" },
-  { metric: "Total compute / day", value: "~20K CPU-hours + ~5K GPU-hours" },
+  { metric: "Videos uploaded / hour", calculation: "Given (assumption documented in value)", value: "10,000" },
+  { metric: "Avg original video duration", calculation: "Given (typical workload assumption)", value: "10 minutes" },
+  { metric: "Avg original file size", calculation: "Given (typical workload assumption)", value: "1 GB" },
+  { metric: "Upload storage / day", calculation: "Derived from upstream throughput × size", value: "240 TB" },
+  { metric: "Transcoded variants per video", calculation: "6 resolutions × 2 codecs", value: "12" },
+  { metric: "Expansion factor (transcoded/original)", calculation: "Given", value: "~3×" },
+  { metric: "Transcoded storage / day", calculation: "Derived from upstream throughput × size", value: "720 TB" },
+  { metric: "CPU-hours per video (H.264)", calculation: "Given", value: "~2 CPU-hours" },
+  { metric: "GPU-hours per video (H.265/AV1)", calculation: "Given", value: "~0.5 GPU-hours" },
+  { metric: "Total compute / day", calculation: "240K videos × (2 CPU-h + 0.5 GPU-h)", value: "~480K CPU-hours + ~120K GPU-hours" },
 ];
 
+
+
+const kafkaEventDesign = `Topic: video_transcoding_pipeline-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "video_transcoding_pipeline-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: video_transcoding_pipeline-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Video Transcoding Pipeline: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("60-video-transcoding-pipeline");
 export const content: ProblemContent = {
   slug: "60-video-transcoding-pipeline",
   title: "Design a Video Transcoding Pipeline",
@@ -63,10 +83,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -87,10 +104,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Segment-Based Parallel Transcoding — The Core Optimization</h3>
-            <p><strong>Why split into segments?</strong> Without splitting: 1 video Ã— 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments Ã— 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
+            <h3>Segment-Based Parallel Transcoding: The Core Optimization</h3>
+            <p><strong>Why split into segments?</strong> Without splitting: 1 video × 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments × 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
             <p><strong>GOP-aligned splitting</strong>: Must split at GOP boundaries (I-frame positions). FFmpeg: <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during split (fast, lossless).</p>
-            <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output — no reassembly needed! Just generate the .m3u8 playlist.</p>
+            <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output: no reassembly needed! Just generate the .m3u8 playlist.</p>
           </section>
 
           <section>
@@ -102,7 +119,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Pipeline Orchestrator — Temporal/Step Functions</h3>
+            <h3>Pipeline Orchestrator: Temporal/Step Functions</h3>
             <p>Kafka consumers alone can't express complex DAG dependencies. <strong>Temporal ⭐</strong> provides DAG definition, per-step retries with exponential backoff, workflow state persistence, visibility dashboard, timeouts, and versioning. Each step has a retry policy with configurable initial interval, maximum interval, maximum attempts, and non-retryable errors.</p>
             <CodeBlock language="text" code={`@workflow
 def transcode_pipeline(video_id, s3_key):
@@ -125,12 +142,17 @@ def transcode_pipeline(video_id, s3_key):
     await encrypt_drm(manifest, video_id)
     await update_video_status(video_id, 'ready')`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -178,6 +200,11 @@ Response: 200 OK
 Response: 200 OK
 { "status": "retrying", "retry_from": "transcode" }`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -188,7 +215,7 @@ Response: 200 OK
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Video and Job Metadata</h3>
+            <h3>MySQL: Video and Job Metadata</h3>
             <CodeBlock language="sql" code={`CREATE TABLE videos (
     video_id        VARCHAR(36) PRIMARY KEY,
     creator_id      VARCHAR(36) NOT NULL,
@@ -237,7 +264,7 @@ CREATE TABLE transcoding_tasks (
 );`} />
           </section>
           <section>
-            <h3>S3 — Storage Structure</h3>
+            <h3>S3: Storage Structure</h3>
             <CodeBlock language="text" code={`Bucket: video-originals (NEVER deleted, cross-region replicated)
   /{video_id}/original.mp4
 
@@ -255,7 +282,7 @@ Bucket: video-transcoded (long-term, lifecycle policies)
   /{video_id}/audio/aac_128k.m4a`} />
           </section>
           <section>
-            <h3>Redis — Pipeline State + Queue Management</h3>
+            <h3>Redis: Pipeline State + Queue Management</h3>
             <CodeBlock language="text" code={`pipeline:{video_id}   → Hash { status, current_step, transcode_completed, transcode_total, started_at, estimated_completion }
 task_queue:transcode:cpu  → Sorted Set { task_id: priority_score }
 task_queue:transcode:gpu  → Sorted Set { task_id: priority_score }
@@ -288,7 +315,28 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
           </section>
           <section>
             <h3>Quality Verification After Transcoding</h3>
-            <p>Automated checks: duration match (Â±0.5s), frame count match, VMAF score (&gt; 80 for 720p, &gt; 85 for 1080p), audio-video sync (&lt; 50ms drift), black frame/freeze detection, and bitrate compliance (Â±20% of target). These checks add ~5 seconds per video but catch 0.1% of errors.</p>
+            <p>Automated checks: duration match (±0.5s), frame count match, VMAF score (&gt; 80 for 720p, &gt; 85 for 1080p), audio-video sync (&lt; 50ms drift), black frame/freeze detection, and bitrate compliance (±20% of target). These checks add ~5 seconds per video but catch 0.1% of errors.</p>
+          </section>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame upload as async: accept the file to S3, return a job ID immediately — transcoding is minutes-long and must not block the API.</li>
+              <li>Walk through the pipeline stages: probe → segment split → parallel transcode (CPU/GPU queues) → package HLS/DASH → publish to CDN origin.</li>
+              <li>Explain why Temporal (or similar) orchestrates the workflow — heartbeat timeouts re-schedule failed segments on another worker automatically.</li>
+              <li>Cover priority queues in Redis sorted sets: premium creators and trending videos jump ahead of long-tail backlog.</li>
+              <li>Mention tiered codec strategy — H.264 for all uploads immediately, H.265/AV1 added only when view counts justify the GPU cost.</li>
+              <li>Discuss spot instances for segment workers with checkpointing, keeping probe/package steps on on-demand instances.</li>
+              <li>Common pitfall: monolithic FFmpeg on a single worker for a 2-hour 4K video — one crash loses all progress instead of retrying individual segments.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -320,7 +368,9 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
 
           <section>
             <h3>Cost Optimization: When to Encode Which Codec</h3>
-            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video. <strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU). <strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330Ã—. Implementation: upload → immediate H.264; hourly cron checks view counts → queue H.265; daily cron queues AV1 for very popular videos.</p>
+            <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330×. Implementation: upload → immediate H.264; hourly cron checks view counts → queue H.265; daily cron queues AV1 for very popular videos.</p>
           </section>
         </div>
       ),

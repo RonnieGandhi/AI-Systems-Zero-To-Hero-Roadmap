@@ -1,16 +1,17 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total items", value: "5M" },
-  { metric: "Events (purchases/downloads) / day", value: "1B" },
-  { metric: "Events / sec", value: "~12K (peak 60K)" },
-  { metric: "Event size", value: "100 bytes" },
-  { metric: "Top K lists to maintain", value: "1000 (categories × time periods)" },
-  { metric: "List storage", value: "1000 × 100 entries × 200B = 20 MB" },
-  { metric: "Event storage / day", value: "1B × 100B = 100 GB" },
+  { metric: "Total items", calculation: "Given (assumption documented in value)", value: "5M" },
+  { metric: "Events (purchases/downloads) / day", calculation: "Given (assumption documented in value)", value: "1B" },
+  { metric: "Events / sec", calculation: "1B ÷ 86400", value: "~12K (peak 60K)" },
+  { metric: "Event size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
+  { metric: "Top K lists to maintain", calculation: "1000 (categories × time periods)", value: "1000 (categories × time periods)" },
+  { metric: "List storage", calculation: "1000 × 100 entries × 200B", value: "20 MB" },
+  { metric: "Event storage / day", calculation: "1B × 100B", value: "100 GB" },
 ];
 
 const flinkExact = `Flink Pipeline:
@@ -235,6 +236,25 @@ Detection approaches:
    Implementation: Flink computes fraud_score per event → weighted INCR
      actual_count += (1 - fraud_score) × 1`;
 
+
+
+const kafkaEventDesign = `Topic: top_k_rankings-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "top_k_rankings-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: top_k_rankings-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design Top K Rankings System (App Store / Amazon Bestsellers): async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("14-top-k-rankings");
 export const content: ProblemContent = {
   slug: "14-top-k-rankings",
   category: "data-analytics",
@@ -261,7 +281,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>Low Latency</strong>: Return top K list in &lt; 50 ms</li>
@@ -276,18 +296,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -295,22 +312,22 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Stream Processing (Apache Flink) — The Core Engine</h3>
+            <h3>Stream Processing (Apache Flink): The Core Engine</h3>
             <p><strong>Approach 1: Exact Count (for small-medium scale)</strong></p>
             <CodeBlock language="text" code={flinkExact} />
-            <p><strong>Approach 2: Approximate Count (for massive scale) — Count-Min Sketch + Heap</strong></p>
+            <p><strong>Approach 2: Approximate Count (for massive scale): Count-Min Sketch + Heap</strong></p>
             <p>When you have millions of unique items, maintaining exact counts for all is expensive.</p>
             <p><strong>Count-Min Sketch</strong>:</p>
             <ul>
               <li>Probabilistic data structure: d hash functions × w counters (matrix)</li>
               <li>On event for item X: hash with each of d functions, increment d counters</li>
               <li>To query count of X: take minimum of d counter values</li>
-              <li><strong>Space</strong>: O(w × d) — typically 2 MB for &lt; 0.1% error rate</li>
-              <li><strong>Error</strong>: Always overcounts (never undercounts); error bounded by Îµ = e/w</li>
+              <li><strong>Space</strong>: O(w × d): typically 2 MB for &lt; 0.1% error rate</li>
+              <li><strong>Error</strong>: Always overcounts (never undercounts); error bounded by ε = e/w</li>
             </ul>
             <p><strong>Min-Heap for Top K</strong>:</p>
             <CodeBlock language="java" code={cmsHeapCode} />
@@ -346,12 +363,12 @@ export const content: ProblemContent = {
             <ul>
               <li><code>ZREVRANGE ranking:games:daily 0 9</code> → Top 10 games today</li>
               <li><code>ZREVRANK ranking:overall:weekly item123</code> → What's item123's rank this week?</li>
-              <li>Update atomically: <code>ZADD ranking:games:daily item123 15432</code></li>
+              <li>Update atomically: <code>ZADD ranking:games:daily 15432 item123</code></li>
             </ul>
           </section>
 
           <section>
-            <h3>Batch Pipeline (Spark) — Reconciliation</h3>
+            <h3>Batch Pipeline (Spark): Reconciliation</h3>
             <ul>
               <li>Hourly/daily Spark job reads raw events from Cassandra/S3</li>
               <li>Computes exact rankings (no approximation)</li>
@@ -359,12 +376,17 @@ export const content: ProblemContent = {
               <li>Writes historical rankings to Cassandra for "ranking at time T" queries</li>
             </ul>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -380,6 +402,11 @@ export const content: ProblemContent = {
             <h3>Get Historical Rankings</h3>
             <CodeBlock language="http" code={`GET /api/v1/rankings/history?category=games&date=2026-03-01&limit=10`} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -394,7 +421,7 @@ export const content: ProblemContent = {
             <CodeBlock language="json" code={kafkaEvent} />
           </section>
           <section>
-            <h3>Redis — Ranked Lists</h3>
+            <h3>Redis: Ranked Lists</h3>
             <CodeBlock language="text" code={`Key:    ranking:overall:daily
 Type:   Sorted Set
 Members: item_id
@@ -405,11 +432,11 @@ Type:   Sorted Set
 ...`} />
           </section>
           <section>
-            <h3>Cassandra — Historical Rankings</h3>
+            <h3>Cassandra: Historical Rankings</h3>
             <CodeBlock language="sql" code={historicalRankingsTable} />
           </section>
           <section>
-            <h3>Cassandra — Raw Events (for batch reconciliation)</h3>
+            <h3>Cassandra: Raw Events (for batch reconciliation)</h3>
             <CodeBlock language="sql" code={rankingEventsTable} />
           </section>
         </div>
@@ -466,17 +493,30 @@ Type:   Sorted Set
             </ul>
             <p>For system design interviews, <strong>Count-Min Sketch + Min-Heap</strong> is the most common and practical answer.</p>
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame as a streaming problem: you cannot store all item counts — bounded memory requires approximate algorithms.</li>
+              <li>Present Count-Min Sketch for frequency estimation in O(1) space per update, then maintain a min-heap of size K for the current top items.</li>
+              <li>Compare exact solutions (hash map + heap) vs approximate — exact works for small cardinality, sketch scales to billions of events.</li>
+              <li>Discuss update path: events arrive on Kafka {'\u2192'} stream processor increments sketch {'\u2192'} periodic heap refresh for leaderboard API.</li>
+              <li>Specify error tolerance: Count-Min Sketch overcounts but never undercounts — acceptable for trending lists, not for billing.</li>
+              <li>Use Back-of-the-Envelope Estimation: 1M events/sec × 8 bytes × hash functions = sketch memory budget in megabytes, not terabytes.</li>
+              <li>Common pitfall: sorting the entire dataset periodically in batch — at billion-event scale the sort job cannot finish before the next window closes.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
-            <h3>Exact vs Approximate Counting — When Approximate Is Good Enough</h3>
+            <h3>Exact vs Approximate Counting: When Approximate Is Good Enough</h3>
             <CodeBlock language="text" code={exactVsApprox} />
           </section>
 

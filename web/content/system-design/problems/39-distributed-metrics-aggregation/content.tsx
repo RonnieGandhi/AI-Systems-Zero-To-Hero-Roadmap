@@ -1,17 +1,18 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Hosts reporting", value: "500K" },
-  { metric: "Metrics per host", value: "200" },
-  { metric: "Total unique time series", value: "100M" },
-  { metric: "Data points / sec", value: "10M" },
-  { metric: "Data point size", value: "16 bytes (timestamp + value)" },
-  { metric: "Ingestion throughput", value: "160 MB/s" },
-  { metric: "Raw storage / day", value: "13.8 TB" },
-  { metric: "With downsampling", value: "~500 TB" },
+  { metric: "Hosts reporting", calculation: "Given (assumption documented in value)", value: "500K" },
+  { metric: "Metrics per host", calculation: "Given (assumption documented in value)", value: "200" },
+  { metric: "Total unique time series", calculation: "500K hosts × 200 metrics/host", value: "100M" },
+  { metric: "Data points / sec", calculation: "Given (10M points/s)", value: "10M" },
+  { metric: "Data point size", calculation: "Given (assumption documented in value)", value: "16 bytes (timestamp + value)" },
+  { metric: "Ingestion throughput", calculation: "10M × 16 bytes = 160 MB/s", value: "160 MB/s" },
+  { metric: "Raw storage / day", calculation: "160 MB/s × 86400 ≈ 13.8 TB", value: "13.8 TB" },
+  { metric: "With downsampling", calculation: "Given", value: "~500 TB" },
 ];
 
 const writeApi = `POST /api/v1/write
@@ -21,6 +22,25 @@ Body: TimeSeries { labels: [{name:"__name__", value:"cpu_usage"}, {name:"host", 
 const queryApi = `GET /api/v1/query?query=avg(cpu_usage{region="us-east"})&time=1710320000
 GET /api/v1/query_range?query=rate(http_requests_total[5m])&start=1710316400&end=1710320000&step=60`;
 
+
+
+const kafkaEventDesign = `Topic: distributed_metrics_aggregation-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "distributed_metrics_aggregation-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: distributed_metrics_aggregation-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design a Distributed Metrics Aggregation System: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("39-distributed-metrics-aggregation");
 export const content: ProblemContent = {
   slug: "39-distributed-metrics-aggregation",
   title: "Design a Distributed Metrics Aggregation System",
@@ -51,7 +71,7 @@ export const content: ProblemContent = {
           <li><strong>Low Latency Queries</strong>: Dashboard queries in &lt; 500 ms</li>
           <li><strong>Long Retention</strong>: Raw data 30 days, downsampled data 2 years</li>
           <li><strong>Scalability</strong>: Thousands of metrics × thousands of hosts = billions of time series</li>
-          <li><strong>High Availability</strong>: 99.99% — metrics drive alerting</li>
+          <li><strong>High Availability</strong>: 99.99%: metrics drive alerting</li>
           <li><strong>Cardinality Handling</strong>: Support high-cardinality labels without explosion</li>
         </ul>
       ),
@@ -61,10 +81,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -92,7 +109,7 @@ export const content: ProblemContent = {
             />
           </section>
           <section>
-            <h3>Time-Series Database — Why Specialized?</h3>
+            <h3>Time-Series Database: Why Specialized?</h3>
             <CodeBlock language="text" code={`Regular DB (PostgreSQL):
   At 10M inserts/sec → PostgreSQL dies
   Query "avg cpu for last 6 hours across 1000 hosts" → full table scan → minutes
@@ -114,7 +131,7 @@ Time-Series DB (VictoriaMetrics / InfluxDB / Mimir):
 Total: ~485 TB (vs 10 PB without downsampling)`} />
           </section>
           <section>
-            <h3>Cardinality Explosion — The #1 Operational Problem</h3>
+            <h3>Cardinality Explosion: The #1 Operational Problem</h3>
             <CodeBlock language="text" code={`Each unique request_id creates a NEW time series.
 10K requests/sec × 86400 sec/day = 864M unique time series per day
 
@@ -126,12 +143,17 @@ Solutions:
   3. Active series limit: Max 1M active series per tenant
   4. Monitoring: Dashboard showing top 10 metrics by cardinality`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -143,6 +165,11 @@ Solutions:
             <h3>Query (PromQL)</h3>
             <CodeBlock language="http" code={queryApi} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -209,7 +236,7 @@ Solutions:
   3. DDSketch: Deterministic error bound, constant memory`} />
           </section>
           <section>
-            <h3>Write-Ahead Log (WAL) — Ingester Crash Recovery</h3>
+            <h3>Write-Ahead Log (WAL): Ingester Crash Recovery</h3>
             <CodeBlock language="text" code={`Every sample → appended to WAL (sequential write, negligible latency)
 On crash: new ingester replays WAL → resumes operation
 Recovery time: ~30 seconds for 2-hour WAL
@@ -222,6 +249,20 @@ Data loss: 0`} />
   Max labels per series: 30, Max label value length: 2048 chars
 
 Tenant-aware sharding + query isolation + usage tracking + cost estimation`} />
+          </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Start with the data model: time-series = metric name + label set + (timestamp, value) — label cardinality is the primary scaling enemy.</li>
+              <li>Describe pull-based scraping (Prometheus) vs push-based agents (StatsD/Telegraf) and when each fits operational constraints.</li>
+              <li>Route samples through ingesters with a Write-Ahead Log so crash recovery replays uncommitted batches without data loss.</li>
+              <li>Enforce per-tenant label limits (max 30 labels, 2048-char values) to prevent cardinality explosions from dynamic user IDs.</li>
+              <li>For percentiles, use pre-defined histogram buckets or T-Digest — these structures merge correctly across server boundaries.</li>
+              <li>Shard by tenant or hash(metric_name) with dedicated query nodes so one noisy tenant cannot starve others.</li>
+              <li>Quantify ingest: 1M samples/sec × 16 bytes ≈ 16 MB/s — compression and downsampling reduce long-term storage by 10×.</li>
+              <li>Common pitfall: computing global p99 by averaging per-server p99 values — mathematically wrong and produces misleading SLO dashboards.</li>
+            </ul>
           </section>
         </div>
       ),

@@ -1,18 +1,19 @@
-import { AsciiDiagram } from "@/components/ascii-diagram";
+﻿import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, sstableLayout } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total key-value pairs", value: "1 billion" },
-  { metric: "Average key size", value: "100 bytes" },
-  { metric: "Average value size", value: "5 KB" },
-  { metric: "Storage per entry", value: "~5.1 KB" },
-  { metric: "Total data", value: "1B × 5.1 KB ≈ 5 TB" },
-  { metric: "Replication factor 3", value: "15 TB total" },
-  { metric: "Writes/sec", value: "50K" },
-  { metric: "Reads/sec", value: "200K" },
-  { metric: "Nodes (if 1TB per node)", value: "15 nodes" },
+  { metric: "Total key-value pairs", calculation: "Given", value: "1 billion" },
+  { metric: "Average key size", calculation: "Given", value: "100 bytes" },
+  { metric: "Average value size", calculation: "Given", value: "5 KB" },
+  { metric: "Storage per entry", calculation: "Given", value: "~5.1 KB" },
+  { metric: "Total data", calculation: "Given", value: "1B × 5.1 KB ≈ 5 TB" },
+  { metric: "Replication factor 3", calculation: "Given", value: "15 TB total" },
+  { metric: "Writes/sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Reads/sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "200K" },
+  { metric: "Nodes (if 1TB per node)", calculation: "Given", value: "15 nodes" },
 ];
 
 const walEntryFormat = `| CRC (4B) | Timestamp (8B) | Key Length (4B) | Value Length (4B) | Key | Value |`;
@@ -57,6 +58,9 @@ const consistencyRows = [
   { config: "W=1, R=3", behavior: "Fast write, strong read", useCase: "Logging with reliable reads" },
 ];
 
+
+
+const commonApiErrors = buildApiErrorsForProblem("03-key-value-store");
 export const content: ProblemContent = {
   slug: "03-key-value-store",
   category: "storage",
@@ -84,7 +88,7 @@ export const content: ProblemContent = {
     {
       type: "non-functional-requirements",
       title: "Non-Functional Requirements",
-      icon: "◆",
+      icon: "◈",
       content: (
         <ul>
           <li><strong>High Availability</strong>: AP system (prefer availability over consistency) — always writable</li>
@@ -100,18 +104,15 @@ export const content: ProblemContent = {
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
-      icon: "⊟",
+      icon: "⊞",
       content: (
-        <ContentTable
-          headers={["Metric", "Value"]}
-          rows={capacityRows}
-        />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
       type: "high-level-design",
       title: "High-Level Design (HLD)",
-      icon: "▲",
+      icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />
       ),
@@ -119,7 +120,7 @@ export const content: ProblemContent = {
     {
       type: "component-deep-dive",
       title: "Component Deep Dives",
-      icon: "⇄",
+      icon: "⇌",
       content: (
         <div className="stack-md">
           <section>
@@ -314,7 +315,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "APIs",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -326,6 +327,11 @@ export const content: ProblemContent = {
             <h3>Internal APIs</h3>
             <CodeBlock language="text" code={internalExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -484,13 +490,26 @@ export const content: ProblemContent = {
               rows={consistencyRows}
             />
           </section>
+
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame the problem as a write-heavy, partition-tolerant store — state CAP Theorem choice (AP) and why most KV workloads prefer availability over linearizability.</li>
+              <li>Walk through Consistent Hashing with virtual nodes before naming a storage engine; interviewers expect you to explain rebalancing when nodes join or leave.</li>
+              <li>Contrast LSM-Tree vs B-Tree using Back-of-the-Envelope Estimation on write amplification — sequential writes matter at millions of ops/sec.</li>
+              <li>Explain quorum reads/writes (R + W &gt; N) and when sloppy quorum with hinted handoff is acceptable vs when strict quorum is required.</li>
+              <li>Cover conflict resolution: vector clocks preserve concurrent writes, Last-Write-Wins is simpler but silently drops data — pick one and defend it.</li>
+              <li>Mention Bloom filters and MemTable as read-path optimizations that keep LSM-Tree latency predictable under Caching Patterns at the hot-key layer.</li>
+              <li>Common pitfall: designing as CP (like etcd) when the use case is session/cart data that tolerates seconds of staleness — over-engineering consistency kills availability.</li>
+            </ul>
+          </section>
         </div>
       ),
     },
     {
       type: "trade-offs",
       title: "Engineering Trade-offs",
-      icon: "⇑",
+      icon: "⇆",
       content: (
         <div className="stack-md">
           <section>
@@ -592,6 +611,7 @@ When a node DIES:
                 { factor: "Best for", stcs: "Write-heavy, space-insensitive", lcs: "Read-heavy, space-sensitive" },
               ]}
             />
+            <p><strong>Decision</strong>: Start with STCS (better write performance). If read latency becomes a problem (too many SSTables to check), switch to LCS. Many production deployments use STCS for recent data (high write rate) and LCS for older levels (optimize reads).</p>
           </section>
 
           <section>

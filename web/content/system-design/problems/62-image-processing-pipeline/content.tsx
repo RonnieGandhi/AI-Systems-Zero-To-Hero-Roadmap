@@ -1,17 +1,18 @@
 ﻿import type { ProblemContent } from "@/content/content-types";
-import { ContentSection, ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Images uploaded / day", value: "100M" },
-  { metric: "Images / sec", value: "~1,200" },
-  { metric: "Avg original image size", value: "3 MB" },
-  { metric: "Upload storage / day", value: "300 TB" },
-  { metric: "Variants per image", value: "5" },
-  { metric: "Variant storage / day", value: "450 TB" },
-  { metric: "On-demand transforms / sec", value: "50K" },
-  { metric: "CDN bandwidth", value: "~500 Gbps" },
+  { metric: "Images uploaded / day", calculation: "100M ÷ 86400", value: "100M" },
+  { metric: "Images / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~1,200" },
+  { metric: "Avg original image size", calculation: "Given", value: "3 MB" },
+  { metric: "Upload storage / day", calculation: "300 TB ÷ 86400", value: "300 TB" },
+  { metric: "Variants per image", calculation: "Given", value: "5" },
+  { metric: "Variant storage / day", calculation: "450 TB ÷ 86400", value: "450 TB" },
+  { metric: "On-demand transforms / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "CDN bandwidth", calculation: "Given", value: "~500 Gbps" },
 ];
 
 const uploadImageExample = `POST /api/v1/images/upload
@@ -26,7 +27,7 @@ Response: 200 OK
 }`;
 
 const getImageExample = `GET /api/v1/images/{image_id}?w=720&h=480&format=webp&crop=smart&quality=80
-Response: 302 Redirect ? CDN URL
+Response: 302 Redirect → CDN URL
 Location: https://cdn.example.com/images/img-uuid/720x480_smart_q80.webp`;
 
 const imagesSchema = `CREATE TABLE images (
@@ -48,6 +49,25 @@ const imagesSchema = `CREATE TABLE images (
     INDEX idx_user (user_id, created_at DESC)
 );`;
 
+
+
+const kafkaEventDesign = `Topic: image_processing_pipeline-events
+  Partitions: 64 (scale consumers horizontally)
+  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
+  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer enabled (enable.idempotence=true)
+Consumer: consumer group "image_processing_pipeline-processors"
+  - At-least-once delivery + idempotent handlers (dedup by event_id)
+  - DLQ topic: image_processing_pipeline-events-dlq (poison messages after 3 retries)
+  - Lag alert: consumer lag > 60s → scale workers
+
+Design an Image Processing Pipeline: async side effects MUST NOT block the synchronous API response.
+  Sync path: validate → persist source of truth → publish event → return 201
+  Async path: consumers update caches, indexes, notifications, aggregates`;
+
+const commonApiErrors = buildApiErrorsForProblem("62-image-processing-pipeline");
 export const content: ProblemContent = {
   slug: "62-image-processing-pipeline",
   title: "Design an Image Processing Pipeline",
@@ -90,7 +110,7 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable headers={["Metric", "Value"]} rows={capacityRows} />
+        <CapacityTable rows={capacityRows} />
       ),
     },
     {
@@ -108,7 +128,24 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Pre-Processing vs On-Demand — Hybrid Architecture</h3>
+            <h3>Async Processing Queue: Kafka + Worker Pool</h3>
+            <p>S3 upload completion event → Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
+            <CodeBlock language="text" code={`Scale:
+  1,200 images/sec upload × 5 variants × 200ms avg = ~1,200 workers (I/O bound)
+  Moderation ML adds GPU pool: 200K inferences/sec ÷ 4 batch = 50 GPUs
+
+Backpressure:
+  Consumer lag > 60s → scale workers (K8s HPA on lag metric)
+  Lag > 5 min → shed low-priority reprocessing, alert on-call
+
+Partial failure:
+  Variant 3/5 fails → mark partial, retry failed variants only
+  Idempotency key = image_id + variant_spec → safe to retry
+
+DLQ: after 3 retries → human review queue for corrupt uploads`} />
+          </section>
+          <section>
+            <h3>Pre-Processing vs On-Demand: Hybrid Architecture</h3>
             <p><strong>Pre-process core variants</strong> on upload: thumbnail 150×150, feed 1080×1080, profile 640×640 (cover 90% of requests). <strong>On-demand</strong> for the long tail (10%): unusual sizes, formats, crops processed on first request and cached. 70% less compute than pre-processing all variants.</p>
           </section>
           <section>
@@ -123,6 +160,11 @@ export const content: ProblemContent = {
             <h3>Content Moderation ML Pipeline</h3>
             <p>Every image passes through: NSFW detection (ResNet/EfficientNet), violence detection, OCR + spam filter. At 50K images/sec: ~200K inferences/sec. Optimized with batch inference, model distillation (MobileNet for initial screening), TensorRT optimization. ~25 GPUs needed at scale.</p>
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
         </div>
       ),
     },
@@ -140,6 +182,11 @@ export const content: ProblemContent = {
             <h3>Get Processed Image</h3>
             <CodeBlock language="http" code={getImageExample} />
           </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+
         </div>
       ),
     },
@@ -150,7 +197,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>MySQL — Image Metadata</h3>
+            <h3>MySQL: Image Metadata</h3>
             <CodeBlock language="sql" code={imagesSchema} />
           </section>
           <section>
@@ -190,6 +237,18 @@ Bucket: image-processed (CDN-served)
       content: (
         <div className="stack-md">
           <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              <li>Frame upload as fire-and-forget: store original to S3, publish a Kafka event, return immediately — processing is async.</li>
+              <li>Walk through the worker pipeline: validate header dimensions → decode with libvips (streaming, low memory) → generate WebP/JPEG variants → upload to CDN origin.</li>
+              <li>Explain responsive serving via URL convention (<code>/images/{'{'}id{'}'}/w_{'{'}width{'}'}.webp</code>) with long-lived CDN cache headers.</li>
+              <li>Cover ML moderation as a parallel step: scores above threshold go to human review, borderline cases never block the resize path.</li>
+              <li>Mention security hardening: strip EXIF GPS from all public variants, reject decompression bombs before full decode.</li>
+              <li>Discuss when to self-host (imgproxy + CDN) vs Cloudinary based on daily image volume and cost crossover.</li>
+              <li>Common pitfall: using ImageMagick with full in-memory decode — a 50 MB PNG ballooning to 2 GB RAM takes down the worker pool.</li>
+            </ul>
+          </section>
+          <section>
             <h3>Image Bomb Detection</h3>
             <p>Read header ? get dimensions before full decode. Reject if width × height × 4 &gt; 1 GB. Set resource limits. Use libvips (streaming, doesn't load full image). Timeout after 30 seconds.</p>
           </section>
@@ -208,7 +267,9 @@ Bucket: image-processed (CDN-served)
         <div className="stack-md">
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
-            <p><strong>libvips ?</strong>: 10× faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production. <strong>Sharp</strong> (Node.js): good for web backends. <strong>Pillow</strong>: simple but single-threaded (GIL).</p>
+            <p><strong>libvips ?</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Sharp</strong> (Node.js): good for web backends.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Pillow</strong>: simple but single-threaded (GIL).</p>
           </section>
           <section>
             <h3>Self-Hosted vs SaaS (Cloudinary)</h3>

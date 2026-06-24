@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 import { emitLocalStorageUpdate, saveMap, useLocalStorageMap } from "@/components/explorer/local-state";
 import { ConfirmDeleteModal, NoteModal } from "@/components/explorer/modals";
@@ -15,6 +15,7 @@ type ExplorerProps = {
   subtitle: string;
   hrefBase: string;
   storageKeyPrefix: string;
+  initialCompanyFilter?: string;
 };
 
 type ProgressMap = Record<string, boolean>;
@@ -58,9 +59,10 @@ function renderDifficulty(n: number): React.ReactNode {
   return <span className={`difficulty-level difficulty-${label}`}>{label.charAt(0).toUpperCase() + label.slice(1)}</span>;
 }
 
-export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storageKeyPrefix }: ExplorerProps) {
+export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storageKeyPrefix, initialCompanyFilter }: ExplorerProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | "all">("all");
+  const [companyFilter, setCompanyFilter] = useState<string>(initialCompanyFilter ?? "all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -75,17 +77,36 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   const starred = useLocalStorageMap<StarredMap>(`${storageKeyPrefix}-starred`);
   const notes = useLocalStorageMap<NotesMap>(`${storageKeyPrefix}-notes`);
 
+  const isPatterns = title === "Design Patterns";
+
   const categoryOptions = useMemo(() => {
     return Array.from(new Set(items.map((item) => item.category))).sort(compareCategories);
   }, [items]);
 
   const hasMultiCategory = categoryOptions.length > 1;
 
+  const companyOptions = useMemo(() => {
+    if (isPatterns) return [];
+    const companiesSet = new Set<string>();
+    for (const item of items) {
+      if (item.companies) {
+        for (const c of item.companies) {
+          companiesSet.add(c);
+        }
+      }
+    }
+    return Array.from(companiesSet).sort();
+  }, [items, isPatterns]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
       .filter((item) => {
         if (category !== "all" && item.category !== category) {
+          return false;
+        }
+
+        if (companyFilter !== "all" && (!item.companies || !item.companies.includes(companyFilter))) {
           return false;
         }
 
@@ -105,13 +126,14 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           return true;
         }
 
-        return `${item.title} ${item.category}`.toLowerCase().includes(q);
+        const companiesText = item.companies ? item.companies.join(" ") : "";
+        return `${item.title} ${item.category} ${companiesText}`.toLowerCase().includes(q);
       })
       .sort((a, b) => {
         const diffDiff = a.difficulty - b.difficulty;
         return diffDiff !== 0 ? diffDiff : a.order - b.order;
       });
-  }, [items, query, category, statusFilter, progress, starred]);
+  }, [items, query, category, companyFilter, statusFilter, progress, starred]);
 
   const grouped = useMemo(() => {
     const groups = new Map<string, MachineCodingItem[]>();
@@ -126,8 +148,6 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
 
   const solvedCount = items.filter((item) => progress[item.id]).length;
   const completionPercent = items.length === 0 ? 0 : Math.round((solvedCount / items.length) * 100);
-
-  const isPatterns = title === "Design Patterns";
 
   const difficultyProgress = useMemo(() => {
     if (isPatterns) {
@@ -225,18 +245,35 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
             </button>
           </td>
           <td>
-            <Link href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
-              {item.title}
-            </Link>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <a href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+                {item.title}
+              </a>
+              {item.companies && item.companies.length > 0 ? (
+                <div className="companies-list">
+                  <span className="companies-label">Asked by:</span>
+                  {item.companies.slice(0, 3).map((company) => (
+                    <span key={company} className="badge-company">
+                      {company}
+                    </span>
+                  ))}
+                  {item.companies.length > 3 ? (
+                    <span className="badge-company badge-company-more" title={item.companies.slice(3).join(", ")}>
+                      +{item.companies.length - 3} more
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </td>
           {item.difficulty > 0 ? (
             <td>{renderDifficulty(item.difficulty)}</td>
           ) : null}
           {item.keyFocus ? (
-            <td><p className="muted">{item.keyFocus}</p></td>
+            <td className="col-key-focus"><p className="muted">{item.keyFocus}</p></td>
           ) : null}
           {showCategory ? (
-            <td>
+            <td className="col-category">
               <p className="muted">{item.category}</p>
             </td>
           ) : null}
@@ -270,8 +307,8 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
               <th className="col-center" style={{ width: "40px" }}>Star</th>
               <th>{colLabel}</th>
               {hasDifficulty ? <th style={{ width: "140px" }}>Difficulty</th> : null}
-              {hasKeyFocus ? <th style={{ width: "200px" }}>Key Focus</th> : null}
-              {showCategory ? <th style={{ width: "160px" }}>Category</th> : null}
+              {hasKeyFocus ? <th className="col-key-focus" style={{ width: "200px" }}>Key Focus</th> : null}
+              {showCategory ? <th className="col-category" style={{ width: "160px" }}>Category</th> : null}
               <th className="col-center" style={{ width: "52px" }}>Notes</th>
             </tr>
           </thead>
@@ -301,23 +338,28 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
         />
       </header>
 
-      <div className="controls-panel stack-sm">
+      <div className="controls-panel stack-md">
         <div className="filter-grid">
-          <label className="field">
-            Search
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={title === "Design Patterns" ? "Try: strategy, observer, creational" : "Try: parking lot, atm, splitwise"}
-            />
-          </label>
-
           {hasMultiCategory ? (
             <label className="field">
               Category
               <select value={category} onChange={(event) => setCategory(event.target.value as string | "all")}>
                 <option value="all">All categories</option>
                 {categoryOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {!isPatterns && companyOptions.length > 0 ? (
+            <label className="field">
+              Company
+              <select value={companyFilter} onChange={(event) => setCompanyFilter(event.target.value)}>
+                <option value="all">All companies</option>
+                {companyOptions.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
@@ -337,7 +379,39 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           </label>
         </div>
 
-        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginTop: "1.25rem" }}>
+          <div style={{ flex: "1", minWidth: "220px", maxWidth: "480px" }}>
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={isPatterns ? "Search by pattern, category..." : "Search by name, company, category..."}
+                style={{
+                  width: "100%",
+                  padding: "0.55rem 0.75rem 0.55rem 2.2rem",
+                  fontSize: "0.86rem",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "color-mix(in srgb, var(--bg-panel), transparent 12%)",
+                  color: "var(--fg)",
+                }}
+              />
+              <svg
+                style={{ position: "absolute", left: "0.75rem", color: "var(--muted)", width: "16px", height: "16px", pointerEvents: "none" }}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </div>
+          </div>
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        </div>
       </div>
 
       {viewMode === "list" ? (
@@ -392,6 +466,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
               </section>
             );
           })}
+          {grouped.length === 0 ? <p className="muted">No problems match current filters.</p> : null}
         </div>
       )}
 

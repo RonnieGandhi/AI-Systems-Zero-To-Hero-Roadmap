@@ -25,9 +25,6 @@ export function SyncNudgeModal() {
   useEffect(() => {
     if (isOpen && window.google?.accounts?.id) {
       try {
-        // Retrieve dynamic client ID just like GoogleOneTap does
-        const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
-
         // Re-render standard official Google button inside our modal's safe container!
         window.google.accounts.id.renderButton(
           document.getElementById("google-nudge-btn-container"),

@@ -20,15 +20,15 @@ The platform employs a **Local-First, Cloud-Synced architecture**. Browser `loca
 
 ---
 
-## 🛡️ 2. Dual-Channel Authentication Layer
-To ensure synchronization works flawlessly in private windows, incognito sessions, and highly restrictive browsers (like Safari's Intelligent Tracking Prevention) that isolate or delay cookies, the sync API employs a **Dual-Channel Authentication** helper:
+## 🛡️ 2. Secure Authentication Layer
+To ensure synchronization is secure against Insecure Direct Object Reference (IDOR) attacks and session forgery, the sync API employs a strictly validated session mechanism:
 
 1.  **HttpOnly Session Cookies (`tdr_session`)**: 
     During Google Sign-In, the backend verifies the ID Token and returns an encrypted, secure cookie set strictly to `sameSite: "lax"`.
-2.  **Explicit Headers Fallback (`x-user-id`)**:
-    The client passes the verified user ID from its local parsed profile in the `x-user-id` header.
-3.  **Unified Backend Verification**:
-    The API endpoint `/api/progress` queries both channels synchronously, resolving and verifying the user instantly without blocking.
+2.  **HMAC Signature Verification**:
+    The session cookie contains both the User ID and a cryptographic signature. The backend authenticates requests by verifying the HMAC SHA-256 signature against a private `SESSION_SECRET` before granting access.
+3.  **Strict Security Posture**:
+    All explicit client headers (like `x-user-id`) are ignored to prevent IDOR vulnerabilities. The API endpoint `/api/progress` relies exclusively on the verified, HttpOnly server-signed cookie.
 
 ---
 

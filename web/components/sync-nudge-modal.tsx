@@ -69,20 +69,20 @@ export function SyncNudgeModal() {
   };
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-filter backdrop-blur-md"
       style={{ background: "rgba(0, 0, 0, 0.45)" }}
     >
-      <div 
+      <div
         className="relative w-full max-w-md p-7 text-center rounded-2xl border shadow-2xl flex flex-col items-center gap-5 transition-all animate-in fade-in zoom-in-95 duration-200"
-        style={{ 
+        style={{
           background: "color-mix(in srgb, var(--bg-panel), transparent 4%)",
           borderColor: "var(--line)",
           color: "var(--fg)"
         }}
       >
         {/* Elegant Header Graphic */}
-        <div 
+        <div
           className="w-16 h-16 rounded-full flex items-center justify-center text-3xl shadow-sm border"
           style={{
             background: "color-mix(in srgb, var(--accent-2), transparent 90%)",
@@ -94,17 +94,17 @@ export function SyncNudgeModal() {
 
         {/* Title */}
         <div>
-          <h2 
+          <h2
             className="font-bold text-xl leading-snug tracking-tight"
             style={{ fontFamily: "var(--font-sans), sans-serif" }}
           >
             Sync Your Progress Across Devices
           </h2>
-          <p 
+          <p
             className="text-sm mt-3 leading-relaxed"
             style={{ color: "var(--muted)" }}
           >
-            Great work! You have checked off <strong>5 items</strong>. We are saving your progress locally in this browser, but to sync across your phone and laptop and guarantee you never lose it, sign in in 1-click.
+            Great work! You have checked off <strong>5 items</strong>. We are saving your progress locally in this browser, but to sync across your phone and laptop and guarantee you never lose it, sign-in with 1-click.
           </p>
         </div>
 
@@ -115,12 +115,12 @@ export function SyncNudgeModal() {
 
         {/* Don't show again Checkbox */}
         <label className="flex items-center gap-2 cursor-pointer select-none text-sm mt-2">
-          <input 
+          <input
             type="checkbox"
             checked={dontShowAgain}
             onChange={(e) => setDontShowAgain(e.target.checked)}
             className="accent-emerald-600 rounded border-gray-300 focus:ring-emerald-500"
-            style={{ 
+            style={{
               accentColor: "var(--accent-2)",
               width: "16px",
               height: "16px"
@@ -133,7 +133,7 @@ export function SyncNudgeModal() {
         <button
           onClick={handleContinueAsGuest}
           className="text-xs font-semibold hover:underline cursor-pointer transition-colors"
-          style={{ 
+          style={{
             color: "var(--accent-2)",
             background: "none",
             border: "none",

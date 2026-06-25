@@ -168,6 +168,15 @@ class LibraryService {
         }
     }
 
+    public void reserveBook(String memberId, String isbn) {
+        Book book = books.get(isbn);
+        Member member = members.get(memberId);
+        if (book == null || member == null) return;
+
+        book.reserveMember(memberId);
+        System.out.println("Reservation successful: " + book.getTitle() + " reserved by Member " + member.getId());
+    }
+
     public void returnBook(String memberId, String isbn, long returnTimeOverride) {
         Book book = books.get(isbn);
         Member member = members.get(memberId);
@@ -220,6 +229,9 @@ public class LibraryDriver {
 
         // Checkout success
         library.checkoutBook("MEM-1", "ISBN-11");
+
+        // Bob reserves the book while Alice has it
+        library.reserveBook("MEM-2", "ISBN-11");
 
         // Alice returns it overdue by 8 days
         long now = System.currentTimeMillis();
@@ -343,6 +355,15 @@ export class LibraryService {
     return true;
   }
 
+  public reserveBook(memberId: string, isbn: string): void {
+    const book = this.books.get(isbn);
+    const member = this.members.get(memberId);
+    if (!book || !member) return;
+
+    book.reserveMember(memberId);
+    console.log("Reservation successful: Book reserved by Member " + memberId);
+  }
+
   public returnBook(memberId: string, isbn: string, returnTimeOverride: number): void {
     const book = this.books.get(isbn);
     const member = this.members.get(memberId);
@@ -379,6 +400,10 @@ export function runDriver(): void {
   service.addMember(member);
 
   service.checkoutBook("M-101", "978-0134494166");
+
+  const member2 = new Member("M-102", "Bob");
+  service.addMember(member2);
+  service.reserveBook("M-102", "978-0134494166");
 
   const overdueTime = Date.now() + 22 * 24 * 60 * 60 * 1000; // 8 days overdue
   service.returnBook("M-101", "978-0134494166", overdueTime);
@@ -504,6 +529,15 @@ class LibraryService:
             member.add_loan(loan)
             return True
 
+    def reserve_book(self, member_id: str, isbn: str):
+        book = self.books.get(isbn)
+        member = self.members.get(member_id)
+        if not book or not member:
+            return
+
+        book.reserve_member(member_id)
+        print(f"Reservation successful: Book reserved by Member {member_id}")
+
     def return_book(self, member_id: str, isbn: str, return_time_override: int):
         book = self.books.get(isbn)
         member = self.members.get(member_id)
@@ -542,6 +576,11 @@ if __name__ == "__main__":
     library.add_member(m1)
 
     library.checkout_book("MEM-1", "ISBN-11")
+
+    m2 = Member("MEM-2", "Bob")
+    library.add_member(m2)
+    library.reserve_book("MEM-2", "ISBN-11")
+
     now_ms = int(time.time() * 1000)
     eight_days_late = now_ms + (22 * 24 * 60 * 60 * 1000)
 

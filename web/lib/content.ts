@@ -3,7 +3,6 @@ import path from "node:path";
 import { cache } from "react";
 import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
-import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
 import { enrichContentItems } from "./content-meta";
 
@@ -548,33 +547,12 @@ const loadProblemData = cache(() => {
 
     const id = content.order.toString();
     const title = content.title;
-    // Remove "Design a", "Design an", "Design the" and parentheses
-    const cleanTitle = title.replace(/^(Design|Build)\s+(an?|the)?\s*/i, "").replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
-
-    // Find mapping by title
-    let mapped = PROBLEM_MAPPING[title];
-    if (!mapped) {
-      // Try to find a match by clean title
-      const key = Object.keys(PROBLEM_MAPPING).find(k => {
-        const cleanKey = k.replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
-        const ct = cleanTitle.toLowerCase();
-        const ck = cleanKey.toLowerCase();
-        // Check if they are equal or if one contains the other
-        return ct === ck || ct.includes(ck) || ck.includes(ct);
-      });
-      if (key) {
-        mapped = PROBLEM_MAPPING[key];
-      } else {
-        console.warn(`[Mapping Failed] No match found for: "${title}" (Clean: "${cleanTitle}")`);
-      }
-    }
-
-    const category = mapped ? normalizeReadmeCategory(mapped.category.toLowerCase()) : "infrastructure";
-    const difficulty: "easy" | "medium" | "hard" = mapped ? mapped.difficulty : "hard";
-    const stars = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
+    const category = (content.category as CategoryKey) || "infrastructure";
+    const difficulty: "easy" | "medium" | "hard" = content.difficulty ?? "hard";
+    const stars = content.stars ?? (difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4);
     const tags = inferTags(slug, title, "", "");
     const keyConcepts = "";
-    const companies = mapped?.companies ?? [];
+    const companies = content.companies ?? [];
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 

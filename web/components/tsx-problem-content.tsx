@@ -4,9 +4,7 @@ import { ContentSection } from "@/content/components/content-section";
 import { RelatedConceptsBlock } from "@/content/components/related-concepts-block";
 import type { ProblemContent } from "@/content/content-types";
 import type { ProblemGraph } from "@/content/content-types";
-import { getSeniorDepth } from "@/content/system-design/senior-depth/registry";
 import { mergeWithSeniorDepth, seniorDepthToSections } from "@/content/system-design/senior-depth/render";
-import { getRelatedConceptSlugs } from "@/content/system-design/related-concepts";
 import {
   getHldSectionDefaultOpen,
   getHldSectionOrder,
@@ -26,14 +24,14 @@ type Props = {
 };
 
 export function TSXProblemContent({ content, allowRelatedConcepts = true, section = "system-design" }: Props) {
-  const seniorDepth = getSeniorDepth(content.slug);
+  const seniorDepth = content.seniorDepth;
   const seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
   const merged = mergeWithSeniorDepth(content.sections, seniorSections);
   let sections = normalizeProblemSections(merged, {
     isSystemDesign: section === "system-design",
   });
 
-  const relatedSlugs = allowRelatedConcepts ? getRelatedConceptSlugs(content.slug) : [];
+  const relatedSlugs = allowRelatedConcepts ? (content.relatedConcepts || []) : [];
   if (relatedSlugs.length > 0) {
     const meta = HLD_SECTION_META["related-concepts"]!;
     const relatedSection: NormalizedSection = {

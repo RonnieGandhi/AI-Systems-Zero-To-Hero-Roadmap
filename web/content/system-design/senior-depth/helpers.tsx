@@ -10,7 +10,7 @@ import type {
   SeniorProbe,
   SheetGuidance,
   SloEntry,
-} from "./types";
+} from "@/content/content-types";
 import { isGenericFallbackOutOfScope, isLegacyGenericPreamble } from "./preamble-defaults";
 
 const SHEET_HREF: Record<string, string> = {

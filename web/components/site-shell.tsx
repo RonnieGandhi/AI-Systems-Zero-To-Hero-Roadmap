@@ -371,7 +371,9 @@ export function SiteShell({
         <aside className="w-64 shrink-0 border-r border-[var(--line)] hidden lg:flex flex-col overflow-y-auto sticky top-[72px] h-[calc(100vh-72px)] pb-12">
           {/* Global Rounds Nav */}
           <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
-            <h3 className="text-xs font-extrabold uppercase tracking-widest text-[var(--text-secondary)] mb-5 px-2">Interview Rounds</h3>
+            <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-6 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
+              Interview Rounds
+            </h3>
             <Link 
               prefetch={false} 
               href="/system-design/sheets/arch25" 

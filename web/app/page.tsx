@@ -57,7 +57,7 @@ export default function HomePage() {
                 Curated problem sheets and core concept deep dives for system design and machine coding
                 interviews. Track progress, build intuition, ship confidence.
               </p>
-              <div className="home-hero-actions">
+              <div className="home-hero-actions mt-6">
                 <Link prefetch={false} href="/system-design/sheets/arch25" className="home-cta home-cta-primary">
                   Start with Arch 25
                 </Link>
@@ -152,10 +152,10 @@ export default function HomePage() {
         <aside className="w-80 shrink-0 sticky top-24 hidden xl:flex flex-col gap-6">
           {/* STATS PANEL */}
           <div className="rounded-xl border border-[color-mix(in_srgb,var(--line),transparent_30%)] bg-[var(--bg-panel)] p-6 shadow-[0_4px_24px_var(--shadow)]">
-            <h3 className="text-[11px] font-semibold uppercase tracking-widest text-[var(--muted)] mb-5">
+            <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-6 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
               Platform Scale
             </h3>
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-5 pt-4">
               <div className="flex justify-between items-baseline">
                 <span className="text-sm font-medium text-[color-mix(in_srgb,var(--fg),transparent_30%)]">HLD Case Studies</span>
                 <span className="text-[1.1rem] font-medium text-[var(--fg)] font-mono tracking-tight">{totalHldProblems}</span>

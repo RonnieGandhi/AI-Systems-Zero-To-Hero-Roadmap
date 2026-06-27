@@ -118,6 +118,7 @@ export function SiteShell({
 }: SiteShellProps) {
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
+  const [isMac, setIsMac] = useState(true);
   const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSigninOpen, setIsSigninOpen] = useState(false);
@@ -128,6 +129,9 @@ export function SiteShell({
   const navDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0 || /Mac|iPod|iPhone|iPad/.test(navigator.userAgent));
+    }
     const timer = setTimeout(() => {
       setMounted(true);
       const stored = localStorage.getItem("tdr_user");
@@ -289,29 +293,31 @@ export function SiteShell({
       {/* ── BANNER ── */}
       <div className="bg-[color-mix(in_srgb,var(--primary),var(--bg-panel)_85%)] text-[var(--primary)] border-b border-[color-mix(in_srgb,var(--primary),transparent_85%)] text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
         <span role="img" aria-label="fire">🔥</span>
-        <span><strong>Flash Sale: 100% off Premium.</strong> (Just kidding, it's always free. No paywalls, just send good wishes.)</span>
+        <span className="hidden sm:inline"><strong>Flash Sale: 100% off Premium.</strong> (Just kidding, it's always free. No paywalls, just send good wishes.)</span>
+        <span className="sm:hidden"><strong>100% Free.</strong> No paywalls, just good wishes!</span>
       </div>
 
       <header className="site-header flex items-center justify-between">
-        <div className="flex items-center justify-start flex-1">
+        <div className="flex items-center justify-start flex-none sm:flex-1">
           <Link prefetch={false} href="/" className="brand" aria-label="The Design Round home">
-            <Image src="/logo.png" alt="TDR" width={48} height={48} priority />
+            <Image src="/logo.png" alt="TDR" width={40} height={40} priority className="sm:w-12 sm:h-12" />
             <span className="brand-name hidden lg:inline">The Design Round</span>
           </Link>
         </div>
 
         {/* ── INTERVIEW ROUNDS DROPDOWN ── */}
         <div
-          className="relative hidden md:flex justify-center shrink-0 py-2 cursor-pointer"
+          className="relative flex justify-center shrink-0 py-2 cursor-pointer"
           ref={navDropdownRef}
           onMouseEnter={() => setIsNavDropdownOpen(true)}
           onMouseLeave={() => setIsNavDropdownOpen(false)}
         >
           <button
             onClick={() => setIsNavDropdownOpen(!isNavDropdownOpen)}
-            className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold transition-colors text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
+            className="cursor-pointer flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
           >
-            Interview Rounds
+            <span className="hidden sm:inline">Interview Rounds</span>
+            <span className="sm:hidden">Rounds</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${isNavDropdownOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
           </button>
 
@@ -352,13 +358,43 @@ export function SiteShell({
           )}
         </div>
 
-        <div className="header-actions flex items-center justify-end flex-1 gap-3">
+        <div className="header-actions flex items-center justify-end flex-none sm:flex-1 gap-1.5 sm:gap-3">
           {mounted && (
             <button
               type="button"
-              className="nav-search-btn flex items-center justify-center w-9 h-9 rounded-full bg-[color-mix(in_srgb,var(--bg-panel),transparent_10%)] border border-[var(--line)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] transition-colors"
+              className="nav-search-btn hidden sm:flex items-center justify-between w-48 lg:w-64 px-3 py-1.5 rounded-full bg-[color-mix(in_srgb,var(--bg-panel),transparent_10%)] border border-[var(--line)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] transition-colors"
               onClick={() => setIsSearchOpen(true)}
-              title="Search Prep Content (Ctrl+K)"
+              title={`Search Prep Content (${isMac ? '⌘K' : 'Ctrl+K'})`}
+              aria-label="Search Prep Content"
+            >
+              <div className="flex items-center gap-2">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <span className="text-sm font-medium">Search</span>
+              </div>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-[var(--line)] bg-[var(--bg-panel)] text-[var(--muted)] tracking-widest hidden lg:inline-block">
+                {isMac ? "⌘K" : "Ctrl+K"}
+              </span>
+            </button>
+          )}
+
+          {mounted && (
+            <button
+              type="button"
+              className="nav-search-btn flex sm:hidden items-center justify-center w-9 h-9 rounded-full bg-[color-mix(in_srgb,var(--bg-panel),transparent_10%)] border border-[var(--line)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] transition-colors"
+              onClick={() => setIsSearchOpen(true)}
+              title={`Search Prep Content (${isMac ? '⌘K' : 'Ctrl+K'})`}
               aria-label="Search Prep Content"
             >
               <svg

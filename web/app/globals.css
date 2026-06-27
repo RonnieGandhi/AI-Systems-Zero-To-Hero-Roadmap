@@ -84,8 +84,6 @@ p {
 
 .page-wrap {
   width: 100%;
-  max-width: 1800px;
-  /* Expansive width for 3-column layout */
   margin: 0 auto;
   padding: 0;
   display: flex;
@@ -106,6 +104,12 @@ p {
   padding: 2rem;
   max-width: 1200px;
   margin: 0 auto;
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    padding: 1rem;
+  }
 }
 
 .site-header {
@@ -1604,6 +1608,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+.prose-layout table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .prose-preamble {
@@ -2301,7 +2314,7 @@ h6 {
 
 @media (max-width: 767px) {
   .page-wrap {
-    width: min(1100px, calc(100% - 1rem));
+    width: 100%;
   }
 
   .nav-text-desktop {
@@ -2941,6 +2954,11 @@ h6 {
 }
 
 /* 7. Default / Additional */
+.problem-section-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .problem-section-default,
 .problem-section-additional,
 .problem-section-related-concepts {
@@ -3674,27 +3692,6 @@ h6 {
 }
 
 /* ── SEARCH MODAL & TRIGGER BUTTON ── */
-.nav-search-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg-panel), transparent 6%);
-  color: var(--muted);
-  cursor: pointer;
-  transition: all 150ms ease;
-  margin-left: 0.5rem;
-  flex-shrink: 0;
-}
-
-.nav-search-btn:hover {
-  border-color: var(--accent);
-  color: var(--fg);
-  background: color-mix(in srgb, var(--bg-panel), transparent 10%);
-}
 
 .search-overlay {
   position: fixed;
@@ -3738,7 +3735,90 @@ h6 {
   align-items: center;
   gap: 0.75rem;
   padding: 1.1rem 1.3rem;
+  /* Removed border-bottom here so it can go under tabs if present */
+}
+
+/* ── SEARCH TABS ── */
+.search-tabs-container {
+  display: flex;
+  padding: 0 1rem;
   border-bottom: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+
+.search-tab {
+  padding: 0.75rem 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s ease;
+  flex: 1;
+  text-align: center;
+}
+
+.search-tab:hover {
+  color: var(--fg);
+}
+
+.search-tab.active {
+  color: #0f766e; /* Match screenshot teal tone */
+  border-bottom-color: #0f766e;
+}
+
+/* ── SEARCH EMPTY STATE ── */
+.search-empty-state {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 1rem;
+}
+
+.search-category-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--fg);
+  padding: 1rem 1rem 0.25rem 1rem;
+}
+
+.search-category-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-category-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 50%);
+  transition: all 0.2s ease;
+}
+
+.search-category-item:last-child {
+  border-bottom: none;
+}
+
+.search-category-item:hover,
+.search-category-item.active-item {
+  background: var(--bg-panel-hover);
+  color: var(--fg);
+}
+
+.search-category-arrow {
+  color: var(--muted);
+  opacity: 0.5;
+  transition: all 0.2s ease;
+}
+
+.search-category-item:hover .search-category-arrow,
+.search-category-item.active-item .search-category-arrow {
+  opacity: 1;
+  color: var(--fg);
+  transform: translateX(2px);
 }
 
 .search-input-icon {

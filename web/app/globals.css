@@ -41,8 +41,8 @@ html[data-theme="dark"] {
 html {
   min-height: 100%;
   background:
-    radial-gradient(circle at 10% 10%, rgba(234, 88, 12, 0.12), transparent 38%),
-    radial-gradient(circle at 88% 2%, rgba(13, 148, 136, 0.12), transparent 34%),
+    radial-gradient(circle at 10% 10%, rgba(234, 88, 12, 0.03), transparent 38%),
+    radial-gradient(circle at 88% 2%, rgba(13, 148, 136, 0.03), transparent 34%),
     var(--bg);
   background-repeat: no-repeat, no-repeat, no-repeat;
   background-size: 180% 180%, 180% 180%, auto;
@@ -690,13 +690,13 @@ body {
 
 .home-cta-primary {
   border-color: transparent;
-  color: var(--bg);
-  background: var(--fg);
-  box-shadow: 0 0 20px color-mix(in srgb, var(--fg), transparent 80%), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  background: var(--primary);
+  box-shadow: 0 4px 14px 0 color-mix(in srgb, var(--primary), transparent 75%), inset 0 1px 1px rgba(255, 255, 255, 0.15);
 }
 
 .home-cta-primary:hover {
-  background: color-mix(in srgb, var(--fg), transparent 10%);
+  background: color-mix(in srgb, var(--primary), #000 10%);
   border-color: transparent;
   transform: translateY(-1px);
 }
@@ -2315,6 +2315,7 @@ h6 {
 @media (max-width: 767px) {
   .page-wrap {
     width: 100%;
+    overflow-x: hidden;
   }
 
   .nav-text-desktop {
@@ -4146,3 +4147,69 @@ h6 {
   border-color: var(--primary) !important;
   color: var(--primary) !important;
 }
+
+/* Hero Ring Animations */
+.hero-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--fg), transparent 85%);
+  border-left-color: color-mix(in srgb, var(--fg), transparent 65%);
+  border-right-color: transparent;
+  box-shadow: inset 0 0 30px color-mix(in srgb, var(--fg), transparent 85%), 0 0 15px color-mix(in srgb, var(--fg), transparent 85%);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: ring-spin linear infinite;
+  opacity: 0.6;
+}
+
+.ring-1 {
+  width: 350px;
+  height: 350px;
+  animation-duration: 12s;
+}
+
+.ring-2 {
+  width: 550px;
+  height: 550px;
+  border-top-color: color-mix(in srgb, var(--fg), transparent 75%);
+  border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
+  border-bottom-color: transparent;
+  animation-duration: 18s;
+  animation-direction: reverse;
+}
+
+.ring-3 {
+  width: 750px;
+  height: 750px;
+  border-bottom-color: color-mix(in srgb, var(--fg), transparent 75%);
+  border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
+  border-top-color: transparent;
+  animation-duration: 24s;
+}
+
+.ring-4 {
+  width: 1000px;
+  height: 1000px;
+  border-top-color: color-mix(in srgb, var(--fg), transparent 75%);
+  border-right-color: color-mix(in srgb, var(--fg), transparent 90%);
+  border-bottom-color: transparent;
+  animation-duration: 32s;
+  animation-direction: reverse;
+}
+
+.ring-5 {
+  width: 1300px;
+  height: 1300px;
+  border-bottom-color: color-mix(in srgb, var(--fg), transparent 75%);
+  border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
+  border-top-color: transparent;
+  animation-duration: 40s;
+}
+
+@keyframes ring-spin {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(0.9); opacity: 0.2; }
+  50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.1); opacity: 0.6; }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(0.9); opacity: 0.2; }
+}
+

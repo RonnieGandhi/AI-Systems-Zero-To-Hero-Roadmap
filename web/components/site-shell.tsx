@@ -291,13 +291,13 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       {/* ── BANNER ── */}
-      <div className="bg-[color-mix(in_srgb,var(--primary),var(--bg-panel)_85%)] text-[var(--primary)] border-b border-[color-mix(in_srgb,var(--primary),transparent_85%)] text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
+      <div className="relative z-50 bg-[#0d9488] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium flex items-center justify-center gap-2">
         <span role="img" aria-label="fire">🔥</span>
         <span className="hidden sm:inline"><strong>Flash Sale: 100% off Premium.</strong> (Just kidding, it's always free. No paywalls, just send good wishes.)</span>
         <span className="sm:hidden"><strong>100% Free.</strong> No paywalls, just good wishes!</span>
       </div>
 
-      <header className="site-header flex items-center justify-between">
+      <header className="relative z-50 site-header flex items-center justify-between">
         <div className="flex items-center justify-start flex-none sm:flex-1">
           <Link prefetch={false} href="/" className="brand" aria-label="The Design Round home">
             <Image src="/logo.png" alt="TDR" width={40} height={40} priority className="sm:w-12 sm:h-12" />

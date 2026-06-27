@@ -1093,7 +1093,7 @@ body {
 
 .donut-track {
   fill: none;
-  stroke: color-mix(in srgb, var(--bg-panel), #000 16%);
+  stroke: color-mix(in srgb, var(--bg-panel), #696464 16%);
   stroke-width: 9;
 }
 
@@ -1142,7 +1142,7 @@ body {
   width: 100%;
   height: 0.42rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-panel), #000 14%);
+  background: color-mix(in srgb, var(--bg-panel), #696464 14%);
   overflow: hidden;
 }
 

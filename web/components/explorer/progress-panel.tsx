@@ -49,7 +49,7 @@ export function ProgressPanel({
             <p className="progress-percent">{completionPercent}%</p>
           </div>
           <div className="progress-head">
-            <p className="muted">Saved locally in this browser.</p>
+            <p className="muted"><br /></p>
           </div>
           <div className="progress-track">
             <span className="progress-fill" style={{ width: `${completionPercent}%` }} />

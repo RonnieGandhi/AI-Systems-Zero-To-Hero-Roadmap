@@ -102,8 +102,8 @@ p {
   flex: 1;
   min-width: 0;
   padding: 2rem;
-  max-width: 1200px;
-  margin: 0 auto;
+  /* max-width: 1200px; */
+  /* margin: 0 auto; */
 }
 
 @media (max-width: 768px) {
@@ -3764,7 +3764,8 @@ h6 {
 }
 
 .search-tab.active {
-  color: #0f766e; /* Match screenshot teal tone */
+  color: #0f766e;
+  /* Match screenshot teal tone */
   border-bottom-color: #0f766e;
 }
 
@@ -4142,6 +4143,7 @@ h6 {
   background: color-mix(in srgb, var(--fg), transparent 92%);
   color: var(--fg-soft);
 }
+
 .toc-link-active,
 .toc-link:hover {
   border-color: var(--primary) !important;
@@ -4159,57 +4161,159 @@ h6 {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  animation: ring-spin linear infinite;
-  opacity: 0.6;
+  /* Two animations: spin (pure rotation) + pulse (opacity) */
+  animation: ring-spin linear infinite, ring-pulse ease-in-out infinite;
+  opacity: 0.5;
 }
 
 .ring-1 {
-  width: 350px;
-  height: 350px;
-  animation-duration: 12s;
+  width: 600px;
+  height: 600px;
+  animation-duration: 120s;
 }
 
 .ring-2 {
-  width: 550px;
-  height: 550px;
+  width: 750px;
+  height: 750px;
   border-top-color: color-mix(in srgb, var(--fg), transparent 75%);
   border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
   border-bottom-color: transparent;
-  animation-duration: 18s;
+  animation-duration: 160s;
   animation-direction: reverse;
 }
 
 .ring-3 {
-  width: 750px;
-  height: 750px;
+  width: 900px;
+  height: 900px;
   border-bottom-color: color-mix(in srgb, var(--fg), transparent 75%);
   border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
   border-top-color: transparent;
-  animation-duration: 24s;
+  animation-duration: 200s;
 }
 
-.ring-4 {
-  width: 1000px;
-  height: 1000px;
-  border-top-color: color-mix(in srgb, var(--fg), transparent 75%);
-  border-right-color: color-mix(in srgb, var(--fg), transparent 90%);
-  border-bottom-color: transparent;
-  animation-duration: 32s;
-  animation-direction: reverse;
-}
-
-.ring-5 {
-  width: 1300px;
-  height: 1300px;
-  border-bottom-color: color-mix(in srgb, var(--fg), transparent 75%);
-  border-left-color: color-mix(in srgb, var(--fg), transparent 90%);
-  border-top-color: transparent;
-  animation-duration: 40s;
-}
-
+/* Pure rotation — no scale/opacity so chips ride cleanly */
 @keyframes ring-spin {
-  0% { transform: translate(-50%, -50%) rotate(0deg) scale(0.9); opacity: 0.2; }
-  50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.1); opacity: 0.6; }
-  100% { transform: translate(-50%, -50%) rotate(360deg) scale(0.9); opacity: 0.2; }
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
 }
 
+/* Separate opacity pulse */
+@keyframes ring-pulse {
+
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* ── Orbiting Company Chips ── */
+
+/*
+  Technique:
+  A chip has TWO wrapper divs:
+    1. .orbit-arm  — a fixed initial offset rotation (--chip-angle).
+                     This never animates itself.
+    2. .orbit-spin — child of orbit-arm; rotates 0→360 at the ring speed.
+                     Carries the chip around the ring.
+    3. .orbit-chip-inner — counter-rotates -360deg so text stays upright.
+
+  The chip is positioned at top:-ring-r so it sits on the ring edge.
+  Because CSS keyframes work on fixed values, all animations are 0→360
+  (or 0→-360) with no custom-property inside keyframe bodies.
+*/
+
+/* Static offset wrapper — sets starting angle, never animates */
+.orbit-arm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  /* Initial angle only — no animation */
+  transform: translate(-50%, -50%) rotate(var(--chip-angle, 0deg));
+}
+
+/* Rotating wrapper — spins at the same duration as its ring */
+.orbit-spin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  animation: orbit-full-spin var(--orbit-duration, 20s) linear infinite;
+}
+
+@keyframes orbit-full-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Chip pill — counter-rotates to stay upright */
+.orbit-chip-inner {
+  position: absolute;
+  top: calc(-1 * var(--ring-r, 175px));
+  left: 0;
+  transform: translateX(-50%) rotate(0deg);
+  animation: chip-stay-upright var(--orbit-duration, 20s) linear infinite;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid color-mix(in srgb, var(--line), transparent 10%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--fg), transparent 84%);
+  pointer-events: auto;
+  cursor: default;
+  transition: box-shadow 150ms ease, border-color 150ms ease, transform 150ms ease;
+  opacity: 0.9;
+}
+
+.orbit-chip-inner:hover {
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--primary), transparent 55%);
+  border-color: color-mix(in srgb, var(--primary), transparent 35%);
+  opacity: 1;
+}
+
+/* Counter-rotate exactly -360deg — keeps text upright */
+@keyframes chip-stay-upright {
+  from {
+    transform: translateX(-50%) rotate(0deg);
+  }
+
+  to {
+    transform: translateX(-50%) rotate(-360deg);
+  }
+}
+
+/* Ring radius vars for chip top positioning */
+.ring-1 {
+  --ring-r: 325px;
+}
+
+.ring-2 {
+  --ring-r: 400px;
+}
+
+.ring-3 {
+  --ring-r: 475px;
+}

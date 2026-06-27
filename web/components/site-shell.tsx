@@ -293,7 +293,7 @@ export function SiteShell({
       {/* ── BANNER ── */}
       <div className="relative z-50 bg-gradient-to-r from-[#0d9488] to-[#0891b2] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
         <span role="img" aria-label="fire">🔥</span>
-        <span className="hidden sm:inline"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">Flash Sale: 100% off.</strong> (Just kidding, it's always free.)</span>
+        <span className="hidden sm:inline"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">Flash Sale: 100% off.</strong> (Just kidding, it's free.)</span>
         <span className="sm:hidden"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">100% Free.</strong> No paywalls, just good vibes!</span>
       </div>
 

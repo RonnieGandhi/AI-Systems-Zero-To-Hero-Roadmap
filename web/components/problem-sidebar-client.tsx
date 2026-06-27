@@ -9,6 +9,7 @@ export type SidebarProblem = {
   slug: string;
   title: string;
   category: string;
+  type?: "problem" | "core-concept" | "design-pattern";
 };
 
 function formatCategory(cat: string) {
@@ -42,8 +43,20 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   }, [activeSlug, problems, sheets]);
 
   const [selectedSheet, setSelectedSheet] = useState<string>(defaultSheet);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (defaultSheet && selectedSheet !== defaultSheet) {
@@ -126,15 +139,46 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
           {round === "system-design" ? "System Design" : "Machine Coding"}
         </div>
-        <select 
-          value={selectedSheet}
-          onChange={(e) => setSelectedSheet(e.target.value)}
-          className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
-        >
-          {sheets.map((s) => (
-            <option key={s.key} value={s.key}>{s.name}</option>
-          ))}
-        </select>
+        <div className="relative" ref={dropdownRef}>
+          <button
+            type="button"
+            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+            className="w-full flex items-center justify-center bg-[var(--bg-panel)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-medium text-[var(--fg)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
+          >
+            {activeSheet?.name}
+            <svg className={`w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
+          </button>
+
+          {isDropdownOpen && (
+            <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
+              {sheets.map((s) => {
+                if (s.key.startsWith("divider")) {
+                  return (
+                    <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
+                      ──────────
+                    </div>
+                  );
+                }
+                const isSelected = s.key === selectedSheet;
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSheet(s.key);
+                      setIsDropdownOpen(false);
+                    }}
+                    className={`w-full px-2 py-1.5 text-sm text-center transition-colors hover:bg-[var(--bg-panel-hover)] ${
+                      isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
       
       <nav ref={navRef} className="flex-1 overflow-y-auto pr-2 space-y-4 mt-2 pb-4 scroll-smooth">
@@ -148,10 +192,14 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
               const isDone = !!progressMap[prob.id];
               const isStarred = !!starredMap[prob.id];
               
+              let targetUrl = `/${round}/problems/${prob.slug}`;
+              if (prob.type === "core-concept") targetUrl = `/system-design/core-concepts/${prob.slug}`;
+              if (prob.type === "design-pattern") targetUrl = `/machine-coding/design-patterns/${prob.slug}`;
+              
               return (
                 <Link 
                   key={prob.slug} 
-                  href={`${baseUrl}/${prob.slug}`}
+                  href={targetUrl}
                   title={prob.title}
                   className={`group flex items-center gap-2.5 px-2 py-2 rounded-md text-sm transition-colors ${
                     isActive 

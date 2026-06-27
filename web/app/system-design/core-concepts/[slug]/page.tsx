@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemSidebar } from "@/components/problem-sidebar";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
 import { ContentMetaHeader } from "@/components/content-meta-header";
@@ -65,7 +66,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
   const nextConcept = currentIndex < allConcepts.length - 1 ? allConcepts[currentIndex + 1] : null;
 
   return (
-    <SiteShell>
+    <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
         <div className="stack-sm">
           <p className="eyebrow">Core Concept</p>

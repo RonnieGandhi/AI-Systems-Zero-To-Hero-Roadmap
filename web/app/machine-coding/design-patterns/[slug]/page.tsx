@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemSidebar } from "@/components/problem-sidebar";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { ContentMetaHeader } from "@/components/content-meta-header";
 import { ArticleNotesButton } from "@/components/article-notes-button";
@@ -71,7 +72,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
   const nextPattern = currentIndex < allPatterns.length - 1 ? allPatterns[currentIndex + 1] : null;
 
   return (
-    <SiteShell>
+    <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
         <div className="stack-sm">
           <p className="eyebrow">Design Pattern</p>

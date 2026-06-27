@@ -376,7 +376,7 @@ export function SiteShell({
             </h3>
             <Link 
               prefetch={false} 
-              href="/system-design/sheets/arch25" 
+              href="/system-design/problems/01-url-shortener" 
               className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
                 systemActive 
                   ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]' 
@@ -388,7 +388,7 @@ export function SiteShell({
             </Link>
             <Link 
               prefetch={false} 
-              href="/machine-coding/sheets/maco30" 
+              href="/machine-coding/problems/01-parking-lot" 
               className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
                 machineCodingActive 
                   ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]' 

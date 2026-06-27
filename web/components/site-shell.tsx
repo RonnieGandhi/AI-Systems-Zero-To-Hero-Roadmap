@@ -291,10 +291,10 @@ export function SiteShell({
   return (
     <div className="page-wrap">
       {/* ── BANNER ── */}
-      <div className="relative z-50 bg-[#0d9488] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium flex items-center justify-center gap-2">
+      <div className="relative z-50 bg-gradient-to-r from-[#0d9488] to-[#0891b2] text-white text-xs sm:text-sm py-2 px-4 text-center font-medium shadow-sm flex items-center justify-center gap-2">
         <span role="img" aria-label="fire">🔥</span>
-        <span className="hidden sm:inline"><strong>Flash Sale: 100% off Premium.</strong> (Just kidding, it's always free. No paywalls, just send good wishes.)</span>
-        <span className="sm:hidden"><strong>100% Free.</strong> No paywalls, just good wishes!</span>
+        <span className="hidden sm:inline"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">Flash Sale: 100% off.</strong> (Just kidding, it's always free.)</span>
+        <span className="sm:hidden"><strong className="text-[#ffe066] tracking-wide drop-shadow-sm">100% Free.</strong> No paywalls, just good vibes!</span>
       </div>
 
       <header className="relative z-50 site-header flex items-center justify-between">
@@ -486,8 +486,8 @@ export function SiteShell({
                   prefetch={false}
                   href="/system-design/problems/01-url-shortener"
                   className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${systemActive
-                      ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
                     }`}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
@@ -497,8 +497,8 @@ export function SiteShell({
                   prefetch={false}
                   href="/machine-coding/problems/01-parking-lot"
                   className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${machineCodingActive
-                      ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
                     }`}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
@@ -526,8 +526,8 @@ export function SiteShell({
                       prefetch={false}
                       href={sheet.href}
                       className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${selectedHldSheet.key === sheet.key
-                          ? 'bg-[var(--bg-panel-hover)] text-[var(--text-primary)]'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--bg-panel-hover)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
                         }`}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
@@ -548,8 +548,8 @@ export function SiteShell({
                       prefetch={false}
                       href={sheet.href}
                       className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${selectedMachineCodingSheet.key === sheet.key
-                          ? 'bg-[var(--bg-panel-hover)] text-[var(--text-primary)]'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--bg-panel-hover)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
                         }`}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>

@@ -629,12 +629,8 @@ body {
 
 .home-hero {
   margin-top: 1.2rem;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 2.5rem 2rem;
-  background: var(--bg-panel);
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
@@ -644,19 +640,23 @@ body {
 .home-hero::before {
   content: "";
   position: absolute;
-  top: -50%;
+  top: -100%;
   left: -50%;
   width: 200%;
-  height: 200%;
-  background: radial-gradient(circle at center, color-mix(in srgb, var(--primary), transparent 95%), transparent 60%);
-  animation: spotlight 10s ease-in-out infinite;
+  height: 300%;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--primary), transparent 88%), transparent 50%);
   pointer-events: none;
+  z-index: -1;
 }
 
 .home-hero-main h1 {
-  font-size: clamp(1.8rem, 4.2vw, 2.7rem);
-  letter-spacing: -0.035em;
-  max-width: 16ch;
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  letter-spacing: -0.04em;
+  max-width: 20ch;
+  background: linear-gradient(180deg, var(--fg) 0%, color-mix(in srgb, var(--fg), transparent 40%) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 .home-hero-actions {
@@ -688,11 +688,13 @@ body {
   border-color: transparent;
   color: var(--bg);
   background: var(--fg);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--fg), transparent 80%), inset 0 1px 1px rgba(255, 255, 255, 0.5);
 }
 
 .home-cta-primary:hover {
-  background: color-mix(in srgb, var(--fg), transparent 15%);
+  background: color-mix(in srgb, var(--fg), transparent 10%);
   border-color: transparent;
+  transform: translateY(-1px);
 }
 
 .home-hero-stats {
@@ -747,21 +749,24 @@ body {
 }
 
 .home-sheet-card {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 1.2rem;
-  background: var(--bg-panel);
-  transition: all 200ms ease;
+  border: 1px solid color-mix(in srgb, var(--line), transparent 50%);
+  border-radius: 16px;
+  padding: 1.5rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-panel), transparent 20%), transparent);
+  transition: all 300ms ease;
   animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
-  min-height: 7.5rem;
+  min-height: 8rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--fg), transparent 95%);
 }
 
 .home-sheet-card:hover {
-  border-color: color-mix(in srgb, var(--primary), transparent 50%);
-  background: color-mix(in srgb, var(--bg-panel), var(--primary) 2%);
+  border-color: color-mix(in srgb, var(--primary), transparent 60%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary), transparent 96%), transparent);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px color-mix(in srgb, var(--primary), transparent 90%), inset 0 1px 1px color-mix(in srgb, var(--primary), transparent 80%);
 }
 
 .home-sheet-card h3 {

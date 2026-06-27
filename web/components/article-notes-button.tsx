@@ -37,7 +37,7 @@ export function ArticleNotesButton({ id, round }: ArticleNotesButtonProps) {
         className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full transition-all border ${
           isStarred
             ? "border-[#e0a100]/30 bg-[#e0a100]/10 text-[#e0a100] hover:bg-[#e0a100]/20"
-            : "border-transparent text-[var(--muted)] hover:bg-[var(--bg-panel-hover)] hover:text-[#e0a100]"
+            : "border-[var(--line)] text-[var(--muted)] hover:bg-[var(--bg-panel-hover)] hover:text-[#e0a100]"
         }`}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill={isStarred ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -52,7 +52,7 @@ export function ArticleNotesButton({ id, round }: ArticleNotesButtonProps) {
         className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full transition-all border ${
           currentNote
             ? "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20"
-            : "border-transparent text-[var(--muted)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--primary)]"
+            : "border-[var(--line)] text-[var(--muted)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--primary)]"
         }`}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill={currentNote ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

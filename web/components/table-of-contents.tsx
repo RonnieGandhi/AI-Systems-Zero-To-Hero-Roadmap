@@ -154,10 +154,10 @@ export function TableOfContents() {
 
   return (
     <nav className="toc-nav sticky top-24 w-64 max-h-[calc(100vh-8rem)] overflow-y-auto hidden lg:block shrink-0">
-      <h3 className="text-xs font-extrabold uppercase tracking-widest text-[color:var(--muted)] mb-8">
+      <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--muted)] mb-6 pb-2 border-b border-[color-mix(in_srgb,var(--line),transparent_80%)]">
         Table of Content
       </h3>
-      <ul className="space-y-1 border-l-2 border-[var(--border)] relative">
+      <ul className="space-y-1 border-l-2 border-[var(--line)] relative mt-6">
         {(() => {
           // Find the ID of the currently active H2 group
           const activeIndex = items.findIndex(i => i.id === activeId);

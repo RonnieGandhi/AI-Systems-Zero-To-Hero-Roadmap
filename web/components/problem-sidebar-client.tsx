@@ -136,10 +136,15 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   return (
     <div className="py-4 px-3 flex flex-col gap-3 h-full">
       <div className="flex flex-col gap-2 px-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-          {round === "system-design" ? "System Design" : "Machine Coding"}
-        </div>
-        <div className="relative" ref={dropdownRef}>
+        <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-4 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
+          {round === "system-design" ? "System Design Sheet" : "Machine Coding Sheet"}
+        </h3>
+        <div 
+          className="relative" 
+          ref={dropdownRef}
+          onMouseEnter={() => setIsDropdownOpen(true)}
+          onMouseLeave={() => setIsDropdownOpen(false)}
+        >
           <button
             type="button"
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
@@ -150,8 +155,9 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
           </button>
 
           {isDropdownOpen && (
-            <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
-              {sheets.map((s) => {
+            <div className="absolute top-full left-0 right-0 pt-1 z-50">
+              <div className="bg-[var(--bg-panel)] border border-[var(--line)] rounded-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] overflow-hidden py-1 max-h-[40vh] overflow-y-auto">
+                {sheets.map((s) => {
                 if (s.key.startsWith("divider")) {
                   return (
                     <div key={s.key} className="px-2 py-1 text-center text-[var(--muted)] opacity-30 select-none pointer-events-none text-xs">
@@ -168,7 +174,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
                       setSelectedSheet(s.key);
                       setIsDropdownOpen(false);
                     }}
-                    className={`w-full px-2 py-1.5 text-sm text-center transition-colors hover:bg-[var(--bg-panel-hover)] ${
+                    className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
                       isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"
                     }`}
                   >
@@ -176,6 +182,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
                   </button>
                 );
               })}
+              </div>
             </div>
           )}
         </div>

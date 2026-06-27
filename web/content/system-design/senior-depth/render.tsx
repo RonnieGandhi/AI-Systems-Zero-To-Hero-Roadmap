@@ -20,7 +20,6 @@ export function seniorDepthToSections(depth: SeniorDepth): Section[] {
     sectionFromMeta(
       "preamble",
       <>
-        {depth.sheetGuidance ? <SheetGuidanceBlock guidance={depth.sheetGuidance} /> : null}
         <PreambleContent {...depth.preamble} />
       </>,
     ),

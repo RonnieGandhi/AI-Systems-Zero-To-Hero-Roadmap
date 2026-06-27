@@ -49,7 +49,7 @@ function splitIntoSections(md: string): Array<{ heading: string | null; body: st
   for (const line of lines) {
     if (line.startsWith("## ")) {
       if (current.lines.some((l) => l.trim())) {
-        sections.push({ heading: current.heading, body: current.lines.join("\n") });
+        sections.push({ heading: current.heading, body: current.lines.join("\n").trim() });
       }
       current = { heading: line.replace(/^## /, "").trim(), lines: [] };
     } else {
@@ -57,7 +57,7 @@ function splitIntoSections(md: string): Array<{ heading: string | null; body: st
     }
   }
   if (current.lines.some((l) => l.trim())) {
-    sections.push({ heading: current.heading, body: current.lines.join("\n") });
+    sections.push({ heading: current.heading, body: current.lines.join("\n").trim() });
   }
 
   return sections;

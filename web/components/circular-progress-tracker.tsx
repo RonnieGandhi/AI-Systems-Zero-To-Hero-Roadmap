@@ -12,7 +12,6 @@ export function CircularProgressTracker() {
   const [showToggleBtn, setShowToggleBtn] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isHoveredToggle, setIsHoveredToggle] = useState(false);
-  const [anyOpen, setAnyOpen] = useState(false);
 
   // Feedback popup states
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
@@ -20,11 +19,6 @@ export function CircularProgressTracker() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [userName, setUserName] = useState("");
-
-  const checkSectionStates = () => {
-    const openCount = document.querySelectorAll(".prose-section-open").length;
-    setAnyOpen(openCount > 0);
-  };
 
   useEffect(() => {
     // Restrict floating controls strictly to study detail pages (skip home, sheets, list hubs)
@@ -93,18 +87,14 @@ export function CircularProgressTracker() {
         const calculatedPercent = (crossed / sections.length) * 100;
         setPercent(calculatedPercent);
       }
-
-      checkSectionStates();
     };
 
     // Attach listeners
     window.addEventListener("scroll", handleScroll);
     window.addEventListener("resize", handleScroll);
 
-    const handleSectionClick = () => {
-      setTimeout(checkSectionStates, 50);
-    };
-    window.addEventListener("click", handleSectionClick);
+    window.addEventListener("scroll", handleScroll);
+    window.addEventListener("resize", handleScroll);
 
     // Initial calculation with short timeout to ensure content has rendered fully
     const timer = setTimeout(handleScroll, 300);
@@ -112,7 +102,6 @@ export function CircularProgressTracker() {
     return () => {
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", handleScroll);
-      window.removeEventListener("click", handleSectionClick);
       clearTimeout(timer);
     };
   }, [pathname]);
@@ -123,41 +112,6 @@ export function CircularProgressTracker() {
       behavior: "smooth",
     });
   };
-
-  const toggleAll = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const openCount = document.querySelectorAll(".prose-section-open").length;
-    // If any section is open, collapse all. Else expand all.
-    const shouldOpen = openCount === 0;
-
-    const event = new CustomEvent("toggle-all-sections", {
-      detail: { open: shouldOpen },
-    });
-    window.dispatchEvent(event);
-    setAnyOpen(shouldOpen);
-  };
-
-  useEffect(() => {
-    if (!showToggleBtn) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl+E or Cmd+E to toggle expand/collapse
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "e") {
-        // Ignore if user is typing in an input/textarea
-        if (["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)) return;
-        
-        e.preventDefault();
-        const openCount = document.querySelectorAll(".prose-section-open").length;
-        const shouldOpen = openCount === 0;
-        const event = new CustomEvent("toggle-all-sections", {
-          detail: { open: shouldOpen },
-        });
-        window.dispatchEvent(event);
-        setAnyOpen(shouldOpen);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showToggleBtn]);
 
   const handleFeedbackClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -240,7 +194,7 @@ export function CircularProgressTracker() {
         title="Send Page Feedback"
         aria-label="Send page feedback"
         style={{
-          bottom: showScrollTracker ? "10.0rem" : "5.75rem",
+          bottom: showScrollTracker ? "5.75rem" : "1.5rem",
           transition: "bottom 300ms cubic-bezier(0.16, 1, 0.3, 1), transform 300ms cubic-bezier(0.16, 1, 0.3, 1), border-color 300ms ease, box-shadow 300ms ease",
         }}
       >
@@ -255,48 +209,6 @@ export function CircularProgressTracker() {
         >
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
         </svg>
-      </div>
-
-      {/* Accordion Global Toggle Button */}
-      <div
-        className="accordion-toggle-wrap"
-        onClick={toggleAll}
-        title={anyOpen ? "Collapse All Sections (Ctrl+E)" : "Expand All Sections (Ctrl+E)"}
-        aria-label={anyOpen ? "Collapse all sections" : "Expand all sections"}
-        style={{
-          bottom: showScrollTracker ? "5.75rem" : "1.5rem",
-          transition: "bottom 300ms cubic-bezier(0.16, 1, 0.3, 1), transform 300ms cubic-bezier(0.16, 1, 0.3, 1), border-color 300ms ease, box-shadow 300ms ease",
-        }}
-      >
-        {anyOpen ? (
-          /* Fold Less / Collapse All Icon */
-          <svg
-            className="toggle-btn-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M7 20l5-5 5 5" />
-            <path d="M7 4l5 5 5-5" />
-          </svg>
-        ) : (
-          /* Unfold More / Expand All Icon */
-          <svg
-            className="toggle-btn-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M7 15l5 5 5-5" />
-            <path d="M7 9l5-5 5 5" />
-          </svg>
-        )}
       </div>
 
       {/* Circular Progress Tracker */}

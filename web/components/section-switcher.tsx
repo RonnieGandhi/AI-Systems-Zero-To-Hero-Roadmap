@@ -52,7 +52,6 @@ export function SectionSwitcher({
           {rightLabel}
         </Link>
       </div>
-      <p className="muted section-switcher-desc">{description}</p>
     </div>
   );
 }

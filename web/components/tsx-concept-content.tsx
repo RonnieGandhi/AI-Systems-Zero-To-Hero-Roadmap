@@ -12,10 +12,8 @@ export function TSXConceptContent({ content }: Props) {
   return (
     <div className="prose-layout">
       {content.sections.map((section, i) => {
-        // Keep the first two sections ("Significance & Core Principles" and "Core Architecture & Design Details") open by default
-        const defaultOpen = i === 0 || i === 1;
         return (
-          <ContentSection key={i} icon={section.icon} title={section.title} defaultOpen={defaultOpen}>
+          <ContentSection key={i} icon={section.icon} title={section.title} className="problem-section-wrapper problem-section-default">
             <RichText>{section.content}</RichText>
           </ContentSection>
         );

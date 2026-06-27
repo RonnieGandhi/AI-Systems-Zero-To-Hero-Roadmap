@@ -106,9 +106,11 @@ function getSelectedMachineCodingSheet(pathname: string): (typeof MACO_SHEETS)[n
 export function SiteShell({
   children,
   showSectionSwitcher = true,
+  sidebar,
 }: {
   children: React.ReactNode;
   showSectionSwitcher?: boolean;
+  sidebar?: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
@@ -120,7 +122,6 @@ export function SiteShell({
   const signinRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // 1. Defer setting mounted and reading localStorage to avoid Next.js hydration mismatch and satisfy strict state rules
     const timer = setTimeout(() => {
       setMounted(true);
       const stored = localStorage.getItem("tdr_user");
@@ -133,7 +134,6 @@ export function SiteShell({
       }
     }, 0);
 
-    // 2. Listen to session changes
     const handleAuthChange = () => {
       const updated = localStorage.getItem("tdr_user");
       if (!updated) {
@@ -149,7 +149,6 @@ export function SiteShell({
 
     window.addEventListener("tdr-auth-change", handleAuthChange);
 
-    // 3. Handle click outside profile and sign-in dropdowns to close them
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
       if (dropdownRef.current && !dropdownRef.current.contains(target)) {
@@ -168,13 +167,11 @@ export function SiteShell({
     };
   }, []);
 
-  // 4. Render standard Google button dynamically when sign-in dropdown opens
   useEffect(() => {
     if (isSigninOpen && window.google?.accounts?.id) {
       try {
         const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041938531065-defaultplaceholder.apps.googleusercontent.com";
         
-        // Explicitly initialize identity context for the sign-in button if not already initialized
         if (!window.__google_gis_initialized__) {
           window.google.accounts.id.initialize({
             client_id: clientId,
@@ -286,26 +283,20 @@ export function SiteShell({
           <span className="brand-name hidden md:inline">The Design Round</span>
         </Link>
 
-        <nav className="site-nav" aria-label="Main navigation">
-          <Link prefetch={false} href="/system-design/sheets/arch25" className={systemActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            <span className="hidden md:inline">System Design</span>
-            <span className="inline md:hidden">HLD</span>
-          </Link>
-          <Link prefetch={false} href="/machine-coding/sheets/maco30" className={machineCodingActive ? "nav-tab-main nav-tab-main-active" : "nav-tab-main"}>
-            <span className="hidden md:inline">Machine Coding</span>
-            <span className="inline md:hidden">LLD</span>
-          </Link>
+
+
+        <div className="header-actions flex items-center gap-3">
           {mounted && (
             <button
               type="button"
-              className="nav-search-btn"
+              className="nav-search-btn flex items-center justify-center w-9 h-9 rounded-full bg-[color-mix(in_srgb,var(--bg-panel),transparent_10%)] border border-[var(--line)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] transition-colors"
               onClick={() => setIsSearchOpen(true)}
               title="Search Prep Content (Ctrl+K)"
               aria-label="Search Prep Content"
             >
               <svg
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -318,9 +309,7 @@ export function SiteShell({
               </svg>
             </button>
           )}
-        </nav>
-
-        <div className="header-actions">
+          
           {mounted && (
             user ? (
               <div className="profile-menu" ref={dropdownRef}>
@@ -378,33 +367,89 @@ export function SiteShell({
         </div>
       </header>
 
-      {shouldShowSystemDesignSwitcher ? (
-        <SectionSwitcher
-          leftItems={SYSTEM_MENU}
-          selectedLeftItem={selectedHldSheet}
-          leftActive={sheetActive}
-          rightLabel="Core Concepts"
-          rightHref="/system-design/core-concepts"
-          rightActive={coreActive}
-          description={sectionDescription}
-          menuAriaLabel="HLD sheets"
-        />
-      ) : null}
+      <div className="app-body">
+        <aside className="w-64 shrink-0 border-r border-[var(--line)] hidden lg:flex flex-col overflow-y-auto sticky top-[72px] h-[calc(100vh-72px)] pb-12">
+          {/* Global Rounds Nav */}
+          <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
+            <h3 className="text-xs font-extrabold uppercase tracking-widest text-[var(--text-secondary)] mb-5 px-2">Interview Rounds</h3>
+            <Link 
+              prefetch={false} 
+              href="/system-design/sheets/arch25" 
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
+                systemActive 
+                  ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]' 
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              System Design (HLD)
+            </Link>
+            <Link 
+              prefetch={false} 
+              href="/machine-coding/sheets/maco30" 
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
+                machineCodingActive 
+                  ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]' 
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              Machine Coding (LLD)
+            </Link>
+            
+            <div className="px-3 py-2 mt-1 rounded-lg text-sm font-medium text-[var(--text-muted)] cursor-not-allowed flex items-center justify-between border border-transparent">
+              <div className="flex items-center gap-2">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Behavioral
+              </div>
+              <span className="text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
+            </div>
 
-      {shouldShowMachineCodingSwitcher ? (
-        <SectionSwitcher
-          leftItems={MACHINE_CODING_MENU}
-          selectedLeftItem={selectedMachineCodingSheet}
-          leftActive={machineCodingSheetActive}
-          rightLabel="Design Patterns"
-          rightHref="/machine-coding/design-patterns"
-          rightActive={machineCodingDesignPatternsActive}
-          description={machineCodingDesignPatternsActive ? "Master reusable object-oriented design patterns." : selectedMachineCodingSheet.description}
-          menuAriaLabel="Machine coding sheets"
-        />
-      ) : null}
+          </div>
 
-      <main>{children}</main>
+          {/* Contextual Problem List (if active) */}
+          {sidebar && (
+            <div className="flex-1 min-h-0">
+               {sidebar}
+            </div>
+          )}
+        </aside>
+        <main className="main-content flex flex-col">
+          {shouldShowSystemDesignSwitcher ? (
+            <div className="w-full flex justify-center pb-6">
+              <SectionSwitcher
+                leftItems={SYSTEM_MENU}
+                selectedLeftItem={selectedHldSheet}
+                leftActive={sheetActive}
+                rightLabel="Core Concepts"
+                rightHref="/system-design/core-concepts"
+                rightActive={coreActive}
+                description={sectionDescription}
+                menuAriaLabel="HLD sheets"
+              />
+            </div>
+          ) : null}
+
+          {shouldShowMachineCodingSwitcher ? (
+            <div className="w-full flex justify-center pb-6">
+              <SectionSwitcher
+                leftItems={MACHINE_CODING_MENU}
+                selectedLeftItem={selectedMachineCodingSheet}
+                leftActive={machineCodingSheetActive}
+                rightLabel="Design Patterns"
+                rightHref="/machine-coding/design-patterns"
+                rightActive={machineCodingDesignPatternsActive}
+                description={machineCodingDesignPatternsActive ? "Master reusable object-oriented design patterns." : selectedMachineCodingSheet.description}
+                menuAriaLabel="Machine coding sheets"
+              />
+            </div>
+          ) : null}
+          
+          <div className="flex-1 w-full">
+            {children}
+          </div>
+        </main>
+      </div>
 
       {/* ── GLOBAL FOOTER ── */}
       <footer className="site-footer">

@@ -14,6 +14,7 @@ import {
 import { InternalLinkProvider, type LinkSection } from "@/lib/internal-links";
 import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
 import { RichText } from "@/components/rich-text";
+import { ProblemCtas } from "./problem-ctas";
 
 type Props = {
   content: ProblemContent;
@@ -23,9 +24,34 @@ type Props = {
   section?: LinkSection;
 };
 
-export function TSXProblemContent({ content, allowRelatedConcepts = true, section = "system-design" }: Props) {
+import { DepthProvider, useDepth } from "./depth-context";
+import { DepthToggle } from "./depth-toggle";
+import { TableOfContents } from "./table-of-contents";
+
+function ProblemContentInner({
+  content,
+  allowRelatedConcepts,
+  section,
+}: {
+  content: ProblemContent;
+  allowRelatedConcepts: boolean;
+  section: LinkSection;
+}) {
+  const { depth } = useDepth();
+  
   const seniorDepth = content.seniorDepth;
-  const seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
+  // Pass depth to seniorDepthToSections if needed, or filter here.
+  // Actually, we can just filter the sections based on depth.
+  let seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
+  
+  if (depth === "entry") {
+    // Hide all senior sections except maybe preamble (which has scope)
+    seniorSections = seniorSections.filter(s => s.type === "preamble");
+  } else if (depth === "senior") {
+    // Hide staff-only sections
+    seniorSections = seniorSections.filter(s => s.type !== "design-evolution");
+  }
+
   const merged = mergeWithSeniorDepth(content.sections, seniorSections);
   let sections = normalizeProblemSections(merged, {
     isSystemDesign: section === "system-design",
@@ -52,21 +78,34 @@ export function TSXProblemContent({ content, allowRelatedConcepts = true, sectio
   }
 
   return (
-    <InternalLinkProvider excludeSlug={content.slug} section={section}>
-      <div className="prose-layout problem-content-layout">
-        {sections.map((section, i) => (
-          <ContentSection
-            key={`${section.type}-${i}`}
-            icon={section.icon}
-            title={section.title}
-            defaultOpen={section.defaultOpen}
-          >
-            <div className={`problem-section-wrapper ${section.wrapperClass}`}>
-              <RichText>{section.content}</RichText>
-            </div>
-          </ContentSection>
-        ))}
+    <>
+      <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
+        <div className="prose-layout problem-content-layout flex-1 min-w-0">
+          <DepthToggle />
+          <ProblemCtas />
+          {sections.map((sec, i) => (
+            <ContentSection
+              key={`${sec.type}-${i}`}
+              icon={sec.icon}
+              title={sec.title}
+              className={`problem-section-wrapper ${sec.wrapperClass}`}
+            >
+              <RichText>{sec.content}</RichText>
+            </ContentSection>
+          ))}
+        </div>
+        <TableOfContents />
       </div>
+    </>
+  );
+}
+
+export function TSXProblemContent({ content, allowRelatedConcepts = true, section = "system-design" }: Props) {
+  return (
+    <InternalLinkProvider excludeSlug={content.slug} section={section}>
+      <DepthProvider>
+        <ProblemContentInner content={content} allowRelatedConcepts={allowRelatedConcepts} section={section} />
+      </DepthProvider>
     </InternalLinkProvider>
   );
 }

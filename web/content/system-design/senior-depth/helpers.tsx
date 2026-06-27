@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "@/components/link";
+import { useDepth } from "@/components/depth-context";
 import { RichText } from "@/components/rich-text";
 import { ContentTable } from "@/content/components";
 import type {
@@ -128,31 +129,21 @@ export function PreambleContent({
           </div>
         )}
       </section>
-      {!legacyScope ? (
-        <section>
-          <h3>Assumptions</h3>
-          <ul>
-            {assumptions.map((item) => (
-              <li key={item}>
-                <RichText>{item}</RichText>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <section>
-          <h3>Assumptions</h3>
-          <p className="senior-section-lead">
-            Clarify scale, consistency, and reliability targets with the interviewer before drawing
-            architecture — defaults vary by problem (payments vs feeds vs infra).
-          </p>
-        </section>
-      )}
     </div>
   );
 }
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
+  const { depth } = useDepth();
+
+  const visibleProbes = probes.filter((p) => {
+    if (depth === "staff") return true; // Staff sees all
+    if (depth === "senior") return p.level !== "staff"; // Senior sees only senior
+    return false; // Entry shouldn't even render this, but just in case
+  });
+
+  if (visibleProbes.length === 0) return null;
+
   return (
     <div className="stack-md">
       <p className="senior-section-lead">
@@ -161,7 +152,7 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
       </p>
       <ContentTable
         headers={["Level", "Interviewer asks…", "Strong answer"]}
-        rows={probes.map((p) => ({
+        rows={visibleProbes.map((p) => ({
           level: p.level === "staff" ? "Staff" : "Senior",
           question: p.question,
           answer: p.answer,
@@ -207,6 +198,9 @@ export function OperationalContent({
   costDrivers?: string[];
   multiRegion?: string;
 }) {
+  const { depth } = useDepth();
+  const showStaff = depth === "staff";
+
   return (
     <div className="stack-md">
       <section>
@@ -227,7 +221,7 @@ export function OperationalContent({
           }))}
         />
       </section>
-      {costDrivers && costDrivers.length > 0 ? (
+      {showStaff && costDrivers && costDrivers.length > 0 ? (
         <section>
           <h3>Cost Drivers (Staff lens)</h3>
           <ul>

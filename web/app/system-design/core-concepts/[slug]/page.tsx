@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
-import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { ArticleNotesButton } from "@/components/article-notes-button";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 import { generateSEOKeywords } from "@/lib/seo";
 
@@ -69,13 +69,16 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
         <div className="stack-sm">
           <p className="eyebrow">Core Concept</p>
-          <h1>{concept.title}</h1>
+          <h1 className="!mb-0">{concept.title}</h1>
           <p className="muted">{concept.summary}</p>
-          <ContentMetaHeader
-            author={concept.author}
-            creationDate={concept.creationDate}
-            readTime={concept.readTime}
-          />
+          <div className="flex flex-wrap items-center gap-4 mt-3">
+            <ContentMetaHeader
+              author={concept.author}
+              creationDate={concept.creationDate}
+              readTime={concept.readTime}
+            />
+            <ArticleNotesButton id={concept.id} round="system-design" />
+          </div>
         </div>
         <hr />
 
@@ -86,13 +89,6 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
             <CoreConceptRenderer markdown={markdown} />
           )}
         </article>
-
-        <FloatingContentNavigator
-          prevHref={prevConcept ? `/system-design/core-concepts/${prevConcept.slug}` : null}
-          prevTitle={prevConcept ? prevConcept.title : null}
-          nextHref={nextConcept ? `/system-design/core-concepts/${nextConcept.slug}` : null}
-          nextTitle={nextConcept ? nextConcept.title : null}
-        />
       </section>
     </SiteShell>
   );

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemSidebar } from "@/components/problem-sidebar";
 import { ProblemRenderer } from "@/components/problem-renderer";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
-import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { ArticleNotesButton } from "@/components/article-notes-button";
 import { StructuredData } from "@/components/structured-data";
 import { InternalLinkProvider } from "@/lib/internal-links";
 import {
@@ -104,18 +105,21 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
   };
 
   return (
-    <SiteShell>
+    <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
       <StructuredData data={webpageSchema} />
       <StructuredData data={breadcrumbSchema} />
       <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
         <div className="stack-sm">
           <p className="eyebrow">Machine Coding Problem</p>
-          <h1>{item.title}</h1>
-          <ContentMetaHeader
-            author={item.author}
-            creationDate={item.creationDate}
-            readTime={item.readTime}
-          />
+          <h1 className="!mb-0">{item.title}</h1>
+          <div className="flex flex-wrap items-center gap-4 mt-3">
+            <ContentMetaHeader
+              author={item.author}
+              creationDate={item.creationDate}
+              readTime={item.readTime}
+            />
+            <ArticleNotesButton id={item.id} round="machine-coding" />
+          </div>
           {item.sheets && item.tags && (
             <div className="chip-row" style={{ marginTop: "0.85rem" }}>
               {item.sheets.map((sheet) => (
@@ -152,13 +156,6 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
             </InternalLinkProvider>
           )}
         </article>
-
-        <FloatingContentNavigator
-          prevHref={prevProblem ? `/machine-coding/problems/${prevProblem.slug}` : null}
-          prevTitle={prevProblem ? prevProblem.title : null}
-          nextHref={nextProblem ? `/machine-coding/problems/${nextProblem.slug}` : null}
-          nextTitle={nextProblem ? nextProblem.title : null}
-        />
       </section>
     </SiteShell>
   );

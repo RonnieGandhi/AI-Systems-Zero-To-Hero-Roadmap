@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 type Props = {
   icon: string;
   title: string;
-  defaultOpen?: boolean;
   children: ReactNode;
+  className?: string;
 };
 
 function walkAndBoldDOM(element: HTMLElement) {
@@ -44,54 +44,25 @@ function walkAndBoldDOM(element: HTMLElement) {
   }
 }
 
-export function ContentSection({ icon, title, defaultOpen = false, children }: Props) {
-  const [open, setOpen] = useState(defaultOpen);
+export function ContentSection({ icon, title, children, className = "" }: Props) {
   const id = `section-${title.toLowerCase().replace(/\s+/g, "-")}`;
   const sectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleToggleAll = (e: Event) => {
-      const customEvent = e as CustomEvent<{ open: boolean }>;
-      setOpen(customEvent.detail.open);
-    };
-    window.addEventListener("toggle-all-sections", handleToggleAll);
-    return () => {
-      window.removeEventListener("toggle-all-sections", handleToggleAll);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (open && sectionRef.current) {
+    if (sectionRef.current) {
       walkAndBoldDOM(sectionRef.current);
     }
-  }, [open, children]);
+  }, [children]);
 
   return (
-    <section className={`prose-section-card${open ? " prose-section-open" : ""}`}>
-      <button
-        type="button"
-        className="prose-section-heading"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-controls={id}
-      >
-        <span className="prose-section-icon" aria-hidden="true">{icon}</span>
+    <section id={id} className={`prose-section-open ${className}`}>
+      <h2 className="flex items-center gap-3 text-xl font-bold mb-4 border-b border-[var(--line)] pb-2 text-[var(--text-primary)]">
+        <span className="text-2xl prose-section-icon" aria-hidden="true">{icon}</span>
         <span className="prose-section-title">{title}</span>
-        <span className="prose-section-caret" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      </button>
-      {open ? (
-        <div id={id} className="prose-section-body" ref={sectionRef}>
-          {children}
-        </div>
-      ) : (
-        <div id={id} className="prose-section-body prose-section-body-collapsed" hidden aria-hidden="true">
-          {children}
-        </div>
-      )}
+      </h2>
+      <div className="prose-section-body" ref={sectionRef}>
+        {children}
+      </div>
     </section>
   );
 }

@@ -8,6 +8,8 @@ import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
 
 import { AsciiDiagram } from "./ascii-diagram";
+import { TableOfContents } from "./table-of-contents";
+import { ContentSection } from "@/content/components/content-section";
 
 type Props = {
   markdown: string;
@@ -94,62 +96,38 @@ const mdComponents: Components = {
   },
 };
 
-function ConceptSectionAccordion({ heading, body, index }: { heading: string; body: string; index: number }) {
-  const [open, setOpen] = useState(() => isDefaultOpen(heading));
-  const displayHeading = heading.replace(/^\d+\.\s*/, "");
-  const icon = conceptIcon(heading);
-  const id = `concept-section-${index}`;
-
-  return (
-    <section className={`prose-section-card${open ? " prose-section-open" : ""}`}>
-      <button
-        type="button"
-        className="prose-section-heading"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-controls={id}
-      >
-        <span className="prose-section-icon" aria-hidden="true">{icon}</span>
-        <span className="prose-section-title">{displayHeading}</span>
-        <span className="prose-section-caret" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      </button>
-      {open ? (
-        <div id={id} className="prose-section-body">
-          <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</Markdown>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 export function CoreConceptRenderer({ markdown }: Props) {
   const sections = splitIntoSections(markdown);
 
   return (
-    <div className="prose-layout">
-      {sections.map((section, i) => {
-        if (!section.heading) {
-          const cleaned = stripH1(section.body);
-          if (!cleaned.trim()) return null;
+    <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
+      <div className="prose-layout problem-content-layout flex-1 min-w-0">
+        {sections.map((section, i) => {
+          if (!section.heading) {
+            const cleaned = stripH1(section.body);
+            if (!cleaned.trim()) return null;
+            return (
+              <div key={i} className="prose-preamble">
+                <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{cleaned}</Markdown>
+              </div>
+            );
+          }
+          const displayHeading = section.heading.replace(/^\d+\.\s*/, "");
+          const icon = conceptIcon(section.heading);
+          
           return (
-            <div key={i} className="prose-preamble">
-              <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{cleaned}</Markdown>
-            </div>
+            <ContentSection
+              key={i}
+              title={displayHeading}
+              icon={icon}
+              className="problem-section-wrapper problem-section-default"
+            >
+              <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{section.body}</Markdown>
+            </ContentSection>
           );
-        }
-        return (
-          <ConceptSectionAccordion
-            key={i}
-            heading={section.heading}
-            body={section.body}
-            index={i}
-          />
-        );
-      })}
+        })}
+      </div>
+      <TableOfContents />
     </div>
   );
 }

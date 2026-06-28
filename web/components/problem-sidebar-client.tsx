@@ -239,7 +239,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
                     className={`shrink-0 flex items-center justify-center transition-colors ${
                       isStarred 
                         ? "text-[#e0a100]" 
-                        : "text-transparent group-hover:text-[var(--line)] hover:!text-[#e0a100]"
+                        : "text-[var(--line)] hover:!text-[#e0a100]"
                     }`}
                     aria-label={isStarred ? "Unstar" : "Star"}
                   >

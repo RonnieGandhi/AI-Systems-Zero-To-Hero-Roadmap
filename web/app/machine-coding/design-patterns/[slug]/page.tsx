@@ -83,6 +83,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
               author={item.author}
               creationDate={item.creationDate}
               readTime={item.readTime}
+              slug={slug}
             />
             <ArticleNotesButton id={item.id} round="machine-coding" />
           </div>

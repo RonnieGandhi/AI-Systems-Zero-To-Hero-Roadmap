@@ -3196,14 +3196,9 @@ h6 {
     background 160ms ease,
     color 160ms ease,
     transform 160ms ease;
-  cursor: pointer;
 }
 
-.content-meta-header:hover {
-  border-color: var(--accent-2);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--fg);
-}
+
 
 .content-meta-header:focus-visible {
   outline: 2px solid var(--accent-2);
@@ -3219,13 +3214,12 @@ h6 {
 .content-meta-header-author {
   font-weight: 600;
   color: var(--fg);
+  transition: color 160ms ease, background 160ms ease;
 }
 
-.content-meta-header:hover .content-meta-header-author,
-.content-meta-header:hover .content-meta-header-read {
+.content-meta-header-author:hover {
   color: var(--accent-2);
 }
-
 .content-meta-header-read {
   font-weight: 500;
   color: var(--accent-2);

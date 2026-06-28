@@ -118,6 +118,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
               creationDate={item.creationDate}
               readTime={item.readTime}
               slug={slug}
+              domain="machine-coding"
             />
             <ArticleNotesButton id={item.id} round="machine-coding" />
           </div>

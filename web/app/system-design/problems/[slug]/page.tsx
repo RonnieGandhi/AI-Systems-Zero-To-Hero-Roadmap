@@ -113,6 +113,7 @@ export default async function ProblemDetailPage({ params }: Props) {
               creationDate={problem.creationDate}
               readTime={problem.readTime}
               slug={slug}
+              domain="system-design"
             />
             <ArticleNotesButton id={problem.id} round="system-design" />
           </div>

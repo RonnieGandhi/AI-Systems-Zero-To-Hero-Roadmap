@@ -78,6 +78,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
               creationDate={concept.creationDate}
               readTime={concept.readTime}
               slug={slug}
+              domain="core-concepts"
             />
             <ArticleNotesButton id={concept.id} round="system-design" />
           </div>

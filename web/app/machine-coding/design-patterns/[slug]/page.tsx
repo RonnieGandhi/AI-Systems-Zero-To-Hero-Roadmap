@@ -84,6 +84,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
               creationDate={item.creationDate}
               readTime={item.readTime}
               slug={slug}
+              domain="design-patterns"
             />
             <ArticleNotesButton id={item.id} round="machine-coding" />
           </div>

@@ -24,6 +24,7 @@ interface ContentMetaHeaderProps {
   readTime?: number;
   authorLinkedIn?: string;
   slug?: string;
+  domain?: string;
 }
 
 export function ContentMetaHeader({
@@ -32,12 +33,13 @@ export function ContentMetaHeader({
   readTime,
   authorLinkedIn = AUTHOR_LINKEDIN,
   slug,
+  domain,
 }: ContentMetaHeaderProps) {
   if (!creationDate && !readTime && !author) return null;
 
   // Use a fallback hash if no slug is provided (e.g. from the date or random)
   const identifier = slug || (creationDate || "") + (readTime || 0).toString();
-  const { views, rating } = getArticlePopularityMetrics(identifier);
+  const { views, rating } = getArticlePopularityMetrics(identifier, readTime, domain);
 
   return (
     <div

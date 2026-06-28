@@ -2895,6 +2895,7 @@ h6 {
   width: 100%;
   box-sizing: border-box;
   margin-bottom: 1.25rem;
+  padding-top: 0.5rem;
 }
 
 /* 1. Functional Requirements */
@@ -2969,8 +2970,7 @@ h6 {
   border-radius: 12px;
 }
 
-/* 8. Senior Probes & Evolution */
-.problem-section-senior-probes,
+/* 8. Design Evolution & Operational */
 .problem-section-design-evolution,
 .problem-section-operational {
   border-left: 2px solid color-mix(in srgb, #4338ca, transparent 40%);
@@ -3093,9 +3093,10 @@ h6 {
 /* removed duplicate preamble override */
 
 .problem-section-senior-probes {
-  background: color-mix(in srgb, var(--accent), transparent 96%);
+  border-left: 2px solid color-mix(in srgb, #d97706, transparent 40%);
+  background: color-mix(in srgb, color-mix(in srgb, #d97706, var(--bg-panel) 90%), transparent 40%);
+  padding: 0.75rem 1.25rem;
   border-radius: 12px;
-  padding: 0.25rem 0.5rem;
 }
 
 .problem-section-design-evolution .senior-evolution-phase {

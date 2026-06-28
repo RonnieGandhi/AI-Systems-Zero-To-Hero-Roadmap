@@ -101,7 +101,7 @@ export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
     wrapperClass: "problem-section-related-concepts",
   },
   "senior-probes": {
-    title: "Senior & Staff Probes",
+    title: "Interview Deep-Dive Probes",
     icon: "◈",
     order: 110,
     defaultOpen: false,

@@ -143,6 +143,10 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
 
   if (seniorProbes.length === 0 && staffProbes.length === 0) return null;
 
+  /** Build a stable DOM id from a question string */
+  const toId = (q: string) =>
+    `probe-${q.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
   return (
     <div className="stack-lg">
       {seniorProbes.length > 0 && (
@@ -150,24 +154,22 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
           <p className="senior-section-lead">
             These are the follow-ups senior interviewers ask after the baseline design.
           </p>
-          <div className="flex flex-col gap-4">
-            {seniorProbes.map((p, idx) => (
-              <div
-                key={idx}
-                className="border border-[var(--line)] rounded-lg p-5 bg-blue-50/50 dark:bg-blue-900/10"
+          {seniorProbes.map((p) => (
+            <section key={toId(p.question)} className="prose-section-open">
+              <h3
+                id={toId(p.question)}
+                className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
               >
-                <h4 className="m-0 mb-3 text-lg font-semibold text-[var(--fg)] flex items-center gap-2">
-                  <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-blue-500/20 text-blue-700 dark:text-blue-400 leading-none">
-                    Senior
-                  </span>
-                  {p.question}
-                </h4>
-                <div className="m-0 text-[15px] text-[var(--muted)] leading-relaxed">
-                  <RichText>{p.answer}</RichText>
-                </div>
+                <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-blue-500/20 text-blue-700 dark:text-blue-400 leading-none shrink-0">
+                  Senior
+                </span>
+                {p.question}
+              </h3>
+              <div className="prose-section-body text-[15px] text-[var(--muted)] leading-relaxed">
+                <RichText>{p.answer}</RichText>
               </div>
-            ))}
-          </div>
+            </section>
+          ))}
         </div>
       )}
 
@@ -186,24 +188,22 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
               <p className="senior-section-lead">
                 Staff-level candidates are expected to handle these advanced follow-ups:
               </p>
-              <div className="flex flex-col gap-4">
-                {staffProbes.map((p, idx) => (
-                  <div
-                    key={idx}
-                    className="border border-[var(--line)] rounded-lg p-5 bg-purple-50/50 dark:bg-purple-900/10"
+              {staffProbes.map((p) => (
+                <section key={toId(p.question)} className="prose-section-open">
+                  <h3
+                    id={toId(p.question)}
+                    className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
                   >
-                    <h4 className="m-0 mb-3 text-lg font-semibold text-[var(--fg)] flex items-center gap-2">
-                      <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-purple-500/20 text-purple-700 dark:text-purple-400 leading-none">
-                        Staff
-                      </span>
-                      {p.question}
-                    </h4>
-                    <div className="m-0 text-[15px] text-[var(--muted)] leading-relaxed">
-                      <RichText>{p.answer}</RichText>
-                    </div>
+                    <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-purple-500/20 text-purple-700 dark:text-purple-400 leading-none shrink-0">
+                      Staff
+                    </span>
+                    {p.question}
+                  </h3>
+                  <div className="prose-section-body text-[15px] text-[var(--muted)] leading-relaxed">
+                    <RichText>{p.answer}</RichText>
                   </div>
-                ))}
-              </div>
+                </section>
+              ))}
             </>
           )}
         </div>

@@ -212,7 +212,7 @@ export const content: ProblemContent = {
     },
     {
       type: "high-level-design",
-      title: "High-Level Architecture",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: (
         <div className="stack-md">
@@ -281,7 +281,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "API Design (Agent Interfaces)",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">
@@ -300,7 +300,7 @@ export const content: ProblemContent = {
     },
     {
       type: "data-model",
-      title: "Data Model (Local Code Index)",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -311,7 +311,7 @@ export const content: ProblemContent = {
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Recovery",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">

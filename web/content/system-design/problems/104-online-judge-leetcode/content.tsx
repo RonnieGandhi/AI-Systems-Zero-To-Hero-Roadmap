@@ -369,7 +369,7 @@ export const content: ProblemContent = {
     },
     {
       type: "fault-tolerance",
-      title: "Fault Tolerance & Scaling",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">

@@ -236,7 +236,7 @@ export const content: ProblemContent = {
     },
     {
       type: "high-level-design",
-      title: "High-Level Architecture",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: (
         <div className="stack-md">
@@ -321,7 +321,7 @@ export const content: ProblemContent = {
     },
     {
       type: "api-design",
-      title: "API Design (Smart HTTP Protocol)",
+      title: "API Design",
       icon: "{ }",
       content: (
         <div className="stack-md">

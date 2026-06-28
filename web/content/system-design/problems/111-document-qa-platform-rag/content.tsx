@@ -223,7 +223,7 @@ export const content: ProblemContent = {
     },
     {
       type: "high-level-design",
-      title: "High-Level Architecture (RAG)",
+      title: "High-Level Design (HLD)",
       icon: "⬡",
       content: (
         <div className="stack-md">
@@ -309,7 +309,7 @@ export const content: ProblemContent = {
     },
     {
       type: "data-model",
-      title: "Data Model (Vector DB)",
+      title: "Data Model",
       icon: "◫",
       content: (
         <div className="stack-md">
@@ -323,7 +323,7 @@ export const content: ProblemContent = {
     },
     {
       type: "fault-tolerance",
-      title: "Advanced RAG Techniques",
+      title: "Fault Tolerance",
       icon: "⛨",
       content: (
         <div className="stack-md">

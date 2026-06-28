@@ -381,7 +381,7 @@ export function SiteShell({
             </button>
 
             {isSheetsDropdownOpen && (
-              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-64 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-max min-w-[12rem] bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                 <div className="p-2 flex flex-col gap-1 max-h-[70vh] overflow-y-auto">
                   <div className="px-3 pt-2 pb-1 text-[10px] uppercase font-bold text-[var(--muted)] tracking-wider">System Design (HLD)</div>
                   {SYSTEM_MENU.map((sheet) => (

@@ -15,6 +15,7 @@ import { InternalLinkProvider, type LinkSection } from "@/lib/internal-links";
 import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
 import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
+import { PageFeedback } from "./page-feedback";
 
 type Props = {
   content: ProblemContent;
@@ -93,8 +94,22 @@ function ProblemContentInner({
               <RichText>{sec.content}</RichText>
             </ContentSection>
           ))}
+          <div className="mt-4 pt-4 border-t border-[var(--line)]">
+            <h2 id="feedback" className="sr-only">
+              <span className="prose-section-icon">💬</span>
+              <span className="prose-section-title">Review</span>
+            </h2>
+            <PageFeedback />
+          </div>
         </div>
-        <TableOfContents />
+        <TableOfContents
+          initialItems={sections.map((sec, i) => ({
+            id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
+            title: sec.title,
+            level: 2,
+            icon: sec.icon || null,
+          }))}
+        />
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
@@ -9,6 +10,7 @@ import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
 import { TableOfContents } from "./table-of-contents";
 import { ContentSection } from "@/content/components/content-section";
+import { PageFeedback } from "./page-feedback";
 
 interface Tab {
   java: string;
@@ -198,6 +200,7 @@ function InnerTabsRenderer({ content }: { content: string }) {
 
 export function CodeTabsRenderer({ markdown }: { markdown: string }) {
   const sections = useMemo(() => splitIntoSections(markdown), [markdown]);
+  const pathname = usePathname();
 
   return (
     <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
@@ -214,7 +217,7 @@ export function CodeTabsRenderer({ markdown }: { markdown: string }) {
           }
           const displayHeading = section.heading.replace(/^\d+\.\s*/, "");
           const icon = sectionIcon(section.heading);
-          
+
           return (
             <ContentSection
               key={i}
@@ -226,8 +229,28 @@ export function CodeTabsRenderer({ markdown }: { markdown: string }) {
             </ContentSection>
           );
         })}
+        <div className="mt-4 pt-4 border-t border-[var(--line)]">
+          <h2 id="feedback" className="sr-only">
+            <span className="prose-section-icon">💬</span>
+            <span className="prose-section-title">Review</span>
+          </h2>
+          <PageFeedback />
+        </div>
       </div>
-      <TableOfContents />
+      <TableOfContents
+        key={pathname}
+        initialItems={sections
+          .filter((sec) => sec.heading)
+          .map((sec, i) => {
+            const displayHeading = sec.heading!.replace(/^\d+\.\s*/, "");
+            return {
+              id: `toc-${displayHeading.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
+              title: displayHeading,
+              level: 2,
+              icon: sectionIcon(sec.heading!) || null,
+            };
+          })}
+      />
     </div>
   );
 }

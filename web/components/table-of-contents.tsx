@@ -9,12 +9,18 @@ interface TocItem {
   icon?: string | null;
 }
 
-export function TableOfContents() {
-  const [items, setItems] = useState<TocItem[]>([]);
+interface Props {
+  initialItems?: TocItem[];
+}
+
+export function TableOfContents({ initialItems = [] }: Props) {
   const [activeId, setActiveId] = useState<string>("");
+  const [items, setItems] = useState<TocItem[]>(initialItems);
 
   useEffect(() => {
-    // Wait a brief moment for content to mount/update before building TOC
+    // This runs exactly once when the component mounts. 
+    // By passing a dynamic key (like pathname) to this component from the parent, 
+    // React guarantees it mounts *after* the new DOM is injected!
     const buildToc = () => {
       const headingElements = Array.from(
         document.querySelectorAll(".problem-content-layout h2, .problem-content-layout h3")
@@ -49,16 +55,6 @@ export function TableOfContents() {
       setItems(newItems);
     };
 
-    // Use a mutation observer to rebuild TOC if depth toggle changes content
-    const observer = new MutationObserver(() => {
-      buildToc();
-    });
-    
-    const layout = document.querySelector(".problem-content-layout");
-    if (layout) {
-      observer.observe(layout, { childList: true, subtree: true });
-    }
-    
     buildToc();
 
     const handleScroll = () => {
@@ -67,19 +63,14 @@ export function TableOfContents() {
       ) as HTMLElement[];
 
       let currentActiveId = headings.length > 0 ? headings[0].id : "";
-
-      // The user requested that a section becomes active when it intersects the 50% height mark of the screen.
-      // This means as soon as a new heading scrolls past the vertical center of the screen, it becomes active.
       const threshold = window.innerHeight * 0.5;
 
       for (const el of headings) {
         const rect = el.getBoundingClientRect();
-        
-        // If the heading has scrolled above the 50% mark, its section is currently occupying the middle of the screen.
         if (rect.top <= threshold) {
           currentActiveId = el.id;
         } else {
-          break; // Stop at the first heading that is below the offset
+          break;
         }
       }
 
@@ -93,7 +84,6 @@ export function TableOfContents() {
 
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      observer.disconnect();
     };
   }, []);
 
@@ -102,15 +92,15 @@ export function TableOfContents() {
     if (activeId) {
       const activeLinkEl = document.querySelector(`.toc-nav a[href="#${activeId}"]`) as HTMLElement;
       const tocNavEl = document.querySelector('.toc-nav') as HTMLElement;
-      
+
       if (activeLinkEl && tocNavEl) {
         // Scroll only the TOC container, not the whole window
         const linkTop = activeLinkEl.offsetTop;
         const linkHeight = activeLinkEl.offsetHeight;
         const navHeight = tocNavEl.clientHeight;
-        
+
         const targetScroll = linkTop - (navHeight / 2) + (linkHeight / 2);
-        
+
         tocNavEl.scrollTo({
           top: targetScroll,
           behavior: 'smooth'
@@ -134,23 +124,23 @@ export function TableOfContents() {
         if (startTime === null) startTime = currentTime;
         const timeElapsed = currentTime - startTime;
         const progress = Math.min(timeElapsed / duration, 1);
-        
+
         // ease-out-cubic formula for a snappy start and soft finish
         const ease = 1 - Math.pow(1 - progress, 3);
-        
+
         window.scrollTo(0, startY + distance * ease);
-        
+
         if (timeElapsed < duration) {
           requestAnimationFrame(animation);
         }
       };
-      
+
       requestAnimationFrame(animation);
       setActiveId(id); // Optimistic update
     }
   };
 
-  if (items.length === 0) return null;
+  // Do not return null when empty to prevent layout shift on hydration
 
   return (
     <nav className="toc-nav sticky top-24 w-64 max-h-[calc(100vh-8rem)] overflow-y-auto hidden lg:block shrink-0">
@@ -194,13 +184,11 @@ export function TableOfContents() {
                 <a
                   href={`#${item.id}`}
                   onClick={(e) => handleClick(e, item.id)}
-                className={`toc-link block -ml-[2px] border-l-2 py-1 text-sm transition-all duration-200 ${
-                  isH2 ? "pl-4 font-medium" : "pl-10 text-xs"
-                } ${
-                  isActive
-                    ? "toc-link-active"
-                    : "border-transparent text-[var(--muted)]"
-                }`}
+                  className={`toc-link block -ml-[2px] border-l-2 py-1 text-sm transition-all duration-200 ${isH2 ? "pl-4 font-medium" : "pl-10 text-xs"
+                    } ${isActive
+                      ? "toc-link-active"
+                      : "border-transparent text-[var(--muted)]"
+                    }`}
                 >
                   {item.icon && <span className="mr-2">{item.icon}</span>}
                   {item.title}

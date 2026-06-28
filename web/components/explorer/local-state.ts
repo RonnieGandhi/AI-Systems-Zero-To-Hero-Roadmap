@@ -31,10 +31,12 @@ function subscribeLocalState(callback: () => void): () => void {
   const handler = () => callback();
   window.addEventListener("storage", handler);
   window.addEventListener("hld-local-state-updated", handler);
+  window.addEventListener("popstate", handler);
 
   return () => {
     window.removeEventListener("storage", handler);
     window.removeEventListener("hld-local-state-updated", handler);
+    window.removeEventListener("popstate", handler);
   };
 }
 

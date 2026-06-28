@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import { RichText } from "@/components/rich-text";
 import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
+import { TableOfContents } from "./table-of-contents";
+import { PageFeedback } from "./page-feedback";
 
 type Props = {
   markdown: string;
@@ -167,28 +170,52 @@ function SectionAccordion({ heading, body, index }: { heading: string; body: str
 
 export function ProblemRenderer({ markdown }: Props) {
   const sections = splitIntoSections(markdown);
+  const pathname = usePathname();
 
   return (
-    <div className="prose-layout problem-content-layout">
-      {sections.map((section, i) => {
-        if (!section.heading) {
-          const cleaned = stripH1(section.body);
-          if (!cleaned.trim()) return null;
+    <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
+      <div className="prose-layout problem-content-layout flex-1 min-w-0">
+        {sections.map((section, i) => {
+          if (!section.heading) {
+            const cleaned = stripH1(section.body);
+            if (!cleaned.trim()) return null;
+            return (
+              <div key={i} className="prose-preamble">
+                <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{cleaned}</Markdown>
+              </div>
+            );
+          }
           return (
-            <div key={i} className="prose-preamble">
-              <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>{cleaned}</Markdown>
-            </div>
+            <SectionAccordion
+              key={i}
+              heading={section.heading}
+              body={section.body}
+              index={i}
+            />
           );
-        }
-        return (
-          <SectionAccordion
-            key={i}
-            heading={section.heading}
-            body={section.body}
-            index={i}
-          />
-        );
-      })}
+        })}
+        <div className="mt-4 pt-4 border-t border-[var(--line)]">
+          <h2 id="feedback" className="sr-only">
+            <span className="prose-section-icon">💬</span>
+            <span className="prose-section-title">Review</span>
+          </h2>
+          <PageFeedback />
+        </div>
+      </div>
+      <TableOfContents
+        key={pathname}
+        initialItems={sections
+          .filter((sec) => sec.heading)
+          .map((sec, i) => {
+            const displayHeading = sec.heading!.replace(/^\d+\.\s*/, "");
+            return {
+              id: `toc-${displayHeading.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
+              title: displayHeading,
+              level: 2,
+              icon: sectionIcon(sec.heading!) || null,
+            };
+          })}
+      />
     </div>
   );
 }

@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = item.summary || `${item.title} machine coding deep dive — Object-Oriented OOP design, class diagram, design pattern application, API interface, and clean runnable code implementation.`;
   const pageUrl = `https://thedesignround.com/machine-coding/problems/${slug}`;
   const keywords = generateSEOKeywords(item.title, "lld", [slug, ...(item.tags || [])]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -108,7 +108,7 @@ export default async function MachineCodingProblemDetailPage({ params }: Props) 
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
       <StructuredData data={webpageSchema} />
       <StructuredData data={breadcrumbSchema} />
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">Machine Coding Problem</p>
           <h1 className="!mb-0">{item.title}</h1>

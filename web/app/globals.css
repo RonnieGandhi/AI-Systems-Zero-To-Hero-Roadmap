@@ -2636,12 +2636,12 @@ h6 {
 /* ========================================================================== */
 .code-block-wrap {
   position: relative;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(128, 128, 128, 0.2);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--bg), var(--bg-panel) 35%);
+  background: #1a1a1a;
   overflow: hidden;
   margin: 1.2rem 0;
-  box-shadow: 0 4px 16px var(--shadow);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
 }
 
 .code-block-header {
@@ -2649,8 +2649,8 @@ h6 {
   justify-content: space-between;
   align-items: center;
   padding: 0.6rem 1.1rem;
-  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 91%);
-  border-bottom: 1px solid var(--line);
+  background: #242424;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
   font-family: var(--font-mono), monospace;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
@@ -2658,7 +2658,7 @@ h6 {
 }
 
 .code-block-lang {
-  color: var(--accent-2);
+  color: #ff8a65; /* A bright, legible accent color for dark backgrounds */
 }
 
 .code-block-copy-btn {
@@ -2667,7 +2667,7 @@ h6 {
   gap: 0.35rem;
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: #888;
   cursor: pointer;
   padding: 0.2rem 0.4rem;
   border-radius: 4px;
@@ -2677,8 +2677,8 @@ h6 {
 }
 
 .code-block-copy-btn:hover {
-  color: var(--fg);
-  background: color-mix(in srgb, var(--accent-2), transparent 90%);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .code-block-copy-icon {

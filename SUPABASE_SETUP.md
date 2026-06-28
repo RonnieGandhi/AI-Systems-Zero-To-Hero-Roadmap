@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS public.feedbacks (
     email TEXT,
     url TEXT NOT NULL,
     feedback TEXT NOT NULL,
+    rating NUMERIC(2,1),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -63,6 +64,12 @@ CREATE POLICY "Allow service_role full access" ON public.feedbacks
     FOR ALL
     TO service_role
     USING (true)
+    WITH CHECK (true);
+
+-- Allow public users (logged in or not) to insert feedback
+CREATE POLICY "Allow public insert" ON public.feedbacks
+    FOR INSERT
+    TO public
     WITH CHECK (true);
 ```
 

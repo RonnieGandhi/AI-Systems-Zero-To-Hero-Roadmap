@@ -4,6 +4,7 @@ import { ContentSection } from "@/content/components/content-section";
 import type { ConceptContent } from "@/content/content-types";
 import { RichText } from "@/components/rich-text";
 import { TableOfContents } from "./table-of-contents";
+import { PageFeedback } from "./page-feedback";
 
 type Props = {
   content: ConceptContent;
@@ -20,8 +21,22 @@ export function TSXConceptContent({ content }: Props) {
             </ContentSection>
           );
         })}
+        <div className="mt-4 pt-4 border-t border-[var(--line)]">
+          <h2 id="feedback" className="sr-only">
+            <span className="prose-section-icon">💬</span>
+            <span className="prose-section-title">Review</span>
+          </h2>
+          <PageFeedback />
+        </div>
       </div>
-      <TableOfContents />
+      <TableOfContents
+        initialItems={content.sections.map((sec, i) => ({
+          id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
+          title: sec.title,
+          level: 2,
+          icon: sec.icon || null,
+        }))}
+      />
     </div>
   );
 }

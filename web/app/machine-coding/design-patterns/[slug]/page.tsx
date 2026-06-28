@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java code structure, UML description, and software engineering trade-offs.`;
   const pageUrl = `https://thedesignround.com/machine-coding/design-patterns/${slug}`;
   const keywords = generateSEOKeywords(item.title, "lld", [slug, "design pattern", "java"]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -73,7 +73,7 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
 
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">Design Pattern</p>
           <h1 className="!mb-0">{item.title}</h1>

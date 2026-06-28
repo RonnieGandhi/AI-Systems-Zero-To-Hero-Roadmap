@@ -11,7 +11,6 @@ import { StructuredData } from "@/components/structured-data";
 import { getAllProblems, getProblemBySlug, getProblemMarkdown } from "@/lib/content";
 import { getContent, getGraph } from "@/content/registry";
 import { generateSEOKeywords } from "@/lib/seo";
-
 type Props = {
   params: Promise<{ slug: string }>;
 };
@@ -28,7 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = `${problem.title} system design deep dive — architecture, database schema, api contract, component details, fault tolerance, and trade-offs.`;
   const pageUrl = `https://thedesignround.com/system-design/problems/${slug}`;
   const keywords = generateSEOKeywords(problem.title, "hld", [slug, ...(problem.tags || [])]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -104,7 +103,7 @@ export default async function ProblemDetailPage({ params }: Props) {
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
       <StructuredData data={webpageSchema} />
       <StructuredData data={breadcrumbSchema} />
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">System Design Problem</p>
           <h1 className="!mb-0">{problem.title}</h1>

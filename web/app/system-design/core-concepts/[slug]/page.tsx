@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = concept.summary || `${concept.title} system design core concepts and fundamental architecture details.`;
   const pageUrl = `https://thedesignround.com/system-design/core-concepts/${slug}`;
   const keywords = generateSEOKeywords(concept.title, "concept", [slug]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -67,7 +67,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
 
   return (
     <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">Core Concept</p>
           <h1 className="!mb-0">{concept.title}</h1>

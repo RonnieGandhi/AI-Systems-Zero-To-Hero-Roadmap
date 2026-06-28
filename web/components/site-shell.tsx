@@ -316,8 +316,8 @@ export function SiteShell({
           <div
             className="relative flex justify-center shrink-0 py-2 cursor-pointer"
             ref={navDropdownRef}
-            onMouseEnter={() => setIsNavDropdownOpen(true)}
-            onMouseLeave={() => setIsNavDropdownOpen(false)}
+            onPointerEnter={(e) => e.pointerType === "mouse" && setIsNavDropdownOpen(true)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && setIsNavDropdownOpen(false)}
           >
             <button
               onClick={() => setIsNavDropdownOpen(!isNavDropdownOpen)}
@@ -369,8 +369,8 @@ export function SiteShell({
           <div
             className="relative hidden sm:flex justify-center shrink-0 py-2 cursor-pointer"
             ref={sheetsDropdownRef}
-            onMouseEnter={() => setIsSheetsDropdownOpen(true)}
-            onMouseLeave={() => setIsSheetsDropdownOpen(false)}
+            onPointerEnter={(e) => e.pointerType === "mouse" && setIsSheetsDropdownOpen(true)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && setIsSheetsDropdownOpen(false)}
           >
             <button
               onClick={() => setIsSheetsDropdownOpen(!isSheetsDropdownOpen)}

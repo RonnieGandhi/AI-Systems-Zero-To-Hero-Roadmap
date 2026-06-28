@@ -71,6 +71,12 @@ export default function RootLayout({
                 let theme = window.localStorage.getItem('hld-theme') || 'dark';
                 document.documentElement.setAttribute('data-theme', theme);
               } catch (e) {}
+              
+              window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                  window.location.reload();
+                }
+              });
             `,
           }}
         />

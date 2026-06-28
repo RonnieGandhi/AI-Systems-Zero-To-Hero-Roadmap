@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 
 import Link from "@/components/link";
 import { useDepth } from "@/components/depth-context";
@@ -136,12 +135,14 @@ export function PreambleContent({
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
   const { depth } = useDepth();
-  const [showStaffOverride, setShowStaffOverride] = useState(false);
 
   const seniorProbes = probes.filter((p) => p.level !== "staff");
   const staffProbes = probes.filter((p) => p.level === "staff");
 
-  if (seniorProbes.length === 0 && staffProbes.length === 0) return null;
+  const visibleSenior = seniorProbes;
+  const visibleStaff = depth === "staff" ? staffProbes : [];
+
+  if (visibleSenior.length === 0 && visibleStaff.length === 0) return null;
 
   /** Build a stable DOM id from a question string */
   const toId = (q: string) =>
@@ -149,23 +150,20 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
 
   return (
     <div className="stack-lg">
-      {seniorProbes.length > 0 && (
+      {visibleSenior.length > 0 && (
         <div className="stack-md">
           <p className="senior-section-lead">
             These are the follow-ups senior interviewers ask after the baseline design.
           </p>
-          {seniorProbes.map((p) => (
+          {visibleSenior.map((p) => (
             <section key={toId(p.question)} className="prose-section-open">
               <h3
                 id={toId(p.question)}
                 className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
               >
-                <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-blue-500/20 text-blue-700 dark:text-blue-400 leading-none shrink-0">
-                  Senior
-                </span>
                 {p.question}
               </h3>
-              <div className="prose-section-body text-[15px] text-[var(--muted)] leading-relaxed">
+              <div className="prose-section-body">
                 <RichText>{p.answer}</RichText>
               </div>
             </section>
@@ -173,39 +171,25 @@ export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
         </div>
       )}
 
-      {staffProbes.length > 0 && (
+      {visibleStaff.length > 0 && (
         <div className="stack-md">
-          {depth === "senior" && !showStaffOverride ? (
-            <button
-              onClick={() => setShowStaffOverride(true)}
-              className="text-sm font-medium text-[var(--muted)] hover:text-[var(--fg)] border border-[var(--line)] rounded-md px-4 py-2 w-full transition-colors flex items-center justify-center gap-2 bg-[var(--bg-subtle)] mt-2 cursor-pointer"
-            >
-              Show {staffProbes.length} Staff-level Probes
-            </button>
-          ) : (
-            <>
-              {seniorProbes.length > 0 && <hr className="my-2 border-[var(--line)]" />}
-              <p className="senior-section-lead">
-                Staff-level candidates are expected to handle these advanced follow-ups:
-              </p>
-              {staffProbes.map((p) => (
-                <section key={toId(p.question)} className="prose-section-open">
-                  <h3
-                    id={toId(p.question)}
-                    className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
-                  >
-                    <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-purple-500/20 text-purple-700 dark:text-purple-400 leading-none shrink-0">
-                      Staff
-                    </span>
-                    {p.question}
-                  </h3>
-                  <div className="prose-section-body text-[15px] text-[var(--muted)] leading-relaxed">
-                    <RichText>{p.answer}</RichText>
-                  </div>
-                </section>
-              ))}
-            </>
-          )}
+          {visibleSenior.length > 0 && <hr className="my-2 border-[var(--line)]" />}
+          <p className="senior-section-lead">
+            Staff-level candidates are expected to handle these advanced follow-ups:
+          </p>
+          {visibleStaff.map((p) => (
+            <section key={toId(p.question)} className="prose-section-open">
+              <h3
+                id={toId(p.question)}
+                className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
+              >
+                {p.question}
+              </h3>
+              <div className="prose-section-body">
+                <RichText>{p.answer}</RichText>
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>

@@ -103,6 +103,7 @@ function ProblemContentInner({
           </div>
         </div>
         <TableOfContents
+          key={depth}
           initialItems={sections.map((sec, i) => ({
             id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
             title: sec.title,

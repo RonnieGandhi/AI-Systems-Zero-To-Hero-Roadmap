@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 
 import Link from "@/components/link";
 import { useDepth } from "@/components/depth-context";
@@ -135,29 +136,78 @@ export function PreambleContent({
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
   const { depth } = useDepth();
+  const [showStaffOverride, setShowStaffOverride] = useState(false);
 
-  const visibleProbes = probes.filter((p) => {
-    if (depth === "staff") return true; // Staff sees all
-    if (depth === "senior") return p.level !== "staff"; // Senior sees only senior
-    return false; // Entry shouldn't even render this, but just in case
-  });
+  const seniorProbes = probes.filter((p) => p.level !== "staff");
+  const staffProbes = probes.filter((p) => p.level === "staff");
 
-  if (visibleProbes.length === 0) return null;
+  if (seniorProbes.length === 0 && staffProbes.length === 0) return null;
 
   return (
-    <div className="stack-md">
-      <p className="senior-section-lead">
-        These are the follow-ups senior and staff interviewers ask after the baseline design.
-        Study the <strong>answer</strong> column — not just the topic names.
-      </p>
-      <ContentTable
-        headers={["Level", "Interviewer asks…", "Strong answer"]}
-        rows={visibleProbes.map((p) => ({
-          level: p.level === "staff" ? "Staff" : "Senior",
-          question: p.question,
-          answer: p.answer,
-        }))}
-      />
+    <div className="stack-lg">
+      {seniorProbes.length > 0 && (
+        <div className="stack-md">
+          <p className="senior-section-lead">
+            These are the follow-ups senior interviewers ask after the baseline design.
+          </p>
+          <div className="flex flex-col gap-4">
+            {seniorProbes.map((p, idx) => (
+              <div
+                key={idx}
+                className="border border-[var(--line)] rounded-lg p-5 bg-blue-50/50 dark:bg-blue-900/10"
+              >
+                <h4 className="m-0 mb-3 text-lg font-semibold text-[var(--fg)] flex items-center gap-2">
+                  <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-blue-500/20 text-blue-700 dark:text-blue-400 leading-none">
+                    Senior
+                  </span>
+                  {p.question}
+                </h4>
+                <div className="m-0 text-[15px] text-[var(--muted)] leading-relaxed">
+                  <RichText>{p.answer}</RichText>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {staffProbes.length > 0 && (
+        <div className="stack-md">
+          {depth === "senior" && !showStaffOverride ? (
+            <button
+              onClick={() => setShowStaffOverride(true)}
+              className="text-sm font-medium text-[var(--muted)] hover:text-[var(--fg)] border border-[var(--line)] rounded-md px-4 py-2 w-full transition-colors flex items-center justify-center gap-2 bg-[var(--bg-subtle)] mt-2 cursor-pointer"
+            >
+              Show {staffProbes.length} Staff-level Probes
+            </button>
+          ) : (
+            <>
+              {seniorProbes.length > 0 && <hr className="my-2 border-[var(--line)]" />}
+              <p className="senior-section-lead">
+                Staff-level candidates are expected to handle these advanced follow-ups:
+              </p>
+              <div className="flex flex-col gap-4">
+                {staffProbes.map((p, idx) => (
+                  <div
+                    key={idx}
+                    className="border border-[var(--line)] rounded-lg p-5 bg-purple-50/50 dark:bg-purple-900/10"
+                  >
+                    <h4 className="m-0 mb-3 text-lg font-semibold text-[var(--fg)] flex items-center gap-2">
+                      <span className="text-[10px] uppercase font-bold px-2 py-1 rounded bg-purple-500/20 text-purple-700 dark:text-purple-400 leading-none">
+                        Staff
+                      </span>
+                      {p.question}
+                    </h4>
+                    <div className="m-0 text-[15px] text-[var(--muted)] leading-relaxed">
+                      <RichText>{p.answer}</RichText>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

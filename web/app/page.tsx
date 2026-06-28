@@ -196,17 +196,17 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <Link prefetch={false} href="/system-design/sheets/arch25" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <div className="p-5 sm:p-6 flex flex-col h-full">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>
                       </div>
-                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Arch 25 Sheet</h3>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Arch 25</h3>
                     </div>
                     <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
-                      A curated list of 25 core system design problems. From URL shorteners to globally distributed databases. Build your intuition.
+                      Crash sheet for broad HLD readiness. 25 core system design problems to build your intuition.
                     </p>
                     <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
                       Start Practice <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
@@ -214,19 +214,70 @@ export default function HomePage() {
                   </div>
                 </Link>
 
-                <Link prefetch={false} href="/system-design/problems" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                <Link prefetch={false} href="/system-design/sheets/arch50" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Arch 50</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      Serious SDE2/Senior prep across core and advanced systems.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Start Practice <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link prefetch={false} href="/system-design/sheets/arch75" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Arch 75</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      Overprepared track with high-signal variants and specialization.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Start Practice <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link prefetch={false} href="/system-design/sheets/archAll" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <div className="p-5 sm:p-6 flex flex-col h-full">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></svg>
                       </div>
-                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">All HLD Problems</h3>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Arch All</h3>
                     </div>
                     <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
-                      Browse the complete database of system design questions. Filter by difficulty, company tags, and specific architectural patterns.
+                      Complete list of all available system design problems.
                     </p>
                     <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
                       Explore All <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link prefetch={false} href="/system-design/core-concepts" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Core Concepts</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      Deep dives into fundamental system design building blocks — from load balancers to consensus algorithms.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Learn Concepts <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                     </div>
                   </div>
                 </Link>
@@ -251,17 +302,17 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <Link prefetch={false} href="/machine-coding/sheets/maco30" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <div className="p-5 sm:p-6 flex flex-col h-full">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" /></svg>
                       </div>
-                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">MaCo 30 Sheet</h3>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">MaCo 30</h3>
                     </div>
                     <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
-                      30 essential machine coding problems carefully selected to cover core design patterns, concurrency, and SOLID principles.
+                      Core 30 machine-coding problems — highest ROI for interviews.
                     </p>
                     <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
                       Start Practice <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
@@ -269,19 +320,53 @@ export default function HomePage() {
                   </div>
                 </Link>
 
-                <Link prefetch={false} href="/machine-coding/problems" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                <Link prefetch={false} href="/machine-coding/sheets/maco60" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">MaCo 60</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      MaCo 30 plus extended coverage across all categories.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Start Practice <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link prefetch={false} href="/machine-coding/sheets/macoAll" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <div className="p-5 sm:p-6 flex flex-col h-full">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
                       </div>
-                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">All LLD Problems</h3>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">MaCo All</h3>
                     </div>
                     <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
-                      The full collection of low-level design problems. From designing a Parking Lot to building a concurrent Web Crawler.
+                      Complete list of all machine-coding problems.
                     </p>
                     <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
                       Explore All <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
+                <Link prefetch={false} href="/machine-coding/design-patterns" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Design Patterns</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      Master reusable object-oriented design patterns for cleaner, extensible code.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Learn Patterns <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                     </div>
                   </div>
                 </Link>

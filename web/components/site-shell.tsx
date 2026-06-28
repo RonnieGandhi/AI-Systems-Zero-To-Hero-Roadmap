@@ -124,9 +124,11 @@ export function SiteShell({
   const [isSigninOpen, setIsSigninOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNavDropdownOpen, setIsNavDropdownOpen] = useState(false);
+  const [isSheetsDropdownOpen, setIsSheetsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const signinRef = useRef<HTMLDivElement>(null);
   const navDropdownRef = useRef<HTMLDivElement>(null);
+  const sheetsDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -169,6 +171,9 @@ export function SiteShell({
       }
       if (navDropdownRef.current && !navDropdownRef.current.contains(target)) {
         setIsNavDropdownOpen(false);
+      }
+      if (sheetsDropdownRef.current && !sheetsDropdownRef.current.contains(target)) {
+        setIsSheetsDropdownOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -305,57 +310,108 @@ export function SiteShell({
           </Link>
         </div>
 
-        {/* ── INTERVIEW ROUNDS DROPDOWN ── */}
-        <div
-          className="relative flex justify-center shrink-0 py-2 cursor-pointer"
-          ref={navDropdownRef}
-          onMouseEnter={() => setIsNavDropdownOpen(true)}
-          onMouseLeave={() => setIsNavDropdownOpen(false)}
-        >
-          <button
-            onClick={() => setIsNavDropdownOpen(!isNavDropdownOpen)}
-            className="cursor-pointer flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
+        {/* ── CENTER NAVIGATION ── */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* ── INTERVIEW ROUNDS DROPDOWN ── */}
+          <div
+            className="relative flex justify-center shrink-0 py-2 cursor-pointer"
+            ref={navDropdownRef}
+            onMouseEnter={() => setIsNavDropdownOpen(true)}
+            onMouseLeave={() => setIsNavDropdownOpen(false)}
           >
-            <span className="hidden sm:inline">Interview Rounds</span>
-            <span className="sm:hidden">Rounds</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${isNavDropdownOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
+            <button
+              onClick={() => setIsNavDropdownOpen(!isNavDropdownOpen)}
+              className="cursor-pointer flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
+            >
+              <span className="hidden sm:inline">Interview Rounds</span>
+              <span className="sm:hidden">Rounds</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${isNavDropdownOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
 
-          {isNavDropdownOpen && (
-            <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-64 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="p-2 flex flex-col gap-1">
-                <Link
-                  prefetch={false}
-                  href="/system-design/problems/01-url-shortener"
-                  onClick={() => setIsNavDropdownOpen(false)}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
-                >
-                  <div className="bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] p-1.5 rounded-md">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+            {isNavDropdownOpen && (
+              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-64 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="p-2 flex flex-col gap-1">
+                  <Link
+                    prefetch={false}
+                    href="/system-design/problems/01-url-shortener"
+                    onClick={() => setIsNavDropdownOpen(false)}
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                  >
+                    <div className="bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] p-1.5 rounded-md">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+                    </div>
+                    System Design (HLD)
+                  </Link>
+                  <Link
+                    prefetch={false}
+                    href="/machine-coding/problems/01-parking-lot"
+                    onClick={() => setIsNavDropdownOpen(false)}
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                  >
+                    <div className="bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] p-1.5 rounded-md">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
+                    </div>
+                    Machine Coding (LLD)
+                  </Link>
+                  <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[color-mix(in_srgb,var(--fg),transparent_60%)] cursor-not-allowed">
+                    <div className="bg-[color-mix(in_srgb,var(--line),transparent_50%)] p-1.5 rounded-md">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                    </div>
+                    Behavioral
+                    <span className="ml-auto text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
                   </div>
-                  System Design (HLD)
-                </Link>
-                <Link
-                  prefetch={false}
-                  href="/machine-coding/problems/01-parking-lot"
-                  onClick={() => setIsNavDropdownOpen(false)}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
-                >
-                  <div className="bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] p-1.5 rounded-md">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
-                  </div>
-                  Machine Coding (LLD)
-                </Link>
-                <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[color-mix(in_srgb,var(--fg),transparent_60%)] cursor-not-allowed">
-                  <div className="bg-[color-mix(in_srgb,var(--line),transparent_50%)] p-1.5 rounded-md">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                  </div>
-                  Behavioral
-                  <span className="ml-auto text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          {/* ── SHEETS DROPDOWN ── */}
+          <div
+            className="relative hidden sm:flex justify-center shrink-0 py-2 cursor-pointer"
+            ref={sheetsDropdownRef}
+            onMouseEnter={() => setIsSheetsDropdownOpen(true)}
+            onMouseLeave={() => setIsSheetsDropdownOpen(false)}
+          >
+            <button
+              onClick={() => setIsSheetsDropdownOpen(!isSheetsDropdownOpen)}
+              className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold transition-colors text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
+            >
+              <span>Sheets</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 ${isSheetsDropdownOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+
+            {isSheetsDropdownOpen && (
+              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-64 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="p-2 flex flex-col gap-1 max-h-[70vh] overflow-y-auto">
+                  <div className="px-3 pt-2 pb-1 text-[10px] uppercase font-bold text-[var(--muted)] tracking-wider">System Design (HLD)</div>
+                  {SYSTEM_MENU.map((sheet) => (
+                    <Link
+                      key={sheet.key}
+                      prefetch={false}
+                      href={sheet.href}
+                      onClick={() => setIsSheetsDropdownOpen(false)}
+                      className="flex flex-col px-3 py-2 rounded-lg text-sm transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                    >
+                      <span className="font-medium">{sheet.label}</span>
+                    </Link>
+                  ))}
+                  
+                  <div className="px-3 pt-3 pb-1 text-[10px] uppercase font-bold text-[var(--muted)] tracking-wider border-t border-[var(--line)] mt-1">Machine Coding (LLD)</div>
+                  {MACHINE_CODING_MENU.map((sheet) => (
+                    <Link
+                      key={sheet.key}
+                      prefetch={false}
+                      href={sheet.href}
+                      onClick={() => setIsSheetsDropdownOpen(false)}
+                      className="flex flex-col px-3 py-2 rounded-lg text-sm transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
+                    >
+                      <span className="font-medium">{sheet.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="header-actions flex items-center justify-end flex-none sm:flex-1 gap-1.5 sm:gap-3">

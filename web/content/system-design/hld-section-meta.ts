@@ -45,7 +45,7 @@ export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
     wrapperClass: "problem-section-capacity",
   },
   "high-level-design": {
-    title: "High-Level Design (HLD)",
+    title: "Architecture Diagram",
     icon: "⬡",
     order: 40,
     defaultOpen: true,

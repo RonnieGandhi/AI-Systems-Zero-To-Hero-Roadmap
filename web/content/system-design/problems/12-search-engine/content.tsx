@@ -252,7 +252,7 @@ export const content: ProblemContent = {
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
         <AsciiDiagram diagram={architectureAscii} />

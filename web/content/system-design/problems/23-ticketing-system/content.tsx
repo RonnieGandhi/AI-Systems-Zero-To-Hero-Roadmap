@@ -250,7 +250,7 @@ Needs Virtual Queue to protect the transactional database.`} />
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
         <div className="stack-md">

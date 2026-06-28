@@ -265,7 +265,7 @@ We should only keep the next 24 hours of jobs in Redis RAM, keeping the rest in 
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
         <div className="stack-md">

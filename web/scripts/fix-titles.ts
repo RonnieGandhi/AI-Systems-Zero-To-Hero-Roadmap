@@ -14,35 +14,51 @@ let totalFixed = 0;
 for (const dir of dirs) {
   const filePath = path.join(PROBLEMS_DIR, dir, "content.tsx");
   if (!fs.existsSync(filePath)) continue;
-  let content = fs.readFileSync(filePath, "utf8");
+  let lines = fs.readFileSync(filePath, "utf8").split('\n');
   let modified = false;
 
   for (const [type, meta] of Object.entries(HLD_SECTION_META)) {
     if (!meta || type === "component-deep-dive" || type === "preamble") continue;
-    const count = (content.match(new RegExp(`type: "${type}"`, "g")) || []).length;
-    if (count !== 1) continue;
-
-    if (!content.includes(`title: "${meta.title}"`) && content.includes(`type: "${type}"`)) {
-      // Look for the block of text around type: "..."
-      // Find the index of type: "the-type"
-      const typeIndex = content.indexOf(`type: "${type}"`);
-      if (typeIndex !== -1) {
-        // Search backwards and forwards 200 chars for title: "..."
-        const start = Math.max(0, typeIndex - 200);
-        const end = Math.min(content.length, typeIndex + 200);
-        const snippet = content.substring(start, end);
+    
+    // find all lines with type: "the-type"
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(`type: "${type}"`)) {
+        // We found the type. Now search around this line (say +/- 10 lines) for the title: "..."
+        // But only within the same object block.
+        let foundTitle = false;
         
-        const updatedSnippet = snippet.replace(/title:\s*".*?"/, `title: "${meta.title}"`);
-        if (snippet !== updatedSnippet) {
-          content = content.substring(0, start) + updatedSnippet + content.substring(end);
-          modified = true;
+        // Search backwards
+        for (let j = i; j >= Math.max(0, i - 10); j--) {
+          if (lines[j].includes('title:')) {
+            if (!lines[j].includes(`title: "${meta.title}"`)) {
+              lines[j] = lines[j].replace(/title:\s*".*?"/, `title: "${meta.title}"`);
+              modified = true;
+            }
+            foundTitle = true;
+            break;
+          }
+          if (lines[j].includes('{') && j !== i) break; // Reached start of object
+        }
+        
+        // Search forwards if not found backwards
+        if (!foundTitle) {
+          for (let j = i + 1; j <= Math.min(lines.length - 1, i + 10); j++) {
+            if (lines[j].includes('title:')) {
+              if (!lines[j].includes(`title: "${meta.title}"`)) {
+                lines[j] = lines[j].replace(/title:\s*".*?"/, `title: "${meta.title}"`);
+                modified = true;
+              }
+              break;
+            }
+            if (lines[j].includes('}') && j !== i) break; // Reached end of object
+          }
         }
       }
     }
   }
 
   if (modified) {
-    fs.writeFileSync(filePath, content, "utf8");
+    fs.writeFileSync(filePath, lines.join('\n'), "utf8");
     console.log(`Fixed titles in ${dir}`);
     totalFixed++;
   }

@@ -33,20 +33,15 @@ interface ProblemSidebarClientProps {
 }
 
 export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: ProblemSidebarClientProps) {
-  const defaultSheet = useMemo(() => {
-    if (!activeSlug) return sheets[0]?.key;
-    const activeProblem = problems.find((p) => p.slug === activeSlug);
-    if (!activeProblem) return sheets[0]?.key;
-    
-    const matchingSheet = sheets.find((s) => s.problemIds.includes(activeProblem.id));
-    return matchingSheet ? matchingSheet.key : sheets[0]?.key;
-  }, [activeSlug, problems, sheets]);
-
-  const [selectedSheet, setSelectedSheet] = useState<string>(defaultSheet);
+  const storageKey = `preferred-sheet-${round}`;
+  const [selectedSheet, setSelectedSheet] = useState<string>(sheets[0]?.key);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  const isFirstRender = useRef(true);
+  
+  const isFirstScrollRender = useRef(true);
+  const isHydratedRef = useRef(false);
+  const prevActiveSlugRef = useRef(activeSlug);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -59,10 +54,44 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   }, []);
 
   useEffect(() => {
-    if (defaultSheet && selectedSheet !== defaultSheet) {
-      setSelectedSheet(defaultSheet);
+    let nextSheet = selectedSheet;
+    let didNavigate = activeSlug !== prevActiveSlugRef.current;
+    
+    if (!isHydratedRef.current) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved && sheets.some(s => s.key === saved)) {
+          nextSheet = saved;
+        }
+      } catch(e) {}
+      isHydratedRef.current = true;
+      didNavigate = true; // Force validation on mount
     }
-  }, [defaultSheet]);
+
+    if (didNavigate && activeSlug) {
+      const activeProblem = problems.find((p) => p.slug === activeSlug);
+      if (activeProblem) {
+        const sheetObj = sheets.find(s => s.key === nextSheet);
+        // If current preferred sheet doesn't contain the problem, switch to one that does
+        if (!sheetObj || !sheetObj.problemIds.includes(activeProblem.id)) {
+          const matching = sheets.find(s => s.problemIds.includes(activeProblem.id));
+          if (matching) {
+            nextSheet = matching.key;
+          }
+        }
+      }
+    }
+
+    if (nextSheet !== selectedSheet) {
+      setSelectedSheet(nextSheet);
+    }
+    
+    if (didNavigate) {
+      try { localStorage.setItem(storageKey, nextSheet); } catch(e) {}
+    }
+
+    prevActiveSlugRef.current = activeSlug;
+  }, [activeSlug, problems, selectedSheet, sheets, storageKey]);
 
   const activeSheet = sheets.find((s) => s.key === selectedSheet) || sheets[0];
   const visibleProblems = useMemo(() => {
@@ -125,10 +154,10 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         // Scroll instantly on initial page load, but smoothly if switching sheets
         navRef.current.scrollTo({
           top: targetScroll,
-          behavior: isFirstRender.current ? 'auto' : 'smooth'
+          behavior: isFirstScrollRender.current ? 'auto' : 'smooth'
         });
 
-        isFirstRender.current = false;
+        isFirstScrollRender.current = false;
       }
     }
   }, [activeSlug, visibleProblems]);
@@ -173,6 +202,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
                     onClick={() => {
                       setSelectedSheet(s.key);
                       setIsDropdownOpen(false);
+                      try { localStorage.setItem(storageKey, s.key); } catch(e) {}
                     }}
                     className={`w-full cursor-pointer px-2 py-1.5 text-sm text-center transition-colors rounded-md hover:text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] ${
                       isSelected ? "text-[var(--primary)] font-semibold" : "text-[var(--fg)]"

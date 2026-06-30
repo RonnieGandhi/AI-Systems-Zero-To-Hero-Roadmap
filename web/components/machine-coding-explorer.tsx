@@ -188,7 +188,12 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   const hasKeyFocus = items.some((item) => item.keyFocus);
 
   function toggleSolved(itemId: string): void {
-    const next = { ...progress, [itemId]: !progress[itemId] };
+    const next = { ...progress };
+    if (next[itemId]) {
+      delete next[itemId];
+    } else {
+      next[itemId] = Date.now();
+    }
     saveMap(`${storageKeyPrefix}-progress`, next);
     emitLocalStorageUpdate();
   }

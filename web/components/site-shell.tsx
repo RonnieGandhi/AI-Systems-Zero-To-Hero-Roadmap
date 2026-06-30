@@ -119,7 +119,7 @@ export function SiteShell({
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
   const [isMac, setIsMac] = useState(true);
-  const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
+  const [user, setUser] = useState<{ name: string; email: string; picture: string; username?: string } | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSigninOpen, setIsSigninOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -140,7 +140,29 @@ export function SiteShell({
       const stored = localStorage.getItem("tdr_user");
       if (stored) {
         try {
-          setUser(JSON.parse(stored));
+          const parsed = JSON.parse(stored);
+          if (parsed && typeof parsed === "object") {
+            // If the user object is missing the username field (e.g. from an old session),
+            // fetch it silently in the background so they don't have to log out.
+            if (!parsed.username) {
+              fetch("/api/user/profile")
+                .then(res => res.json())
+                .then(data => {
+                  if (data.success && data.username) {
+                    const updatedUser = { ...parsed, username: data.username };
+                    setUser(updatedUser);
+                    localStorage.setItem("tdr_user", JSON.stringify(updatedUser));
+                  } else {
+                    setUser(parsed);
+                  }
+                })
+                .catch(() => setUser(parsed));
+            } else {
+              setUser(parsed);
+            }
+          } else {
+            localStorage.removeItem("tdr_user");
+          }
         } catch {
           localStorage.removeItem("tdr_user");
         }
@@ -604,6 +626,16 @@ export function SiteShell({
                       <span className="profile-dropdown-name">{user.name}</span>
                       <span className="profile-dropdown-email">{user.email}</span>
                     </div>
+                    {user.username && (
+                      <Link
+                        href={`/profile/${user.username}`}
+                        className="profile-dropdown-link flex items-center gap-2 px-3 py-2 text-sm text-[var(--fg)] hover:bg-[var(--bg-panel-hover)] transition-colors w-full"
+                        onClick={() => setIsProfileOpen(false)}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        Profile
+                      </Link>
+                    )}
                     <div className="profile-dropdown-divider"></div>
                     <button
                       type="button"

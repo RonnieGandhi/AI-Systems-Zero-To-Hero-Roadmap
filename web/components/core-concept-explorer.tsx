@@ -146,7 +146,12 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
   }, [difficultyProgress, concepts.length]);
 
   function toggleSolved(conceptId: string): void {
-    const next = { ...progress, [conceptId]: !progress[conceptId] };
+    const next = { ...progress };
+    if (next[conceptId]) {
+      delete next[conceptId];
+    } else {
+      next[conceptId] = Date.now();
+    }
     saveMap("hld-core-progress", next);
     emitLocalStorageUpdate();
   }

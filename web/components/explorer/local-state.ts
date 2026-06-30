@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 export type StringMap = Record<string, string>;
-export type BooleanMap = Record<string, boolean>;
+export type BooleanMap = Record<string, boolean | number>;
 
 function readStorageString(key: string): string {
   if (typeof window === "undefined") {

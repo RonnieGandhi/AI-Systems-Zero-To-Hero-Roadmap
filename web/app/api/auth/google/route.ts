@@ -59,23 +59,47 @@ export async function POST(request: Request) {
       // User successfully verified
 
       // Asynchronously upsert/save the captured user email profile in Supabase
+      let resolvedUsername = "";
       if (supabase) {
         try {
-          // Save user profile to database
-          const { error } = await supabase
+          // Check if user already exists
+          const { data: existingUser } = await supabase
             .from("users")
-            .upsert({
-              id: userId,
-              email,
-              name,
-              image_url: picture,
-              last_login_at: new Date().toISOString(),
-            }, {
-              onConflict: "id"
-            });
+            .select("username")
+            .eq("id", userId)
+            .single();
 
-          if (error) {
-            console.error("❌ Supabase DB user upsert failed:", error.message);
+          if (existingUser) {
+            resolvedUsername = existingUser.username || "";
+            // Update existing user (preserve their custom username)
+            const { error } = await supabase
+              .from("users")
+              .update({
+                email,
+                name,
+                image_url: picture,
+                last_login_at: new Date().toISOString(),
+              })
+              .eq("id", userId);
+
+            if (error) console.error("❌ Supabase DB user update failed:", error.message);
+          } else {
+            // New user: generate a default username
+            const baseStr = name ? name.toLowerCase().replace(/\s+/g, '') : (email ? email.split('@')[0] : 'user');
+            resolvedUsername = `${baseStr}_${userId.substring(0, 5)}`;
+            
+            const { error } = await supabase
+              .from("users")
+              .insert({
+                id: userId,
+                email,
+                name,
+                username: resolvedUsername,
+                image_url: picture,
+                last_login_at: new Date().toISOString(),
+              });
+
+            if (error) console.error("❌ Supabase DB user insert failed:", error.message);
           }
         } catch (dbError) {
           console.error("❌ Database connection error saving to Supabase:", dbError);
@@ -92,6 +116,7 @@ export async function POST(request: Request) {
           email,
           name,
           picture,
+          username: resolvedUsername,
         },
       });
 

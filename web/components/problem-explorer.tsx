@@ -207,7 +207,12 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
   }, [difficultyProgress, problems.length]);
 
   function toggleSolved(problemId: string): void {
-    const next = { ...progress, [problemId]: !progress[problemId] };
+    const next = { ...progress };
+    if (next[problemId]) {
+      delete next[problemId];
+    } else {
+      next[problemId] = Date.now();
+    }
     saveMap("hld-progress", next);
     emitLocalStorageUpdate();
   }

@@ -18,6 +18,7 @@ This document contains the permanent SQL database blueprint and step-by-step set
 CREATE TABLE IF NOT EXISTS public.users (
     id TEXT PRIMARY KEY,                       -- Google OAuth User ID (sub)
     email TEXT NOT NULL UNIQUE,                -- Verified Google Email Address
+    username TEXT UNIQUE,                      -- Public Profile Username (Crawlable)
     name TEXT,                                 -- Display Name (from Google Profile)
     image_url TEXT,                            -- Avatar/Profile Image URL
     progress JSONB DEFAULT '{}'::jsonb,        -- Unified Offline-First Sync progress map (JSONB format)

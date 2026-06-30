@@ -110,7 +110,12 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const toggleProgress = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const newMap = { ...progressMap, [id]: !progressMap[id] };
+    const newMap = { ...progressMap };
+    if (newMap[id]) {
+      delete newMap[id];
+    } else {
+      newMap[id] = Date.now();
+    }
     saveMap(progressKey, newMap);
     emitLocalStorageUpdate();
   };

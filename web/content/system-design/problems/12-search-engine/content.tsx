@@ -10,12 +10,14 @@ import {
 } from "./ascii";
 
 const capacityRows = [
-  { metric: "Indexed pages", calculation: "Given (assumption documented in value)", value: "100B" },
+  { metric: "Indexed pages (total web)", calculation: "Given — tiered index", value: "100B" },
+  { metric: "Hot tier (always searched)", calculation: "Given — interview baseline", value: "1B" },
   { metric: "Avg page size (compressed)", calculation: "Given (typical workload assumption)", value: "100 KB" },
   { metric: "Raw index size", calculation: "100B × 100 KB", value: "10 PB" },
   { metric: "Inverted index size", calculation: "~10% of raw", value: "1 PB" },
-  { metric: "Queries / day", calculation: "Given", value: "10B" },
-  { metric: "Queries / sec", calculation: "10B ÷ 86400", value: "~115K (peak ~500K)" },
+  { metric: "Queries / day", calculation: "10K peak × 86400 × ~0.1 duty cycle", value: "~86M" },
+  { metric: "Queries / sec (avg)", calculation: "86M ÷ 86400", value: "~1K" },
+  { metric: "Queries / sec (peak)", calculation: "Given", value: "~10K" },
   { metric: "Index servers (1TB per server)", calculation: "Given", value: "~1,000 index servers" },
   { metric: "Crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
 ];
@@ -28,7 +30,22 @@ const ftRows = [
   { concern: "Crawler politeness", solution: "Respect robots.txt, rate limit per domain (see #13)" },
 ];
 
+const kafkaEventDesign = `Topic: index-events
+  Partitions: 256
+  Partition key: doc_id (keeps all updates for one document ordered on one partition)
+  Retention: 14 days (replay for index rebuilds)
+  Replication factor: 3, min.insync.replicas: 2
 
+Producer: crawler / indexer workers (idempotent producer)
+  Event: { event_id, doc_id, url, action: "add"|"update"|"delete", content_hash, crawled_at }
+
+Consumer groups:
+  1. index-builder     — merge into inverted index segments (near-real-time)
+  2. snippet-cache     — precompute static snippets for new docs
+  3. pagerank-input    — link graph updates for offline PageRank job
+
+Query path is read-only — index-events feed the offline/incremental pipeline only
+DLQ: index-events-dlq after 3 retries; alert when index-builder lag > 1 hour`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -82,7 +99,7 @@ export const content: ProblemContent = {
       "Image/video search"
     ],
     "assumptions": [
-      "1B indexed documents, avg 10 KB text each",
+      "1B hot-tier documents for query serving baseline; 100B total in cold tiers (see index tiers below)",
       "10K queries/sec peak, 1K avg",
       "Return top 10 results per query",
       "Index update latency: new docs searchable within 1 hour"
@@ -214,7 +231,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether you&apos;re designing full web crawl or search over a fixed corpus. Confirm indexing, ranking depth (BM25 vs ML rerank), and whether phrase or boolean queries are in scope before you list features.</p>
+          <ul>
           <li>Accept a text query and return a ranked list of relevant web pages</li>
           <li>Support keyword matching, phrase matching, and boolean queries</li>
           <li>Rank results by relevance (PageRank + text relevance + freshness + personalization)</li>
@@ -225,6 +244,7 @@ export const content: ProblemContent = {
           <li>Knowledge panels for entities (people, places, companies)</li>
           <li>Pagination of results</li>
         </ul>
+        </>
       ),
     },
     {
@@ -232,14 +252,17 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about query latency and index freshness on this problem. The 200ms p99 budget forces sharded inverted indexes and result caching — name that tension early so your architecture choices make sense.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Results in &lt; 500 ms (ideally &lt; 200 ms)</li>
           <li><strong>High Availability</strong>: 99.99%</li>
-          <li><strong>Scalability</strong>: 100B+ indexed pages, 10B+ queries/day</li>
+          <li><strong>Scalability</strong>: 100B indexed pages in tiered storage; hot tier serves 1B documents at 10B queries/day</li>
           <li><strong>Freshness</strong>: New/updated pages indexed within minutes (for news) to hours</li>
           <li><strong>Relevance</strong>: Results must be useful and accurate (quality is king)</li>
           <li><strong>Spam Resistant</strong>: Resist SEO manipulation and web spam</li>
         </ul>
+        </>
       ),
     },
     {
@@ -247,7 +270,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you pick a sharding strategy. Corpus size and query QPS tell you how many index servers you need; compression on posting lists determines whether a petabyte-scale index is even feasible.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -255,7 +281,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask whether personalization and ML reranking are in scope — they add a feature-store lookup on the hot path.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by lifecycle stage. We split crawl, index, and query because each has a different latency budget.
+            Crawled pages land in a document store; index builders merge posting lists into sharded inverted indexes. On the query path, a coordinator parses the query, fans out to all shards in parallel, merges local top-K results, reranks, and generates snippets.
+            Popular queries can short-circuit through a result cache before touching the index.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -264,7 +300,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Start with query understanding on the read path, then the index structure, then the offline build pipeline.
+          </p>
           <section>
+            <p>Every search starts here — tokenization and intent detection happen before you touch the inverted index.</p>
             <h3>Query Service (Query Understanding)</h3>
             <ul>
               <li><strong>Query parsing</strong>: Tokenize, lowercase, remove stop words, stem/lemmatize</li>
@@ -275,6 +315,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The inverted index is the core data structure for search.</p>
             <h3>Inverted Index: Core Data Structure</h3>
             <p>An inverted index maps terms → list of documents containing that term.</p>
             <CodeBlock language="text" code={"\"system\"     → [doc1:3, doc5:1, doc15:7, doc22:2, ...]   (doc_id:term_frequency)\n\"design\"     → [doc1:2, doc3:5, doc15:4, ...]\n\"interview\"  → [doc1:1, doc15:3, doc42:2, ...]"} />
@@ -284,13 +325,15 @@ export const content: ProblemContent = {
             <p><strong>Index Compression</strong>: Posting lists are compressed using Variable-Byte Encoding or PForDelta. Doc IDs are delta-encoded: [1, 5, 15, 22] → [1, 4, 10, 7] (smaller values compress better). Reduces index size by 5-10x.</p>
           </section>
           <section>
+            <p>Ranking is where interviewers go deep — explain the two-stage pipeline: cheap BM25 retrieval, then expensive ML rerank on a small candidate set.</p>
             <h3>Ranking Service: The Scoring Pipeline</h3>
             <p><strong>Stage 1: Initial Retrieval</strong> (cheap, coarse): Boolean matching: Find documents containing ALL query terms (AND query). Use inverted index to intersect posting lists efficiently. Return candidate set (e.g., top 10,000 documents).</p>
             <p><strong>Stage 2: Scoring (TF-IDF / BM25)</strong>: BM25 (Best Matching 25) is the industry standard text relevance formula using term frequency, document length, and inverse document frequency.</p>
-            <p><strong>Stage 3: PageRank (Link Analysis)</strong>: Measures page importance based on incoming links. Computed offline via iterative MapReduce (20-50 iterations until convergence). Stored per document, used as a static quality signal.</p>
+            <p><strong>Stage 3: PageRank (Link Analysis)</strong>: Measures page importance based on incoming links. Computed offline via iterative MapReduce (20-50 iterations until convergence). Stored per document as a precomputed feature in the index — merged with BM25 at rank time (<code>final_score = α×BM25 + β×PageRank</code>). Recomputed daily; hot pages get incremental updates from the crawl pipeline (#13).</p>
             <p><strong>Stage 4: ML Re-ranking</strong> (expensive, precise): Learning-to-Rank model (LambdaMART, neural models). Features: BM25 score, PageRank, click-through rate, freshness, domain authority, user location. Re-ranks top 1,000 candidates from previous stages. Returns top 10 for display.</p>
           </section>
           <section>
+            <p>Snippets are computed only for the final top-10 — keep this off the retrieval hot path.</p>
             <h3>Snippet Generator</h3>
             <ul>
               <li>For each result, generate a relevant snippet showing query terms in context</li>
@@ -298,6 +341,23 @@ export const content: ProblemContent = {
               <li>Highlight matching terms in bold</li>
               <li>Truncate to ~160 characters</li>
             </ul>
+          </section>
+
+          <section>
+            <p>Freshness comes from incremental index updates — walk through how new documents become searchable without a full rebuild.</p>
+            <h3>Index Builder (Offline / Incremental)</h3>
+            <ul>
+              <li>Consumes <code>index-events</code> from Kafka (new/updated/deleted pages from crawler)</li>
+              <li><strong>Parser</strong>: tokenize, stem, build posting lists per shard</li>
+              <li><strong>PageRank Computer</strong>: offline MapReduce over link graph; scores stored in Document Store</li>
+              <li><strong>Segment merge</strong>: supplement index merged into main inverted index weekly</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -308,6 +368,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch the search endpoint on the whiteboard before diving into posting-list internals. Pagination and spell-check are natural follow-ups once the core query path is clear.</p>
           <section>
             <CodeBlock language="http" code={"GET /api/v1/search?q=system+design+interview&page=1&lang=en&country=US\nResponse: 200 OK\n{\n  \"query\": \"system design interview\",\n  \"spell_correction\": null,\n  \"results_count\": 125000000,\n  \"results\": [\n    {\n      \"title\": \"System Design Interview Guide - ByteByteGo\",\n      \"url\": \"https://bytebytego.com/system-design\",\n      \"snippet\": \"A comprehensive guide to <b>system design interview</b> preparation...\",\n      \"favicon\": \"https://bytebytego.com/favicon.ico\",\n      \"cached_url\": \"...\",\n      \"rank\": 1\n    },\n    ...\n  ],\n  \"related_searches\": [\"system design interview questions\", \"system design primer\"],\n  \"knowledge_panel\": null,\n  \"pagination\": {\"page\": 1, \"total_pages\": 100}\n}"} />
           </section>
@@ -324,6 +385,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model follows the access patterns above: posting lists for term lookup, a document store for full text, and precomputed PageRank scores merged at rank time.</p>
           <section>
             <h3>Inverted Index (SSTable-like format on disk)</h3>
             <CodeBlock language="text" code={"Term Dictionary (in-memory):\n  \"system\" → {offset: 0x4A2F, doc_freq: 50000000}\n  \"design\" → {offset: 0x8B1C, doc_freq: 35000000}\n\nPosting List (on disk, compressed):\n  Offset 0x4A2F:\n    [doc_id_delta: 1, tf: 3, positions: [15, 42, 78]]\n    [doc_id_delta: 4, tf: 1, positions: [201]]\n    ..."} />
@@ -340,6 +402,17 @@ export const content: ProblemContent = {
             <h3>PageRank Store</h3>
             <CodeBlock language="text" code={"Key:    doc_id\nValue:  {pagerank_score: 0.00042, last_computed: timestamp}"} />
           </section>
+          <section>
+            <h3>Kafka Topic: index-events</h3>
+            <CodeBlock language="json" code={`{
+  "event_id": "uuid",
+  "doc_id": "hash-of-url",
+  "url": "https://example.com/page",
+  "action": "add",
+  "content_hash": "sha256:...",
+  "crawled_at": "2026-03-13T10:00:00Z"
+}`} />
+          </section>
         </div>
       ),
     },
@@ -349,6 +422,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Index lag, partial index failures, and hot query overload are what break first.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -371,6 +445,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Snippets, faceted search, and ads insertion are below-the-line unless asked.</p>
           <section>
             <h3>Index Update Strategy</h3>
             <ul>
@@ -409,8 +484,26 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Page discovery and politeness come from <strong>#13 Web Crawler</strong>. Learning-to-rank depth is in
+              <strong> #101 Search Ranking (LTR)</strong>. Autocomplete prefix suggestions are <strong>#11 Typeahead</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip PageRank derivation and ML rerank training unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and scope (3 min)</li>
+                <li>Inverted index structure and posting lists (7 min)</li>
+                <li>Document sharding with scatter-gather (8 min)</li>
+                <li>BM25 intuition and two-stage ranking (7 min)</li>
+              </ul>
+            </li>
               <li>Sketch the three-stage pipeline first — crawl, index, query — so the interviewer sees you understand the full lifecycle, not just the query box.</li>
               <li>Center the deep dive on the inverted index: term → posting list of (doc_id, positions, frequency) — this is the core data structure.</li>
               <li>Shard the index by document ID using Sharding and Partitioning; scatter-gather queries across shards in parallel with a strict latency budget.</li>
@@ -430,6 +523,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on the big forks here. Walk through document vs term sharding, then state what you&apos;d pick for a Google-scale corpus and why.</p>
           <section>
             <h3>End-to-End Query Execution Flow with Timing Budget</h3>
             <p>To serve search queries within an ultra-strict <strong>&lt; 200 ms total budget</strong>, Google structures execution across parallel stages with fine-grained millisecond caps:</p>

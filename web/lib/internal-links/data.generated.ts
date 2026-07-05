@@ -10,6 +10,48 @@ export type InternalLinkEntry = {
 
 export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   {
+    "text": "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe-style Recurring Billing) System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe-style Recurring Billing) Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style) System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Live Comments System (like Facebook Live / YouTube Live) System Design",
     "href": "/system-design/problems/36-live-comments-system",
     "slug": "36-live-comments-system",
@@ -20,6 +62,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design an Authentication and Authorization System (OAuth 2.0/SSO) System Design",
     "href": "/system-design/problems/76-auth-system-oauth-sso",
     "slug": "76-auth-system-oauth-sso",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style) Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 45
   },
@@ -94,6 +150,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Top K Rankings System (App Store / Amazon Bestsellers) Architecture",
     "href": "/system-design/problems/14-top-k-rankings",
     "slug": "14-top-k-rankings",
@@ -115,9 +178,37 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Subscription Billing System (Stripe-style Recurring Billing) System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Stream Processing System (Apache Flink) Architecture",
     "href": "/system-design/problems/16-distributed-stream-processing",
     "slug": "16-distributed-stream-processing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Subscription Billing System (Stripe-style Recurring Billing) Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent) System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
     "priority": 45
   },
@@ -129,9 +220,30 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent) Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Tracing System (like Jaeger / Zipkin) Architecture",
     "href": "/system-design/problems/33-distributed-tracing",
     "slug": "33-distributed-tracing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Vector Database (Semantic Search Infrastructure) System Design",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Secrets Manager & KMS (Vault / AWS Secrets Manager style) System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 45
   },
@@ -146,6 +258,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a User Analytics Pipeline (like Google Analytics) System Design",
     "href": "/system-design/problems/38-user-analytics-pipeline",
     "slug": "38-user-analytics-pipeline",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Vector Database (Semantic Search Infrastructure) Architecture",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Secrets Manager & KMS (Vault / AWS Secrets Manager style) Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 45
   },
@@ -174,6 +300,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Authentication and Authorization System (OAuth 2.0/SSO) System Design",
     "href": "/system-design/problems/76-auth-system-oauth-sso",
     "slug": "76-auth-system-oauth-sso",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe-style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -290,6 +423,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Subscription Billing System (Stripe-style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Video Streaming Platform (YouTube / Netflix) Architecture",
     "href": "/system-design/problems/15-video-streaming-platform",
     "slug": "15-video-streaming-platform",
@@ -374,6 +514,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style)",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a CI/CD Platform (GitLab CI / GitHub Actions) System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Stream Processing System (Apache Flink) System Design",
     "href": "/system-design/problems/16-distributed-stream-processing",
     "slug": "16-distributed-stream-processing",
@@ -444,6 +605,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a CI/CD Platform (GitLab CI / GitHub Actions) Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Instagram (Photo Sharing + Social Features) System Design",
     "href": "/system-design/problems/09-instagram",
     "slug": "09-instagram",
@@ -489,6 +657,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a P2P File Transfer System (like BitTorrent) Architecture",
     "href": "/system-design/problems/92-p2p-file-transfer-bittorrent",
     "slug": "92-p2p-file-transfer-bittorrent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Secrets Manager & KMS (Vault / AWS Secrets Manager style)",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 45
   },
@@ -570,6 +745,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE-agent) System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake) System Design",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -647,6 +829,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Vector Database (Semantic Search Infrastructure) System Design",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE-agent) Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake) Architecture",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -706,6 +902,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Surge Pricing System like Uber or Lyft System Design",
     "href": "/system-design/problems/73-surge-pricing-system",
     "slug": "73-surge-pricing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Vector Database (Semantic Search Infrastructure) Architecture",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
     "wordBoundary": true,
     "priority": 45
   },
@@ -794,6 +997,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Subscription Billing System (Stripe-style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Real-Time Chat Application (WhatsApp / Slack) System Design",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
@@ -846,6 +1056,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Shared Calendar System (like Google Calendar) System Design",
     "href": "/system-design/problems/100-shared-calendar-system",
     "slug": "100-shared-calendar-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1067,6 +1284,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Vector Database (Semantic Search Infrastructure)",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Secrets Manager & KMS (Vault / AWS Secrets Manager style)",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "CI/CD Platform (GitLab CI / GitHub Actions) System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Instagram (Photo Sharing + Social Features) Architecture",
     "href": "/system-design/problems/09-instagram",
     "slug": "09-instagram",
@@ -1186,6 +1424,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Autonomous Cloud Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "CI/CD Platform (GitLab CI / GitHub Actions) Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a URL Shortener (TinyURL / Bit.ly) System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -1266,6 +1518,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "AI Coding Assistant (Cursor / Claude Code) Architecture",
     "href": "/system-design/problems/109-ai-coding-assistant-cursor",
     "slug": "109-ai-coding-assistant-cursor",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Vector Database (Semantic Search Infrastructure)",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1669,6 +1928,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Elasticsearch Search Cluster System Design",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a CI/CD Platform (GitLab CI / GitHub Actions)",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Notification System (Push, Email, SMS) Architecture",
     "href": "/system-design/problems/05-notification-system",
     "slug": "05-notification-system",
@@ -1816,6 +2089,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Elasticsearch Search Cluster Architecture",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Timeline and Tweet Service (Twitter) System Design",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -1931,6 +2211,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design an API Gateway (Kong / Envoy) System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design CI/CD Platform (GitLab CI / GitHub Actions)",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2089,6 +2376,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE-agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Cicd Platform Gitlab Github Actions System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design the Kubernetes Control Plane System Design",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Microservices Patterns: Strangler, Saga, & Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
@@ -2218,6 +2526,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Q&A Platform (RAG System) System Design",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Vector Database (Semantic Search Infrastructure)",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi-Agent Orchestration Platform System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi Agent Orchestration Platform System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Cicd Platform Gitlab Github Actions Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design the Kubernetes Control Plane Architecture",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2442,6 +2785,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Q&A Platform (RAG System) Architecture",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi-Agent Orchestration Platform Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi Agent Orchestration Platform Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2817,6 +3174,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Vector Database Semantic Search System Design",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Network Protocols: HTTP, gRPC, WebSocket, DNS",
     "href": "/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns",
     "slug": "03-network-protocols-http-grpc-websocket-dns",
@@ -3027,6 +3391,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Stripe-style Recurring Billing System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Semantic Search Infrastructure System Design",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Vector Database Semantic Search Architecture",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Microservices Patterns Strangler Saga Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
@@ -3223,6 +3608,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Stripe-style Recurring Billing Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Semantic Search Infrastructure Architecture",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Autonomous Cloud Coding Agent System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "CI/CD Platform (GitLab CI / GitHub Actions)",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Stream Processing Architecture",
     "href": "/system-design/problems/16-distributed-stream-processing",
     "slug": "16-distributed-stream-processing",
@@ -3405,6 +3818,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Elasticsearch Search Cluster System Design",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Cicd Platform Gitlab Github Actions",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Client-Server vs Peer-to-Peer Architecture",
     "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
@@ -3562,6 +3996,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Document Q&A Platform (RAG System)",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Subscription Billing System System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Multi-Agent Orchestration Platform",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Multi Agent Orchestration Platform",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Elasticsearch Search Cluster Architecture",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3814,6 +4276,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "API Gateway (Kong / Envoy) System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Subscription Billing System Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -4098,9 +4567,23 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "AWS Secrets Manager style System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "CDN, Edge Caching, and Content Delivery",
     "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Data Serialization And Schema Evolution",
+    "href": "/system-design/core-concepts/36-data-serialization-and-schema-evolution",
+    "slug": "36-data-serialization-and-schema-evolution",
     "wordBoundary": true,
     "priority": 43
   },
@@ -4374,6 +4857,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Qa Platform Rag System Design",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Design Vector Database Semantic Search",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "AWS Secrets Manager style Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Design an Elasticsearch Search Cluster",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Kubernetes Control Plane System Design",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": true,
     "priority": 43
   },
@@ -4672,6 +5183,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
+    "text": "Design Stripe-style Recurring Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design Semantic Search Infrastructure",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Kubernetes Control Plane Architecture",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
     "text": "Distributed Transactions: 2PC vs Saga",
     "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
@@ -4689,6 +5221,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Observability And Distributed Tracing",
     "href": "/system-design/core-concepts/29-observability-and-distributed-tracing",
     "slug": "29-observability-and-distributed-tracing",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Data Serialization & Schema Evolution",
+    "href": "/system-design/core-concepts/36-data-serialization-and-schema-evolution",
+    "slug": "36-data-serialization-and-schema-evolution",
     "wordBoundary": true,
     "priority": 41
   },
@@ -4973,6 +5512,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Design Autonomous Cloud Coding Agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Distributed Transactions 2pc Vs Saga",
     "href": "/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga",
     "slug": "11-distributed-transactions-2pc-vs-saga",
@@ -5004,6 +5550,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Distributed File Systems: GFS & HDFS",
     "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Idempotency And Exactly Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
     "wordBoundary": true,
     "priority": 40
   },
@@ -5249,6 +5802,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Q&A Platform System Design",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Secrets Manager & KMS System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design Elasticsearch Search Cluster",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Cicd Platform Gitlab Github Actions",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design the Kubernetes Control Plane",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": true,
     "priority": 40
   },
@@ -5540,6 +6121,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Design Subscription Billing System",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Multi-Agent Orchestration Platform",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Multi Agent Orchestration Platform",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Secrets Manager & KMS Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Cap Theorem And Consistency Models",
     "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
@@ -5550,6 +6159,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Database Sharding and Partitioning",
     "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Idempotency & Exactly-Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
     "wordBoundary": true,
     "priority": 38
   },
@@ -5953,6 +6569,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Secrets Manager Kms System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Caching Patterns and Invalidation",
     "href": "/system-design/core-concepts/12-caching-patterns-and-invalidation",
     "slug": "12-caching-patterns-and-invalidation",
@@ -6282,6 +6905,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Design AWS Secrets Manager style",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Secrets Manager Kms Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "CAP Theorem & Consistency Models",
     "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
@@ -6299,6 +6936,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "System Design Interview Patterns",
     "href": "/system-design/core-concepts/31-system-design-interview-patterns",
     "slug": "31-system-design-interview-patterns",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Vector Embeddings And Ann Search",
+    "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
+    "slug": "35-vector-embeddings-and-ann-search",
     "wordBoundary": true,
     "priority": 36
   },
@@ -6565,6 +7209,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Document Qa Platform Rag",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Vector Database Semantic Search",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Supervisor-Worker System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Design Kubernetes Control Plane",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": true,
     "priority": 36
   },
@@ -6912,9 +7577,37 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Stripe-style Recurring Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Semantic Search Infrastructure",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Supervisor-Worker Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Proxy & Reverse Proxy Patterns",
     "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Vector Embeddings & ANN Search",
+    "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
+    "slug": "35-vector-embeddings-and-ann-search",
     "wordBoundary": true,
     "priority": 34
   },
@@ -7255,6 +7948,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "Vector Database System Design",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Autonomous Cloud Coding Agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Client Server Vs Peer To Peer",
     "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
@@ -7542,6 +8249,41 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Vector Database Architecture",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Design Secrets Manager & KMS",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Elasticsearch Search Cluster",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "CI/CD Platform System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "GitHub Actions System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "URL Shortener System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -7811,6 +8553,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design LLM Chat Application",
     "href": "/system-design/problems/108-llm-chat-application-chatgpt",
     "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Subscription Billing System",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "CI/CD Platform Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "GitHub Actions Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 32
   },
@@ -8235,6 +8998,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design Secrets Manager Kms",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Raid And Durability Basics",
     "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
@@ -8497,6 +9267,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "API Gateway System Design",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "AWS Secrets Manager style",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 30
   },
@@ -8791,6 +9568,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Qa Platform Rag",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Design Supervisor-Worker",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Kubernetes Control Plane",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": true,
     "priority": 29
   },
@@ -9120,6 +9911,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "RAG System Architecture",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "SWE-agent System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "LangGraph System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "GitLab CI System Design",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 28
   },
@@ -9460,6 +10272,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Design Vector Database",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "SWE-agent Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "LangGraph Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "GitLab CI Architecture",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "SQL vs NoSQL Databases",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -9729,6 +10569,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Q&A Platform",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Secrets Manager & KMS",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Design CI/CD Platform",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Design GitHub Actions",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 26
   },
@@ -10482,6 +11343,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "Devin System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Vault System Design",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Secrets Manager Kms",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Write-Ahead Logging",
     "href": "/system-design/core-concepts/23-wal-and-data-durability",
     "slug": "23-wal-and-data-durability",
@@ -10681,6 +11563,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Envoy Architecture",
     "href": "/system-design/problems/110-api-gateway-kong",
     "slug": "110-api-gateway-kong",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Devin Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Vault Architecture",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
     "wordBoundary": true,
     "priority": 23
   },
@@ -10891,6 +11787,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design RAG System",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "Supervisor-Worker",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
     "priority": 22
   },
@@ -11119,6 +12022,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Design SWE-agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Design LangGraph",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Design GitLab CI",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Key-Value Store",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
@@ -11266,6 +12190,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
+    "text": "Vector Database",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
     "text": "Gossip Protocol",
     "href": "/system-design/core-concepts/28-gossip-protocol",
     "slug": "28-gossip-protocol",
@@ -11388,6 +12319,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design ChatGPT",
     "href": "/system-design/problems/108-llm-chat-application-chatgpt",
     "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
+    "text": "CI/CD Platform",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
+    "text": "GitHub Actions",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 19
   },
@@ -11733,6 +12678,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
+    "text": "Design Devin",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
+    "text": "Design Vault",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
     "text": "Sql Vs Nosql",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -12036,6 +12995,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "ZooKeeper",
     "href": "/system-design/problems/106-distributed-coordination-zookeeper",
     "slug": "106-distributed-coordination-zookeeper",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
+    "text": "SWE-agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
+    "text": "LangGraph",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
+    "text": "GitLab CI",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 14
   },
@@ -12447,6 +13427,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 10
   },
   {
+    "text": "Devin",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 10
+  },
+  {
+    "text": "Vault",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": true,
+    "priority": 10
+  },
+  {
     "text": "#100",
     "href": "/system-design/problems/100-shared-calendar-system",
     "slug": "100-shared-calendar-system",
@@ -12527,6 +13521,62 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "#111",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#112",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#113",
+    "href": "/system-design/problems/113-vector-database-semantic-search",
+    "slug": "113-vector-database-semantic-search",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#114",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#115",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#116",
+    "href": "/system-design/problems/116-secrets-manager-kms",
+    "slug": "116-secrets-manager-kms",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#117",
+    "href": "/system-design/problems/117-elasticsearch-search-cluster",
+    "slug": "117-elasticsearch-search-cluster",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#118",
+    "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
+    "slug": "118-cicd-platform-gitlab-github-actions",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#119",
+    "href": "/system-design/problems/119-kubernetes-control-plane",
+    "slug": "119-kubernetes-control-plane",
     "wordBoundary": false,
     "priority": 20
   },
@@ -13948,6 +14998,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Data Serialization And Schema Evolution",
+    "href": "/system-design/core-concepts/36-data-serialization-and-schema-evolution",
+    "slug": "36-data-serialization-and-schema-evolution",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "File System (Unix-like) Machine Coding",
     "href": "/machine-coding/problems/20-file-system",
     "slug": "20-file-system",
@@ -14200,6 +15257,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Data Serialization & Schema Evolution",
+    "href": "/system-design/core-concepts/36-data-serialization-and-schema-evolution",
+    "slug": "36-data-serialization-and-schema-evolution",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Git Version Control Low Level Design",
     "href": "/machine-coding/problems/104-git-version-control",
     "slug": "104-git-version-control",
@@ -14350,6 +15414,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Distributed File Systems: GFS & HDFS",
     "href": "/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs",
     "slug": "24-distributed-file-systems-gfs-hdfs",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Idempotency And Exactly Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
     "wordBoundary": true,
     "priority": 40
   },
@@ -14763,6 +15834,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Database Sharding and Partitioning",
     "href": "/system-design/core-concepts/09-sharding-and-partitioning",
     "slug": "09-sharding-and-partitioning",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Idempotency & Exactly-Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
     "wordBoundary": true,
     "priority": 38
   },
@@ -15337,6 +16415,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "System Design Interview Patterns",
     "href": "/system-design/core-concepts/31-system-design-interview-patterns",
     "slug": "31-system-design-interview-patterns",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Vector Embeddings And Ann Search",
+    "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
+    "slug": "35-vector-embeddings-and-ann-search",
     "wordBoundary": true,
     "priority": 36
   },
@@ -16037,6 +17122,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Proxy & Reverse Proxy Patterns",
     "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Vector Embeddings & ANN Search",
+    "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
+    "slug": "35-vector-embeddings-and-ann-search",
     "wordBoundary": true,
     "priority": 34
   },

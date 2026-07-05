@@ -172,7 +172,7 @@ export const content: ProblemContent = {
     ],
     "assumptions": [
       "100M new URLs/month, 100:1 read:write ratio",
-      "7-character Base58 short codes",
+      "7-character Base62 short codes",
       "99.99% availability for redirects (analytics can lag)"
     ]
   },
@@ -301,15 +301,18 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li>Given a long URL, generate a unique, short URL (e.g., <code>https://short.ly/xK9b2</code>)</li>
-          <li>Given a short URL, redirect the user to the original long URL (HTTP 301/302)</li>
-          <li>Users can optionally provide a custom alias for their short URL</li>
-          <li>Short URLs have a configurable expiration (default: 5 years)</li>
-          <li>Analytics: track total clicks, geographic data, referrer, device info</li>
-          <li>Users can delete their own short URLs</li>
-          <li>Duplicate long URLs by the same user return the existing short URL</li>
-        </ul>
+        <>
+          <p>Start by asking your interviewer what belongs in scope. For a URL shortener, you&apos;ll want shorten-and-redirect as the core, then confirm custom aliases, expiration, and whether click analytics are in-band for this round.</p>
+          <ul>
+            <li>Given a long URL, generate a unique, short URL (e.g., <code>https://short.ly/xK9b2</code>)</li>
+            <li>Given a short URL, redirect the user to the original long URL (HTTP 301/302)</li>
+            <li>Users can optionally provide a custom alias for their short URL</li>
+            <li>Short URLs have a configurable expiration (default: 5 years)</li>
+            <li>Analytics: track total clicks, geographic data, referrer, device info</li>
+            <li>Users can delete their own short URLs</li>
+            <li>Duplicate long URLs by the same user return the existing short URL</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -317,15 +320,18 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>High Availability</strong> (99.99%): Redirects must always work</li>
-          <li><strong>Low Latency</strong>: Redirect in &lt; 10 ms p99</li>
-          <li><strong>Read-Heavy</strong>: Read:Write ratio ≈ 100:1</li>
-          <li><strong>Scalability</strong>: Billions of stored URLs, 100K+ reads/sec</li>
-          <li><strong>Durability</strong>: Once created, a URL must never be lost before its expiry</li>
-          <li><strong>Uniqueness</strong>: No two different long URLs should get the same short code (collision-free)</li>
-          <li><strong>Eventual Consistency</strong> acceptable for analytics; strong consistency for URL creation</li>
-        </ul>
+        <>
+          <p>Your interviewer will care most about redirect latency and availability on this problem. Call out the read-heavy ratio early — it justifies caching and a separate analytics path.</p>
+          <ul>
+            <li><strong>High Availability</strong> (99.99%): Redirects must always work</li>
+            <li><strong>Low Latency</strong>: Redirect in &lt; 10 ms p99</li>
+            <li><strong>Read-Heavy</strong>: Read:Write ratio ≈ 100:1</li>
+            <li><strong>Scalability</strong>: Billions of stored URLs, 100K+ reads/sec</li>
+            <li><strong>Durability</strong>: Once created, a URL must never be lost before its expiry</li>
+            <li><strong>Uniqueness</strong>: No two different long URLs should get the same short code (collision-free)</li>
+            <li><strong>Eventual Consistency</strong> acceptable for analytics; strong consistency for URL creation</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -334,6 +340,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
+          <p>Run this math before you commit to a storage layout. The read:write ratio and total URL count tell you how much Redis you need; short-code length determines collision headroom.</p>
           <CapacityTable rows={capacityRows} />
           <h4>Short Code Length</h4>
           <p>Base62 encoding (a-z, A-Z, 0-9).</p>
@@ -350,7 +357,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask about 301 vs 302 early — it changes whether every click hits your servers.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by traffic type. We split creates and redirects early because they have very different latency budgets.
+            On the write path, we pull short codes from KGS and persist mappings in Cassandra. On the read path — where almost all traffic lands — we go CDN → Redis → Cassandra on cache miss.
+            Click events leave the redirect path asynchronously via Kafka; the Analytics API reads pre-aggregated rollups from ClickHouse.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -359,7 +376,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. Start at the edge and work inward on the read path, then cover the write and analytics pipelines.</p>
           <section>
+            <p>We put a gateway in front to centralize auth, rate limiting, and routing before traffic hits your services.</p>
             <h3>API Gateway</h3>
             <ul>
               <li><strong>Why</strong>: Centralized entry for rate limiting (token bucket per API key), JWT auth, SSL termination, request routing</li>
@@ -369,6 +388,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Short-code uniqueness is a classic interview pivot. Pre-generating keys avoids collision checks on the hot write path.</p>
             <h3>Key Generation Service (KGS)</h3>
             <ul>
               <li><strong>Why</strong>: Pre-generating keys avoids real-time collision checks, which are expensive at scale</li>
@@ -387,6 +407,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The write service owns URL creation — keep this path simple and durable.</p>
             <h3>URL Write Service</h3>
             <ol>
               <li>Receive long URL + optional custom alias</li>
@@ -399,6 +420,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>This is the performance-critical path. Your interviewer will expect sub-10ms redirects and a clear 301 vs 302 trade-off.</p>
             <h3>URL Read Service (Redirect Service)</h3>
             <ol>
               <li>Receive GET <code>/{'{'}short_code{'}'}</code></li>
@@ -415,6 +437,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>With a 100:1 read ratio, we cache aggressively in front of Cassandra.</p>
             <h3>Redis Cluster (Cache Layer)</h3>
             <ul>
               <li><strong>Why Redis</strong>: In-memory, sub-millisecond latency, supports TTL natively</li>
@@ -426,6 +449,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Cassandra is our durable source of truth for URL mappings — partition key design matters here.</p>
             <h3>Cassandra (URL Store)</h3>
             <ul>
               <li><strong>Why Cassandra</strong>:
@@ -443,6 +467,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We decouple click tracking from redirects so analytics never slows the hot path.</p>
             <h3>Kafka (Click Event Stream)</h3>
             <ul>
               <li><strong>Why Kafka</strong>: Decouple click ingestion from analytics processing; buffer against traffic spikes</li>
@@ -453,6 +478,17 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Analytics queries run on a separate SLA — users poll this endpoint, not the redirect service.</p>
+            <h3>Analytics API Service</h3>
+            <ul>
+              <li><strong>Why separate</strong>: Redirect path must stay sub-10ms; analytics queries are OLAP-heavy and run on a different SLA</li>
+              <li><strong>How</strong>: Serves <code>GET /api/v1/urls/{'{'}short_code{'}'}/analytics</code> by querying pre-aggregated rollups in ClickHouse (not raw click events)</li>
+              <li><strong>Data flow</strong>: URL Read Service publishes click events to Kafka asynchronously; Flink aggregates into ClickHouse; this service reads those aggregates</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>Flink rolls up raw click events into queryable aggregates in near real time.</p>
             <h3>Apache Flink (Stream Processing)</h3>
             <ul>
               <li><strong>Why Flink</strong>: Real-time windowed aggregations (clicks per minute, per hour, per day)</li>
@@ -462,6 +498,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>ClickHouse handles the OLAP queries your analytics dashboard needs.</p>
             <h3>ClickHouse (Analytics Store)</h3>
             <ul>
               <li><strong>Why ClickHouse</strong>: Columnar database optimized for OLAP queries (sum, count, group by) on billions of rows</li>
@@ -477,6 +514,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch these endpoints on the whiteboard before diving into schemas. I&apos;d default to REST here unless your interviewer asks for gRPC.</p>
           <section>
             <h3>Create Short URL</h3>
             <CodeBlock language="http" code={createUrlExample} />
@@ -507,6 +545,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Close the loop on failure modes — interviewers often ask &quot;what breaks first?&quot; after the happy path.</p>
           <h3>General Techniques</h3>
           <ContentTable
             headers={["Technique", "Application"]}
@@ -573,6 +612,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model follows the access patterns above: O(1) lookup by short code for redirects, a secondary table for user dashboards, and a separate analytics pipeline for clicks.</p>
           <section>
             <h3>Cassandra: URL Table</h3>
             <p>Primary store for URL mappings. Partition key is <code>short_code</code> for O(1) lookups. Built-in TTL auto-deletes expired rows.</p>
@@ -585,6 +625,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Cassandra: Click Events Table</h3>
+            <p><strong>Note:</strong> Raw click events are not stored in Cassandra — they flow Kafka → Flink → ClickHouse for analytics. The schema below is legacy/alternate; production uses the ClickHouse table for all analytics queries.</p>
             <p>Stores raw click events for per-URL analytics queries.</p>
             <CodeBlock language="sql" code={clickEventSchema} />
           </section>
@@ -617,9 +658,10 @@ TTL:    86400 (24 hours)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>If you have time after the core design, mention these — they show production awareness without changing the architecture.</p>
           <section>
             <h3>URL Normalization</h3>
-            <p>Before storing, normalize the long URL to avoid duplicates:</p>
+            <p>Before storing, normalize the long URL so you don&apos;t waste keys on duplicates:</p>
             <ul>
               <li>Lowercase the scheme and host (<code>HTTP://Example.COM</code> → <code>http://example.com</code>)</li>
               <li>Remove default ports (<code>:80</code> for HTTP, <code>:443</code> for HTTPS)</li>
@@ -669,16 +711,35 @@ TTL:    86400 (24 hours)`} />
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Short-link key generation (KGS) and read-heavy caching patterns overlap with <strong>#26 Pastebin</strong>,
+              which uses the same MySQL+S3 split at lower scale. Rate limiting on create uses patterns from <strong>#02 API Rate Limiter</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Open with the read/write split: redirects dominate traffic (100:1 read-heavy), so optimize the redirect path first using Interview Patterns for traffic shaping.</li>
-              <li>Clarify redirect semantics early — 301 (permanent, cacheable) vs 302 (temporary, analytics-friendly) — interviewers watch for this distinction.</li>
-              <li>Anchor the ID-generation debate on KGS vs hashing: explain collision handling for hashes and why a pre-generated key pool avoids write-time contention.</li>
-              <li>Layer Caching Patterns on hot short codes (CDN edge + Redis) and state your cache hit ratio target before diving into DB schema.</li>
-              <li>Mention Bloom filter for custom-alias uniqueness checks to show you avoid a DB round-trip on every create request.</li>
-              <li>Offload click analytics asynchronously via a message queue — never block the redirect path for logging.</li>
-              <li>Run Back-of-the-Envelope Estimation on 7-char Base62 capacity (~3.5 trillion keys) to prove the encoding scheme scales.</li>
-              <li>Common pitfall: skipping URL normalization, which creates duplicate entries for the same long URL and wastes key space.</li>
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip multi-DC and GDPR unless asked.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR (3 min)</li>
+                <li>capacity math (5 min)</li>
+                <li>read path with cache layers (8 min)</li>
+                <li>KGS vs hashing (5 min)</li>
+                <li>async analytics sketch (4 min)</li>
+              </ul>
+            </li>
+              <li>Start with the read/write ratio (100:1). Redirects are the bottleneck, so design the read path before talking about how URLs get created.</li>
+              <li>Ask about 301 vs 302 early. Interviewers want to hear that 302 keeps analytics but costs you a server hop every click.</li>
+              <li>Compare KGS vs hashing for short codes. Hashing gives free dedup but needs collision retries; KGS pre-generates keys so writes never contend on uniqueness checks.</li>
+              <li>Walk the four cache layers (CDN → local → Redis → Cassandra) and tie the ~1.9ms average back to the 10ms p99 SLO.</li>
+              <li>For custom aliases, mention the Bloom filter pre-check so most rejected aliases never touch Cassandra.</li>
+              <li>Push click logging to Kafka. The redirect response should not wait for analytics.</li>
+              <li>Run capacity math on 7-char Base62 (~3.5 trillion keys) to show the encoding choice scales.</li>
+              <li>Common pitfall: skipping URL normalization, which wastes keys on duplicate long URLs.</li>
             </ul>
           </section>
         </div>
@@ -690,6 +751,7 @@ TTL:    86400 (24 hours)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on the big forks here. Walk through each trade-off and state what you&apos;d pick for this use case and why.</p>
           <section>
             <h3>Why KGS Over Hashing? (The Key Decision)</h3>
             <ContentTable

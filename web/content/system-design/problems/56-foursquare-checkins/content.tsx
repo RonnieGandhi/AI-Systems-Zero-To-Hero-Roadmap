@@ -79,6 +79,27 @@ CREATE TABLE tips (
 
 
 
+const kafkaEventDesign = `Topic: checkin-events
+  Partitions: 32
+  Partition key: user_id (keeps a user's check-ins ordered for idempotency)
+  Retention: 7 days
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: Check-in Service after PostgreSQL INSERT (sync path returns 201 first)
+  Event: { event_id, checkin_id, user_id, venue_id, lat, lng, shout, visibility, timestamp }
+
+Consumer groups:
+  1. feed-writer — LPUSH friend_feed:{friend_id} for visible check-ins
+  2. mayorship — ZINCRBY mayor:{venue_id} (atomic, tie-break by timestamp)
+  3. venue-stats — INCR venue checkin_count in Redis
+  4. trending — ZINCRBY trending:{city} (1-hour sliding window)
+  5. recommendations — update user preference vector
+  6. notifications — push "Alice checked in at Tartine"
+
+Sync path: validate → anti-fraud → Postgres INSERT → 201 (< 200ms)
+Async path: gamification, feeds, and trending via idempotent consumers
+DLQ: checkin-events-dlq; alert when mayorship consumer lag > 5 min`;
+
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
@@ -237,7 +258,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Focus check-in and nearby venue discovery. You&apos;ll want location-based check-in, friend feed, and venue recommendations — confirm tips/reviews scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask check-in radius — 50m vs 500m changes fraud and UX.</p>
+          </div>
+          <ul>
           <li><strong>Check-in</strong>: Users check in at venues with optional text/photo</li>
           <li><strong>Venue discovery</strong>: Search nearby venues by category, distance, rating</li>
           <li><strong>Recommendations</strong>: Personalized venue suggestions</li>
@@ -249,6 +275,7 @@ export const content: ProblemContent = {
           <li><strong>Trending</strong>: Show what's trending nearby right now</li>
           <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
         </ul>
+      </>
       ),
     },
     {
@@ -256,7 +283,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Check-in under a few hundred ms and nearby search under 500ms. Spatial queries are the core.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
           <li><strong>Location Accuracy</strong>: Relevant to user's exact location</li>
           <li><strong>Scalability</strong>: 100M+ venues, 50M+ MAU, 10M+ check-ins/day</li>
@@ -265,6 +294,7 @@ export const content: ProblemContent = {
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Privacy</strong>: Users control check-in visibility</li>
         </ul>
+      </>
       ),
     },
     {
@@ -272,7 +302,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Check-ins per day and POI count drive spatial index and sharding strategy.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -280,7 +313,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            Check-ins are a write-heavy geo event with async fan-out. We validate proximity server-side, persist to Postgres, update mayorship counters in Redis, and push activity to friend feeds via Kafka — Elasticsearch powers &quot;nearby venues&quot; discovery.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: mayorship is a per-venue Redis ZSET — mention ZINCRBY and weekly reset when they ask about leaderboards.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -289,6 +330,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk check-in validation (are you actually there?) and nearby venue query.</p>
           <section>
             <h3>Venue Discovery: Nearby Search</h3>
             <CodeBlock language="text" code={`Approach 1: PostGIS spatial query
@@ -301,22 +343,7 @@ Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} /
           </section>
           <section>
             <h3>Check-in Flow and Kafka Event Pipeline</h3>
-            <CodeBlock language="text" code={`1. POST /api/v1/checkins — synchronous path (< 200ms):
-   a. Validate venue exists (Redis cache → Postgres fallback)
-   b. Anti-fraud: Haversine distance < 200m + velocity check (< 500 km/h)
-   c. INSERT checkin into PostgreSQL (source of truth)
-   d. Return 201 immediately with checkin_id
-
-2. Async via Kafka topic "checkin-events" (partition key: user_id):
-   Consumer: Feed Service     → LPUSH friend_feed:{friend_id}
-   Consumer: Mayorship        → ZINCRBY mayor:{venue_id} (atomic)
-   Consumer: Venue Stats        → INCR venue checkin_count
-   Consumer: Trending           → ZINCRBY trending:{city} (1-hour window)
-   Consumer: Recommendations    → update user preference vector
-   Consumer: Notifications      → "Alice checked in at Tartine"
-
-3. Idempotency: Idempotency-Key header → dedup table prevents double check-in
-   on client retry. At-least-once Kafka + idempotent consumers = no duplicate side effects.`} />
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
           <section>
             <h3>Recommendation Service: Personalized Venue Discovery</h3>
@@ -359,6 +386,7 @@ Stale mayor window: if no check-in for 60 days, mayorship expires`} />
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show check-in and nearby-venues endpoints.</p>
           <section><h3>Check In</h3><CodeBlock language="http" code={checkinApi} /></section>
           <section>
             <h3>Common Error Responses</h3>
@@ -420,7 +448,12 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Venue Deduplication</h3>
+            <h3>Venue Deduplication &amp; Ranking</h3>
+            <p>
+              User-generated venues duplicate quickly (&quot;Starbucks&quot;, &quot;Starbucks Coffee&quot; 40m apart).
+              Offline ML dedup merges candidates before they pollute search ranking; mayorship and trending keys must
+              point at canonical <code>venue_id</code> or counts split across duplicates.
+            </p>
             <CodeBlock language="text" code={`Dedup pipeline:
   1. Normalize name (lowercase, punctuation, abbreviations)
   2. Geo-cluster within 50m
@@ -441,6 +474,18 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Postgres for durable check-ins, Elasticsearch for geo venue search, Kafka for async side effects (5 min)</li>
+                <li>Walk check-in write path: radius validation → persist → mayorship ZINCRBY in Redis (6 min)</li>
+                <li>Anti-fraud: 200m geofence radius + velocity checks between consecutive check-ins (5 min)</li>
+                <li>Feed fan-out: push to friends&apos; activity streams asynchronously via Kafka consumers (5 min)</li>
+                <li>Staff only: venue dedup, leaderboards, and privacy controls on location history (4 min)</li>
+              </ul>
+            </li>
               <li>Explain check-in flow: verify user near venue (geospatial radius) → write check-in → update feeds/leaderboards.</li>
               <li>Cover venue search via geospatial index + text search hybrid (Elasticsearch geo_query).</li>
               <li>Discuss duplicate check-in prevention (one per venue per day) with idempotent keys.</li>
@@ -458,6 +503,7 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Geo-sharding, cheating prevention, and recommendation cold-start for new venues.</p>
           <section>
             <h3>PostgreSQL vs DynamoDB vs Cassandra for Check-ins</h3>
             <CodeBlock language="text" code={`PostgreSQL ✓: ACID for check-in + tip in one txn, PostGIS geo queries,

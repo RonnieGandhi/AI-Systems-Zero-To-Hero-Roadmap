@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Indexing and Query Optimization";
-export const summary = "Most database outages are slow-query problems, not CPU failures. Indexing is the frontline of database access optimization.";
+export const summary = "Indexes turn full table scans into tree lookups; match index columns to your query patterns before reaching for sharding or more hardware.";
 
 const tableIndexTypes = [
   {
@@ -89,6 +89,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Before you add Redis or shard the database, ask whether the right index would fix the slow query. Indexing is how you turn full table scans into millisecond lookups — and how you accidentally slow down every write.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">An index is a sorted lookup structure — design columns to match the WHERE and ORDER BY clauses you actually run:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔍 Secondary Access Path</p>
@@ -127,6 +128,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Composite (multi-column) indexes are sorted hierarchically. They only support queries matching from left to right (leftmost prefix rule).</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Candidates propose caching before checking indexes. Walk through the query plan: "This lookup is O(n) without an index on user_id; a B-tree index makes it O(log n)." Mention composite index column order if the query filters on multiple fields.</p>
+          </div>
         </div>
       )
     },
@@ -136,6 +141,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Indexes are how we turn full table scans into point lookups — but every index taxes writes. We frame the discussion around three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -159,11 +165,8 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">The default indexing structure for standard SQL and NoSQL databases is the <strong>B+Tree</strong>. It places navigational keys in internal branches, and links leaf nodes sequentially to support quick range scans:</p>
+          <p className="text-sm">Walk the query path as interview steps. <strong>Step 1 — Parse:</strong> SQL arrives at the optimizer. <strong>Step 2 — Plan:</strong> optimizer chooses index seek vs sequential scan based on selectivity and stats. <strong>Step 3 — Index seek:</strong> B-tree traversal to matching rows — O(log n) instead of O(n). <strong>Step 4 — Covering index:</strong> if all SELECT columns live in the index, skip the heap fetch. <strong>Step 5 — Write path:</strong> every INSERT/UPDATE maintains index pages — name the write amplification.</p>
           <AsciiDiagram diagram={diagram1} />
-          
-          <h3>Index Classification Matrix</h3>
-          <ContentTable headers={["Type", "Lookup", "Range", "Use Case"]} rows={tableIndexTypes} />
         </div>
       )
     },
@@ -173,13 +176,21 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These index types and optimizer behaviors are what we cite when sizing read vs write cost:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Clustered Index</strong>: Organizes the raw table rows on disk physically sorted by the primary key (maximum one per table).</li>
-            <li><strong>Non-Clustered Index</strong>: A separate tree structures storing secondary keys pointing to primary key addresses.</li>
-            <li><strong>Leftmost Prefix Rule</strong>: A composite index on <code>(A, B, C)</code> only works if your query includes column <code>A</code>.</li>
-            <li><strong>Covering Index</strong>: An index containing 100% of the columns requested in the <code>SELECT</code> clause, skipping main table access entirely.</li>
-            <li><strong>Selectivity Ratio</strong>: The ratio of unique values to total rows. High selectivity (like email) makes B+Tree indexes highly efficient.</li>
+            <li><strong>Non-Clustered Index</strong>: A separate tree storing secondary keys pointing to primary key addresses.</li>
+            <li><strong>Partial Index</strong>: Indexes only rows matching a predicate (e.g. <code>WHERE status = 'ACTIVE'</code>) — smaller and faster for filtered hot paths.</li>
+            <li><strong>Covering Index</strong>: Includes all columns in the <code>SELECT</code> clause so the engine never touches the heap — enables index-only scans.</li>
+            <li><strong>Leftmost Prefix Rule</strong>: A composite index on <code>(A, B, C)</code> only helps queries that filter on column <code>A</code> first.</li>
+            <li><strong>Index type matrix</strong> — match structure to query pattern:</li>
           </ul>
+          <ContentTable headers={["Type", "Lookup", "Range", "Use Case"]} rows={tableIndexTypes} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">When you propose an index, say what query it serves and what write cost you accept. "Add an index on user_id" without naming the SELECT is half an answer.</p>
+          </div>
         </div>
       )
     },
@@ -189,6 +200,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Indexes accelerate reads but slow writes — we articulate the trade-off:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -199,6 +211,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Missing indexes and over-indexing both kill production systems — we name the failure modes:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🚫 Leftmost Prefix Rule Violation</span>
@@ -227,6 +240,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These patterns show where indexing changes the architecture conversation:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       )
@@ -237,6 +251,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for index discussion when point lookups or sort-heavy queries dominate the hot path:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Database Indexing When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -256,6 +271,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Indexing pairs with sharding (local indexes per shard) and SQL vs NoSQL access-pattern design:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>LSM-Tree vs B+Tree</strong> (comparing append-heavy storage vs read-optimized databases)</li>
             <li><strong>Database Partitioning & Sharding</strong> (routing queries across multi-node databases)</li>
@@ -272,6 +288,8 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
+          <p className="text-sm">In interviews, propose indexes on columns that appear in frequent WHERE, JOIN, and ORDER BY clauses — email for login, <code>user_id</code> on child tables, composite keys for timeline queries. For search beyond SQL, mention Elasticsearch or PostGIS synced via CDC with acceptable lag.</p>
+
           <h3>Clustered vs Non-Clustered Storage Mechanics</h3>
           <p className="text-sm">In clustered indexes (e.g., MySQL's InnoDB primary key), leaf nodes store the actual physical data row on disk. In secondary non-clustered indexes, the leaf nodes store the secondary search key and the primary key as a row pointer. To retrieve non-indexed columns, the database must traverse the secondary index tree, find the primary key, and then traverse the primary clustered index tree (double lookup or <strong>key lookup</strong>).</p>
 

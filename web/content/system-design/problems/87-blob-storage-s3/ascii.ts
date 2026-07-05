@@ -126,7 +126,14 @@ export const architectureAscii = `
 │  │ - Reclaim space │  │   multipart      │  │ - Background scrub  │    │
 │  │   from old      │  │   uploads        │  │   (weekly)          │    │
 │  │   versions      │  │                  │  │                     │    │
-│  └─────────────────┘  └──────────────────┘  └─────────────────────┘    │
+│  └────────┬────────┘  └──────────────────┘  └─────────────────────┘    │
+│           │                                                            │
+│  ┌────────▼────────────────────────────────────────────────────────┐   │
+│  │  Kafka (Async Event Bus)                                        │   │
+│  │  - object-lifecycle-events (PUT/DELETE/tier transitions)        │   │
+│  │  - replication-repair-events (anti-entropy, checksum mismatch)  │   │
+│  │  - multipart-upload-events (stale upload abort)                 │   │
+│  └─────────────────────────────────────────────────────────────────┘   │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘
 `;

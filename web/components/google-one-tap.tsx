@@ -151,6 +151,7 @@ export function GoogleOneTap() {
             "machine-coding-patterns-progress",
             "machine-coding-patterns-starred",
             "machine-coding-patterns-notes",
+            "tdr_study_onboarding_v1",
           ];
 
           // Check if we already merged local guest data for this logged-in session
@@ -187,6 +188,10 @@ export function GoogleOneTap() {
                     mergedMap[itemId] = localNote;
                   }
                 }
+              } else if (key === "tdr_study_onboarding_v1") {
+                if (!cloudMap.version) {
+                  mergedMap = { ...localMap };
+                }
               }
             }
 
@@ -196,6 +201,9 @@ export function GoogleOneTap() {
             if (JSON.stringify(localMap) !== JSON.stringify(mergedMap)) {
               localStorage.setItem(key, JSON.stringify(mergedMap));
               localChanged = true;
+              if (key === "tdr_study_onboarding_v1") {
+                window.dispatchEvent(new Event("tdr-study-onboarding-change"));
+              }
             }
           }
 

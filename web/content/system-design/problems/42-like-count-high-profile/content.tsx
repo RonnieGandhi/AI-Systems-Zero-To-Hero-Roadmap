@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -56,21 +56,55 @@ CREATE TABLE like_counts (
 
 
 
-const kafkaEventDesign = `Topic: like_count_high_profile-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: like-events
+  Partitions: 128 (scale consumers horizontally)
+  Partition key: post_id (keeps all likes for one post ordered on one partition)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "like_count_high_profile-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: like_count_high_profile-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: idempotent producer (enable.idempotence=true)
+  Event: { event_id, user_id, post_id, action: "like"|"unlike", timestamp }
 
-Design Like Count for High Profile Users: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups (each reads the same topic independently):
+  1. db-writer — batch INSERT into Cassandra every 5s for hot posts
+  2. count-syncer — hourly reconcile Redis aggregate vs Cassandra COUNTER
+  3. notification — batch push notifications for post owners
+  4. analytics — sink to ClickHouse for reporting
+
+Sync path (user taps like): validate → Redis dedup + INCR → publish event → return count
+Async path: consumers persist, notify, and reconcile without blocking the tap response
+DLQ: like-events-dlq after 3 retries; alert when consumer lag > 30s`;
+
+const readYourWritesCode = `After a user taps like, they must see the heart filled in on refresh.
+
+Write path:
+  1. SADD liked:{post_id} {user_id} on the user's home Redis shard
+  2. Return { liked: true, like_count: N } in the API response
+
+Read path (check if liked):
+  1. Route by user_id to the same Redis shard that handled the write
+  2. SISMEMBER liked:{post_id} {user_id}
+
+Why this works: both write and read for a given user hit the same shard,
+so the SET membership is visible immediately without waiting for Cassandra.
+
+Fallback: if Redis miss (cold post, shard failover), read likes_by_post from
+Cassandra with PRIMARY KEY (post_id, user_id) — adds ~5ms but rare.`;
+
+const cacheWarmingCode = `Problem: celebrity posts get millions of feed impressions before likes spike.
+Cold Redis keys cause cache misses on every count read.
+
+Warm on hot-post promotion:
+  When like_velocity:{post_id} crosses 1000/min → add to hot_posts SET
+  Trigger async job: read Cassandra like_counts → SET like_count:{post_id} in Redis
+  For mega-posts, pre-shard: SET like_count:{post_id}:0..7 from Cassandra / 8
+
+Warm on feed fan-out:
+  When a post enters a celebrity's followers' feeds, push post_id to a
+  "warm-cache" Kafka topic. Workers batch-fetch counts and populate Redis
+  before the first like arrives.
+
+TTL: keep hot post keys with no TTL; evict normal posts after 24h of inactivity.`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -82,157 +116,164 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "42-like-count-high-profile",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Start with why a single-row counter breaks at 1M writes/sec. Cover tiered hot/normal paths, Redis sharded counters, and formatted display counts that hide drift.",
+    "arch50": "Add Bloom filter dedup for mega-posts, Kafka consumer fan-out, and notification batching for celebrities.",
+    "arch75": "Staff: read-your-writes routing, cache warming before viral spikes, hourly Cassandra reconciliation, and cost of 160 GB/day like storage."
+  },
   "preamble": {
-    "prompt": "Design Design Like Count for High Profile Users.",
+    "prompt": "Design a like system that handles both normal posts and celebrity posts with 100M+ likes. Users can like/unlike, see counts, check if they liked something, and view recent likers.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Eventual consistency for counters, Sharded counters, Read-your-writes for liker?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Do displayed counts need to be exact, or is approximate OK?",
+        "why": "Lets you use eventual consistency and formatted numbers (1.5M) instead of locking for exact counts."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "What's the peak like rate on a viral celebrity post?",
+        "why": "A post hitting 1M likes/sec changes everything. Normal posts can use a simple sync path."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Does the liker need to see their own like immediately on refresh?",
+        "why": "Read-your-writes for dedup state is a separate path from the aggregate counter."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Do we need to notify the post owner of every like?",
+        "why": "Celebrity posts need batched notifications. This becomes a Kafka consumer, not part of the tap path."
       }
     ],
     "inScope": [
-      "Eventual consistency for counters",
-      "Sharded counters",
-      "Read-your-writes for liker",
-      "Cache warming",
-      "Capacity estimation with shown math"
+      "Like/unlike with idempotent dedup",
+      "Display counts at celebrity scale (100M+)",
+      "Tiered architecture for normal vs hot posts",
+      "Sharded Redis counters",
+      "Read-your-writes for liker state",
+      "Cache warming for anticipated viral posts"
     ],
     "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
+      "Live-stream reaction broadcast (#35 Live Likes)",
+      "Comment system or share counts",
+      "ML-based like prediction or ranking",
+      "Full notification delivery infrastructure (batching strategy only)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for like count high profile in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "5B likes/day globally, ~58K/sec average, 1M+/sec peak on viral posts",
+      "Displayed counts can lag by a few seconds; formatted as 15.2K / 1.5M",
+      "99.99% availability for the like action itself"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Eventual consistency for counters?",
-      "answer": "Eventual consistency for counters: When designing eventual consistency for counters in like count high profile, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare eventual consistency for counters to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why can't you just UPDATE like_count = like_count + 1 on a single row?",
+      "answer": "At 1M likes/sec on one post, every write targets the same row. Row-level locks serialize updates and the DB thread pool exhausts in seconds. Other queries on that table slow down too. The fix is to stop treating the counter as one row: shard it across 8 Redis keys, buffer hot posts in memory, and batch Cassandra writes every 5 seconds.",
       "level": "senior"
     },
     {
-      "question": "How would you design sharded counters?",
-      "answer": "sharded counters: shard by tenant_id or hash(key); virtual nodes for even spread. RF=3, W=2 R=2 for strong quorum reads. Active-passive multi-region first; active-active needs conflict strategy. Automate failover with health checks + DNS/connection drain. State RPO/RTO explicitly in the design review.",
+      "question": "How do sharded counters work and what do reads cost?",
+      "answer": "Split one counter into N keys: like_count:{post_id}:0 through :7. Each like does INCR on a random shard, spreading 1M writes/sec across 8 Redis nodes (~125K each). Read does SUM across all 8 shards. At 8 shards that's 8 Redis round-trips, so cache the sum locally for 1-2 seconds on hot posts. Trade-off: slightly stale reads vs 8x write throughput.",
       "level": "senior"
     },
     {
-      "question": "How would you design read-your-writes for liker?",
-      "answer": "read-your-writes for liker: When designing read-your-writes for liker in like count high profile, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare read-your-writes for liker to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you guarantee read-your-writes for the liker?",
+      "answer": "Route both the write (SADD liked:{post_id} user_id) and the read (SISMEMBER) to the same Redis shard keyed by user_id. The SET membership is visible immediately on that shard. The aggregate count can lag since it's a separate INCR path. If Redis is unavailable, fall back to Cassandra PRIMARY KEY lookup on (post_id, user_id) at ~5ms.",
       "level": "senior"
     },
     {
-      "question": "How would you design cache warming?",
-      "answer": "cache warming: When designing cache warming in like count high profile, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare cache warming to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "When do you switch from Redis SET to Bloom filter for dedup?",
+      "answer": "Redis SET costs ~16 bytes per user_id. At 100M likes that's 1.6 GB per post, which doesn't fit in memory for many concurrent viral posts. Bloom filter uses ~1.2 MB for 100M entries at 1% false positive rate. False positives mean a tiny fraction of duplicate likes get dropped, which is fine when the count shows 1.5M anyway. Cassandra remains the source of truth for exact dedup on async writes.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "What breaks first when a celebrity post goes viral?",
+      "answer": "The single Redis key for like_count:{post_id} becomes a hot key. One node handles all INCRs and melts. Mitigations in order: (1) promote to sharded counters (:0..7), (2) switch to Tier 2 async Cassandra writes, (3) in-process batching at the Like Service (buffer 100ms, send one cumulative INCR). Monitor per-key QPS and auto-promote when velocity exceeds 1000 likes/min.",
       "level": "senior"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For like count high profile: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "question": "How do you keep Redis and Cassandra counts from drifting apart?",
+      "answer": "Redis is the display source; Cassandra is durable truth. A count-syncer consumer runs hourly: read Cassandra COUNTER for each hot post, compare to Redis SUM, fix Redis if drift exceeds 0.1%. For display this is invisible because 1.5M ± 100 rounds to the same string. Alert if drift exceeds 1% on posts under 10K likes where users see exact numbers.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core like count high profile flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (single region, normal posts only)",
+      "description": "PostgreSQL with a like_count column and a unique index on (user_id, post_id). Redis cache-aside for counts. Works until one post goes viral.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith Like Service",
+        "PostgreSQL",
+        "Redis cache-aside"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Row lock contention on a trending post; p99 like latency exceeds 100ms"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Hot post handling (1K–100K likes/sec)",
+      "description": "Move to Cassandra for like rows. Redis becomes the primary counter. Velocity-based tiering: sync writes for normal posts, async batch for hot posts. Kafka fans out to DB writer, notifications, analytics.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Cassandra (likes_by_post, like_counts)",
+        "Redis Cluster (counters + dedup SETs)",
+        "Kafka (like-events topic)",
+        "Velocity-based hot post detection"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Celebrity post hits 1M likes/sec; single Redis key saturates one node"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Celebrity scale (1M+ likes/sec)",
+      "description": "Sharded counters, Bloom filter dedup for mega-posts, cache warming on feed fan-out, hourly reconciliation. Notification batching (hourly digest above 1000 likes).",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "8-shard Redis counters",
+        "Bloom filter dedup (100M+ posts)",
+        "Cache warming pipeline",
+        "ClickHouse analytics",
+        "Batched celebrity notifications"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Multiple concurrent viral posts exceed Redis memory budget for dedup SETs"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Like action p99 latency",
+        "target": "< 100ms",
+        "rationale": "User taps heart and expects instant feedback; Redis INCR + SADD fits in single-digit ms"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Like service availability",
+        "target": "99.99%",
+        "rationale": "Likes are core engagement; redirects to feed still work but UX degrades"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Count display freshness",
+        "target": "< 5s lag on hot posts",
+        "rationale": "Formatted counts (1.5M) hide small drift; users don't notice 5s delay"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Cassandra write lag (hot posts)",
+        "target": "< 30s consumer lag",
+        "rationale": "Async path; Redis is current for display, Cassandra catches up"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Celebrity goal post hits 1M likes/sec",
+        "detection": "Per-key Redis QPS alert on like_count:{post_id}; p99 like latency spikes above 100ms",
+        "mitigation": "Auto-promote to sharded counters; switch to Tier 2 async writes; enable in-process batching at Like Service"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Redis cluster node failure during viral event",
+        "detection": "Cache hit ratio drops; elevated 5xx on like endpoint",
+        "mitigation": "Failover to replica; rebuild hot counts from Cassandra COUNTER; L1 local cache absorbs for 60s"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Count drift visible on small post (< 1K likes)",
+        "detection": "Reconciliation job reports > 1% drift on posts under 10K",
+        "mitigation": "Force sync write path for that post; fix Redis from Cassandra; investigate consumer lag"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Like storage: 5B likes/day × 32B = 160 GB/day raw in Cassandra",
+      "Redis memory: dedup SETs dominate at 16 MB per 1M likes per active post",
+      "Kafka throughput: 58K events/sec average, 1M/sec peak during viral events"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Start single-region with cross-AZ Redis Cluster and Cassandra RF=3. Add read replicas in a secondary region for DR. Active-active only if latency SLO requires it; accept that dedup SETs are region-local and Cassandra reconciles cross-region duplicates."
   }
 } as any,
   title: "Design Like Count for High Profile Users",
@@ -243,6 +284,17 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>Scope static post like counts at celebrity scale — not live stream reactions (#35). Ask whether exact counts or ±1% approximate is acceptable.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: Justin Bieber posting is the canonical hot-key example — name it if they go vague.</p>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Variant of #35 Live Likes</strong> — static posts with 100M+ aggregate counts, tiered hot-post
+              architecture, and read-your-writes dedup. Read <strong>#35</strong> first for live-stream reaction fan-out.
+            </p>
+          </div>
         <ul>
           <li><strong>Like/Unlike</strong>: Users can like/unlike posts, photos, videos</li>
           <li><strong>Display count</strong>: Show total like count on each piece of content</li>
@@ -251,6 +303,7 @@ export const content: ProblemContent = {
           <li><strong>Recent likers</strong>: "Liked by Alice, Bob, and 2.3M others"</li>
           <li><strong>Like notifications</strong>: Notify content owner of new likes (batched/grouped for celebrities)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -258,7 +311,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Read-heavy with write spikes when a celebrity posts. Your interviewer cares about fan-out on write and cache coherency for billions of reads.</p>
+          <ul>
           <li><strong>Ultra-High Throughput</strong>: 1M+ likes/sec on a viral celebrity post</li>
           <li><strong>Low Latency</strong>: Like action completes in &lt; 100 ms</li>
           <li><strong>Eventual Consistency</strong>: Count can lag by a few seconds; approximate OK for display</li>
@@ -266,6 +321,7 @@ export const content: ProblemContent = {
           <li><strong>Idempotent</strong>: Rapid double-tap doesn't create duplicate likes</li>
           <li><strong>Scalability</strong>: Support 1B+ users, posts with 100M+ likes</li>
         </ul>
+      </>
       ),
     },
     {
@@ -273,7 +329,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>A single celebrity post can trigger millions of writes — size sharding and async aggregation before the diagram.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -281,7 +340,19 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            We decouple the write path (async counter increment) from the read path (cached counts). Sharding by post_id spreads hot keys.</p>
+          <p>
+            This article covers <strong>static post likes</strong> — tiered hot/normal paths, sharded counters, and
+            read-your-writes for the liker. Live-stream reactions (500ms WebSocket deltas, floating emoji animations)
+            are a separate broadcast problem; see <strong>#35 Live Likes &amp; Reactions</strong>.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: shard hot post counters into N sub-keys when a single Redis HINCRBY saturates — Bieber posting is the canonical example.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -290,8 +361,14 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk the like action from API to displayed count. Hot-key sharding and write-behind aggregation are the interview pivots.</p>
           <section>
-            <h3>The Hot Counter Problem: Why Normal DBs Fail</h3>
+            <h3>The Hot Counter Problem</h3>
+            <p>
+              A celebrity goal announcement can pull 1M likes in 60 seconds. If every like runs
+              <code> UPDATE posts SET like_count = like_count + 1</code>, all those writes hit one row.
+              Row locks serialize the updates, the DB thread pool fills up, and unrelated queries on the same table start timing out.
+            </p>
             <CodeBlock language="text" code={`Celebrity posts "Ronaldo scores goal" → 1M likes in 60 seconds
 
 Naive approach:
@@ -302,7 +379,12 @@ Naive approach:
   → All other queries on the DB slow down → cascading failure`} />
           </section>
           <section>
-            <h3>Solution: Tiered Architecture for Normal vs Hot Posts</h3>
+            <h3>Tiered Architecture: Normal vs Hot Posts</h3>
+            <p>
+              The fix is to treat normal and hot posts differently. Normal posts (under 10K likes) can afford a sync
+              Cassandra write on every tap. Hot posts switch to Redis-only writes with a Kafka consumer batching
+              inserts every 5 seconds. Velocity detection in Redis promotes a post to the hot tier automatically.
+            </p>
             <CodeBlock language="text" code={`Tier 1 — Normal Posts (< 10K likes):
   Like → Redis SADD + INCR → synchronous Cassandra write
 
@@ -317,23 +399,33 @@ Hot post detection:
   When velocity drops below 100/min → remove from hot_posts`} />
           </section>
           <section>
-            <h3>Liked By Deduplication</h3>
+            <h3>Liked-By Deduplication</h3>
+            <p>
+              Double-taps and retry requests must not inflate the count. Redis SET gives exact dedup for smaller posts.
+              Once a post crosses 100K likes, the SET gets too large in memory and we switch to a Bloom filter.
+              Cassandra always holds the durable record with PRIMARY KEY (post_id, user_id) for exact dedup on async writes.
+            </p>
             <CodeBlock language="text" code={`Redis SET approach:
   SADD liked:{post_id} {user_id}
   Returns 1 → new like → INCR count
   Returns 0 → already liked → no-op
 
-Bloom Filter approach ⭐ (for mega-posts):
-  Space: 100M entries × 10 bits = 125 MB (vs 1.6 GB)
+Bloom Filter approach (for mega-posts):
+  Space: 100M entries × 10 bits = 125 MB (vs 1.6 GB for SET)
   False positive rate: ~1%
 
-Hybrid ⭐⭐:
+Hybrid:
   Posts with < 100K likes → Redis SET (exact)
   Posts with 100K+ likes → Bloom Filter (approximate)
   Cassandra is always the source of truth for exact dedup`} />
           </section>
           <section>
             <h3>Sharded Counters</h3>
+            <p>
+              Even with tiering, a single Redis key like <code>like_count:{'{post_id}'}</code> becomes a hot key at 1M writes/sec.
+              Sharding splits the counter into 8 sub-keys. Each like picks a random shard, so write load spreads across nodes.
+              Reads sum all shards, which costs 8 round-trips but only matters on the display path, not the tap path.
+            </p>
             <CodeBlock language="text" code={`Instead of one counter, split into N sub-counters:
   like_count:{post_id}:0 = 15234
   like_count:{post_id}:1 = 15189
@@ -346,7 +438,27 @@ Hybrid ⭐⭐:
   Each shard handles 1/8 of write traffic → 8× more throughput`} />
           </section>
           <section>
-            <h3>Event Bus Design (Kafka)</h3>
+            <h3>Read-Your-Writes for the Liker</h3>
+            <p>
+              The aggregate count can lag by a few seconds, but the user who just tapped like must see their heart filled in
+              immediately. Route both the SADD write and the SISMEMBER read to the same Redis shard keyed by user_id.
+            </p>
+            <CodeBlock language="text" code={readYourWritesCode} />
+          </section>
+          <section>
+            <h3>Cache Warming</h3>
+            <p>
+              Celebrity posts show up in millions of feeds before the like spike hits. Without warming, every count read
+              is a cache miss. Pre-populate Redis when a post enters hot-post tracking or gets fan-out to follower feeds.
+            </p>
+            <CodeBlock language="text" code={cacheWarmingCode} />
+          </section>
+          <section>
+            <h3>Event Bus (Kafka)</h3>
+            <p>
+              The tap response returns immediately. Everything else (Cassandra persistence, owner notifications, analytics)
+              runs through Kafka consumers so a slow DB write never blocks the user.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -359,6 +471,7 @@ Hybrid ⭐⭐:
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show like/unlike and get-count endpoints with cache headers.</p>
           <section>
             <h3>Like / Unlike</h3>
             <CodeBlock language="http" code={likeApi} />
@@ -391,15 +504,23 @@ Hybrid ⭐⭐:
         <div className="stack-md">
           <section>
             <h3>Redis: Real-Time (Primary Read Path)</h3>
-            <CodeBlock language="text" code={`# Like count
+            <p>
+              Normal posts use a single integer key. Hot posts use sharded keys (<code>:0</code> through <code>:7</code>)
+              once velocity crosses 1000 likes/min. Dedup uses SET for posts under 100K likes, Bloom filter above that.
+            </p>
+            <CodeBlock language="text" code={`# Like count (normal post)
 Key:    like_count:{post_id}
 Type:   Integer
 
-# Dedup set (normal posts)
+# Like count (hot post, sharded)
+Key:    like_count:{post_id}:0 .. :7
+Type:   Integer (SUM on read)
+
+# Dedup set (normal posts, < 100K likes)
 Key:    liked:{post_id}
 Type:   SET
 
-# Bloom filter (mega-posts)
+# Bloom filter (mega-posts, 100K+ likes)
 Key:    bf:liked:{post_id}
 Type:   Bloom Filter (RedisBloom)
 
@@ -457,16 +578,38 @@ Batching strategy:
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              <strong>#35 Live Likes &amp; Reactions</strong> handles live events: 500ms batched deltas over WebSocket,
+              animation sampling, and 1M reactions/sec ingest. This article is the static-post path with tiered
+              hot/normal writes and celebrity counter sharding — the problems share Redis INCR patterns but differ
+              on broadcast and dedup memory trade-offs.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Explain why a single-row <code>UPDATE like_count = like_count + 1</code> fails at celebrity scale — row-level lock contention at 1M/sec.</li>
-              <li>Propose tiered architecture: Tier 1 (normal posts) sync Redis + Cassandra; Tier 2 (hot posts) Redis-only with async Kafka batch writes.</li>
-              <li>Detect hot posts dynamically via like velocity in Redis — switch tiers when velocity exceeds 1000 likes/minute.</li>
-              <li>Shard counters into N sub-keys (<code>like_count:{'{post_id}'}:0..7</code>) and sum on read to distribute write load across Redis nodes.</li>
-              <li>Deduplicate with Redis SADD for posts under 100K likes; switch to Bloom filters for mega-posts to save ~88% memory.</li>
-              <li>Batch celebrity push notifications (hourly digest at 1000+ likes) — never send 1M individual notifications per minute.</li>
-              <li>Display formatted counts (15.2K, 1.5M) so ±100 count drift from eventual consistency is invisible to users.</li>
-              <li>Common pitfall: using a relational DB counter column for a viral post — one hot row locks the entire table and cascades failure.</li>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Start with the naive UPDATE like_count = like_count +… (5 min)</li>
+                <li>Introduce tiered paths: sync Redis + Cassandra for… (6 min)</li>
+                <li>Shard counters into 8 sub-keys when a single Redis… (5 min)</li>
+                <li>dedup: Redis SET under 100K likes, Bloom filter above… (5 min)</li>
+                <li>Separate read-your-writes (liker sees their heart)… (4 min)</li>
+              </ul>
+            </li>
+              <li>Start with the naive <code>UPDATE like_count = like_count + 1</code> and explain why one hot row kills the DB at 1M/sec.</li>
+              <li>Introduce tiered paths: sync Redis + Cassandra for normal posts, Redis-only + async Kafka for hot posts detected by velocity.</li>
+              <li>Shard counters into 8 sub-keys when a single Redis node becomes the bottleneck.</li>
+              <li>Cover dedup: Redis SET under 100K likes, Bloom filter above that, Cassandra as durable truth.</li>
+              <li>Separate read-your-writes (liker sees their heart) from eventual count display (formatted as 1.5M).</li>
+              <li>Warm Redis before viral spikes when posts enter follower feeds.</li>
+              <li>Batch celebrity notifications (hourly digest above 1000 likes).</li>
+              <li>Common pitfall: using a relational DB counter column for a viral post.</li>
             </ul>
           </section>
         </div>
@@ -478,6 +621,7 @@ Batching strategy:
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Exact vs approximate counts, push vs pull invalidation, and DB vs Redis as source of truth.</p>
           <section>
             <h3>Redis SET vs Bloom Filter vs Cassandra-Only Dedup</h3>
             <ContentTable

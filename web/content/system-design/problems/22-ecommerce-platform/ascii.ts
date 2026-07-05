@@ -21,15 +21,39 @@ export const architectureAscii = `
 │         │ │          │ │         │ │        │ │(collab  │ │ push,    │
 │         │ │          │ │         │ │        │ │filter,  │ │ SMS)     │
 │         │ │          │ │         │ │        │ │content) │ │          │
-└────┬────┘ └────┬─────┘ └───┬─────┘ └────┬───┘ └───┬─────┘ └──────────┘
-     │           │           │            │         │
-┌────▼────┐ ┌────▼────┐  ┌───▼───┐ ┌──────▼───┐ ┌───▼─────┐
-│MongoDB/ │ │Elastic  │  │ Redis │ │PostgreSQL│ │ ML      │
-│DynamoDB │ │Search   │  │(cart  │ │(Users,   │ │Pipeline │
-│(Catalog)│ │(full-   │  │ data, │ │ Addresses│ │(Spark)  │
-│         │ │text +   │  │ TTL   │ │ Prefs)   │ │         │
-│         │ │facets)  │  │ 30d)  │ └──────────┘ └─────────┘
-└─────────┘ └─────────┘  └───────┘
+└────┬────┘ └────┬─────┘ └───┬─────┘ └────┬───┘ └───┬─────┘ └────┬─────┘
+     │           │           │            │         │            │
+┌────▼────┐ ┌────▼────┐  ┌───▼───┐ ┌──────▼───┐ ┌───▼─────┐      │
+│MongoDB/ │ │Elastic  │  │ Redis │ │PostgreSQL│ │ ML      │      │
+│DynamoDB │ │Search   │  │(cart  │ │(Users,   │ │Pipeline │      │
+│(Catalog)│ │(full-   │  │ data, │ │ Addresses│ │(Spark)  │      │
+│         │ │text +   │  │ TTL   │ │ Prefs)   │ │         │      │
+│         │ │facets)  │  │ 30d)  │ └──────────┘ └─────────┘      │
+└────┬────┘ └─────────┘  └───┬───┘                               │
+     │                       │                                   │
+     │ product-events        │ cart/checkout                     │ order-events
+     │                       ▼                                   │
+     │              ┌────────────────┐                           │
+     └─────────────►│     Kafka      │◄──────────────────────────┘
+                    │ order-events,  │
+                    │ product-events,│
+                    │ inventory-events│
+                    └───────┬────────┘
+                            │
+              ┌─────────────┼─────────────┐
+              │             │             │
+       ┌──────▼──────┐ ┌────▼────┐ ┌──────▼──────┐
+       │ Inventory   │ │ Order   │ │ Payment     │
+       │ Service     │ │ Service │ │ Service     │
+       │ (reserve /  │ │(saga    │ │ (PSP auth / │
+       │  commit)    │ │orch.)   │ │  capture)   │
+       └──────┬──────┘ └────┬────┘ └─────────────┘
+              │             │
+       ┌──────▼─────────────▼──────┐
+       │ PostgreSQL                │
+       │ (inventory, reservations, │
+       │  orders, payment refs)      │
+       └───────────────────────────┘
 `;
 
 export const checkoutFlowAscii = `

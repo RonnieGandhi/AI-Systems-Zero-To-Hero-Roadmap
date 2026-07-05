@@ -167,24 +167,17 @@ export const content: ProblemContent = {
   "slug": "102-cdc-pipeline",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Debezium reads DB transaction log. One Kafka topic per table. At-least-once delivery.",
+    "arch50": "100 source DBs, 5K tables, 500K changes/sec, 250 MB/sec throughput.",
+    "arch75": "Schema registry, exactly-once sinks, 150 TB Kafka retention, lag monitoring."
   },
   "preamble": {
-    "prompt": "Design Change Data Capture (CDC) Pipeline.",
+    "prompt": "Design a CDC pipeline capturing changes from 100 source databases (5,000 tables) at 500K changes/sec (250 MB/sec), publishing to Kafka with schema evolution support and 150 TB retention.",
     "clarifyingQuestions": [
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      { "question": "Log-based CDC (Debezium) or query-based (timestamp polling)?", "why": "Log-based captures all changes with low source impact; polling misses deletes and adds query load." },
+      { "question": "One Kafka topic per table or per database?", "why": "5,000 topics (one per table) enables independent consumer scaling but increases Kafka metadata overhead." },
+      { "question": "Schema evolution strategy — Avro with registry or schemaless JSON?", "why": "ALTER TABLE ADD COLUMN must not break downstream consumers; Avro registry handles compatibility." },
+      { "question": "Delivery guarantee — at-least-once or exactly-once to sinks?", "why": "At-least-once is simpler; exactly-once needs idempotent sinks or transactional writes." }
     ],
     "inScope": [
       "End-to-end Cdc Pipeline flows and API contracts",
@@ -205,109 +198,32 @@ export const content: ProblemContent = {
     ]
   },
   "probes": [
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For cdc pipeline: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    },
-    {
-      "question": "What would you monitor, and what page would you at 2am?",
-      "answer": "Golden signals tied to user impact for cdc pipeline: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2× SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.",
-      "level": "staff"
-    },
-    {
-      "question": "What would you do differently if you had 10× the budget? 1/10th?",
-      "answer": "10×: managed services, multi-region, dedicated ML/features, higher replication factor. 1/10th: monolith, single region, async where possible, accept eventual consistency on non-critical paths.",
-      "level": "staff"
-    }
+    { "question": "How does Debezium capture changes without impacting source DB?", "answer": "Invariant: zero write amplification on source databases. Debezium reads database transaction log (PostgreSQL WAL, MySQL binlog, MongoDB oplog) — no additional queries on source tables. One connector per source DB. 500K changes/sec across 100 databases = ~5K changes/sec per DB. Log reading is sequential I/O, minimal CPU impact. Alternative (timestamp polling) adds SELECT load and misses DELETE operations.", "level": "senior" },
+    { "question": "How do you handle schema evolution across 5,000 tables?", "answer": "Invariant: ALTER TABLE doesn't break downstream consumers. Avro schema registry with BACKWARD compatibility. ADD COLUMN (nullable) = compatible. DROP COLUMN = register new schema version, consumers handle missing field. Schema change event published to Kafka before data events. 5,000 tables × occasional schema changes = ~10 schema updates/day.", "level": "senior" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Kafka consumer lag on hot tables — 500K changes/sec becomes 5M; a single high-traffic table (orders) dominates one partition. Fix: increase partitions for hot topics (64 → 256), scale consumer groups, key by primary key for even distribution. Alert on consumer lag > 60s per topic.", "level": "senior" },
+    { "question": "How do you roll out a schema or API change without downtime?", "answer": "Schema registry compatibility check before registration. Phase 1: add nullable column in source DB. Phase 2: Debezium captures new column, registry accepts BACKWARD schema. Phase 3: consumers update to read new field. Phase 4: make column NOT NULL in source. Rollback: revert consumer, old schema still compatible.", "level": "staff" },
+    { "question": "What would you monitor, and what page would you at 2am?", "answer": "Page when: consumer lag > 120s for any topic, Debezium connector status != RUNNING, or event throughput drops > 50%. First action: check if source DB had failover (WAL position reset). Monitor: 500K events/sec throughput, 250 MB/sec bandwidth, lag per topic, connector heartbeat.", "level": "staff" },
+    { "question": "What would you do differently if you had 10× the budget? 1/10th?", "answer": "10×: exactly-once sinks (Kafka transactions + idempotent writes), dedicated Kafka cluster per source region, real-time schema validation. 1/10th: query-based polling (5-min lag), single Kafka cluster, no schema registry (schemaless JSON).", "level": "staff" }
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core cdc pipeline flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    { "phase": "Phase 1 — Polling-based CDC", "description": "Timestamp-based polling every 5 min. Misses deletes. Single Kafka cluster.", "components": ["Polling workers", "Kafka cluster", "Basic consumers"], "trigger": "5-min lag unacceptable; deletes not captured" },
+    { "phase": "Phase 2 — Log-based CDC at scale", "description": "Debezium connectors for 100 DBs, 5K topics, 500K changes/sec. Schema registry.", "components": ["Debezium connectors", "Kafka (5K topics)", "Avro schema registry", "Consumer groups"], "trigger": "Consumer lag exceeds 60s or Kafka storage exceeds 150 TB" },
+    { "phase": "Phase 3 — Enterprise CDC platform", "description": "Exactly-once sinks, cross-region replication, automated schema migration, self-service connector provisioning.", "components": ["Exactly-once sink framework", "Cross-region Kafka mirroring", "Self-service connector API", "Data lineage tracking"], "trigger": "Downstream consumers report duplicate/missing events" }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "End-to-end CDC latency", "target": "< 5 seconds p99", "rationale": "500K changes/sec; downstream analytics needs near-real-time data" },
+      { "metric": "Consumer lag", "target": "< 60 seconds per topic", "rationale": "Lag > 60s triggers scale-out; > 120s pages on-call" },
+      { "metric": "Event delivery", "target": "At-least-once (zero data loss)", "rationale": "Kafka retention 7 days; replay on consumer failure" },
+      { "metric": "Connector uptime", "target": "99.9% per source database", "rationale": "100 connectors; downtime = data gap in downstream" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "Debezium connector stalls after DB failover", "detection": "Connector status STALLED; lag growing; no events from affected DB", "mitigation": "Reset connector WAL position to current; replay from retention window; alert on connector heartbeat miss" },
+      { "scenario": "Schema change breaks downstream consumer", "detection": "Consumer deserialization errors spike; schema compatibility check failed", "mitigation": "Revert schema in registry; fix consumer to handle new schema; re-register with correct compatibility mode" },
+      { "scenario": "Kafka disk full from retention growth", "detection": "Broker disk > 90%; 150 TB retention approaching limit", "mitigation": "Reduce retention for low-priority topics; add brokers; compact old segments; archive to S3" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Kafka storage (150 TB retention, 7 days)", "Debezium connector compute (100 connectors)", "Schema registry infrastructure", "Cross-region replication bandwidth"],
+    "multiRegion": "CDC connectors in same region as source DB (read local WAL). Kafka topics replicated cross-region for global consumers. Schema registry centralized with caching at regional consumers."
   }
 } as any,
   title: "Design a Change Data Capture (CDC) Pipeline",
@@ -318,7 +234,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which source databases you are capturing from and whether downstream consumers need exactly-once semantics or can tolerate at-least-once with idempotent sinks. Schema evolution and initial snapshot strategy are common staff follow-ups — nail those clarifying questions before drawing Kafka.</p>
+          <ul>
           <li><strong>Capture every INSERT, UPDATE, DELETE</strong> from source databases in real-time</li>
           <li><strong>Propagate changes</strong> to downstream consumers with &lt; 5 second latency</li>
           <li><strong>Maintain strict ordering</strong> of changes per row/primary key</li>
@@ -329,6 +247,7 @@ export const content: ProblemContent = {
           <li><strong>Effectively-once delivery</strong> via at-least-once capture + idempotent consumers</li>
           <li><strong>Filtering and transformations</strong>: rename fields, mask PII, enrich</li>
         </ul>
+        </>
       ),
     },
     {
@@ -336,7 +255,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test zero impact on production databases and whether you can guarantee per-row ordering without polling. They will also probe replication-slot WAL accumulation when a connector stalls — say how you monitor slot lag and auto-invalidate before disk fills.</p>
+          <ul>
           <li><strong>Low Latency</strong>: DB change → consumer in &lt; 5 seconds (p99)</li>
           <li><strong>High Throughput</strong>: 100K+ changes/sec from a single source</li>
           <li><strong>Zero Impact on Source</strong>: No performance degradation of production DB</li>
@@ -344,6 +265,7 @@ export const content: ProblemContent = {
           <li><strong>Durability</strong>: No change event lost: every committed transaction captured</li>
           <li><strong>Schema Resilient</strong>: Handle DDL changes without manual intervention</li>
         </ul>
+        </>
       ),
     },
     {
@@ -351,7 +273,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Partition Kafka by primary key so per-row ordering holds. At 100 connectors and 100K changes/sec, retention and schema registry capacity matter as much as connector CPU.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -359,7 +284,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>Walk left to right: source DB WAL → Debezium connector → Kafka (partitioned by PK) → schema registry → downstream sinks. We never query production tables for changes — log-based CDC keeps read load off the source.</p>
+          <p>Each connector reads a replication slot on its source database; the slot guarantees no WAL segment is discarded until Debezium acknowledges consumption. Partition Kafka by primary key so all changes for one row land in one partition and strict per-row ordering holds.</p>
+          <p>Downstream sinks — Elasticsearch upserts, PostgreSQL INSERT ON CONFLICT, S3 Parquet files — are idempotent by design. At-least-once delivery from Debezium plus idempotent consumers gives you effectively-once semantics without distributed transactions.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Ask what happens when Debezium is down for six hours — replication-slot WAL accumulation can fill the source disk and take production offline. Mention slot-lag monitoring and max_slot_wal_keep_size before they probe it.</p>
+          </div>
+        </div>
       ),
     },
     {
@@ -368,34 +302,51 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>I start with log-based CDC mechanics, then initial snapshot + streaming handoff, then schema evolution and the outbox pattern for emitting business events atomically with DB writes.</p>
           <section>
+            <p>Log-based CDC is the only approach that captures DELETEs with zero write amplification — lead with WAL/binlog reading before comparing to polling or dual writes.</p>
             <h3>How Log-Based CDC Works</h3>
             <CodeBlock language="text" code={logBasedCdc} />
           </section>
 
           <section>
+            <p>Every new connector must bootstrap existing rows before streaming — explain the snapshot-to-streaming handoff and why incremental snapshot avoids global table locks on billion-row tables.</p>
             <h3>Initial Snapshot + Streaming</h3>
             <CodeBlock language="text" code={snapshotBootstrap} />
           </section>
 
           <section>
+            <p>The Debezium envelope is what every downstream consumer deserializes — walk through before, after, op, and source metadata so your interviewer sees you understand the contract.</p>
             <h3>Change Event Format (Debezium Envelope)</h3>
             <CodeBlock language="json" code={cdcEvent} />
           </section>
 
           <section>
+            <p>Schema evolution is the staff follow-up that breaks naive pipelines — explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN vs DROP COLUMN.</p>
             <h3>Schema Evolution Without Downtime</h3>
             <CodeBlock language="text" code={schemaEvolution} />
           </section>
 
           <section>
+            <p>Exactly-once end-to-end is achievable without two-phase commit — the pattern is at-least-once delivery plus idempotent sinks; say that explicitly so you do not over-engineer Kafka transactions.</p>
             <h3>Exactly-Once End-to-End</h3>
             <CodeBlock language="text" code={exactlyOnce} />
           </section>
 
           <section>
+            <p>CDC alone captures row changes, not domain events — the outbox pattern is how you emit rich business events atomically with the database write.</p>
             <h3>Outbox Pattern</h3>
             <CodeBlock language="text" code={outboxPattern} />
+          </section>
+          <section>
+            <p>At 5,000 Kafka topics, metadata overhead and ACL sprawl become operational risks — governance rules are how you keep the platform maintainable as teams self-serve connectors.</p>
+            <h3>5,000-Topic Governance at Scale</h3>
+            <p>
+              One Kafka topic per table across 100 databases yields ~5,000 topics — manageable but metadata-heavy.
+              Governance rules: naming convention <code>cdc.{'{db}'}.{'{schema}'}.{'{table}'}</code>; auto-register in schema registry; tag topics by tier (P0 orders vs P3 audit logs).
+              Retention tiers: P0 = 7 days hot + S3 archive; P3 = 24h compacted. ACL per consumer team (orders team cannot read HR tables).
+              Monitor: topic count growth, broker metadata size, under-replicated partitions. Cap new topics via Debezium allowlist — prevent runaway <code>CREATE TABLE</code> from spawning topics without review.
+            </p>
           </section>
         </div>
       ),
@@ -406,6 +357,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Kafka Connect REST APIs are operator-facing — show how you provision connectors, check health, and pause/resume WAL consumption without restarting the pipeline.</p>
           <section>
             <CodeBlock language="http" code={kafkaApi} />
           </section>
@@ -484,6 +436,16 @@ Latency: DB change → EU consumer = ~200ms`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Debezium reads DB transaction log (8 min)</li>
+                <li>One Kafka topic per table (9 min)</li>
+                <li>At-least-once delivery (8 min)</li>
+              </ul>
+            </li>
               <li>Explain CDC as reading database transaction log (WAL/binlog) — not polling or dual writes.</li>
               <li>Cover exactly-once delivery to downstream sinks via idempotent consumers and offset tracking.</li>
               <li>Discuss schema evolution: additive changes safe, column renames/deletes need careful migration.</li>

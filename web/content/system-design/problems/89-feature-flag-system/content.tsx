@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -25,190 +25,91 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: feature_flag_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: flag-changes
+  Partitions: 16 (low volume ~50 flag edits/day; headroom for bursts)
+  Partition key: flag_key (all variants for one flag stay ordered)
+  Retention: 30 days (audit + rollback replay)
+  Producers: Flag Management API after PostgreSQL commit
+  Consumers: Flag Relay Service (SSE push to 100K SDKs), analytics pipeline, audit log
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "feature_flag_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: feature_flag_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: flag-evaluation-samples
+  Partitions: 64 (partition by flag_key)
+  Sampling: 1% of evaluations for experimentation dashboards
+  Consumers: A/B metrics aggregator (variant exposure counts)
 
-Design a Feature Flag System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Admin edit path: validate rules → PostgreSQL → invalidate Redis → publish flag-changes → 200
+  Relay pushes full flag snapshot to connected SDKs; disconnected SDKs poll every 30s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "89-feature-flag-system",
   category: "observability-devops",
   difficulty: "medium",
-  companies: ["LaunchDarkly","Netflix","Meta","Google"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation","13-redis-patterns-for-interview-systems","07-cap-theorem-and-consistency-models","31-system-design-interview-patterns"],
+  companies: ["LaunchDarkly", "Netflix", "Meta", "Google"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "89-feature-flag-system",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
-  },
-  "preamble": {
-    "prompt": "Design Feature Flag System.",
-    "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Flag evaluation engine, Percentage rollouts, User segmentation?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+    "slug": "89-feature-flag-system",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "SDK local eval < 1ms. Config push via SSE. Disk cache survives restart.",
+      "arch50": "12K evals/sec per instance × 100K SDKs. 2K active flags, ~50 changes/day.",
+      "arch75": "Percentage rollouts, user segmentation, kill switches, flag dependency graph."
+    },
+    "preamble": {
+      "prompt": "Design a feature flag system serving 2,000 active flags across 100,000 SDK instances with ~12K evaluations/sec per instance, supporting percentage rollouts, user segmentation, and instant kill switches.",
+      "clarifyingQuestions": [
+        { "question": "Server-side evaluation or client-side SDK?", "why": "Client-side = zero latency but stale config; server-side = fresh but adds network hop per eval." },
+        { "question": "Percentage rollout or explicit user targeting?", "why": "hash(user_id) % 100 for sticky percentage; explicit lists for beta testers." },
+        { "question": "Kill switch propagation SLA — seconds or minutes?", "why": "A bad deploy needs flag flip to reach all 100K instances within seconds." },
+        { "question": "Flag dependencies (flag B requires flag A enabled)?", "why": "2K active flags with dependencies need evaluation order and conflict detection." }
+      ],
+      "inScope": [
+        "Flag evaluation engine",
+        "Percentage rollouts",
+        "User segmentation",
+        "Kill switches",
+        "Flag dependency graph",
+        "Audit trail"
+      ],
+      "outOfScope": [
+        "Detailed frontend/UI pixel implementation",
+        "Org structure, staffing, and hiring plan"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for feature flag system in the first 5 minutes",
+        "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Flag evaluation engine?", "answer": "Invariant: flag check adds < 1ms to request path. SDK loads full flag config (~50 KB for 2K flags) into memory on startup. Evaluation: check rules in order (user segment → percentage → default). Pure in-memory, no network call. Config refresh via SSE stream from relay server. Disk cache survives restart. 12K evals/sec per instance × 100K instances. Alert on SDK config age > 60s.", "level": "senior" },
+      { "question": "How would you design percentage rollouts?", "answer": "Invariant: same user always gets same variant. hash(flag_key + user_id) % 100 < rollout_percentage → enabled. Sticky across sessions and devices (tied to user_id, not session). Changing percentage from 10% to 20% adds new users, never removes existing. ~50 flag changes/day via admin API → Kafka → relay push. Alternative (random per request) breaks user experience consistency.", "level": "senior" },
+      { "question": "How would you design user segmentation?", "answer": "Invariant: beta testers and enterprise customers get targeted experiences. Segment rules: user attributes (plan=tier_enterprise, country=US, created_at > date). Evaluated before percentage rollout. Explicit user ID allowlist for internal testing. Segments cached in SDK config payload. 2K active flags with ~100 segment definitions.", "level": "senior" },
+      { "question": "How would you design kill switches?", "answer": "Invariant: bad feature disabled globally within 30 seconds. Kill switch = flag set to 0% rollout + default=false. Admin flips → PostgreSQL → Kafka event → relay SSE push → all 100K SDKs update within 30s. Polling fallback every 30s if SSE disconnected. Disk cache as last resort. Audit trail on every flag change. Alternative (redeploy to disable) takes minutes and risks further damage.", "level": "staff" },
+      { "question": "How would you design flag dependency graph?", "answer": "Invariant: dependent flags respect parent state. Flag B (new_checkout) requires Flag A (new_payment_api) = true. Evaluation: check dependencies first; if parent disabled, child returns false regardless of own rules. DAG stored in config; cycle detection on flag creation. Topological sort determines evaluation order. Prevents enabling checkout redesign without payment backend ready.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Relay server SSE fan-out — 100K SDK connections becomes 1M; each flag change pushes to all connections (~1.7 MB/sec becomes 17 MB/sec). Fix: regional relay servers, coalesce changes (batch push every 100ms), connection pooling. Alert on relay push latency > 5s.", "level": "senior" }
     ],
-    "inScope": [
-      "Flag evaluation engine",
-      "Percentage rollouts",
-      "User segmentation",
-      "Kill switches",
-      "Flag dependency graph",
-      "Audit trail"
+    "evolution": [
+      { "phase": "Phase 1 — Config file flags", "description": "Feature flags in config files deployed with code. No runtime changes.", "components": ["Config file per environment", "Deploy pipeline", "Manual flag toggle"], "trigger": "Need runtime flag changes without deploy" },
+      { "phase": "Phase 2 — SDK + relay", "description": "Client SDK with local eval, SSE config push, disk cache. Admin UI for flag management. Percentage rollouts.", "components": ["Client SDK", "Relay server (SSE)", "Admin API + PostgreSQL", "Kafka change events"], "trigger": "100K SDK instances or need kill switches" },
+      { "phase": "Phase 3 — Enterprise platform", "description": "User segmentation, flag dependencies, audit trail, multi-region relays. Integration with A/B testing platform.", "components": ["Segment engine", "Dependency DAG", "Multi-region relays", "Audit + approval workflow"], "trigger": "Compliance audit or flag interaction causes production incident" }
     ],
-    "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for feature flag system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    {
-      "question": "How would you design Flag evaluation engine?",
-      "answer": "Flag evaluation engine: When designing flag evaluation engine in feature flag system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare flag evaluation engine to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design percentage rollouts?",
-      "answer": "percentage rollouts: When designing percentage rollouts in feature flag system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare percentage rollouts to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design user segmentation?",
-      "answer": "user segmentation: When designing user segmentation in feature flag system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare user segmentation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design kill switches?",
-      "answer": "kill switches: When designing kill switches in feature flag system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare kill switches to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design flag dependency graph?",
-      "answer": "flag dependency graph: When designing flag dependency graph in feature flag system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare flag dependency graph to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
+    "operational": {
+      "slos": [
+        { "metric": "Flag evaluation latency", "target": "< 1ms", "rationale": "12K evals/sec per instance; must be in-memory" },
+        { "metric": "Kill switch propagation", "target": "< 30 seconds globally", "rationale": "Bad feature must stop affecting users within 30s of flip" },
+        { "metric": "SDK config freshness", "target": "< 60 seconds", "rationale": "SSE push + 30s polling fallback" },
+        { "metric": "Flag service availability", "target": "99.99%", "rationale": "SDK disk cache + hardcoded defaults survive outage" }
+      ],
+      "incidents": [
+        { "scenario": "Relay server down, SDKs serving stale config", "detection": "SSE disconnect rate spikes; SDK config age > 120s", "mitigation": "SDK falls back to 30s polling then disk cache; multiple relay instances per region; hardcoded safe defaults" },
+        { "scenario": "Accidental 100% rollout of untested feature", "detection": "Error rate spike correlated with flag change; guardrail metrics fire", "mitigation": "Kill switch flip (0% rollout); auto-rollback if error rate > 2σ within 5 min of flag change" },
+        { "scenario": "Flag dependency cycle causes evaluation hang", "detection": "SDK evaluation timeout; CPU spike on flag check", "mitigation": "Cycle detection on flag save; evaluation timeout (5ms max); break cycle by disabling lowest-priority flag" }
+      ],
+      "costDrivers": ["Relay server connections (100K SSE long-polls)", "Kafka change event throughput (~50/day, low volume)", "PostgreSQL for flag definitions (small, 2K active flags)", "SDK bandwidth (50 KB config × 100K instances on change)"],
+      "multiRegion": "Regional relay servers push config to local SDK instances. Flag definitions authoritative in primary region; replicated to regional PostgreSQL read replicas. Kill switch propagates to all regions within 30s via Kafka → regional relays."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core feature flag system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
-    ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
-  }
-} as any,
+  } as any,
   title: "Design a Feature Flag System",
   order: 89,
   sections: [
@@ -217,7 +118,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer what flag types and targeting rules are in scope. Confirm kill-switch latency, percentage rollout, and whether SDK offline resilience is required.</p>
+          <ul>
           <li>Create, update, and delete feature flags (boolean, string, number, JSON variants)</li>
           <li>Target flags by user ID, user attributes (country, plan, device), percentage rollout</li>
           <li>Gradual rollout: 1% → 5% → 25% → 50% → 100% (with rollback at any point)</li>
@@ -229,6 +132,7 @@ export const content: ProblemContent = {
           <li>Environment separation: dev, staging, prod with independent flag states</li>
           <li>Scheduled flags: auto-enable at a specific time (launch events)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -236,7 +140,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about sub-microsecond local evaluation and kill-switch propagation under 5 seconds. Flag checks run on every request — they must never add a network hop on the hot path.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1µs (local in-memory, no network call)</li>
           <li><strong>High Availability</strong>: 99.999%: flag evaluation must never fail (default fallback)</li>
           <li><strong>Consistency</strong>: Flag change propagated to all servers within 10 seconds</li>
@@ -244,6 +150,7 @@ export const content: ProblemContent = {
           <li><strong>Resilience</strong>: SDK works offline / when flag service is down (cached state)</li>
           <li><strong>Zero Performance Impact</strong>: No measurable overhead in the hot path</li>
         </ul>
+        </>
       ),
     },
     {
@@ -251,7 +158,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you size relay servers. Flag count and evaluations per day are cheap; SSE connection fan-out from config pushes drives relay cluster sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -259,7 +169,14 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: SDK local evaluation in &lt;1ms — relay pushes config via SSE; never hit the database per flag check on the hot path.</p>
+          </div>
+
+          <p>Walk your interviewer through the local-eval vs push-refresh split. SDKs evaluate flags locally from an in-memory config cache, refreshed via SSE push from regional relay servers when flag definitions change in the admin API — I draw evaluation as a pure in-process hash lookup with no network on the hot path.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -268,13 +185,16 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with the flag relay because 100K SDKs polling the database directly would kill it — relay multiplexes one Kafka consumer into SSE pushes.</p>
           <section>
+            <p>The relay is the scaling bottleneck for config propagation — explain regional deployment and ~10K SSE connections per relay instance.</p>
             <h3>Flag Relay Service</h3>
             <p><strong>Why a dedicated relay?</strong> Direct DB polling from 100K SDKs = 100K queries/sec → DB dies. Relay multiplexes: 1 Kafka consumer → 100K SSE pushes.</p>
             <p><strong>Scaling</strong>: 1 relay handles ~10K SSE connections. 10 relays per region.</p>
             <p><strong>Regional deployment</strong>: us-east, eu-west, ap-south → low latency push.</p>
           </section>
           <section>
+            <p>Deterministic MurmurHash rollout is the core algorithm — users must never flip between on and off when you increase percentage.</p>
             <h3>Deterministic Percentage Rollout (Key Algorithm)</h3>
             <CodeBlock language="text" code={`bucket = murmurhash3(flag_key + ":" + user_id) % 100
 
@@ -427,7 +347,17 @@ SET flag_version:production 42`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Separate metadata (bucket, key, version, locations) from blob data (append-only volumes on data nodes) — interviewers expect this split on day one.</li>
+
+              <li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                <li>SDK local eval &lt; 1ms (8 min)</li>
+                <li>Config push via SSE from relay (9 min)</li>
+                <li>Disk cache survives relay restart (8 min)</li>
+              </ul>
+              </li>
+              <li>Separate admin plane (flag definitions in PostgreSQL) from data plane (SDK local evaluation) — relay pushes snapshots; the hot path never hits the DB per request.</li>
               <li>Deterministic percentage rollout: <code>murmurhash3(flag_key + &quot;:&quot; + user_id) % 100</code> — monotonic increase means users never lose access when rollout expands from 25% to 50%.</li>
               <li>SDK evaluates flags locally with zero network calls on the hot path — relay/SSE pushes updates; disk cache → relay → defaults is the fallback chain.</li>
               <li>Flag relay multiplexes 100K SDK connections through Kafka consumers — direct DB polling from every SDK instance kills the database.</li>
@@ -445,6 +375,7 @@ SET flag_version:production 42`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Feature flags trade evaluation speed against config freshness — local SDK cache vs server-side evaluation.</p>
           <section>
             <h3>Full Snapshot Push vs Delta Updates</h3>
             <CodeBlock language="text" code={`Full Snapshot (this design, LaunchDarkly approach):

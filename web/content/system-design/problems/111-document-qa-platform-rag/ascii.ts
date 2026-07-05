@@ -12,8 +12,8 @@ export const ingestionAscii = `
   ┌─────────────────┐       ┌─────────────────┐       ┌────────▼────────┐
   │                 │       │                 │       │                 │
   │   Vector DB     │◄──────┤ Embedding Model │◄──────┤  Message Queue  │
-  │ (Pinecone/Milvus│       │(text-embedding-3│       │ (Kafka / SQS)   │
-  │  + HNSW Index)  │       │  1536 dims)     │       │                 │
+  │ (Pinecone/Milvus│       │(text-embedding-3│       │ Kafka: doc-     │
+  │  + HNSW Index)  │       │  1536 dims)     │       │ chunks-ingest   │
   └─────────────────┘       └─────────────────┘       └─────────────────┘
 `;
 

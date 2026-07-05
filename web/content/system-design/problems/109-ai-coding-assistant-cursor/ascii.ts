@@ -3,7 +3,7 @@ export const architectureAscii = `
                │    Local IDE (VSCode) │
                │ (Cursor / AI Copilot) │
                └───────────┬───────────┘
-                           │ 
+                           │
                ┌───────────▼───────────┐
                │   Local Agent Engine  │
                │ (Context & Fast Apply)│
@@ -19,11 +19,21 @@ export const architectureAscii = `
            │ (Hidden compiler checks)  │
            └───────────────────────────┘
                            ▲
-                           │ (Internet / API Calls)
+                           │ (HTTPS / SSE)
                ┌───────────▼───────────┐
                │   LLM Gateway         │
-               │ (Claude 3.5 Sonnet)   │
-               └───────────────────────┘
+               │ (model router + auth) │
+               └───────────┬───────────┘
+                           │
+         ┌─────────────────┼─────────────────┐
+         │                 │                 │
+  ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
+  │ Vector Index│   │ Inference   │   │ Tool Exec   │
+  │ (codebase   │   │ Fleet       │   │ Sandbox     │
+  │  chunks)    │   │ (Claude/GPT)│   │ (terminal,  │
+  │ LanceDB/    │   │ streaming   │   │  file ops)  │
+  │ local SQLite│   │ tokens      │   │             │
+  └─────────────┘   └─────────────┘   └─────────────┘
 `;
 
 export const reactLoopAscii = `

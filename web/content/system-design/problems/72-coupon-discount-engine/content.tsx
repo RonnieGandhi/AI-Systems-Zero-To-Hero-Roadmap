@@ -60,6 +60,22 @@ const ftRows = [
 
 
 const commonApiErrors = buildApiErrors(["payment"], []);
+
+const kafkaEventDesign = `Topic: coupon-events
+  Partitions: 32
+  Partition key: coupon_id
+  Retention: 30 days
+
+Producer: Coupon Service on validate/apply/redemption
+  Event: { event_id, coupon_id, user_id, action: "validated"|"applied"|"redeemed", discount_amount, cart_value }
+
+Consumer groups:
+  1. analytics — ClickHouse redemption rates, revenue impact, A/B test metrics
+  2. fraud-detection — multi-account same IP, velocity, coupon aggregator patterns
+  3. bulk-generator — async 1M code generation jobs from admin campaigns
+
+Sync path: validate/apply in Redis + PostgreSQL < 10ms; publish event fire-and-forget
+DLQ: coupon-events-dlq`;
 export const content: ProblemContent = {
   slug: "72-coupon-discount-engine",
   category: "commerce-marketplace",
@@ -70,158 +86,161 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "72-coupon-discount-engine",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Validate at cart time (read-heavy), apply atomically at checkout (write-critical). Redis counters for limits, PostgreSQL as source of truth.",
+    "arch50": "Rule engine evaluates cart context: subtotal, category, user segment, stack policy. Idempotent apply keyed by order_id.",
+    "arch75": "Bulk code generation (1M/campaign), over-redemption prevention, Redis/PG reconciliation."
+  },
   "preamble": {
-    "prompt": "Design Coupon and Discount Engine.",
+    "prompt": "Design a coupon and discount engine that validates promo codes at checkout, enforces stacking rules and usage limits, and supports bulk campaign code generation.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Rule engine, Stacking policies, Redemption limits (atomic counter)?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Validate-only at cart preview, or reserve redemption at apply time?",
+        "why": "Preview can be eventually consistent; apply must be atomic to prevent over-redemption at 10M redemptions/day."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Can multiple coupons stack on one order?",
+        "why": "Stack groups and exclusive flags change evaluation order — wrong policy costs margin."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Global limit vs per-user limit — what happens on concurrent checkout?",
+        "why": "Two users finishing checkout simultaneously for the last redemption slot needs Redis INCR + DB constraint."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Bulk unique codes or single shared code per campaign?",
+        "why": "1M unique codes per campaign changes storage and lookup (prefix index vs single hot key)."
       }
     ],
     "inScope": [
-      "Rule engine",
+      "Rule engine for eligibility",
       "Stacking policies",
-      "Redemption limits (atomic counter)",
-      "Coupon code generation",
-      "Capacity estimation with shown math"
+      "Atomic redemption limits",
+      "Bulk coupon generation",
+      "Validate and apply APIs"
     ],
     "outOfScope": [
-      "Full catalog/search infrastructure (#12)",
-      "Payment checkout flow (#24)",
-      "Fraud and abuse ML pipelines"
+      "Payment capture and settlement",
+      "Full catalog management",
+      "Fraud ML beyond basic abuse rules"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for coupon discount engine in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "100K active coupons, 5K validations/sec, 10M redemptions/day",
+      "PostgreSQL is source of truth; Redis for hot counters",
+      "Checkout apply must be idempotent per order_id"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Rule engine?",
-      "answer": "Rule engine: rules for hard blocks (velocity, geo impossibility); ML for score-based review queue. Graph edges link devices/cards/merchants — ring detection via connected components. Optimize for precision on auto-decline (false positive = lost customer). Human review SLA for borderline scores. Never train on PII in logs.",
+      "question": "How would you design the rule engine?",
+      "answer": "Evaluate rules against cart context JSON: subtotal, line items (category, SKU), user segment, first-time flag, geo. Rules stored as JSONB conditions in PostgreSQL, cached in Redis by coupon_id (TTL 3600s). Engine returns discount amount or rejection reason. Order: check expiry → eligibility → compute discount → apply cap (max $50 off). At 5K validations/sec, cache hit on coupon definition avoids PG read on every cart update.",
       "level": "senior"
     },
     {
       "question": "How would you design stacking policies?",
-      "answer": "stacking policies: When designing stacking policies in coupon discount engine, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare stacking policies to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Each coupon has stackable flag and stack_group. Exclusive coupons reject any other active discount. Stackable coupons in same group: apply best single discount (not cumulative unless policy allows). Stackable across groups: apply in priority order (percentage before fixed). Document invariant: final discount never exceeds subtotal. Simpler alternative (always best single coupon) breaks when marketing runs stackable site-wide + category promos.",
       "level": "senior"
     },
     {
       "question": "How would you design redemption limits (atomic counter)?",
-      "answer": "redemption limits (atomic counter): When designing redemption limits (atomic counter) in coupon discount engine, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare redemption limits (atomic counter) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Global limit: Redis INCR coupon_usage:{coupon_id} before apply; if count > max_uses_total, rollback INCR and reject. Per-user: Redis key user_coupon:{user_id}:{coupon_id} with SETNX. On checkout confirm: PostgreSQL transaction updates current_uses and inserts redemption row. If payment fails: compensating DECR in Redis + mark redemption reversed. PG UNIQUE on (user_id, coupon_id) for per-user=1 coupons. Alert when Redis/PG usage diverges > 1%.",
       "level": "senior"
     },
     {
-      "question": "How would you design coupon code generation?",
-      "answer": "coupon code generation: rules engine on cart context. Stack policy explicit. Redemption limits global + per-user. Idempotent apply with order_id.",
+      "question": "How would you design bulk coupon code generation?",
+      "answer": "POST returns 202 with batch_id. Worker generates codes with prefix + random suffix, bulk INSERT in 10K batches to PostgreSQL. Resume from last offset on failure (idempotent batch_id). 1M codes ≈ 50MB storage. Index on coupon_id (PK). Rate-limit generation to avoid locking coupons table during peak checkout. Alternative (generate on-demand) breaks at 100K codes when user expects instant download.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Hot coupon keys in Redis — a viral SUMMER25 code gets 50K concurrent validations. Single key INCR becomes bottleneck. Fix: shard counter across Redis cluster; pre-allocate redemption slots in batches; for unlimited-use percentage coupons, skip global counter entirely and only track per-user limits.",
       "level": "senior"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For coupon discount engine: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "question": "How do you prevent coupon abuse?",
+      "answer": "Per-user limits, account age check (>24h), device fingerprint dedup for new accounts, velocity limit (5 validate attempts/min per IP). Shared codes on social media: cap max_uses_total. Monitor redemption rate anomaly per coupon. PG reconciliation job hourly compares Redis counters to current_uses column.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core coupon discount engine flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Simple percentage/fixed coupons",
+      "description": "PostgreSQL coupon table, synchronous validate endpoint, apply at checkout in same order transaction.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "PostgreSQL coupons + redemptions",
+        "Validate API",
+        "Checkout integration"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Marketing needs stacking, segments, and bulk codes"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Rules engine + Redis limits",
+      "description": "JSONB eligibility rules, Redis atomic counters, coupon cache. Auto-apply promotions without codes.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Rule engine service",
+        "Redis usage counters",
+        "Bulk generation worker",
+        "Cache invalidation on coupon update"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Over-redemption incident or 5K validate/sec latency"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Campaign analytics and abuse prevention",
+      "description": "Kafka events for redemption analytics. Abuse detection rules. Multi-region read replicas for validate path.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Redemption event stream",
+        "Abuse velocity checks",
+        "Read replica for validate",
+        "Reconciliation cron"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "False redemption from Redis/PG drift or promo abuse ring"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
+        "metric": "Validate p99 latency",
+        "target": "< 50ms",
+        "rationale": "5K validations/sec on cart update path; must not slow checkout"
+      },
+      {
+        "metric": "Apply correctness",
+        "target": "Zero over-redemption",
+        "rationale": "10M redemptions/day; financial liability on exceeded limits"
+      },
+      {
+        "metric": "Availability",
         "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "rationale": "Checkout blocked if validate fails; degrade to no-discount rather than block order"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Cache hit ratio (coupon definitions)",
+        "target": "> 95%",
+        "rationale": "100K active coupons; most traffic hits top 1% campaigns"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Coupon over-redemption (limit exceeded)",
+        "detection": "current_uses > max_uses_total in reconciliation job; customer complaints",
+        "mitigation": "Disable coupon immediately; honor committed orders; post-mortem on Redis/PG race; add DB CHECK constraint as safety net"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Redis counter drift from PostgreSQL",
+        "detection": "Hourly reconciliation diff > 0.1%",
+        "mitigation": "PG is source of truth — reset Redis from PG; extend TTL; audit INCR without matching commit"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Viral coupon melts checkout",
+        "detection": "Single coupon_id > 50% of validate QPS; p99 > 200ms",
+        "mitigation": "Aggressive cache warming; dedicated Redis shard for hot key; rate limit validate per IP"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Redis memory for 100K coupon definitions + usage counters",
+      "PostgreSQL redemptions table growth (10M rows/day)",
+      "Bulk generation batch compute for 1M-code campaigns"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Coupon definitions replicated read-only to all regions. Redemption writes go to primary region (or shard by campaign_id) to preserve limit atomicity. Validate path reads local Redis replica; apply path routes to primary."
   }
 } as any,
   title: "Design a Coupon and Discount Engine",
@@ -232,7 +251,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which coupon types and stacking rules are in scope. Confirm usage limits per coupon and per user — over-redemption is the failure mode they will probe.</p>
+          <ul>
           <li><strong>Create coupons</strong>: Percentage off, fixed amount, BOGO, free shipping, tiered discounts</li>
           <li><strong>Apply coupons</strong>: Validate and apply coupon code at checkout</li>
           <li><strong>Auto-apply promotions</strong>: Automatic discounts (site-wide sales, category discounts) without code</li>
@@ -242,6 +263,7 @@ export const content: ProblemContent = {
           <li><strong>Coupon generation</strong>: Bulk generate unique codes for campaigns (100K codes)</li>
           <li><strong>Analytics</strong>: Track redemption rates, revenue impact, popular coupons</li>
         </ul>
+        </>
       ),
     },
     {
@@ -249,26 +271,46 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about checkout-path latency and atomic usage counting. Coupon validation blocks checkout — call out Redis INCR with Lua before they ask about race conditions.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Coupon validation in &lt; 50 ms (in checkout critical path)</li>
           <li><strong>Strong Consistency</strong>: Usage count must be accurate: no over-redemption</li>
           <li><strong>Scale</strong>: 100K+ active coupons, 10M+ redemptions/day</li>
           <li><strong>Availability</strong>: 99.99%: coupon failure blocks checkout</li>
           <li><strong>Fraud Resistant</strong>: Prevent coupon abuse (sharing, scripted redemption)</li>
         </ul>
+        </>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <CapacityTable rows={capacityRows} />,
+      content: (
+        <>
+          <p>Run this math before you size the rule cache. Active coupons and redemptions per day tell you Redis key count; checkout QPS drives validation latency budget.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
+      ),
     },
     {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: split validate (read-only, fast) from redeem (atomic write) — users expect instant feedback before committing checkout.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the checkout critical path. Coupon validation runs on the checkout critical path: load rules from cache, evaluate eligibility against the
+            cart, atomically increment usage counters in Redis, and return the discount amount — all in under 20ms. I draw rule lookup, eligibility evaluation, and atomic INCR as three sequential hops.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -276,6 +318,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <>
+          <p>Next we walk through each box on the diagram. I start with the rule engine because eligibility logic and usage limits must complete inside the checkout latency budget.</p>
           <p>Coupons have complex eligibility rules. Validation must be fast (in checkout path): lookup coupon, check validity period, check usage limits via Redis atomic INCR, evaluate conditions against cart.</p>
           <CodeBlock code={`Coupon definition:
 {
@@ -319,7 +362,9 @@ Discount calculation:
       title: "Stacking Rules",
       icon: "⇌",
       content: (
-        <CodeBlock code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
+        <>
+          <p>Stacking policy is a product decision with engineering consequences — clarify exclusive vs combinable coupons before coding the evaluator.</p>
+          <CodeBlock code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
 
 Stacking policies:
   1. No stacking: only one coupon per order (simplest, Amazon's approach)
@@ -337,6 +382,7 @@ Implementation:
     Option A: Apply percentage THEN fixed: $100 - 25% = $75 - $10 = $65
     Option B: Apply fixed THEN percentage: $100 - $10 = $90 - 25% = $67.50
     Standard: apply most beneficial order for the customer`} />
+        </>
       ),
     },
     {
@@ -344,7 +390,9 @@ Implementation:
       title: "Race Condition: Coupon Usage Limit",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
+        <>
+          <p>This is the flash-sale pattern applied to coupons — your interviewer will expect the same Redis Lua atomicity argument.</p>
+          <CodeBlock code={`Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
 
 Without atomicity: 1,500 users all read count=999, all increment, all succeed -> oversold
 
@@ -359,6 +407,7 @@ Solution: Redis INCR with Lua script (same pattern as flash sale):
 
 If payment later fails -> DECR to release usage slot.
 Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
+        </>
       ),
     },
     {
@@ -366,7 +415,9 @@ Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
       title: "Auto-Apply Promotions",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Site-wide: "10% off everything this weekend"
+        <>
+          <p>Auto-apply promotions run on cart load, not checkout submit — explain how you evaluate all active promos without blocking the page.</p>
+          <CodeBlock code={`Site-wide: "10% off everything this weekend"
 Category: "Free shipping on electronics"
 Cart-value: "$15 off orders over $100"
 
@@ -395,6 +446,7 @@ Edge case: auto-promo + manual coupon
   b. Both stack (more customer-friendly)
   c. Apply whichever gives bigger discount (best of both)
   Standard: option (c) — show user the better deal.`} />
+        </>
       ),
     },
     {
@@ -415,6 +467,8 @@ Edge case: auto-promo + manual coupon
           <CodeBlock code={pgCoupons} />
           <h4>Redis</h4>
           <CodeBlock code={redisCoupons} />
+          <h4>Event Bus Design (Kafka)</h4>
+          <CodeBlock language="text" code={kafkaEventDesign} />
         </>
           </section>
           <section>
@@ -439,6 +493,18 @@ Edge case: auto-promo + manual coupon
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Separate validate (read-only) from redeem (atomic write) (5 min)</li>
+                <li>Rule engine: min cart, category, expiry, usage limits (6 min)</li>
+                <li>Atomic redemption via Redis Lua or PostgreSQL txn (5 min)</li>
+                <li>Stacking rules: which coupons combine vs exclusive (5 min)</li>
+                <li>Per-user unique codes for targeted campaigns (4 min)</li>
+              </ul>
+            </li>
               <li>Separate validate (read-only, fast) from redeem (write, atomic) — users expect instant feedback before committing checkout.</li>
               <li>Walk through the rule engine: eligibility checks (min cart, category, user segment, expiry, usage limits) evaluated in deterministic order.</li>
               <li>Explain atomic redemption in Redis via Lua script or PostgreSQL transaction — increment used_count only if under max_uses.</li>
@@ -457,6 +523,7 @@ Edge case: auto-promo + manual coupon
       icon: "⇆",
       content: (
         <>
+          <p>Coupon engines trade viral sharing against fraud control — universal codes vs per-user unique redemption keys.</p>
           <h4>Personalized Coupons vs Universal Codes</h4>
           <CodeBlock code={`Universal: "SAVE20" — anyone can use. Easy to share virally but hard to control.
 Unique per-user: "USR-A3F7K2" — generated per user. Prevents sharing.

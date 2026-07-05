@@ -56,7 +56,7 @@ export const content: ProblemContent = {
       "Building a new consensus protocol for cache metadata"
     ],
     "assumptions": [
-      "10 TB total working set, 1M keys, avg 10 KB/value",
+      "10 TB total working set, ~10M keys, avg 1 KB/value",
       "100K read QPS, 10K write QPS peak",
       "Cache-aside pattern from application layer",
       "Eventual consistency acceptable (TTL-based freshness)"
@@ -192,7 +192,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about get/set/delete operations, TTL support, eviction policy, and whether replication or persistence is required.</p>
+          <ul>
           <li><code>PUT(key, value, TTL)</code>: Store a key-value pair with optional time-to-live</li>
           <li><code>GET(key)</code> → value: Retrieve value by key; return null if not found or expired</li>
           <li><code>DELETE(key)</code>: Remove a key-value pair</li>
@@ -202,6 +204,7 @@ export const content: ProblemContent = {
           <li>Support <strong>atomic operations</strong>: increment, compare-and-swap</li>
           <li>Distributed across multiple nodes for scalability and availability</li>
         </ul>
+        </>
       ),
     },
     {
@@ -209,7 +212,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about sub-millisecond latency and cache hit ratio on this problem. Consistent hashing for shard placement and an eviction policy are the two decisions to state early.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 1 ms p99 for read/write operations</li>
           <li><strong>High Throughput</strong>: 1M+ operations/sec per node</li>
           <li><strong>High Availability</strong>: Cache should survive node failures without total loss</li>
@@ -218,6 +223,7 @@ export const content: ProblemContent = {
           <li><strong>Memory Efficient</strong>: Maximize useful data per GB of RAM</li>
           <li><strong>Partition Tolerant</strong>: Continue operating during network partitions</li>
         </ul>
+        </>
       ),
     },
     {
@@ -229,8 +235,9 @@ export const content: ProblemContent = {
           headers={["Metric", "Value"]}
           rows={[
             { metric: "Total data cached", value: "10 TB" },
-            { metric: "Avg key size", value: "100 bytes" },
-            { metric: "Avg value size", value: "1 KB" },
+            { metric: "Avg key size", value: "~100 bytes" },
+            { metric: "Avg value size", value: "~1 KB" },
+            { metric: "Total keys (approx)", value: "~10M" },
             { metric: "Entry overhead (metadata)", value: "100 bytes per entry" },
             { metric: "Entries per node (64 GB RAM)", value: "~50M entries" },
             { metric: "Nodes needed", value: "10 TB / 64 GB = ~160 nodes (without replication)" },
@@ -246,7 +253,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: default to cache-aside (lazy loading) unless your interviewer asks for write-through or write-behind.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by request path. Clients hash keys to shards via consistent hashing and route to the owning node.
+            Each shard replicates for HA; reads can hit replicas while writes go to the primary. An eviction policy (typically LRU) runs when memory fills, and TTL handles key expiration without explicit deletes.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -255,7 +271,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each layer on the diagram. Multi-level caching, sharding, and eviction are the three mechanisms interviewers probe.
+          </p>
           <section>
+            <p>L1 in-process cache absorbs hot keys without a network hop — mention it before distributed Redis.</p>
             <h3>L1: In-Process Cache (Caffeine / Guava)</h3>
             <ul>
               <li>Local cache within each application server's JVM: no network hop, &lt; 0.1ms latency</li>
@@ -272,6 +292,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Caching is what makes the read SLO achievable at scale.</p>
             <h3>Cache Client Library</h3>
             <p>Embedded in each application server: handles routing, connections, and resilience:</p>
             <ul>
@@ -286,6 +307,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We distribute keys across the ring so adding a node only reshuffles a fraction of data.</p>
             <h3>Consistent Hashing: Data Distribution</h3>
             <p><strong>Why not simple modulo hashing?</strong></p>
             <ul>
@@ -312,6 +334,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Each shard stores key-value pairs in an in-memory hash map for O(1) access.</p>
             <h3>In-Memory Data Structure: Hash Map</h3>
             <p><strong>Core storage</strong>: Hash table (like Java HashMap or C++ unordered_map)</p>
             <ul>
@@ -328,6 +351,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>When memory fills, eviction policy decides what to drop — LRU is the default for general workloads.</p>
             <h3>Eviction Policies: Deep Dive</h3>
             <p><strong>LRU (Least Recently Used)</strong> (⭐):</p>
             <ul>
@@ -362,6 +386,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Quorum reads and writes are how we tune the consistency vs availability trade-off.</p>
             <h3>Replication</h3>
             <p><strong>Redis Cluster Replication</strong>:</p>
             <ul>
@@ -376,6 +401,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Pre-computed rankings live here so reads never sort at query time.</p>
             <h3>Cluster Architecture (Redis Cluster Style)</h3>
             <ul>
               <li><strong>Hash slots</strong>: 16,384 hash slots distributed across masters</li>
@@ -394,6 +420,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>GET/SET/DELETE with TTL — keep it simple, Redis-compatible if possible.</p>
           <section>
             <h3>Core Operations</h3>
             <CodeBlock language="text" code={`GET(key) → value | null
@@ -441,6 +468,7 @@ ZRANGEBYSCORE(key, min, max) → [members]`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Key-value with optional TTL metadata; no schema beyond that.</p>
           <section>
             <h3>In-Memory Entry Structure</h3>
             <CodeBlock language="c" code={`struct CacheEntry {
@@ -485,6 +513,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Cache stampede, hot keys, and node failure with replica promotion.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={[
@@ -517,6 +546,7 @@ Each slab page = 1 MB, divided into chunks of the class size`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Cache aside vs read-through vs write-through patterns are worth stating explicitly.</p>
           <section>
             <h3>Cache Warming Strategies</h3>
             <ul>
@@ -575,8 +605,29 @@ L4: Database                              → ~10-100 ms`} />
           </section>
 
           <section>
+            <h3>Cluster sizing math</h3>
+            <p>
+              500 GB working set ÷ 16 GB RAM/node ≈ 32 nodes at 100% fill — target 70% utilization → ~46 nodes.
+              With 3 replicas per shard: 46 × 3 = 138 Redis instances. 150 vnodes/node keeps load within ±5% when
+              one node fails (only ~1/46 keys remap per failed node).
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and cache-aside default (3 min)</li>
+                <li>Cache-aside vs write-through trade-off (5 min)</li>
+                <li>Consistent hashing for shard placement (6 min)</li>
+                <li>LRU eviction and TTL expiration (5 min)</li>
+                <li>Multi-level cache: L1 in-process plus Redis (6 min)</li>
+              </ul>
+            </li>
               <li>Default to cache-aside (lazy loading) from Caching Patterns — it is the most common pattern and easiest to reason about under failure.</li>
               <li>Walk through the failure trinity — penetration, breakdown, avalanche — and pair each with its mitigation (Bloom filter, singleflight, TTL jitter).</li>
               <li>Explain shard placement with Consistent Hashing so adding/removing nodes minimizes key redistribution.</li>
@@ -596,6 +647,7 @@ L4: Database                              → ~10-100 ms`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on sharding and replication trade-offs. Walk through consistent hashing vs modulo and state what you&apos;d pick for a 10 TB cache cluster.</p>
           <section>
             <h3>Write-Through vs Write-Behind vs Cache-Aside: The Critical Pattern Choice</h3>
             <CodeBlock language="text" code={`Cache-Aside (Lazy Loading) ⭐ (Most Common):

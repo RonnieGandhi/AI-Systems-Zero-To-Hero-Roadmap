@@ -218,21 +218,34 @@ With CQRS (Command Query Responsibility Segregation):
 
 
 
-const kafkaEventDesign = `Topic: ecommerce_platform-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: product-events
+  Partitions: 128 (partition by product_id — catalog updates per SKU ordered)
+  Retention: 7 days
+  Producers: Product Catalog Service (create/update/delete)
+  Consumers: ES indexer, recommendation pipeline, catalog cache invalidator
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "ecommerce_platform-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: ecommerce_platform-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: order-events
+  Partitions: 64 (partition by order_id)
+  Retention: 30 days (fulfillment + compliance replay)
+  Producers: Order Service (state machine transitions)
+  Consumers: Notification Service, analytics (ClickHouse), fraud check, fulfillment trigger
+  Idempotency: (order_id, transition, version) dedup on consumers
 
-Design an E-Commerce Platform (Amazon / Flipkart): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: inventory-events
+  Partitions: 64 (partition by product_id or sku_id)
+  Producers: Inventory Service (reserve, release, commit)
+  Consumers: Redis hot-stock sync, ES in_stock facet updater, reconciliation job
+
+Topic: user-events / click-events (optional)
+  Producers: Cart Service, frontend beacons
+  Consumers: recommendation pipeline, data lake (S3)
+
+Replication factor: 3, min.insync.replicas: 2
+Producer: idempotent (enable.idempotence=true)
+DLQ: order-events-dlq, product-events-dlq (poison after 3 retries)
+
+Sync path: validate cart → reserve inventory → persist order → publish order-events → return 201
+Async path: ES index, notifications, analytics, recommendation refresh`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -284,8 +297,8 @@ export const content: ProblemContent = {
       "Fraud detection (#75) — assume basic rules exist"
     ],
     "assumptions": [
-      "100M SKUs, 10M DAU, 100K orders/day peak",
-      "50K search QPS peak, 10:1 browse-to-buy ratio",
+      "500M SKUs, 100M DAU, 10M orders/day (100K peak during flash sales)",
+      "200K search QPS peak, 10:1 browse-to-buy ratio",
       "15-min cart reservation TTL",
       "Single payment provider with auth + capture API"
     ]
@@ -293,7 +306,7 @@ export const content: ProblemContent = {
   "probes": [
     {
       "question": "How do you structure the product catalog?",
-      "answer": "Separate Catalog Service (source of truth) from Search Index (denormalized read model). Catalog DB (PostgreSQL/CockroachDB): products, variants (SKU), attributes, pricing, category tree (closure table or materialized path). Product page reads from catalog cache (Redis) keyed by SKU. Category browsing: pre-computed category → product_id lists in Redis, paginated. Price changes: event to Kafka → invalidate cache + async search index update. Staff: avoid storing inventory count in catalog — that's Inventory Service's domain (separate bounded context).",
+      "answer": "Separate Catalog Service (source of truth) from Search Index (denormalized read model). Catalog DB (MongoDB/DynamoDB): products, variants (SKU), attributes, pricing, category tree. Product page reads from catalog cache (Redis) keyed by SKU. Category browsing: pre-computed category → product_id lists in Redis, paginated. Price changes: event to Kafka product-events → invalidate cache + async search index update. Staff: avoid storing inventory count in catalog — that's Inventory Service's domain (separate bounded context).",
       "level": "senior"
     },
     {
@@ -401,7 +414,7 @@ export const content: ProblemContent = {
     ],
     "costDrivers": [
       "Elasticsearch: 100M docs × 3 KB avg × 3 replicas ≈ 900 GB RAM cluster — dominant search cost",
-      "Payment fees: 100K orders × $50 AOV × 2.9% ≈ $145K/day",
+      "Payment fees: 10M orders/day × $50 AOV × 2.9% ≈ $14.5M/day",
       "Kafka order events: low volume vs catalog CDC — CDC at 10K changes/sec during reindex is the spike"
     ],
     "multiRegion": "Catalog replicated globally (read-heavy). Inventory partitioned by warehouse region — checkout routes to regional inventory service. Orders pinned to region of ship-from warehouse. Payment in local currency via regional provider. Search index per region (locale-specific ranking)."
@@ -415,7 +428,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about catalog browse, cart, checkout, and inventory scope. Flash sale support and seller marketplace are common follow-ups.</p>
+          <ul>
           <li><strong>Product Catalog</strong>: Browse, search, filter products with details, images, reviews</li>
           <li><strong>Shopping Cart</strong>: Add/remove items, persist across sessions</li>
           <li><strong>Checkout & Payment</strong>: Place orders with multiple payment methods</li>
@@ -427,6 +442,7 @@ export const content: ProblemContent = {
           <li><strong>Seller Management</strong>: Sellers list products, manage inventory, view sales dashboards</li>
           <li><strong>Notifications</strong>: Order confirmation, shipping updates, delivery alerts</li>
         </ul>
+        </>
       ),
     },
     {
@@ -434,7 +450,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about checkout consistency and inventory accuracy on this problem. Catalog read scale is important but secondary — lead with the write path.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%: downtime = lost revenue</li>
           <li><strong>Low Latency</strong>: Search results &lt; 200 ms, page loads &lt; 500 ms</li>
           <li><strong>Scalability</strong>: 500M+ products, 100M+ DAU, 10M+ orders/day</li>
@@ -443,6 +461,7 @@ export const content: ProblemContent = {
           <li><strong>Flash Sale Support</strong>: Handle 100× traffic spikes during sales events (Prime Day, Black Friday)</li>
           <li><strong>Idempotent Payments</strong>: No double-charging</li>
         </ul>
+        </>
       ),
     },
     {
@@ -450,7 +469,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you shard inventory. SKU count and peak orders per second during flash sales tell you whether optimistic locking or distributed locks are mandatory.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -458,7 +480,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: separate catalog browse (read-heavy, cacheable) from checkout (strong consistency required) before drawing boxes.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by read vs write path. Product catalog is served from cache and search indexes; cart state lives in a session store.
+            Checkout runs through an order service that atomically reserves inventory and initiates payment. We use CQRS so the read-optimized catalog never contends with write-heavy order processing.
+            Fulfillment and notifications run async after the order is confirmed.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -467,6 +499,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Catalog browsing, cart/checkout, and order fulfillment are separate paths with different consistency needs.
+          </p>
           <section>
             <h3>Product Catalog Service</h3>
             <ul>
@@ -477,6 +512,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Product search is CDC-synced to Elasticsearch — never query the write database for browse.</p>
             <h3>Search Service (Elasticsearch)</h3>
             <ul>
               <li><strong>Index</strong>: Product title, description, brand, category, tags</li>
@@ -487,6 +523,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The cart is session-scoped in Redis — ephemeral until checkout promotes it to an order.</p>
             <h3>Cart Service</h3>
             <ul>
               <li><strong>Logged-in users</strong>: Cart stored in <strong>Redis</strong> (fast, persistent with AOF): Key: <code>cart:{'\u007b'}user_id{'\u007d'}</code>, TTL: 30 days</li>
@@ -497,6 +534,17 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>User profiles and addresses are low-churn — cache aggressively on the read path.</p>
+            <h3>User Service</h3>
+            <ul>
+              <li><strong>PostgreSQL</strong>: user accounts, shipping addresses, saved payment methods, preferences</li>
+              <li><strong>Auth</strong>: JWT issued at API Gateway; User Service owns profile CRUD</li>
+              <li>Cart and order flows reference <code>user_id</code>; guest checkout merges cart on login</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>Seat or stock reservation needs atomic compare-and-swap.</p>
             <h3>Inventory Service: Critical for Correctness</h3>
             <p><strong>Solution</strong>: Pessimistic locking with database transactions</p>
             <CodeBlock language="sql" code={`BEGIN TRANSACTION;
@@ -507,6 +555,7 @@ COMMIT;`} />
           </section>
 
           <section>
+            <p>Checkout orchestrates cart, payment, and fulfillment.</p>
             <h3>Order Service: Saga-Based Orchestration</h3>
             <AsciiDiagram diagram={checkoutFlowAscii} />
             <CodeBlock language="text" code={`1. Validate Cart       → Cart Service
@@ -522,6 +571,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
           </section>
 
           <section>
+            <p>Idempotency keys prevent duplicate charges on retries.</p>
             <h3>Payment Service</h3>
             <ul>
               <li>Integrates with payment gateways (Stripe, PayPal, RazorPay)</li>
@@ -531,6 +581,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
           </section>
 
           <section>
+            <p>Recommendations are offline-computed from purchase co-occurrence — serve from cache at query time.</p>
             <h3>Recommendation Service</h3>
             <ul>
               <li><strong>Collaborative filtering</strong> (batch Spark job): Mine co-purchase patterns from order history</li>
@@ -541,6 +592,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
           </section>
 
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Async Event Pipeline (Kafka)</h3>
             <AsciiDiagram diagram={asyncPipelineAscii} />
             <ul>
@@ -550,6 +602,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -563,6 +616,7 @@ If step 5 fails → Compensate: Refund Payment + Release Inventory`} />
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Product search, add-to-cart, checkout, and order status are the four endpoints to sketch.</p>
           <section>
             <h3>Search Products</h3>
             <CodeBlock language="http" code={`GET /api/v1/products/search?q=wireless+headphones&category=electronics&price_min=20&price_max=200&sort=relevance&page=1`} />
@@ -594,7 +648,7 @@ Response: 200 OK
 Response: 201 Created
 {
   "order_id": "order-uuid",
-  "status": "placed",
+  "status": "payment_pending",
   "total": 299.99
 }`} />
           </section>
@@ -612,6 +666,7 @@ Response: 201 Created
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Products in search index + DB, carts in Redis, orders and inventory in transactional store.</p>
           <section>
             <h3>MongoDB: Product Catalog</h3>
             <CodeBlock language="json" code={`{
@@ -628,11 +683,31 @@ Response: 201 Created
           </section>
 
           <section>
+            <h3>PostgreSQL: Inventory & Reservations</h3>
+            <CodeBlock language="sql" code={`CREATE TABLE inventory (
+    product_id UUID NOT NULL,
+    seller_id UUID NOT NULL,
+    quantity INT NOT NULL CHECK (quantity >= 0),
+    reserved INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (product_id, seller_id)
+);
+
+CREATE TABLE reservations (
+    reservation_id UUID PRIMARY KEY,
+    user_id UUID NOT NULL,
+    product_id UUID NOT NULL,
+    quantity INT NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    status VARCHAR(20) DEFAULT 'active'  -- active, committed, released
+);`} />
+          </section>
+
+          <section>
             <h3>PostgreSQL: Orders (ACID required)</h3>
             <CodeBlock language="sql" code={`CREATE TABLE orders (
     order_id UUID PRIMARY KEY,
     user_id UUID NOT NULL,
-    status VARCHAR(20),
+    status VARCHAR(20),  -- created, payment_pending, paid, fulfilling, shipped, delivered, cancelled
     subtotal DECIMAL(12,2),
     total DECIMAL(12,2),
     payment_status VARCHAR(20),
@@ -661,6 +736,7 @@ Value:  integer (remaining stock)`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Overselling during flash sales, payment failures after inventory hold, and cart abandonment cleanup.</p>
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
 
           <section>
@@ -682,6 +758,7 @@ Value:  integer (remaining stock)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Wishlists, reviews, and recommendation engine are below-the-line unless asked.</p>
           <section>
             <h3>Multi-Seller / Marketplace Model</h3>
             <ul>
@@ -710,6 +787,19 @@ Value:  integer (remaining stock)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and catalog vs checkout split (3 min)</li>
+                <li>60-second checkout walkthrough with cart and payment (7 min)</li>
+                <li>CQRS for catalog reads vs order writes (6 min)</li>
+                <li>Inventory reservation with distributed locks (5 min)</li>
+                <li>Elasticsearch search via CDC sync (4 min)</li>
+              </ul>
+            </li>
+              <li><strong>60-second checkout walkthrough:</strong> Add to cart (Redis) → reserve inventory (15-min TTL) → auth payment → create order saga → release reservation on failure. Search index lag (ES 30s behind) is OK for browse; checkout always reads inventory from the write DB.</li>
               <li>Open with catalog browse (massively read-heavy) vs checkout (write-heavy, consistency-critical) — two traffic shapes, two paths.</li>
               <li>Explain CQRS: write model for orders/inventory, read-optimized replicas or search index for product discovery.</li>
               <li>Cover inventory reservation with Distributed Lock Manager or DB row lock during checkout — overselling is the failure mode interviewers probe.</li>
@@ -727,6 +817,7 @@ Value:  integer (remaining stock)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on inventory consistency and order storage. Walk through reservation vs eventual decrement and state what you&apos;d pick for flash-sale checkout.</p>
           <section>
             <h3>Why MongoDB/DynamoDB for Product Catalog (Not MySQL)?</h3>
             <CodeBlock language="text" code={eavVsNoSql} />

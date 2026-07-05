@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "CDN, Edge Caching, and Content Delivery";
-export const summary = "CDNs are the frontline of latency-sensitive systems, acting as a global caching shield that handles up to 99%+ of user request volumes.";
+export const summary = "CDNs cache content at edge PoPs near users, cutting latency and origin load for static assets, video segments, and cacheable API responses.";
 
 const tableTradeoffs = [
   {
@@ -56,14 +56,15 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">When egress bandwidth or global latency is the bottleneck, we push static and cacheable content to a CDN edge. Origin servers stay authoritative; edges serve the long tail of reads close to users.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">CDN (Content Delivery Network) is a globally distributed system of proxy servers and caching caches.</p>
+              <p className="text-sm mt-1">A CDN is a geographically distributed network of edge servers that cache and serve content close to users.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Serving static and semi-dynamic data with sub-millisecond latency by shifting storage closer to users.</p>
+              <p className="text-sm mt-1">Reduce latency and origin load by serving repeated reads from edge PoPs instead of the central datacenter.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -79,7 +80,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">CDNs trade replicated edge storage for lower RTT and a smaller blast radius on the origin:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🚀 Push Content Closer</p>
@@ -91,8 +92,12 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🛡️ Reduce Origin Pressure</p>
-              <p className="text-xs mt-1">Serve as a defensive shield that absorbs 99%+ of read traffic, preserving central API servers and databases.</p>
+              <p className="text-xs mt-1">Serve as a buffer that absorbs most read traffic so APIs and databases see only cache misses and uncacheable requests.</p>
             </div>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Candidates add a CDN box without saying what's cached. Name cacheable assets (images, JS, video segments), TTL strategy, and cache invalidation on deploy. For dynamic APIs, mention that CDNs help less unless you cache at the edge with surrogate keys.</p>
           </div>
         </div>
       )
@@ -103,6 +108,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">CDN moves bytes closer to users — essential when egress bandwidth or global latency dominates. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -126,12 +132,17 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">CDNs rely on a multi-tier cache hierarchy to minimize origin calls:</p>
+          <p className="text-sm">Walk a cache miss and hit as interview steps. <strong>Step 1 — DNS:</strong> geo-DNS or Anycast resolves to nearest edge PoP. <strong>Step 2 — Edge lookup:</strong> PoP checks local cache for the object key. <strong>Step 3 — Cache hit:</strong> serve from edge — origin never touched. <strong>Step 4 — Cache miss:</strong> edge fetches from origin shield or origin directly, stores with TTL. <strong>Step 5 — Invalidation:</strong> purge API or versioned URLs when content changes.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Request Flow</h3>
           <p className="text-sm">A client request always hits the Edge PoP first. If there is a miss, it propagates through Shield caches before ever querying your origin server:</p>
           <AsciiDiagram diagram={diagram2} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">If your napkin math shows 20 GB/s egress, say CDN before drawing more app servers. Interviewers want to see you catch bandwidth walls early.</p>
+          </div>
         </div>
       )
     },
@@ -141,12 +152,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cache TTL, cache key design, and dynamic vs static content determine CDN effectiveness — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Edge PoPs</strong>: Highly distributed small data centers globally situated inside Internet Service Providers (ISPs).</li>
             <li><strong>Anycast Routing</strong>: Routes users to the topologically nearest Edge PoP automatically using the same shared IP address.</li>
             <li><strong>Origin Shields</strong>: A high-capacity centralized cache tier protecting the primary backend API from thundering herds.</li>
             <li><strong>Optimized Cache Keys</strong>: Defining unique cache identifiers (e.g. omitting tracking tokens) to maximize hit ratios.</li>
             <li><strong>TCP Edge Termination</strong>: Ends client connection handshakes close to the user, speeding up subsequent TLS connections.</li>
+            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints (product catalog, config) when responses are identical across users — never cache personalized or auth-gated payloads without key normalization.</li>
+            <li><strong>Pull vs push origins</strong>: Pull CDNs fetch on first miss (simple, lazy); push CDNs pre-upload assets before traffic arrives (live events, app releases) — pick push when you know the catalog ahead of a spike.</li>
           </ul>
         </div>
       )
@@ -157,6 +171,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Global latency and origin offload cost cache staleness and invalidation complexity — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -167,6 +182,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cache stampede on origin, stale content after deploy, and dynamic API misuse — we volunteer fixes:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⏰ Cache Invalidation / Stale Content</span>
@@ -183,7 +199,7 @@ export const content: ConceptContent = {
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⛈️ Origin Storm on Broad Purge</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Clearing the global cache instantly (e.g., purging all product pages after a CMS deploy) forces 100% of global traffic directly to the origin, causing immediate database meltdown.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A global purge after a deploy sends every edge miss to the origin at once and can overwhelm the backend.</p>
               <p className="text-xs"><strong>Mitigation:</strong> Enforce request collapsing (locking concurrent misses into a single origin request) and deploy an Origin Shield (Mid-Tier Cache) to aggregate edge requests.</p>
             </div>
           </div>
@@ -196,6 +212,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Media, static assets, and cacheable API GETs are classic CDN use cases:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       )
@@ -206,6 +223,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for CDN when back-of-envelope egress math exceeds single-origin capacity:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think CDN When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -225,6 +243,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">CDN connects to caching patterns, DNS routing, and object storage for origin:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Consistent Hashing</strong> (distributing cache targets across nodes)</li>
             <li><strong>Reverse Proxy</strong> (origin-facing request forwarding and balancing)</li>

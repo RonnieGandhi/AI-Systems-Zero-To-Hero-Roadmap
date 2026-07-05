@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -64,6 +64,25 @@ CREATE TABLE is_following (
 
 
 
+const kafkaEventDesign = `Topic: follow-events
+  Partitions: 64
+  Partition key: followee_id (groups fan-out work per target user)
+  Retention: 7 days
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: Follow Service after Cassandra BATCH + Redis cache update
+  Event: { event_id, event: "follow"|"unfollow", actor_id, target_id, timestamp }
+
+Consumer groups:
+  1. feed-fanout — LPUSH new posts to follower feeds (skip if target > 100K followers)
+  2. notification — push "Alice followed you"
+  3. suggestion-indexer — update mutual-friend graphs incrementally
+  4. analytics — follow/unfollow trends → ClickHouse
+
+Sync path: validate → Cassandra dual write → Redis → publish → 201 (< 100ms p99)
+Async path: feed fan-out and notifications tolerate 5s lag
+DLQ: follow-events-dlq; alert when feed-fanout lag > 30s`;
+
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "52-follower-following-system",
@@ -108,6 +127,7 @@ export const content: ProblemContent = {
       "Follow suggestions (friends-of-friends)"
     ],
     "outOfScope": [
+      "Graph storage internals and offline 2-hop batch (see #51 Social Graph Store)",
       "Full news feed design (reference fan-out integration only)",
       "Direct messaging",
       "Account verification / blue check"
@@ -225,6 +245,17 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>Scope the follower/following product: follow/unfollow, paginated lists, and denormalized counts. Graph storage internals live in <strong>#51 Social Graph Store</strong>.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: distinguish from #51 (graph store internals) — here you&apos;re designing the product API.</p>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Variant of #51 Social Graph Store</strong> — follow/unfollow API, is-following at 500K QPS, celebrity
+              fan-out-on-read. Read <strong>#51</strong> first for graph storage internals and multi-hop batch jobs.
+            </p>
+          </div>
         <ul>
           <li><strong>Follow/Unfollow</strong>: Directed edge between users</li>
           <li><strong>Follower list</strong>: Paginated, sorted by recency</li>
@@ -235,6 +266,7 @@ export const content: ProblemContent = {
           <li><strong>Fan-out on write</strong>: Deliver posts to followers' feeds</li>
           <li><strong>Notifications</strong>: "Alice started following you"</li>
         </ul>
+        </>
       ),
     },
     {
@@ -242,7 +274,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Follow action under 100ms; follower lists paginated efficiently. Read:write ratio is heavily read-biased.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Follow/unfollow &lt; 100 ms</li>
           <li><strong>Scale</strong>: Handle 100M+ followers (celebrities)</li>
           <li><strong>Consistency</strong>: Follow action immediately visible to actor</li>
@@ -250,6 +284,7 @@ export const content: ProblemContent = {
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Hot spot handling</strong>: 100K follows/sec on one user</li>
         </ul>
+      </>
       ),
     },
     {
@@ -257,7 +292,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Users, average follow count, and celebrity fan-out drive storage and cache sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -265,7 +303,11 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            We persist follow edges, maintain counts asynchronously, and serve paginated follower/following lists from cache.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -274,6 +316,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk follow/unfollow and how counts stay consistent under concurrent updates.</p>
           <section>
             <h3>Write Path: Follow Action</h3>
             <p>Alice follows Bob: validate (not blocked, not self, not already following) → Cassandra BATCH INSERT into <code>following</code> + <code>followers</code> tables → Redis ZADD following/followers sorted sets + INCR counts → Kafka <code>follow-events</code> for feed fan-out and notifications. Target: &lt; 100ms p99.</p>
@@ -288,6 +331,14 @@ export const content: ProblemContent = {
    INCR follower_count:{bob}, INCR following_count:{alice}
 5. Kafka publish: { event: "follow", actor, target, ts }
 6. Return 201`} />
+          </section>
+          <section>
+            <h3>Event Bus (Kafka)</h3>
+            <p>
+              Follow writes return quickly after persisting to Cassandra and Redis. Kafka <code>follow-events</code>
+              drives async feed fan-out, notifications, and suggestion indexing without blocking the follow API.
+            </p>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
           <section>
             <h3>Is-Following Lookup: 500K QPS Hot Path</h3>
@@ -324,6 +375,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show follow, unfollow, and list endpoints with cursor pagination.</p>
           <section>
             <CodeBlock language="http" code={followExample} />
           </section>
@@ -392,8 +444,29 @@ suggestions:{uid}     → List (pre-computed, TTL: 24h)`} />
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              <strong>#51 Social Graph Store</strong> is the storage and traversal layer beneath this API:
+              dual adjacency tables, TAO cache, Neo4j vs Cassandra trade-offs, and offline 2-hop Spark jobs.
+              In interviews, draw #51 first if asked about graph storage; use this article for follow UX and fan-out.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Draw dual-table Cassandra model (following + followers) and the is-following hot path (5 min)</li>
+                <li>Explain celebrity bucket sharding when a single follower list exceeds partition limits (6 min)</li>
+                <li>Walk follow write sequence with idempotency keys and fan-out threshold (~100K followers) (5 min)</li>
+                <li>Contrast push vs pull feed fan-out for normal users vs celebrities (5 min)</li>
+                <li>Staff only: block/mute edges, rate limits, and eventual consistency on follower counts (4 min)</li>
+              </ul>
+            </li>
               <li>Store edges as (follower_id, followee_id) pairs in Cassandra with indexes on both columns — follow and follower queries are both hot paths.</li>
               <li>Cache paginated follower/following lists in Redis sorted sets (score = timestamp) with cache-aside on read, invalidate on write.</li>
               <li>Maintain denormalized counts in a Redis hash (<code>follow_count:{'{uid}'}</code>) updated atomically on follow/unfollow — never COUNT(*) on read.</li>
@@ -413,6 +486,7 @@ suggestions:{uid}     → List (pre-computed, TTL: 24h)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Counter denormalization vs on-read count, and suggestion graph precomputation.</p>
           <section>
             <h3>Graph DB (Neo4j) vs Cassandra + Redis (TAO Pattern)</h3>
             <p>1-hop queries: Redis fastest (&lt; 1ms). Multi-hop (friend-of-friend): Graph DB native but limited to ~10B edges. Write throughput: Cassandra excels. Scale: Cassandra + Redis scales to 500B+ edges. Recommendation: TAO pattern (Cassandra + Redis) for social networks at scale.</p>

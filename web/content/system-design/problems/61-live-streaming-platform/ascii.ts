@@ -42,9 +42,13 @@ export const architectureAscii = `
           │              │              │
    ┌──────▼──────┐ ┌────▼──────┐ ┌────▼──────┐
    │ Chat        │ │ Stream    │ │ VOD       │
-   │ Service     │ │ Metadata  │ │ Service   │
+   │ Gateway     │ │ Metadata  │ │ Service   │
    │ (WebSocket  │ │ Service   │ │ (Archive  │
    │  cluster)   │ │ (MySQL)   │ │  past     │
-   │             │ │           │ │  streams) │
-   └─────────────┘ └───────────┘ └───────────┘
+   └──────┬──────┘ └───────────┘ │  streams) │
+          │                       └───────────┘
+   ┌──────▼───────┐
+   │    Kafka     │  chat-messages (partition by channel_id)
+   │  Chat Bus    │  → Flink fan-out → 100ms batch push to viewers
+   └──────────────┘
 `;

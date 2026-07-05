@@ -32,15 +32,7 @@ function readFileLength(filePath: string): number {
 }
 
 function hldSupplementaryLength(cwd: string, slug: string): number {
-  let extra = readFileLength(path.join(cwd, "content/system-design/problems", slug, "ascii.ts"));
-  const overrideLen = readFileLength(
-    path.join(cwd, "content/system-design/senior-depth/overrides", `${slug}.ts`),
-  );
-  if (overrideLen > 0) return extra + overrideLen;
-  return (
-    extra +
-    readFileLength(path.join(cwd, "content/system-design/senior-depth/generated", `${slug}.ts`))
-  );
+  return readFileLength(path.join(cwd, "content/system-design/problems", slug, "ascii.ts"));
 }
 
 // Ordinal Date Formatter

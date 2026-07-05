@@ -146,21 +146,29 @@ ORDER BY path;`;
 
 
 
-const kafkaEventDesign = `Topic: reddit_discussion_forum-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topics (each with dedicated consumer groups):
+  post-events       — new post, edit, soft-delete
+  comment-events    — new comment, edit, delete
+  vote-events       — upvote, downvote, remove vote
+
+vote-events:
+  Partitions: 128
+  Partition key: entity_id (post_id or comment_id — keeps per-entity vote ordering)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "reddit_discussion_forum-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: reddit_discussion_forum-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: idempotent producer (enable.idempotence=true)
+  Event: { event_id, user_id, entity_type, entity_id, direction: 1|-1|0, timestamp }
 
-Design a Threaded Discussion Forum (Reddit): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. vote-db-writer   — persist vote to PostgreSQL (source of truth)
+  2. vote-counter     — INCR/DECR Redis score:post:{id} and uv:{user}:{post}
+  3. ranking-worker   — recompute hot/top/controversial → update Redis feed ZSETs
+  4. moderation       — spam ML, toxicity classifier, report queue
+
+Sync path (vote API): Redis dedup check → publish vote-events → return 200 (< 50ms)
+Async path: DB write, counter update, feed re-ranking — never block the vote tap
+DLQ: vote-events-dlq after 3 retries; alert when ranking-worker lag > 60s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -175,33 +183,35 @@ export const content: ProblemContent = {
   "slug": "10-reddit-discussion-forum",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Anchor on materialized-path comment trees, async vote pipeline (Redis + Kafka), and subreddit-scoped feed caches. State 50M DAU, 500M votes/day (~6K/sec, 30K peak), and why you never UPDATE a post row on every upvote.",
+    "arch50": "Add hot/best/controversial ranking math, lazy comment loading for 10K+ threads, and home feed merge from subscribed subreddits. Tie the Ranking Worker in the diagram to Redis sorted sets per subreddit.",
+    "arch75": "Staff: vote manipulation defenses, subreddit sharding by subreddit_id, and what happens when an r/AskReddit post hits 50K comments in an hour."
   },
   "preamble": {
-    "prompt": "Design Threaded Discussion Forum (Reddit).",
+    "prompt": "Design a threaded discussion forum like Reddit — subreddits, nested comments, voting, and ranked feeds.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Nested comment trees (materialized path vs adjacency list vs closure table), Hot/best/controversial ranking, Subreddit isolation?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "How deep can comment threads go, and do we load the full tree or lazy-load branches?",
+        "why": "A viral post with 10K+ comments cannot return in one query. Materialized path plus cursor pagination is the default answer; adjacency-list recursive CTEs fall apart here."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Which ranking modes matter most — hot, best, controversial, or all three with different formulas?",
+        "why": "Hot uses time-decayed log score on posts; best uses Wilson confidence on comments. Each mode needs its own Redis ZSET key and async recomputation path."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How stale can vote counts and karma be before users notice?",
+        "why": "500M votes/day (~6K/sec, 30K peak) cannot hit PostgreSQL synchronously. Eventual consistency on counts is acceptable; double-voting is not."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What scale are we designing for — DAU, posts, comments, and vote volume?",
+        "why": "Anchors the math: 50M DAU, 5M posts/day, 50M comments/day, 500M votes/day. Storage grows at 35 GB/day before indexing overhead."
       }
     ],
     "inScope": [
-      "Nested comment trees (materialized path vs adjacency list vs closure table)",
+      "Nested comment trees (materialized path)",
       "Hot/best/controversial ranking",
-      "Subreddit isolation",
-      "Vote aggregation",
+      "Subreddit isolation and ranked feeds",
+      "Async vote aggregation (Redis + Kafka)",
       "Capacity estimation with shown math"
     ],
     "outOfScope": [
@@ -210,125 +220,137 @@ export const content: ProblemContent = {
       "Ad insertion and monetization"
     ],
     "assumptions": [
-      "Millions of DAU with heavy fan-out — clarify celebrity/hot-key cases early",
-      "Eventual consistency acceptable for non-critical side effects (counts, notifications)",
-      "WebSocket or push infrastructure available at the edge"
+      "50M DAU, 100:1 read-to-write ratio on feeds and posts",
+      "Vote counts and karma may lag by a few seconds; one vote per user per entity is enforced",
+      "Subreddit feeds pre-computed in Redis; home feed merges subscribed subs"
     ]
   },
   "probes": [
     {
-      "question": "How would you handle Nested comment trees (materialized path vs adjacency list vs closure table)?",
-      "answer": "Nested comment trees (materialized path vs adjacency list vs closure table): When designing nested comment trees (materialized path vs adjacency list vs closure table) in reddit discussion forum, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare nested comment trees (materialized path vs adjacency list vs closure table) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you model nested comment trees — materialized path vs adjacency list vs closure table?",
+      "answer": "Use materialized path owned by Comment Service. Each row stores path like 001.003.007 where depth is encoded in the string; fetching top-level comments is WHERE post_id = ? AND depth = 0 ORDER BY wilson_score DESC LIMIT 200, and expanding a branch is WHERE path LIKE '001.003.%'. Adjacency list with recursive CTEs works for shallow threads but degrades on 10K-comment posts. Closure table gives flexible ancestor queries but costs O(depth) inserts per reply — painful at 50M comments/day. At 500 bytes per comment, daily comment storage alone is ~25 GB; path prefix indexes on (post_id, path) keep subtree reads to a single query.",
       "level": "senior"
     },
     {
-      "question": "How would you design hot/best/controversial ranking?",
-      "answer": "hot/best/controversial ranking: When designing hot/best/controversial ranking in reddit discussion forum, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare hot/best/controversial ranking to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you implement hot, best, and controversial ranking?",
+      "answer": "Ranking Worker consumes vote-events from Kafka and updates Redis sorted sets per subreddit and sort mode. Hot posts: log10(ups - downs) + sign × seconds_since_epoch / 45000 — recomputed every 5 minutes and on vote bursts for posts in the top 100K hot cache (1 GB). Best comments: Wilson lower bound so a 100-upvote/20-downvote comment outranks 5-upvote/0-downvote. Controversial: magnitude × balance when both ups and downs are nonzero. A naive raw-score sort lets a 2010 post with 100K upvotes dominate today's content. First alert: ranking_worker_lag_seconds when Kafka consumer falls behind vote peak of 30K/sec.",
       "level": "senior"
     },
     {
-      "question": "How would you design subreddit isolation?",
-      "answer": "subreddit isolation: When designing subreddit isolation in reddit discussion forum, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare subreddit isolation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you isolate subreddits while still building a home feed?",
+      "answer": "Partition data by subreddit_id: posts and comments shard on subreddit_id, and each subreddit gets its own Redis keys (feed:sub:{id}:hot, :new, :top). Subreddit Service owns membership in user_subreddits; Feed Service merges the top N posts from each subscribed subreddit into feed:home:{user_id} every 5 minutes (TTL 300s). Cross-posting creates a new post row with crosspost_parent_id — votes stay independent per subreddit. A single global posts table without subreddit partitioning creates hot spots when r/all or a default subreddit absorbs all writes. At 5M posts/day across thousands of subs, per-subreddit indexes keep feed rebuild scoped.",
       "level": "senior"
     },
     {
-      "question": "How would you design vote aggregation?",
-      "answer": "vote aggregation: When designing vote aggregation in reddit discussion forum, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare vote aggregation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you aggregate 500M votes per day without locking post rows?",
+      "answer": "Vote Service never UPDATEs PostgreSQL on the request path. Flow: check uv:{user_id}:{entity_id} in Redis, publish vote event to Kafka, return 200 immediately. Consumers batch-update PostgreSQL and INCR score:{entity_type}:{entity_id} in Redis. One vote per user per entity is enforced by Redis SET on first vote plus a DB unique constraint as backstop. Direct row locks on viral posts (thousands of concurrent votes) serialize writes and spike p99. Flink aggregation is more durable but adds 5–30s lag — Reddit's pattern is Redis INCR with periodic DB sync. Peak 30K votes/sec is the number to size Kafka partitions (64+) and consumer groups.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Fan-out write amplification for celebrities — one post becomes millions of timeline writes. Fix: hybrid fan-out (write for normal, read merge for celebrities), async workers with backpressure, and rate limits on publish.",
+      "question": "What breaks first when traffic grows 10×?",
+      "answer": "Vote ingestion and hot-post read paths, not fan-out timelines (this is subreddit-scoped, not a Twitter follow graph). At 10× votes (~300K/sec peak), Kafka consumer lag grows and Redis hot keys on viral posts saturate a single shard. Comment threads on front-page posts also spike: loading 200 top-level comments plus lazy branches must stay under 500ms p99. Fixes: partition vote-events by entity_id hash, replicate hot score keys across Redis shards, rate-limit votes per user (100/min), and serve stale rankings from Redis while workers catch up. Monitor vote_consumer_lag and per-post Redis QPS before PostgreSQL CPU.",
       "level": "senior"
     },
     {
       "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For reddit discussion forum: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "answer": "Expand → dual-write/dual-read → backfill → contract. For comment path format changes: add nullable path_v2 column, dual-write on new comments, backfill old rows async, switch reads behind a flag, drop path v1 after 30 days. API: version /api/v1 and /api/v2 in parallel; sort=new stays compatible while sort=best switches Wilson implementation. Rollback is flip the feature flag within 5 minutes — ranking changes are especially risky because a bad deploy reshuffles every subreddit feed.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core reddit discussion forum flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (0 to 1M DAU)",
+      "description": "Monolith with PostgreSQL for posts, comments (materialized path), and votes. Synchronous vote UPDATE on post rows. Subreddit feeds built on read with ORDER BY created_at. Good enough to prove threaded comments and basic hot sort.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith (Post, Comment, Vote, Subreddit)",
+        "PostgreSQL (posts, comments, votes, subreddits)",
+        "Synchronous vote counter updates",
+        "Basic subreddit listing by created_at"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Vote write contention on popular posts; feed p99 exceeds 500ms at ~100K DAU"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Growth (1M to 10M DAU)",
+      "description": "Split Vote, Comment, Feed, and Ranking services. Kafka buffers vote-events; Redis holds vote counts and per-subreddit sorted feeds. Ranking Worker recomputes hot scores async. Elasticsearch indexes posts for search. Lazy comment loading with cursor pagination for deep threads.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka (post-events, comment-events, vote-events)",
+        "Redis (vote counts, user vote state, feed ZSETs)",
+        "Ranking Worker → hot/best/controversial recompute",
+        "Elasticsearch (post + subreddit search)",
+        "Read replicas for post/comment reads"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "30K vote/sec peak overwhelms sync DB writes; r/popular post with 5K comments exceeds 500ms load SLO"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Reddit scale (10M to 50M DAU)",
+      "description": "Shard PostgreSQL by subreddit_id (or post_id for comments). CDN caches popular subreddit pages (30s TTL). Home feed merge job scales horizontally per user shard. Moderation pipeline consumes Kafka for spam/toxicity. Multi-region read replicas; writes stay single-region unless data residency forces split.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Subreddit-id sharded PostgreSQL",
+        "CDN edge cache for hot subreddit feeds",
+        "Moderation pipeline (spam ML + AutoMod rules)",
+        "Vote fraud detection (rate limits, shadow ban)",
+        "Cross-AZ Redis cluster with hot-key replication"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "35 GB/day storage growth requires tiering; single-region feed merge cannot serve 50M DAU home loads; compliance needs regional data residency"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Subreddit feed load p99",
+        "target": "< 200ms",
+        "rationale": "NFR states front page under 200ms; served from Redis ZREVRANGE on feed:sub:{id}:hot with CDN L2 for anonymous users"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Comment thread load p99 (200 top-level + depth=5)",
+        "target": "< 500ms",
+        "rationale": "NFR target; materialized path query on (post_id, path) plus Redis score cache for vote display"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Vote accept latency p99",
+        "target": "< 50ms",
+        "rationale": "Sync path is Redis dedup check + Kafka publish only; 500M votes/day (~6K/sec avg, 30K peak) never touches PostgreSQL inline"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Vote count staleness",
+        "target": "< 5 seconds p99",
+        "rationale": "Users tolerate slight lag on scores; beyond 5s feels broken on live threads"
+      },
+      {
+        "metric": "Availability (read path)",
+        "target": "99.99%",
+        "rationale": "Matches NFR; stale rankings from Redis are acceptable degraded mode during ranking worker outage"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Viral post drives 10× vote spike on one entity",
+        "detection": "Per-key Redis QPS alert on score:post:{id}; Kafka partition lag on vote-events",
+        "mitigation": "Promote post to replicated hot-key tier; enable local in-process vote coalescing; shed non-critical recompute for posts outside top 100K hot cache"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Ranking worker stalled",
+        "detection": "ranking_worker_lag_seconds > 60; hot feeds visibly stale vs new sort",
+        "mitigation": "Scale consumer group; serve last-known Redis ZSET; pause expensive controversial recompute until caught up"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Comment tree load timeout on 10K+ comment post",
+        "detection": "Comment Service p99 > 500ms; DB slow query log on idx_post_path",
+        "mitigation": "Enforce lazy-load only (200 top-level cap); add read replica routing for comment reads; cache expanded branches in Redis with short TTL"
+      },
+      {
+        "scenario": "Vote double-count bot attack",
+        "detection": "Abnormal votes/min per user_id; duplicate uv:{user_id}:* pattern",
+        "mitigation": "Rate limit 100 votes/min; shadow-ban suspicious accounts; reconcile Redis counts from Kafka log"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "PostgreSQL storage: 35 GB/day new content (5M posts × 2 KB + 50M comments × 500 B)",
+      "Redis memory: 1 GB hot post cache (100K posts × 10 KB) plus feed ZSETs per active subreddit",
+      "Kafka throughput: vote-events dominates at 500M messages/day",
+      "Elasticsearch indexing: post-events sync for 5M new posts/day"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Start single-region with cross-AZ PostgreSQL and Redis. Add CDN for read-heavy subreddit pages before multi-region writes. Shard by subreddit_id when a single region exceeds 50M DAU; cross-region home feed merge reads regional Redis replicas. Vote writes funnel to primary region to preserve one-vote-per-user invariant."
   }
 } as any,
   title: "Design a Threaded Discussion Forum (Reddit)",
@@ -339,7 +361,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Confirm posts, threaded comments, voting, and subreddit subscriptions. Moderation and search are common below-the-line items.</p>
+          <ul>
           <li><strong>Subreddits</strong>: Create and join topic-based communities</li>
           <li><strong>Posts</strong>: Submit text posts, links, images, videos to a subreddit</li>
           <li><strong>Comments</strong>: Threaded/nested comments on posts (tree structure)</li>
@@ -351,6 +375,7 @@ export const content: ProblemContent = {
           <li><strong>Moderation</strong>: Subreddit moderators can remove posts/comments, ban users</li>
           <li><strong>Awards / Gilding</strong>: Give awards to posts/comments (premium feature)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -358,7 +383,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Comment tree reads and vote aggregation at scale are harder than post creation. Your interviewer will ask which ranking mode (hot, new, top) you optimize for first — each implies different cache keys.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Low Latency</strong>: Front page loads in &lt; 200 ms; comment thread loads in &lt; 500 ms</li>
           <li><strong>Scalability</strong>: 50M+ DAU, millions of posts/day</li>
@@ -366,6 +393,7 @@ export const content: ProblemContent = {
           <li><strong>Eventual Consistency</strong>: Votes and karma can be slightly stale</li>
           <li><strong>Deep Comment Threads</strong>: Support threads with 10,000+ comments, nested 20+ levels deep</li>
         </ul>
+        </>
       ),
     },
     {
@@ -373,7 +401,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Comments per post and votes per second tell you whether to precompute scores or compute at read time.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -381,7 +412,22 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: clarify hot vs new vs top ranking upfront — each sort mode needs its own precomputed Redis ZSET.</p>
+          </div>
+          <p>
+            Walk three paths: post creation (validate → S3 for media → PostgreSQL → Kafka event), vote ingestion
+            (optimistic counter in Redis → async flush to DB), and feed serve (read precomputed hot scores from Redis
+            sorted sets per subreddit, lazy-load comment trees on expand).
+          </p>
+          <p>
+            Comments form a tree stored as materialized paths or adjacency lists — never load 10K-deep threads in one
+            query. Hot ranking uses time-decayed Wilson score recomputed on vote events, not on every page load. Home feed
+            merges subscribed subreddits by fetching each sub&apos;s top-N hot posts and k-way merging by score.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -390,6 +436,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Threaded comments and voting are the interesting parts — we&apos;ll walk each separately. Lead with ranking mode
+            and cache key design, then comment tree storage and async vote aggregation.
+          </p>
           <section>
             <h3>Post Service</h3>
             <ul>
@@ -401,6 +451,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Subreddit Service next on the diagram.</p>
             <h3>Subreddit Service</h3>
             <ul>
               <li><strong>Manages</strong>: Subreddit creation, membership (join/leave), rules, moderator assignments, banned users</li>
@@ -411,6 +462,18 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Threaded comments need a tree-friendly storage model.</p>
+            <h3>Comment Service</h3>
+            <ul>
+              <li>Handles comment CRUD with materialized-path tree storage (<code>path</code> column like <code>001.003.007</code>)</li>
+              <li><strong>Create</strong>: assign next sibling segment, compute depth, write to PostgreSQL, publish <code>comment-events</code></li>
+              <li><strong>Sort modes</strong>: best (Wilson score), top (net score), new (created_at), controversial (balanced up/down ratio)</li>
+              <li><strong>Lazy load</strong>: return top-level comments first; fetch reply subtrees on expand (cursor on <code>path</code> prefix)</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>Threaded comments need a tree-friendly storage model.</p>
             <h3>Comment Tree Service: The Key Challenge</h3>
             <p>Reddit's nested comment tree is the most complex data model:</p>
 
@@ -438,6 +501,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Vote aggregation can be async — display can lag slightly.</p>
             <h3>Vote Service</h3>
             <ul>
               <li><strong>Challenge</strong>: 500M votes/day = high write throughput on potentially hot rows</li>
@@ -455,6 +519,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Ranking Algorithms: Deep Dive next on the diagram.</p>
             <h3>Ranking Algorithms: Deep Dive</h3>
 
             <h4>Hot Ranking (Reddit's actual algorithm)</h4>
@@ -476,16 +541,30 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Feed Service</h3>
+            <p>Workers pull or receive jobs and report completion.</p>
+            <h3>Ranking Worker</h3>
             <ul>
-              <li>Home feed = aggregation from subscribed subreddits</li>
-              <li><strong>Pre-computation</strong>: Background job periodically computes top posts per subreddit → stores in Redis</li>
-              <li><strong>On request</strong>: Merge top posts from subscribed subreddits, interleave by score</li>
-              <li><strong>Popular/All</strong>: Global feed → single pre-computed ranked list in Redis</li>
+              <li>Kafka consumer on <code>vote-events</code> and <code>post-events</code></li>
+              <li>Recomputes <code>hot_score</code> (time-decayed log), Wilson score (best comments), and controversial score</li>
+              <li>Updates Redis sorted sets: <code>feed:sub:{'{'}subreddit_id{'}'}:hot</code>, <code>:top</code>, <code>:new</code></li>
+              <li><strong>Why async</strong>: a viral post with 30K votes/sec cannot UPDATE the PostgreSQL row on every upvote</li>
             </ul>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Feed Service next on the diagram.</p>
+            <h3>Feed Service</h3>
+            <p>
+              Home feed merge runs every 5 minutes per user: fetch top-25 hot posts from each subscribed subreddit&apos;s
+              Redis ZSET, interleave by global score (not round-robin — a viral r/news post should outrank a stale r/cats
+              post), deduplicate cross-posts by <code>crosspost_parent_id</code>, and cache the merged list in
+              <code>feed:home:{'{'}user_id{'}'}</code> with 300s TTL. On read, serve from cache; on miss, merge synchronously
+              from up to 50 subscribed subs (cap to bound p99).
+            </p>
+          </section>
+
+          <section>
+            <p>We&apos;ll walk through Search Service (Elasticsearch) next on the diagram.</p>
             <h3>Search Service (Elasticsearch)</h3>
             <ul>
               <li><strong>Indexed</strong>: Post title, body text, subreddit name, author username</li>
@@ -495,6 +574,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Moderation Pipeline next on the diagram.</p>
             <h3>Moderation Pipeline</h3>
             <ul>
               <li>Consumes post and comment events from Kafka for automated moderation:
@@ -509,6 +589,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -522,6 +603,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Post, comment, vote, and subreddit feed endpoints cover the core API surface.</p>
           <section>
             <h3>Create Post</h3>
             <CodeBlock language="http" code={createPostExample} />
@@ -556,6 +638,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Adjacency list or materialized path for comment trees; vote counters in Redis or Cassandra.</p>
           <section>
             <h3>PostgreSQL: Posts (Sharded by post_id)</h3>
             <CodeBlock language="sql" code={postsSchema} />
@@ -609,6 +692,7 @@ Topic: vote-events       (upvote, downvote, remove)`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Vote brigading, deep comment threads, and hot-post ranking staleness are failure modes to mention.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Concern", "Solution"]}
@@ -643,10 +727,11 @@ Topic: vote-events       (upvote, downvote, remove)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Moderation queues, shadow bans, and anti-brigading rate limits show production awareness.</p>
           <section>
             <h3>"More Comments" / Lazy Loading</h3>
             <ul>
-              <li>For posts with 10K+ comments, don't load all at once</li>
+              <li>For posts with 10K+ comments, load only the top 200 by Wilson score at depth 0; expanding a branch fetches children via <code>WHERE path LIKE '001.003.%' LIMIT 50</code> with cursor on path — never recursive CTE on the full tree.</li>
               <li>Load top 200 top-level comments sorted by "best"</li>
               <li>Each comment shows reply count; clicking "load replies" fetches children</li>
               <li>Use cursor-based pagination for deep threads</li>
@@ -682,6 +767,18 @@ L4: PostgreSQL (source of truth)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>ranking model upfront (5 min)</li>
+                <li>Model posts as a tree: store adjacency list or… (6 min)</li>
+                <li>Redis sorted sets per subreddit+sort for ranked feeds;… (5 min)</li>
+                <li>Handle vote writes with optimistic concurrency or a… (5 min)</li>
+                <li>Cache aggressively at four layers (client, CDN, Redis,… (4 min)</li>
+              </ul>
+            </li>
               <li>Clarify ranking model upfront — hot score (time-decayed engagement) vs new vs top — because each implies different precomputation and cache keys.</li>
               <li>Model posts as a tree: store adjacency list or materialized path in PostgreSQL; lazy-load comment branches on expand.</li>
               <li>Use Redis sorted sets per subreddit+sort for ranked feeds; recompute hot scores asynchronously on vote events.</li>
@@ -700,6 +797,7 @@ L4: PostgreSQL (source of truth)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Hot ranking algorithm (Reddit's Wilson score vs simple vote count) and comment storage model.</p>
           <section>
             <h3>Vote Counting: Redis INCR vs DB Counters vs Log-Based Aggregation</h3>
             <CodeBlock language="text" code={`Reddit has 2B+ votes/day across billions of posts and comments.

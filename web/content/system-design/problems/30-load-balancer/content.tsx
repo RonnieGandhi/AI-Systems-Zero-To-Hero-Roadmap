@@ -536,7 +536,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about L4 vs L7 scope, health check behavior, and whether backends are stateful. SSL termination and sticky sessions are almost always discussed.</p>
+          <ul>
           <li><strong>Distribute traffic</strong>: Route incoming requests across a pool of backend servers</li>
           <li><strong>Health checks</strong>: Detect unhealthy servers and stop routing traffic to them</li>
           <li><strong>Multiple algorithms</strong>: Support Round Robin, Weighted Round Robin, Least Connections, IP Hash, etc.</li>
@@ -547,6 +549,7 @@ export const content: ProblemContent = {
           <li><strong>Request routing</strong>: Route by URL path, headers, or other request attributes (Layer 7)</li>
           <li><strong>Connection draining</strong>: Gracefully drain connections before removing a server</li>
         </ul>
+        </>
       ),
     },
     {
@@ -554,7 +557,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about fair request distribution and fast failover on this problem. The LB is a single entry point — its availability is the whole service&apos;s availability.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.999%: LB is the single entry point; if it's down, everything is down</li>
           <li><strong>Ultra-Low Latency</strong>: Add &lt; 1 ms overhead per request</li>
           <li><strong>High Throughput</strong>: Handle millions of concurrent connections, 100K+ requests/sec</li>
@@ -563,6 +568,7 @@ export const content: ProblemContent = {
           <li><strong>No Single Point of Failure</strong>: Active-passive or active-active LB pairs</li>
           <li><strong>Transparency</strong>: Clients should be unaware of the load balancer (pass-through)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -570,7 +576,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you pick an LB tier. Requests per second, concurrent connections, and backend count tell you whether one instance suffices or you need ECMP horizontal scaling.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -578,7 +587,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: clarify L4 vs L7 upfront — it changes whether you can do path routing and TLS termination at the LB.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by request path. Clients hit a redundant LB pair that health-checks backends and routes via the chosen algorithm.
+            L4 mode forwards TCP by IP/port with minimal overhead; L7 mode terminates HTTP, inspects headers and paths, and can pin sticky sessions via cookies.
+            During deploys, connection draining stops new requests to retiring backends while existing connections finish gracefully.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -587,7 +606,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through L4 vs L7 modes, then routing algorithms, then health checks and connection draining.
+          </p>
           <section>
+            <p>L4 is for raw throughput — no HTTP awareness, kernel-level forwarding.</p>
             <h3>Layer 4 (Transport Layer: TCP/UDP)</h3>
             <ul>
               <li><strong>How</strong>: Makes routing decision based on IP address and TCP/UDP port</li>
@@ -597,13 +620,16 @@ export const content: ProblemContent = {
               <li><strong>Use cases</strong>: High throughput TCP traffic, database connections, gaming servers</li>
               <li><strong>Examples</strong>: AWS NLB, F5 BIG-IP, LVS (Linux Virtual Server)</li>
             </ul>
-            <p><strong>NAT-Based L4 Load Balancing</strong>:</p>
+            <p>
+            We&apos;ll terminate connections at the LB, health-check backends, apply a routing algorithm, and forward to healthy instances.
+          </p>
             <CodeBlock language="text" code={l4NatExample} />
             <p><strong>Direct Server Return (DSR)</strong>:</p>
             <CodeBlock language="text" code={dsrExample} />
           </section>
 
           <section>
+            <p>L7 inspects HTTP — path routing, TLS termination, and cookie-based sticky sessions live here.</p>
             <h3>Layer 7 (Application Layer: HTTP/HTTPS)</h3>
             <ul>
               <li><strong>How</strong>: Inspects HTTP headers, URL, cookies, body to make routing decisions</li>
@@ -617,6 +643,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Algorithm choice affects fairness and session stickiness.</p>
             <h3>Load Balancing Algorithms: Deep Dive</h3>
             <h4>1. Round Robin</h4>
             <ul>
@@ -670,6 +697,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Backends that fail health checks stop receiving traffic immediately.</p>
             <h3>Health Checks</h3>
             <p><strong>Active Health Checks</strong>:</p>
             <CodeBlock language="text" code={healthCheck} />
@@ -683,6 +711,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>VRRP keeps a standby LB ready to take the VIP if the primary fails — no cold start.</p>
             <h3>High Availability via VRRP (Virtual Router Redundancy Protocol)</h3>
             <p>Two load balancer instances share a <strong>Virtual IP (VIP)</strong>. Only the active node responds to traffic on the VIP.</p>
             <ul>
@@ -703,6 +732,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Connection draining is how you deploy without dropping in-flight requests — set a grace period.</p>
             <h3>Connection Draining (Graceful Shutdown)</h3>
             <p>When removing a server from the pool:</p>
             <ol>
@@ -721,6 +751,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>LB is infrastructure — mention health check config and backend registration APIs if asked.</p>
           <section>
             <h3>Backend Management</h3>
             <CodeBlock language="http" code={backendMgmtApi} />
@@ -743,6 +774,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Backend registry with health state and connection tracking tables.</p>
           <section>
             <h3>LB Configuration State (in-memory + persisted)</h3>
             <CodeBlock language="text" code={backendPool} />
@@ -764,6 +796,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Thundering herd on recovery, sticky session imbalance, and health check false positives.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftTableRows}
@@ -781,6 +814,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>SSL offloading, connection draining, and geographic LB are stretch topics.</p>
           <section>
             <h3>Global Server Load Balancing (GSLB)</h3>
             <p>For multi-datacenter deployments:</p>
@@ -830,8 +864,29 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>25-Minute Interview Cheat Sheet</h3>
+            <p>
+              L4 (TCP) vs L7 (HTTP): when TLS termination and path routing matter. Algorithms: round-robin (equal),
+              least-connections (long-lived), consistent hash (sticky cache). Health checks: passive (observe 5xx) vs
+              active (synthetic probe). GSLB/anycast for multi-region. Pitfall: no health check → black-hole traffic to dead nodes.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and L4 vs L7 scope (3 min)</li>
+                <li>Routing algorithms comparison (7 min)</li>
+                <li>Active vs passive health checks (5 min)</li>
+                <li>TLS termination at LB vs passthrough (5 min)</li>
+                <li>Sticky sessions and connection draining (5 min)</li>
+              </ul>
+            </li>
               <li>Clarify L4 vs L7 upfront — L4 routes by IP/port (fast, no TLS termination), L7 inspects HTTP headers/cookies (sticky sessions, path routing).</li>
               <li>Compare algorithms: round-robin (simple), least connections (handles long-lived requests), consistent hash (minimal disruption on scale-down).</li>
               <li>Explain health checks: active HTTP probes vs passive (mark unhealthy after N consecutive 5xx) — discuss grace period during deploys.</li>
@@ -850,6 +905,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on routing algorithm and LB tier choice. Walk through round-robin vs least-connections vs consistent hash and state what you&apos;d pick for stateful WebSocket backends.</p>
           <section>
             <h3>L4 vs L7: Packet Path Walkthrough</h3>
             <CodeBlock language="text" code={l4Walkthrough} />

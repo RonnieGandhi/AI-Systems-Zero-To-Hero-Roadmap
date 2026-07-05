@@ -26,21 +26,28 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: cdn-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: cache-purge
+  Partitions: 16 (partition by tenant_id or PoP region)
+  Partition key: purge_id
+  Retention: 24h (audit trail for invalidation jobs)
+  Producers: Purge API (admin purge, surrogate-key purge, origin webhook)
+  Consumers: PoP purge workers (each PoP consumer group deletes matching cache keys)
+  Propagation SLA: < 30 sec globally for exact URLs; < 5 sec for glob patterns per region
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "cdn-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: cdn-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: cache-warm
+  Partitions: 8
+  Producers: Warm API, origin push hooks (new release, viral content pre-warm)
+  Consumers: Regional warm workers (fetch from origin shield → populate edge SSD/RAM)
 
-Design a Content Delivery Network (CDN): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: edge-access-logs (telemetry)
+  Partitions: 256 (partition by PoP_id)
+  Retention: 24h → archived to S3/ClickHouse
+  Producers: Edge servers (async batched hit/miss/latency events)
+  Consumers: Analytics pipeline (cache hit ratio, bandwidth, latency dashboards)
+
+Replication factor: 3, min.insync.replicas: 2
+Sync path: user request → edge lookup → HIT return 200 / MISS fetch origin → cache fill
+Async path: purge/warm commands via Kafka; access logs never block the response path`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -223,7 +230,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about static vs dynamic content, cache invalidation requirements, and geographic coverage. Origin shielding and TLS termination are almost always in scope.</p>
+          <ul>
           <li>Cache and serve static content (images, videos, CSS, JS, fonts) from edge servers closest to the user</li>
           <li>Route user requests to the optimal edge server (lowest latency)</li>
           <li>If content not cached at edge, fetch from origin server ("cache miss")</li>
@@ -232,6 +241,7 @@ export const content: ProblemContent = {
           <li>Provide analytics: bandwidth usage, cache hit ratio, latency by region</li>
           <li>Support custom cache rules (TTL, cache key customization, query string handling)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -239,7 +249,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about cache hit ratio and edge latency on this problem. Every design choice — routing, TTL, shield tier — exists to keep origin load low and p99 under 50ms.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Serve content in {'<'} 50 ms from edge (vs 200+ ms from origin)</li>
           <li><strong>High Availability</strong>: 99.99%: CDN failure degrades user experience globally</li>
           <li><strong>Massive Scale</strong>: Serve 100+ Tbps of bandwidth globally</li>
@@ -248,6 +260,7 @@ export const content: ProblemContent = {
           <li><strong>Fault Tolerant</strong>: Individual PoP failures should be transparent to users</li>
           <li><strong>DDoS Resilient</strong>: Absorb volumetric attacks at the edge</li>
         </ul>
+        </>
       ),
     },
     {
@@ -255,7 +268,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you size PoP storage. Traffic volume and average object size tell you how many edge nodes you need and what hit ratio to target.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -263,7 +279,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask about cache invalidation requirements early — TTL-only is simpler; active purge adds a control plane.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by request path. DNS or anycast routes users to the nearest edge PoP.
+            On cache hit, the edge serves content directly from local SSD or memory. On miss, the PoP fetches through a regional origin shield so 300 edges do not hammer your origin independently.
+            Purge and warm operations run async through a Kafka control plane so invalidation never blocks edge request handling.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -272,7 +298,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each layer on the diagram. Start with routing, then edge caching mechanics, then origin protection.
+          </p>
           <section>
+            <p>GeoDNS is the simplest routing approach — explain its trade-offs before mentioning anycast.</p>
             <h3>DNS-Based Routing (GeoDNS)</h3>
             <ul>
               <li>User's DNS resolver sends query for cdn.example.com</li>
@@ -283,6 +313,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Anycast solves DNS TTL failover lag — Cloudflare uses this; CloudFront uses GeoDNS.</p>
             <h3>Anycast Routing (Alternative/Complementary)</h3>
             <ul>
               <li>Multiple PoPs announce the same IP address via BGP</li>
@@ -293,6 +324,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Caching is what makes the read SLO achievable at scale.</p>
             <h3>Edge Server (Cache Node)</h3>
             <ul>
               <li><strong>Reverse proxy</strong> (NGINX / custom): Handles TLS, request routing, caching</li>
@@ -303,6 +335,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Caching is what makes the read SLO achievable at scale.</p>
             <h3>Origin Shield (Mid-Tier Cache)</h3>
             <ul>
               <li><strong>Why</strong>: Without it, 300 PoPs each cache-miss independently {'\u2192'} origin gets hammered with 300 requests for the same content</li>
@@ -312,15 +345,23 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Cache key design determines hit ratio — get this wrong and your CDN becomes an expensive pass-through.</p>
             <h3>Cache Key</h3>
             <CodeBlock language="text" code={"Default cache key:  scheme + host + path + query_string\n  https://cdn.example.com/images/logo.png?v=2\n\nCustomizable:\n  - Ignore query string (for static assets)\n  - Include cookies (for personalized content)\n  - Include headers (Accept-Encoding, Accept-Language)\n  - Include device type (mobile vs desktop)"} />
           </section>
           <section>
+            <p>Cache-Control headers are how origins tell the CDN what to cache and for how long.</p>
             <h3>Cache Control Headers</h3>
             <CodeBlock language="http" code={"Cache-Control: public, max-age=86400, s-maxage=604800\n  public:    CDN can cache\n  max-age:   Browser cache TTL (1 day)\n  s-maxage:  CDN/shared cache TTL (7 days)\n\nCache-Control: private, no-store\n  Don't cache at CDN (personalized content)\n\nVary: Accept-Encoding\n  Cache different versions for gzip vs brotli"} />
           </section>
           <section>
-            <h3>Event Bus Design (Kafka)</h3>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Control Plane: Purge & Warm (Kafka)</h3>
+            <p>
+              Cache invalidation and pre-warming are async control-plane operations — they must not block
+              edge request handling. The Purge API accepts a URL or pattern, publishes to the{" "}
+              <code>cache-purge</code> topic, and each PoP&apos;s consumer deletes matching entries locally.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -333,6 +374,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>CDN is mostly infrastructure — sketch purge and analytics endpoints so the interviewer sees how operators invalidate and monitor cache health.</p>
           <section>
             <h3>Cache Purge</h3>
             <CodeBlock language="http" code={"POST /api/v1/purge\n{\n  \"urls\": [\"https://cdn.example.com/images/logo.png\"],\n  \"pattern\": \"https://cdn.example.com/css/*\"\n}\nResponse: 202 Accepted\n{\n  \"purge_id\": \"purge-uuid\",\n  \"status\": \"propagating\",\n  \"estimated_completion\": \"30 seconds\"\n}"} />
@@ -359,6 +401,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model is lightweight — focus on cache key structure, TTL metadata, and how purge events propagate to edge nodes.</p>
           <section>
             <h3>Edge Server Cache Entry</h3>
             <CodeBlock language="text" code={"Cache Key:  \"https://cdn.example.com/images/logo.png\"\nMetadata:\n  content_type:   \"image/png\"\n  content_length: 45678\n  etag:           \"abc123\"\n  last_modified:  \"2026-03-13T00:00:00Z\"\n  cache_control:  \"public, max-age=86400\"\n  expires_at:     \"2026-03-14T00:00:00Z\"\n  created_at:     \"2026-03-13T00:00:00Z\"\n  hit_count:      1523\n  last_accessed:  \"2026-03-13T10:30:00Z\"\nBody:\n  [binary content stored in SSD/memory]"} />
@@ -369,7 +412,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Purge Propagation</h3>
-            <CodeBlock language="json" code={"Kafka Topic: cache-purge\n{\n  \"purge_id\": \"uuid\",\n  \"pattern\": \"https://cdn.example.com/css/*\",\n  \"initiated_at\": \"2026-03-13T10:00:00Z\",\n  \"target_pops\": [\"all\"]\n}"} />
+            <CodeBlock language="json" code={"Kafka Topic: cache-purge\n{\n  \"purge_id\": \"uuid\",\n  \"pattern\": \"https://cdn.example.com/css/*\",\n  \"initiated_at\": \"2026-03-13T10:00:00Z\",\n  \"target_pops\": [\"all\"]\n}\n\nKafka Topic: cache-warm\n{\n  \"warm_id\": \"uuid\",\n  \"urls\": [\"https://cdn.example.com/videos/new-release.mp4\"],\n  \"regions\": [\"us-east\", \"eu-west\"]\n}\n\nKafka Topic: edge-access-logs (batched telemetry → ClickHouse)"} />
           </section>
         </div>
       ),
@@ -380,6 +423,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Origin overload, cache stampede on expiry, and stale content after invalidation lag.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -402,6 +446,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>DDoS protection, compression, and HTTP/2 push are good stretch topics.</p>
           <section>
             <h3>Push vs Pull CDN</h3>
             <p><strong>Pull CDN</strong>: Edge fetches from origin on first request (cache miss): best for dynamic sites, user-generated content.</p>
@@ -450,8 +495,30 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Origin shield worked example</h3>
+            <p>
+              At 10M requests/sec with 95% edge hit ratio, 500K miss/sec reach the regional shield. With 90% shield
+              hit, origin sees 50K req/sec — manageable. Without shield: 500K req/sec collapses a single S3 bucket.
+              Consistent-hash the same URL to the same shield node so the second miss from any edge PoP in the region
+              hits warm cache (singleflight coalesces concurrent misses to one origin fetch).
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and read-heavy traffic profile (3 min)</li>
+                <li>GeoDNS vs anycast routing (6 min)</li>
+                <li>Cache key design and TTL strategy (7 min)</li>
+                <li>Origin shield for miss collapse (5 min)</li>
+                <li>Active purge vs TTL-only invalidation (4 min)</li>
+              </ul>
+            </li>
               <li>Start with the read-heavy traffic profile and why origin offload is the primary goal — use Interview Patterns for cache hierarchy.</li>
               <li>Explain DNS-based vs Anycast routing to nearest PoP and how TTL affects failover during origin outages.</li>
               <li>Walk through cache key design (URL + Vary headers + query string policy) and negative caching for 404s.</li>
@@ -469,6 +536,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on routing and invalidation strategy. Walk through push vs pull CDN and state what you&apos;d pick for a global static-asset delivery network.</p>
           <section>
             <h3>Detailed Cache Miss Flow (Edge {'\u2192'} Shield {'\u2192'} Origin)</h3>
             <p>Total cold-miss latency: ~106 ms (DNS 0ms + TLS 0ms + Edge L1/L2/L3 miss 6ms + Consistent Hash 0.1ms + Origin Shield 15ms + Origin 80ms + backfill 5ms). Subsequent requests (cache hit): ~5 ms (RAM) or ~6 ms (SSD). Performance impact: 20x latency difference between hit and miss: this is why cache hit ratio (target {'>'} 90%) is the most critical CDN metric.</p>

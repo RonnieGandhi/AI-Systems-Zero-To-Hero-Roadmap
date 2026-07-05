@@ -153,21 +153,24 @@ POST   /api/calendars/{id}/share → Share calendar with user/group`;
 
 
 
-const kafkaEventDesign = `Topic: shared_calendar_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: calendar-changes
+  Partitions: 64 (partition by calendar_id)
+  Events: event_created, event_updated, event_deleted, rsvp_changed, recurrence_exception
+  Retention: 7 days
+  Producers: Event Service after PostgreSQL commit (EXCLUDE constraint validated)
+  Consumers: Free/Busy cache invalidator, Notification Service, CalDAV sync push
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "shared_calendar_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: shared_calendar_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: reminder-dispatch
+  Partitions: 32 (partition by user_id)
+  Events: reminder_due (15m / 1h / 1d before start)
+  Consumers: Notification workers (push, email, SMS)
 
-Design a Shared Calendar System (like Google Calendar): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: free-busy-invalidation
+  Fan-out when attendee accepts/declines on shared calendar
+  Consumers: per-shard bitmask cache rebuild (Redis)
+
+Event CRUD path: validate TZ/DST → PG transaction → publish calendar-changes → 201
+  Free/busy queries read Redis bitmask; invalidation triggered by calendar-changes consumer`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -179,144 +182,67 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "100-shared-calendar-system",
   "targetLevel": "staff",
+  "sheetGuidance": {
+    "arch25": "Expand recurring events on read. Free/busy via interval merge. Shard by user_id.",
+    "arch50": "1B users, 100K calendar views/sec, 50K free/busy queries/sec. 50B stored events.",
+    "arch75": "Cross-calendar scheduling, timezone handling, sharing permissions, notification fan-out."
+  },
   "preamble": {
-    "prompt": "Design Shared Calendar System (like Google Calendar).",
+    "prompt": "Design Google Calendar for 1B users: 100K calendar views/sec, 50K free/busy queries/sec, 10K event creates/sec, and 50B stored events (500 rules/user average with RRULE expansion). Cross-user scheduling, room booking, and reminder fan-out are in scope.",
     "clarifyingQuestions": [
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      { "question": "Expand recurring events on write or on read?", "why": "500 events/user × weekly standup for 2 years = 104 instances; expand-on-read keeps 1 row per series instead of 50B materialized rows." },
+      { "question": "Free/busy query — exact intervals or daily bitmask?", "why": "50K free/busy queries/sec × 5 attendees = 250K calendar reads without caching; daily bitmask (32 bits × 15-min slots) gives O(1) AND across attendees." },
+      { "question": "Sharing model — per-calendar ACL or per-event?", "why": "Per-calendar ACL is simpler for 'share my work calendar'; per-event needed for 'hide details' (busy-only) sharing." },
+      { "question": "How are reminders delivered at scale?", "why": "1B users × 2 reminders/event × peak morning window = millions of push notifications in minutes — needs scheduled job fan-out, not inline on create." },
+      { "question": "Timezone handling — store UTC or local time?", "why": "Recurring '9 AM every Monday' in America/New_York shifts UTC offset at DST; must store IANA timezone + expand with latest tzdata." }
     ],
     "inScope": [
-      "End-to-end Shared Calendar System flows and API contracts",
-      "High-level architecture with major components",
-      "Data model and storage choices with rationale",
-      "Capacity estimation with shown math",
-      "Primary failure modes and mitigations"
+      "Event CRUD with RRULE recurrence and exception handling (EXDATE, edit-this/following)",
+      "Free/busy merge across N attendees with privacy (busy-only vs full detail)",
+      "Room/resource booking with exclusion constraints (no double-booking)",
+      "Reminder scheduling and multi-channel notification fan-out",
+      "CalDAV sync, timezone/DST correctness, sharding by calendar_id",
+      "Capacity estimation with shown math"
     ],
     "outOfScope": [
-      "Flight and travel package bundling",
-      "Property management / housekeeping systems",
-      "Revenue-management ML model internals"
+      "Video conferencing integration (Meet/Zoom)",
+      "Travel/flight booking and expense management",
+      "Full email client — only calendar-triggered notifications"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for shared calendar system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "1B registered users; ~10% DAU viewing calendar during business hours",
+      "99.99% availability for read path; event creates may briefly queue under spike",
+      "Managed PostgreSQL (sharded), Redis (free/busy bitmask), Kafka (change events + reminders)"
     ]
   },
   "probes": [
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For shared calendar system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    },
-    {
-      "question": "What would you monitor, and what page would you at 2am?",
-      "answer": "Golden signals tied to user impact for shared calendar system: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2× SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.",
-      "level": "staff"
-    },
-    {
-      "question": "What would you do differently if you had 10× the budget? 1/10th?",
-      "answer": "10×: managed services, multi-region, dedicated ML/features, higher replication factor. 1/10th: monolith, single region, async where possible, accept eventual consistency on non-critical paths.",
-      "level": "staff"
-    }
+    { "question": "How do you handle recurring event expansion at scale?", "answer": "Invariant: calendar view shows correct instances for any date range. Store recurrence rule (RRULE) with master event, not expanded instances. On view request: expand instances for requested range only (e.g., month view = ~30 instances). 50B stored events but only 500 rules/user average. Cache expanded instances for current month in Redis. Exception dates stored as overrides. Alternative (expand on write) creates 50K rows per weekly meeting.", "level": "senior" },
+    { "question": "How does the free/busy algorithm work for N attendees?", "answer": "Invariant: scheduling assistant finds mutual availability. For each attendee: fetch events in range → extract busy intervals. Merge all busy intervals (sweep line algorithm, O(N × E log E)). Find gaps ≥ meeting duration. 50K free/busy queries/sec; 5 attendees × 500 events = 2,500 intervals to merge. Cache free/busy bitmap per user per day in Redis.", "level": "senior" },
+    { "question": "How do reminder notifications fan out without overloading the notification service?", "answer": "Invariant: reminders arrive before event start, not all at once. On event create, enqueue reminder jobs to Kafka (15m/1h/1d offsets) keyed by fire_time. Workers pull due reminders in 1-min buckets; dedupe by (event_id, reminder_type). Peak: 10K creates/sec × 3 reminders = 30K jobs/sec spread across time windows. Backpressure: shed non-critical channels (email) before push. Alert on reminder lag > 5 min.", "level": "staff" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Free/busy query fan-out — 50K queries/sec × 5 attendees = 250K user calendar reads/sec. Fix: precompute daily free/busy bitmap (24 bits per hour), cache in Redis with 5-min TTL, batch attendee lookups. Alert on free/busy p99 > 500ms.", "level": "senior" },
+    { "question": "How do you roll out a schema or API change without downtime?", "answer": "Event schema versioning: add optional fields (nullable). API v1/v2 parallel during migration. Recurrence rule parser handles both old and new RRULE formats. Calendar view cache invalidated on schema change. Rollback: route traffic to v1 API.", "level": "staff" },
+    { "question": "What would you monitor, and what page would you at 2am?", "answer": "Page when: calendar view p99 > 1s for 5 min, event create failure rate > 0.5%, or notification delivery lag > 5 min. First action: check shard health for hot users, verify recurrence expansion service. Golden signals: 100K views/sec latency, 10K creates/sec success rate, free/busy cache hit ratio.", "level": "staff" },
+    { "question": "What would you do differently if you had 10× the budget? 1/10th?", "answer": "10×: precompute free/busy for all users daily, multi-region active-active, dedicated notification service with guaranteed delivery. 1/10th: expand recurring on write (limited to 1 year), no free/busy (manual scheduling), single-region PostgreSQL.", "level": "staff" }
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core shared calendar system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    { "phase": "Phase 1 — Personal calendar", "description": "Single-user events in PostgreSQL. Basic month view. No sharing or recurrence.", "components": ["PostgreSQL events table", "Basic calendar API", "Month view query"], "trigger": "Users request sharing and recurring events" },
+    { "phase": "Phase 2 — Shared calendar", "description": "Recurrence rules, sharing ACLs, free/busy queries. 1B users sharded by user_id.", "components": ["RRULE expansion engine", "Sharing permissions", "Free/busy merge service", "User sharding"], "trigger": "100K views/sec or free/busy queries exceed 500ms" },
+    { "phase": "Phase 3 — Scheduling platform", "description": "Cross-calendar scheduling, timezone/DST handling, notification fan-out. 50B events.", "components": ["Scheduling assistant", "Timezone/DST engine", "Notification service", "Free/busy bitmap cache"], "trigger": "Enterprise customers need room booking and resource scheduling" }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "Calendar view latency p99", "target": "< 500ms", "rationale": "100K views/sec; month view with recurrence expansion" },
+      { "metric": "Free/busy query latency p99", "target": "< 300ms", "rationale": "50K queries/sec; 5 attendees with interval merge" },
+      { "metric": "Event create latency p99", "target": "< 200ms", "rationale": "10K creates/sec including notification trigger" },
+      { "metric": "Notification delivery", "target": "< 1 minute before event", "rationale": "Reminder notifications must arrive before meeting starts" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "Recurrence expansion bug shows wrong dates", "detection": "User reports missing/extra events; DST transition errors spike", "mitigation": "Purge expansion cache; fix RRULE parser; backfill affected date ranges; notify affected users" },
+      { "scenario": "Free/busy returns stale availability", "detection": "Double-booking reported; cache age > 5 min during high write period", "mitigation": "Reduce free/busy cache TTL to 60s; invalidate cache on event create/update/delete" },
+      { "scenario": "Notification fan-out lag before meeting", "detection": "Reminder delivery > 5 min late; notification queue depth spike", "mitigation": "Scale notification workers; prioritize reminders < 15 min away; batch less urgent notifications" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["PostgreSQL storage (50B events sharded)", "Redis free/busy cache", "Notification delivery infrastructure", "Recurrence expansion compute"],
+    "multiRegion": "User calendars sharded by user_id with home region. Cross-region free/busy queries routed to each attendee's region. Notifications delivered from nearest region."
   }
 } as any,
   title: "Design a Shared Calendar System (like Google Calendar)",
@@ -327,7 +253,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether external calendar sync (CalDAV/iCal) and room booking are in scope — they add exclusion constraints and cross-attendee free/busy queries. Clarify RRULE recurrence support and privacy model (busy-only vs full detail) before listing notification channels.</p>
+          <ul>
           <li><strong>Create, update, delete events</strong> (title, time, location, description, recurrence)</li>
           <li><strong>Recurring events</strong>: daily, weekly, monthly, yearly, custom (RFC 5545 RRULE)</li>
           <li><strong>Invite attendees</strong>: send invitations, track RSVP</li>
@@ -339,6 +267,7 @@ export const content: ProblemContent = {
           <li><strong>Calendar sync</strong>: CalDAV/iCal standard for external apps</li>
           <li><strong>Multiple calendars per user</strong> (personal, work, holidays)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -346,13 +275,16 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test room double-booking consistency and free/busy latency across multiple attendees — PostgreSQL exclusion constraints beat optimistic locking for rooms. They will also probe DST edge cases and whether reminder delivery can lag by a few minutes under spike load.</p>
+          <ul>
           <li><strong>Consistency</strong>: No double-booking of rooms</li>
           <li><strong>Availability</strong>: 99.99%: calendar is always-on productivity tool</li>
           <li><strong>Low Latency</strong>: Calendar view load &lt; 200ms, free/busy query &lt; 500ms</li>
           <li><strong>Sync</strong>: Changes propagated to all devices within 5 seconds</li>
           <li><strong>Scalability</strong>: 1B+ users, 10B+ events</li>
         </ul>
+        </>
       ),
     },
     {
@@ -360,7 +292,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Recurring events explode storage if you materialize every instance — store RRULE and expand on read within a bounded window. Notification fan-out (reminders for 10B events) drives async worker sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -368,7 +303,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>In the interview, separate event CRUD from free/busy merge and reminder delivery — three different read/write patterns with different latency budgets. Event writes go through PostgreSQL with timezone-aware RRULE storage; reads expand recurrence on demand within a bounded window.</p>
+          <p>The free/busy service merges busy intervals across N attendees — sweep-line or daily bitmasks in Redis avoid N+1 calendar fetches at 50K queries/sec. Room booking uses PostgreSQL exclusion constraints so overlapping reservations are impossible at the database level.</p>
+          <p>Reminder delivery is fully async: on event create, enqueue jobs to Kafka with fire-time offsets; workers fan out push, email, and SMS without blocking the create response path.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Ask whether recurring events expand on read or write — storing RRULE and expanding at query time keeps 50B materialized rows out of your database.</p>
+          </div>
+        </div>
       ),
     },
     {
@@ -377,31 +321,38 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>I walk through recurrence storage first (RRULE vs materialized instances), then the free/busy merge algorithm, then room booking with exclusion constraints. DST edge cases are a common staff-level follow-up — have a one-liner ready.</p>
           <section>
+            <p>Recurrence storage is the first deep dive — one RRULE row beats materializing 730 instances of a daily standup, but exception handling adds complexity the interviewer will probe.</p>
             <h3>Recurring Events: Storage vs Expansion</h3>
             <CodeBlock language="text" code={rruleExpansion} />
           </section>
 
           <section>
+            <p>Free/busy is the scheduling assistant algorithm — merge busy intervals across attendees and invert to find mutual gaps; precomputed daily bitmasks make this O(1) at scale.</p>
             <h3>Free/Busy Query (Key Algorithm)</h3>
             <CodeBlock language="text" code={freeBusyAlgorithm} />
           </section>
 
           <section>
+            <p>Room booking reuses the hotel-booking invariant — exclusion constraints at the database level prevent overlapping reservations even under concurrent transactions.</p>
             <h3>Room Booking: PostgreSQL Exclusion Constraint</h3>
             <CodeBlock language="sql" code={roomBooking} />
           </section>
 
           <section>
+            <p>DST is the staff-level trap — &quot;9 AM every Monday&quot; in New York shifts UTC offset twice a year, so store IANA timezone and expand with latest tzdata, never baked-in offsets.</p>
             <h3>Time Zone + DST Deep Dive</h3>
             <CodeBlock language="text" code={timezoneDst} />
           </section>
 
           <section>
+            <p>CalDAV sync is how Apple and Google clients stay in sync — delta sync via sync-tokens avoids re-downloading the entire calendar on every poll.</p>
             <h3>CalDAV Sync Protocol</h3>
             <p>Client A edits ? server stores change ? version incremented. Client B sends GET with sync-token ? server returns changes since that token. Efficient delta sync: only sends diffs. Conflict resolution: Last-write-wins with server timestamp.</p>
           </section>
           <section>
+            <p>Kafka propagates calendar changes to free/busy cache invalidation, notifications, and external sync push — all off the synchronous create path.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -415,6 +366,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Present REST for app clients and a dedicated free/busy endpoint — never fold availability into event list, or you will N+1 query every attendee&apos;s calendar on every page load. CalDAV endpoints are separate from the JSON API.</p>
           <section>
             <CodeBlock language="http" code={calendarApi} />
           </section>
@@ -475,6 +427,16 @@ Unique challenges:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Expand recurring events on read (8 min)</li>
+                <li>Free/busy via interval merge (9 min)</li>
+                <li>Shard by user_id (8 min)</li>
+              </ul>
+            </li>
               <li>Frame scheduling conflicts as interval overlap detection — exclusion constraints or application-level locking.</li>
               <li>Explain free/busy aggregation across multiple calendars without exposing event details.</li>
               <li>Cover timezone handling: store UTC, display local — DST transitions break naive datetime math.</li>

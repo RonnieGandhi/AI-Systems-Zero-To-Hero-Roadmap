@@ -20,7 +20,7 @@ export const architectureAscii = `
 │  L4 LB (consistent hash on user_id for sticky sessions)                │
 │                         │                                              │
 │  ┌──────────────────────▼────────────────────────────────────────┐     │
-│  │  Chat Server Instance (one of ~1,000 servers)                 │     │
+│  │  Chat Server Instance (one of ~100 servers)                 │     │
 │  │                                                               │     │
 │  │  In-memory map: user_id → WebSocket connection                │     │
 │  │  On connect:  register in Session Service (Redis)             │     │

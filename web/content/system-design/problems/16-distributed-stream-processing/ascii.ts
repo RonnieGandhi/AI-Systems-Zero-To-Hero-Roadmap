@@ -5,6 +5,9 @@ export const architectureAscii = `
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐        │
 │  │  Kafka       │  │  Kinesis     │  │  Files (S3)  │  │  CDC         │        │
 │  │  Topics      │  │  Streams     │  │  (bounded)   │  │  (Debezium)  │        │
+│  │ (payment-    │  │              │  │              │  │              │        │
+│  │  events,     │  │              │  │              │  │              │        │
+│  │  clickstream)│  │              │  │              │  │              │        │
 │  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘        │
 │         └─────────────────┴─────────────────┴─────────────────┘                │
 │                                       │                                        │
@@ -113,7 +116,9 @@ export const architectureAscii = `
 │                                       │                                        │
 │  ┌──────────────┐  ┌──────────────┐  ┌▼─────────────┐  ┌──────────────┐        │
 │  │  Kafka       │  │ Elasticsearch│  │  PostgreSQL  │  │  ClickHouse  │        │
-│  │  (results)   │  │  (search)    │  │  (serving DB)│  │  (analytics) │        │
+│  │  (fraud-     │  │  (search)    │  │  (serving DB)│  │  (analytics) │        │
+│  │   alerts,    │  │              │  │              │  │              │        │
+│  │   aggregates)│  │              │  │              │  │              │        │
 │  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘        │
 │                                                                                │
 │  ┌──────────────┐  ┌──────────────┐                                            │

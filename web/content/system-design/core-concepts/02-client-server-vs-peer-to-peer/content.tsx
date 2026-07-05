@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Client-Server vs Peer-to-Peer Architecture";
-export const summary = "Workloads drive architecture: centralized governance demands Client-Server, while massive bulk data distribution at sub-linear cost favors Peer-to-Peer.";
+export const summary = "Choose client-server when you need centralized control and strong consistency; choose peer-to-peer when bulk distribution cost matters more than a single source of truth.";
 
 const tableDataComparison = [
   {
@@ -34,9 +34,19 @@ const tableUsage = [
     "why": "Message ordering, offline queue, and delivery receipts require centralized relays."
   },
   {
+    "system": "Stripe Payments API",
+    "architecture": "Client-Server (REST)",
+    "why": "Ledger authority, idempotency keys, and PCI audit trails demand a single trusted origin."
+  },
+  {
     "system": "BitTorrent Downloads",
     "architecture": "Hybrid (Tracker-assisted P2P)",
     "why": "Eliminates server egress costs by letting peer swarms distribute file chunks directly."
+  },
+  {
+    "system": "Steam Game Patches",
+    "architecture": "Hybrid (CDN + P2P delivery)",
+    "why": "Central manifest for integrity checks; peers share chunks to cut origin egress on multi-GB updates."
   },
   {
     "system": "Zoom Video Calls",
@@ -68,18 +78,19 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">When an interviewer asks how you&apos;d distribute a large file or handle real-time media, you&apos;re really choosing who owns state and who pays for egress. Client-server and P2P are the two poles — most production systems land somewhere in between.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Centralized client-server topologies (where clients query a master host) vs decentralized peer networks (where nodes collaborate directly as equals).</p>
+              <p className="text-sm mt-1">In client-server, clients talk to a central host that owns state. In peer-to-peer, nodes act as equals and exchange data directly without a mandatory master.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Balancing central data governance and consistency against bulk bandwidth cost efficiency and network resilience.</p>
+              <p className="text-sm mt-1">Let you trade centralized governance and consistency against bandwidth cost and resilience when no single coordinator can carry all traffic.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Large media distribution networks, real-time communications, and centralized application gateways.</p>
+              <p className="text-sm mt-1">Large media distribution, real-time communication topologies, and centralized API gateways — often as a hybrid (tracker + P2P data plane).</p>
             </div>
           </div>
         </div>
@@ -91,20 +102,24 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">We let the workload pick the topology — don&apos;t default to P2P just because it sounds modern:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Single Point of Governance</p>
-              <p className="text-xs mt-1">Client-Server is ideal when you need strong consistency, immediate audit trails, and strict schema compliance.</p>
+              <p className="text-xs mt-1">Client-server fits when you need strong consistency, audit trails, and schema enforcement from one authority.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🌾 Decentralized Swarm Scale</p>
-              <p className="text-xs mt-1">Peer-to-Peer is ideal when bandwidth dominates cost, and users are willing to share local upstream upload capacity.</p>
+              <p className="text-xs mt-1">P2P fits when egress cost dominates and peers can contribute upload bandwidth (game patches, large file swarms).</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚖️ Hybrid Coordinator</p>
-              <p className="text-xs mt-1">Centralize the metadata registry (tracker server) for security, but orchestrate data transfer directly P2P between peers.</p>
+              <p className="text-xs mt-1">Centralize metadata (tracker, DHT bootstrap) for discovery, but move bytes peer-to-peer to avoid origin egress bills.</p>
             </div>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Pure P2P sounds elegant until you need audit logs, access control, or guaranteed delivery. If the prompt involves payments or user accounts, start with client-server and only add P2P for the data plane if egress cost is the bottleneck.</p>
           </div>
         </div>
       )
@@ -115,6 +130,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Topology is not a aesthetic choice — it determines who owns consistency, who pays egress, and how hard failover is. We use three lenses to justify our pick:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -138,7 +154,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Client-Server relies on centralized routing hosts; Peer-to-Peer routes data directly across neighboring node links:</p>
+          <p className="text-sm">Narrate the diagram as two parallel interview paths. <strong>Client-server path:</strong> every request routes through central hosts — easy governance, predictable latency, origin pays all egress. <strong>P2P path:</strong> a discovery step (tracker or DHT) maps peers, then bytes flow on direct links — origin egress drops but control weakens. <strong>Hybrid path:</strong> centralize metadata and auth, decentralize bulk transfer. Say which path your prompt needs before drawing boxes.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -149,10 +165,16 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Once we pick a topology, we compare dimensions side by side — interviewers expect us to articulate why client-server or P2P wins for this workload:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>The Architectural Comparison Matrix</strong>: Comparing the structural dimensions:</li>
+            <li>Client-server, P2P, and hybrid topologies differ on control, consistency, and egress cost:</li>
           </ul>
           <ContentTable headers={["Dimension", "Client-Server", "Peer-to-Peer", "Hybrid Topology"]} rows={tableDataComparison} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">If you draw P2P for a payment or booking system, expect pushback. Lead with client-server for the control plane and only add P2P to the data plane when egress cost is the stated bottleneck.</p>
+          </div>
         </div>
       )
     },
@@ -162,6 +184,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Neither topology is free. We state what we gain and what we give up:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -172,16 +195,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">P2P interviews almost always pivot to these failure modes — we bring them up proactively:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🧱 NAT Traversal blockades (STUN/TURN relays)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Peers sit behind home routers and firewalls (symmetric NATs) which block direct inbound socket connections, preventing P2P transfers.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Implement **STUN** servers to discover public IPs, and fall back to public **TURN** relay servers when peer-to-peer direct paths are fully blocked (~10% of connections).</p>
+            <span className="text-sm font-bold text-accent">🧱 NAT Traversal (STUN/TURN)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Home routers and symmetric NATs block inbound connections, so two peers often cannot open a direct socket.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use STUN to discover public endpoints; fall back to TURN relay servers when direct paths fail (~10% of connections).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">☠️ The Leech Starvation Trap</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In pure P2P networks, if consumers download chunks without uploading back, the network runs out of available seeds and completely starves.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Deploy game-theory incentives like BitTorrent's **Tit-for-Tat** algorithm (throttle download bandwidth for peers that refuse to upload).</p>
+            <span className="text-sm font-bold text-accent">☠️ Leech Starvation</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> If downloaders never upload, the swarm runs out of seeds and new downloads stall.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Incentivize reciprocity — BitTorrent&apos;s tit-for-tat throttles peers that refuse to upload.</p>
           </div>
         </div>
       )
@@ -192,6 +216,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Production systems rarely pick pure topologies. These examples show how real teams blend control with bandwidth economics:</p>
           <ContentTable headers={["System", "Topology Selection", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -202,12 +227,24 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">We default to client-server unless the prompt has a clear signal for decentralization. Use these checklists to decide:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Stay Client-Server When:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>You need a single source of truth — ledgers, inventory counts, booking seats, or auth sessions where conflicting writes are catastrophic.</li>
+              <li>Compliance, audit trails, or access control must be enforced centrally (payments, healthcare records, enterprise SaaS).</li>
+              <li>Payloads are small and egress cost is manageable — most mobile APIs and CRUD backends never justify P2P complexity.</li>
+              <li>Clients cannot reliably reach each other (symmetric NAT, mobile networks) and TURN relay costs would erase P2P savings.</li>
+              <li>Strong ordering or exactly-once semantics matter more than bandwidth savings (chat, notifications, collaborative editing).</li>
+            </ul>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel mt-3">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Peer-to-Peer When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing massive bulk distribution networks (e.g., distributing 100 GB game updates to 10M concurrent users).</li>
-              <li>You require absolute masterless partition-tolerance where any node crash must not affect remaining operations.</li>
-              <li>You want to offload high-volume edge streaming bandwidth from central host budgets to customer nodes.</li>
+              <li>You require masterless partition tolerance where any node crash must not block remaining operations.</li>
+              <li>Origin egress is the dominant cost and peers can contribute upload bandwidth without compromising integrity checks at a central tracker.</li>
             </ul>
           </div>
         </div>
@@ -219,10 +256,11 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Topology choices connect to discovery, caching, and key routing — follow these threads when the interviewer pushes deeper:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Gossip Membership Protocol</strong>: Managing decentralized cluster status.</li>
-            <li><strong>CDN & Edge Delivery</strong>: High-scale centralized edge proxies caching content.</li>
-            <li><strong>Consistent Hashing</strong>: Dynamic peer mapping inside DHT networks.</li>
+            <li><strong>Gossip Membership Protocol</strong> — decentralized cluster membership without a central registry.</li>
+            <li><strong>CDN & Edge Delivery</strong> — centralized edge caching when you still want a origin but need global read scale.</li>
+            <li><strong>Consistent Hashing</strong> — stable key placement in DHT and distributed cache rings.</li>
           </ul>
         </div>
       )
@@ -234,14 +272,14 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Decentralized Discovery via DHT (Kademlia)</h3>
-          <p className="text-sm">To eliminate the centralized Tracker Server entirely, advanced P2P networks use a **Distributed Hash Table (DHT)** like Kademlia:</p>
+          <p className="text-sm">To remove the centralized tracker, P2P networks use a <strong>Distributed Hash Table (DHT)</strong> such as Kademlia:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Both peers and file hashes are mapped to a shared 160-bit integer key space.</li>
-            <li>Distance between keys is calculated using the **XOR metric** ($d(x,y) = x \oplus y$).</li>
+            <li>Distance between keys is calculated using the XOR metric: d(x,y) = x ⊕ y.</li>
             <li>Peers store routing tables containing contacts to neighbors at varying XOR distances.</li>
             <li>To find a file chunk, peers query neighbors closer and closer to the file's hash in $O(\log N)$ hops.</li>
           </ol>
-          <p className="text-sm">This enables fully autonomous, censorship-resistant file sharing without any central registry database.</p>
+          <p className="text-sm">This enables file lookup without a central registry, at the cost of more complex routing and weaker governance than client-server.</p>
         </div>
       )
     }

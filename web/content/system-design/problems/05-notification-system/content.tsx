@@ -143,21 +143,38 @@ const notifTemplatesSchema = `CREATE TABLE notification_templates (
 
 
 
-const kafkaEventDesign = `Topic: notification_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: push_notifications
+  Partitions: 128
+  Partition key: user_id (preserves per-user delivery order)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "notification_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: notification_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: email_notifications
+  Partitions: 64
+  Partition key: user_id
+  Retention: 7 days
 
-Design a Notification System (Push, Email, SMS): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: sms_notifications
+  Partitions: 32
+  Partition key: user_id
+  Retention: 7 days
+
+Topic: notification_status
+  Partitions: 32
+  Partition key: notification_id
+  Retention: 30 days (delivery webhook audit trail)
+
+Producer: Notification Service (after validate + dedup + template render)
+  Event: { notification_id, request_id, user_id, channel, template_id, priority, payload, created_at }
+Consumer groups (per channel):
+  1. push-workers — APNs/FCM with connection pooling
+  2. email-workers — SendGrid/SES with provider failover
+  3. sms-workers — Twilio/Nexmo with per-country routing
+  4. status-tracker — writes delivery receipts to Cassandra + ClickHouse
+  DLQ: {channel}_notifications-dlq after 3 retries; lag alert > 60s
+
+Sync path: validate → Redis dedup (request_id) → fan-out to channel topics → return 202
+Async path: channel workers deliver; Delivery Tracker ingests provider webhooks`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -209,8 +226,8 @@ export const content: ProblemContent = {
       "ML for send-time optimization"
     ],
     "assumptions": [
-      "100M DAU, 500M notifications/day peak",
-      "10:1 push : SMS : email mix by volume",
+      "100M DAU, 1B notifications/day peak",
+      "60% push / 30% email / 10% SMS by volume",
       "At-least-once from event bus; dedup window 24h"
     ]
   },
@@ -335,7 +352,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Scope this with your interviewer: push, email, and SMS delivery are the core channels. Confirm templating, user preferences, scheduling, and whether analytics are in-band.</p>
+          <ul>
           <li>Send notifications via multiple channels: <strong>Push (iOS/Android/Web)</strong>, <strong>Email</strong>, <strong>SMS</strong></li>
           <li>Support both <strong>real-time</strong> and <strong>scheduled</strong> notifications</li>
           <li>Support <strong>user preferences</strong>: users choose which channels they want, per notification type</li>
@@ -346,6 +365,7 @@ export const content: ProblemContent = {
           <li>Support notification grouping/bundling (e.g., "5 people liked your photo")</li>
           <li>Priority levels: critical (immediately), high, normal, low (batched)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -353,7 +373,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Delivery reliability and channel-specific latency matter more than sub-second API response. Your interviewer will ask about retries, idempotency, and whether marketing blasts can starve transactional alerts.</p>
+          <ul>
           <li><strong>High Throughput</strong>: Send 1M+ notifications per minute</li>
           <li><strong>Low Latency</strong>: Real-time notifications delivered within 1-2 seconds</li>
           <li><strong>Reliability</strong>: No notification should be lost (at-least-once delivery)</li>
@@ -363,6 +385,7 @@ export const content: ProblemContent = {
           <li><strong>Idempotent</strong>: Same notification should not be sent twice to the same user</li>
           <li><strong>Extensible</strong>: Easy to add new channels (WhatsApp, Slack, etc.)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -370,7 +393,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Queue depth and daily volume tell you how many workers per channel you need and how long events can buffer. Quantify peak vs average — marketing bursts are what break naive single-queue designs.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -378,7 +404,25 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: return 202 after enqueue, not after delivery — a slow SMS provider must never block your API thread.</p>
+          </div>
+          <p>
+            Walk left to right: API accepts a notification request, we persist it, enqueue by channel, and fan out to provider adapters. Each channel has its own retry and rate-limit logic.
+          </p>
+          <p>
+            In the interview, emphasize the sync/async split: producers get a 202 after enqueue, never waiting on Twilio or
+            APNs latency. At 1B notifications/day (~12K/sec, 60K peak), the diagram below shows how the hot enqueue path
+            stays isolated from the delivery pipeline so a slow email provider cannot block push alerts.
+          </p>
+          <p>
+            Separate topics per channel (push, email, SMS) so a 100K-email marketing burst cannot head-of-line block a P0
+            security push. Preference and dedup filters run before enqueue — a stale opt-out is a compliance failure, not a
+            retry problem downstream.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -387,131 +431,157 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            We&apos;ll separate the orchestration layer from channel-specific delivery — that&apos;s how you add new channels without rewriting the core.
+            Start with the ingress API and dedup gate, then walk each channel worker and how retries differ per provider.
+          </p>
           <section>
             <h3>Notification Service (API Layer)</h3>
+            <p>
+              The API layer is the single ingress for all internal producers. It validates the request, checks user
+              preferences and quiet hours, renders templates, and fans out to channel-specific Kafka topics — then
+              returns 202 without waiting for provider delivery.
+            </p>
             <ul>
-              <li><strong>Purpose</strong>: Entry point for all notification requests from internal services</li>
-              <li><strong>Responsibilities</strong>:
-                <ol>
-                  <li>Validate request (required fields, valid user IDs)</li>
-                  <li>Check user preferences (does user want push? email?)</li>
-                  <li>Apply rate limiting (max 10 push notifications/hour per user)</li>
-                  <li>Check quiet hours (don't send at 3am unless critical)</li>
-                  <li>Render template with variables</li>
-                  <li>Fan out to appropriate Kafka topics per channel</li>
-                </ol>
-              </li>
-              <li><strong>Idempotency</strong>: Each notification has a <code>request_id</code>. Check Redis dedup cache before processing</li>
-              <li><strong>Why separate service</strong>: Decouples notification logic from business services. Any service just sends a notification request; this service handles all complexity</li>
+              <li><strong>Validation</strong>: Required fields, valid user IDs, template existence</li>
+              <li><strong>Preference filter</strong>: Skip channels the user has opted out of (per type and per channel)</li>
+              <li><strong>Rate limiting</strong>: Token bucket per user per channel (e.g., max 10 push/hour)</li>
+              <li><strong>Quiet hours</strong>: Defer non-critical sends until the window ends (unless priority = critical)</li>
+              <li><strong>Template render</strong>: Resolve <code>template_id + locale</code>, substitute variables, attach rendered payload to Kafka message</li>
+              <li><strong>Idempotency</strong>: Each notification has a <code>request_id</code>; Redis <code>SET NX</code> dedup before enqueue</li>
             </ul>
+            <p>Decoupling notification logic here means any microservice sends a simple POST — this service owns channel routing, compliance filters, and provider complexity.</p>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Template rendering pipeline next on the diagram.</p>
+            <h3>Template rendering pipeline</h3>
+            <p>
+              After preference and quiet-hours checks, the API layer resolves <code>template_id + locale</code> from
+              PostgreSQL, fetches variable bindings from the event payload (<code>{'{{order_id}}'}</code>,
+              <code>{'{{user_name}}'}</code>), and renders channel-specific output: push title/body (≤256 chars),
+              email MIME (HTML + plain-text fallback via MJML compile), SMS segment-limited text (160 chars × segment count).
+              Rendered payloads are attached to the Kafka message so channel workers are dumb deliverers — they never
+              re-fetch templates, which keeps push workers fast and isolates template bugs to the API tier.
+            </p>
+          </section>
+
+          <section>
+            <p>We&apos;ll walk through User Preferences &amp; Template Service next on the diagram.</p>
             <h3>User Preferences &amp; Template Service</h3>
+            <p>
+              Preferences and templates live in PostgreSQL because both need strong consistency — a stale opt-out is a
+              compliance violation, and a missing template blocks the entire send path. Templates are versioned per
+              channel and locale so push stays under 256 chars while email carries full HTML.
+            </p>
             <ul>
-              <li><strong>User Preferences</strong>: Stored in a user preferences DB (PostgreSQL)
-                <ul>
-                  <li>Per notification type (e.g., "marketing", "order_update", "social")</li>
-                  <li>Per channel (push: yes, email: yes, SMS: no)</li>
-                  <li>Quiet hours (10pm - 8am)</li>
-                  <li>Language preference</li>
-                </ul>
-              </li>
-              <li><strong>Templates</strong>: Stored in a template DB with version control
-                <ul>
-                  <li>Support variable substitution: <code>Hello {'{{'}user_name{'}}'}, your order {'{{'}order_id{'}}'} has shipped</code></li>
-                  <li>Templates per channel (push is short, email is HTML, SMS is 160 chars)</li>
-                  <li>A/B testing support for template variants</li>
-                </ul>
-              </li>
+              <li><strong>User preferences</strong>: Per notification type (marketing, order_update, social) and per channel (push, email, SMS), plus quiet hours and language</li>
+              <li><strong>Templates</strong>: Variable substitution (<code>Hello {'{{'}user_name{'}}'}, your order {'{{'}order_id{'}}'} has shipped</code>), channel-specific formats, A/B variant support</li>
             </ul>
           </section>
 
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Kafka (Message Queue)</h3>
+            <p>
+              Kafka sits between enqueue and delivery because channels have different SLAs — a burst of 100K marketing
+              emails must not block a P0 security push waiting in the same queue. Separate topics per channel let each
+              worker pool scale independently and replay after a bug fix.
+            </p>
             <ul>
-              <li><strong>Why Kafka over RabbitMQ/SQS</strong>:
-                <ul>
-                  <li>Massive throughput (millions of messages/sec)</li>
-                  <li>Durable: messages persisted to disk with replication</li>
-                  <li>Consumer groups: easy to scale workers independently per channel</li>
-                  <li>Replay capability: if a worker has a bug, fix it and replay</li>
-                </ul>
-              </li>
-              <li><strong>Topics</strong>: Separate topic per channel (<code>push_notifications</code>, <code>email_notifications</code>, <code>sms_notifications</code>)
-                <ul>
-                  <li>Allows independent scaling of each channel's worker pool</li>
-                  <li>If email provider is slow, email queue backs up without affecting push</li>
-                </ul>
-              </li>
-              <li><strong>Partitioning</strong>: By <code>user_id</code> → ensures notifications for the same user are processed in order</li>
-              <li><strong>Config</strong>: RF=3, <code>min.insync.replicas=2</code>, retention = 7 days</li>
+              <li><strong>Topics</strong>: <code>push_notifications</code>, <code>email_notifications</code>, <code>sms_notifications</code>, <code>notification_status</code> — partitioned by <code>user_id</code> for per-user ordering</li>
+              <li><strong>Why Kafka</strong>: Millions of messages/sec throughput, durable replication (RF=3, <code>min.insync.replicas=2</code>), consumer-group scaling, 7-day replay</li>
+              <li><strong>Isolation</strong>: If SendGrid is slow, only the email topic backs up; push and SMS continue normally</li>
             </ul>
           </section>
 
           <section>
+            <p>Workers pull or receive jobs and report completion.</p>
             <h3>Push Worker Pool</h3>
+            <p>
+              Push workers are I/O-bound on persistent HTTP/2 connections to APNs and FCM. Each worker consumes from
+              <code>push_notifications</code>, looks up device tokens, sends, and handles invalid-token responses by
+              pruning stale entries from the device store.
+            </p>
             <ul>
-              <li><strong>APNs (Apple Push Notification Service)</strong>: For iOS devices. HTTP/2 persistent connections. Must handle token invalidation (user uninstalled app)</li>
-              <li><strong>FCM (Firebase Cloud Messaging)</strong>: For Android and web. REST API. Supports topic messaging for broadcast</li>
-              <li><strong>Flow</strong>:
-                <ol>
-                  <li>Consume from <code>push_notifications</code> topic</li>
-                  <li>Look up device tokens for user from Device Token DB</li>
-                  <li>Send to APNs/FCM</li>
-                  <li>Handle response: success → update status; invalid token → remove token; rate limited → retry with backoff</li>
-                </ol>
-              </li>
-              <li><strong>Connection pooling</strong>: Maintain persistent HTTP/2 connections to APNs/FCM (connection setup is expensive)</li>
+              <li><strong>APNs</strong>: iOS devices; HTTP/2 persistent connections; handle token invalidation on uninstall</li>
+              <li><strong>FCM</strong>: Android and web; REST API; supports topic messaging for broadcast</li>
+              <li><strong>Connection pooling</strong>: Reuse HTTP/2 sessions — connection setup dominates per-message cost</li>
             </ul>
           </section>
 
           <section>
+            <p>Workers pull or receive jobs and report completion.</p>
             <h3>Email Worker Pool</h3>
+            <p>
+              Email workers render the pre-compiled MIME payload from the Kafka message and send via a primary provider
+              with automatic failover. Bounce and complaint webhooks feed back into the suppression list so future sends
+              skip dead addresses.
+            </p>
             <ul>
-              <li><strong>Providers</strong>: SendGrid, AWS SES, Mailgun (use multiple for redundancy)</li>
-              <li><strong>Flow</strong>:
-                <ol>
-                  <li>Consume from <code>email_notifications</code> topic</li>
-                  <li>Render HTML template</li>
-                  <li>Send via primary provider (SendGrid)</li>
-                  <li>If primary fails → failover to secondary (SES)</li>
-                  <li>Track bounce/complaint callbacks via webhooks</li>
-                </ol>
-              </li>
-              <li><strong>Considerations</strong>: SPF, DKIM, DMARC for deliverability. Warm up IPs for bulk sends</li>
+              <li><strong>Providers</strong>: SendGrid primary, AWS SES failover, Mailgun tertiary</li>
+              <li><strong>Deliverability</strong>: SPF, DKIM, DMARC; warm up IPs before bulk campaigns</li>
             </ul>
           </section>
 
           <section>
+            <p>Workers pull or receive jobs and report completion.</p>
             <h3>SMS Worker Pool</h3>
+            <p>
+              SMS is the most expensive channel ($0.01–0.05 per segment) and the most regulated (TCPA opt-in, regional
+              sender IDs). Workers apply strict per-user caps and route by country to the cheapest qualified provider.
+            </p>
             <ul>
-              <li><strong>Providers</strong>: Twilio, Nexmo/Vonage (use multiple; some are better in certain regions)</li>
-              <li><strong>Flow</strong>: Similar to email worker</li>
-              <li><strong>Considerations</strong>: SMS costs money ($0.01-0.05 per SMS). Apply strict rate limiting. Support country-specific routing (cheapest provider per country)</li>
+              <li><strong>Providers</strong>: Twilio, Nexmo/Vonage — regional routing for cost and deliverability</li>
+              <li><strong>Flow</strong>: Same consume-and-deliver pattern as email, with segment-count limits on message body</li>
             </ul>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Delivery Tracker next on the diagram.</p>
             <h3>Delivery Tracker</h3>
+            <p>
+              Providers call back asynchronously with delivery receipts — sent, delivered, read, bounced. The tracker
+              ingests these webhooks and writes status transitions to Cassandra so producers and users can query
+              per-channel delivery state.
+            </p>
             <ul>
-              <li><strong>Purpose</strong>: Receive delivery receipts from providers (webhooks/callbacks)</li>
-              <li><strong>Tracks</strong>: <code>QUEUED → SENT → DELIVERED → READ → FAILED → BOUNCED</code></li>
-              <li><strong>Webhooks</strong>: Providers call back with delivery status updates</li>
-              <li><strong>Stores</strong>: Status updates in Cassandra notification log</li>
+              <li><strong>Status flow</strong>: <code>QUEUED → SENT → DELIVERED → READ → FAILED → BOUNCED</code></li>
+              <li><strong>Storage</strong>: Cassandra notification log (high write throughput, time-series access by user)</li>
             </ul>
           </section>
 
           <section>
+            <p>Pre-computed rankings live here so reads never sort at query time.</p>
             <h3>Redis (Deduplication Cache)</h3>
+            <p>
+              At-least-once Kafka delivery plus client retries means the same notification can arrive twice. Redis
+              <code>SET NX</code> on <code>request_id</code> with a 24-hour TTL is the cheap gate before any provider
+              call; the same cluster holds per-user rate-limit counters.
+            </p>
             <ul>
-              <li><strong>Purpose</strong>: Prevent duplicate notifications</li>
-              <li><strong>How</strong>: <code>SET notification:{'\u007b'}request_id{'\u007d'} 1 EX 86400 NX</code>: if key exists, it's a duplicate</li>
-              <li><strong>Also used for</strong>: Rate limiting counters per user per channel</li>
+              <li><strong>Dedup key</strong>: <code>SET notification:{'{'}request_id{'}'} 1 EX 86400 NX</code> — if key exists, skip send</li>
+              <li><strong>Rate limits</strong>: <code>INCR notif:rate:{'{'}user_id{'}'}:{'{'}channel{'}'}:{'{'}hour{'}'}</code> with hourly TTL</li>
             </ul>
           </section>
           <section>
+            <p>Analytics runs on a separate SLA from the hot path.</p>
+            <h3>ClickHouse (Delivery Analytics)</h3>
+            <p>
+              Delivery funnel dashboards need columnar aggregation over billions of status events — PostgreSQL cannot
+              scan fast enough. ClickHouse consumes from the <code>notification_status</code> Kafka topic for queries
+              like P0 push p99 latency or SendGrid vs SES success rate.
+            </p>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              The bus design below ties together partition keys, consumer groups, and DLQ policy. Partitioning by
+              <code>user_id</code> preserves per-user delivery order; separate consumer groups per channel let push,
+              email, and SMS workers scale and fail independently.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -524,6 +594,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch the send and status endpoints first. Batch send and preference APIs are common follow-ups.</p>
           <section>
             <h3>Send Notification</h3>
             <CodeBlock language="http" code={sendNotifExample} />
@@ -554,6 +625,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Notifications, templates, and user preferences live in different tables — match schema to query patterns.</p>
           <section>
             <h3>PostgreSQL: User Preferences</h3>
             <p><strong>Why PostgreSQL</strong>: Relational data with clear schema, strong consistency needed for preferences.</p>
@@ -587,7 +659,7 @@ Value:  SET of {device_token, platform, app_version, last_active}`} />
             <CodeBlock language="text" code={`Topic: push_notifications    (partitioned by user_id)
 Topic: email_notifications   (partitioned by user_id)
 Topic: sms_notifications     (partitioned by user_id)
-Topic: notification_status   (delivery status callbacks)
+Topic: notification_status   (delivery webhook callbacks)
 
 Message Schema (push_notifications):
 {
@@ -613,6 +685,7 @@ Message Schema (push_notifications):
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Provider outages and duplicate delivery are the failure scenarios to prepare for.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Technique", "Application"]}
@@ -687,6 +760,7 @@ Message Schema (push_notifications):
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Unsubscribe compliance, quiet hours, and priority queues show production maturity.</p>
           <section>
             <h3>Notification Grouping / Bundling</h3>
             <ul>
@@ -736,8 +810,28 @@ Message Schema (push_notifications):
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Multi-channel fan-out patterns overlap with <strong>#07 Real-Time Chat</strong> (push for offline users)
+              and calendar reminders in <strong>#100 Shared Calendar</strong>. Idempotency and dedup mirror <strong>#24 Payment Gateway</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>channels upfront (5 min)</li>
+                <li>Separate the hot path (accept notification request,… (6 min)</li>
+                <li>Design per-channel workers with provider-specific rate… (5 min)</li>
+                <li>Store user preferences and suppression lists before… (5 min)</li>
+                <li>idempotency keys on the enqueue API so retries from… (4 min)</li>
+              </ul>
+            </li>
               <li>Clarify channels upfront — push, email, SMS, in-app — each has different latency, cost, and delivery guarantees.</li>
               <li>Separate the hot path (accept notification request, return 202) from the async delivery pipeline via a durable message queue.</li>
               <li>Design per-channel workers with provider-specific rate limits (APNs, FCM, SendGrid, Twilio) and circuit breakers on provider failures.</li>
@@ -756,6 +850,7 @@ Message Schema (push_notifications):
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Compare push vs pull for each channel and when you'd use a message queue vs direct HTTP to providers.</p>
           <section>
             <h3>Push vs Pull for Notification Delivery</h3>
             <CodeBlock language="text" code={`Push (Server-initiated) ⭐:

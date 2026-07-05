@@ -122,21 +122,27 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: review_rating_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: review-created
+  Partitions: 64
+  Partition key: product_id (preserves per-product aggregate ordering)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "review_rating_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: review_rating_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Review Service after PostgreSQL INSERT (idempotent producer)
+  Event: { review_id, product_id, user_id, stars, body, media_urls[], timestamp }
 
-Design a Review and Rating System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. aggregate-worker — INCR product_ratings star_N, recompute avg → SET rating:{product_id} Redis TTL 300s
+  2. search-indexer — full-text index review body in Elasticsearch
+  3. fraud-detector — ML + NLP spam/bot scoring → flag for review
+  4. notification — alert seller of new review
+  5. ai-summary — weekly batch LLM summary per product (staff tier)
+
+Topic: review-vote-events → async INCR helpful_count (avoid hot row on viral reviews)
+
+Sync path: POST review → INSERT PostgreSQL → publish → return 201
+Async path: aggregate update < 5s; reads hit Redis cache (99% hit rate)
+DLQ: review-created-dlq; nightly batch recomputes aggregates from reviews table`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -148,158 +154,50 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "70-review-rating-system",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Write review to PG, async aggregate update, Redis rating cache, UNIQUE (product,user).",
+    "arch50": "Elasticsearch text search in reviews, helpful vote dedup, verified purchase gate.",
+    "arch75": "Staff: 500K aggregate reads/sec, 100K review reads/sec, nightly aggregate reconciliation, fraud rate limits."
+  },
   "preamble": {
-    "prompt": "Design Review and Rating System.",
+    "prompt": "Design a product review and rating system: users write reviews, see aggregates and helpful-sorted lists, sellers respond, with verified purchase badges and spam controls.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Aggregated rating computation, Spam detection, Verified purchase?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "Read vs write ratio?", "why": "500K aggregate reads/sec vs 200K new reviews/day — cache aggregates aggressively."},
+      {"question": "Exact aggregate or eventual?", "why": "5-min TTL cache lag acceptable on product page stars."},
+      {"question": "Full-text search in reviews?", "why": "Elasticsearch for search within product reviews."},
+      {"question": "One review per user per product?", "why": "UNIQUE constraint + update vs new row policy."}
     ],
-    "inScope": [
-      "Aggregated rating computation",
-      "Spam detection",
-      "Verified purchase",
-      "Helpful vote ranking",
-      "Capacity estimation with shown math"
-    ],
-    "outOfScope": [
-      "Full catalog/search infrastructure (#12)",
-      "Payment checkout flow (#24)",
-      "Fraud and abuse ML pipelines"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for review rating system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
+    "inScope": ["Write/read reviews", "Star aggregates + distribution", "Helpful votes", "Verified purchase", "Seller responses", "Spam rate limits"],
+    "outOfScope": ["Product catalog (#12)", "Checkout", "ML fraud pipeline detail"],
+    "assumptions": ["5B reviews total, 200K new/day, 500K aggregate reads/sec, 5 TB text + 100 TB media"]
   },
   "probes": [
-    {
-      "question": "How would you design Aggregated rating computation?",
-      "answer": "Aggregated rating computation: one review per (user, entity). Incremental aggregate or async recompute. Verified purchase gate; fraud velocity checks.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design spam detection?",
-      "answer": "spam detection: When designing spam detection in review rating system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare spam detection to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design verified purchase?",
-      "answer": "verified purchase: When designing verified purchase in review rating system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare verified purchase to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design helpful vote ranking?",
-      "answer": "helpful vote ranking: When designing helpful vote ranking in review rating system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare helpful vote ranking to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For review rating system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    }
+    {"question": "Aggregate update path?", "answer": "POST review → INSERT reviews → Kafka review-created → aggregator increments product_ratings star_N and recomputes avg → SET rating:{product_id} Redis TTL 300s. Read path hits Redis first. Nightly batch recomputes from reviews table to fix drift.", "level": "senior"},
+    {"question": "500K aggregate reads/sec?", "answer": "Redis Hash rating:{product_id} {avg, total, s1..s5} — <1ms. PG product_ratings on miss only. 500M products but long tail — cache hottest 10M SKUs covers 99% reads.", "level": "senior"},
+    {"question": "Helpful vote without spam?", "answer": "PRIMARY KEY (user_id, review_id) in review_votes + Redis voted:{user}:{review} dedup. INCR helpful_count async via Kafka to avoid hot row on viral review.", "level": "senior"},
+    {"question": "Verified purchase?", "answer": "Review API checks order service: user has delivered order containing product_id. Sets verified_purchase=true. Gate optional filter on GET reviews.", "level": "staff"},
+    {"question": "Fake review flood?", "answer": "Rate limit review_rate:{user}:{date} max 5/day in Redis. Async fraud_score on body; suppress if > threshold. UNIQUE prevents duplicate per product.", "level": "senior"},
+    {"question": "Search reviews by keyword?", "answer": "Elasticsearch index per review body; query filtered by product_id. PG for transactional write; ES eventual sync via Kafka. Fallback PG LIKE only if ES down — degraded.", "level": "staff"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core review rating system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — PG aggregates sync", "description": "UPDATE product_ratings on each write.", "components": ["PostgreSQL"], "trigger": "Write contention on hot product"},
+    {"phase": "Phase 2 — Kafka aggregator + Redis", "description": "Async increment, cache reads.", "components": ["Kafka", "Redis", "PG"], "trigger": "500K reads/sec"},
+    {"phase": "Phase 3 — ES search + fraud", "description": "Review search, ML fraud, nightly reconcile.", "components": ["Elasticsearch", "Fraud scorer"], "trigger": "5B review corpus search"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Aggregate read p99", "target": "< 10 ms", "rationale": "Product page header"},
+      {"metric": "Review list p99", "target": "< 100 ms", "rationale": "Paginated PG or ES"},
+      {"metric": "Aggregate freshness", "target": "< 5 min", "rationale": "Cache TTL + async lag"},
+      {"metric": "Duplicate reviews", "target": "0", "rationale": "UNIQUE constraint"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "Aggregate drift", "detection": "Nightly reconcile delta >1%", "mitigation": "Overwrite product_ratings; purge Redis"},
+      {"scenario": "ES sync lag", "detection": "New review not searchable", "mitigation": "PG fallback; scale consumers"},
+      {"scenario": "Review bombing", "detection": "100 1-star in 10 min", "mitigation": "Rate limit; suppress pending review"}
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["ES cluster 5B docs", "Redis hot SKU cache", "S3 100 TB review media", "Kafka aggregator"],
+    "multiRegion": "Reviews follow product catalog region; aggregates cached per region; global seller may need cross-region read replica."
   }
 } as any,
   title: "Design a Review and Rating System",
@@ -310,7 +208,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by confirming whether verified-purchase badges, media attachments, or fake-review detection are in scope. Ask how fresh aggregate ratings must appear on the product page.</p>
+          <ul>
           <li><strong>Write reviews</strong>: Text reviews with 1-5 star rating for products/services</li>
           <li><strong>Photo/video reviews</strong>: Attach media to reviews</li>
           <li><strong>Helpful votes</strong>: Other users vote reviews as &quot;helpful&quot; or &quot;not helpful&quot;</li>
@@ -322,6 +222,7 @@ export const content: ProblemContent = {
           <li><strong>Anti-abuse</strong>: Detect and filter fake/spam reviews via ML + rules</li>
           <li><strong>Review summary</strong>: AI-generated summary of common themes across reviews</li>
         </ul>
+        </>
       ),
     },
     {
@@ -329,26 +230,43 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about read latency on product pages and eventual consistency for aggregates. Call out pre-computed ratings — you cannot COUNT(*) over billions of rows per page load.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Aggregate ratings in &lt; 50 ms (shown on every product page)</li>
           <li><strong>Eventual Consistency</strong>: New review reflected in aggregates within 5 minutes</li>
           <li><strong>Scale</strong>: 500M+ products, 5B+ reviews, 200K new reviews/day</li>
           <li><strong>Availability</strong>: 99.99% read; 99.9% write</li>
           <li><strong>Fraud Resistant</strong>: Detect and suppress fake reviews within hours</li>
         </ul>
+        </>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <CapacityTable rows={capacityRows} />,
+      content: (
+        <>
+          <p>Run this math before you size Elasticsearch. Total review count and new reviews per day tell you index growth; product-page read QPS drives Redis aggregate cache sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
+      ),
     },
     {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: star ratings are pre-computed aggregates, not live COUNT(*) — call the five-minute eventual consistency window out loud.</p>
+          </div>
+
+          <p>Walk your interviewer through the write vs read split. Writes land in PostgreSQL and flow through Kafka to update aggregates; reads hit Redis for star ratings and Elasticsearch when buyers search within reviews — I draw this as two lanes with a Kafka bridge between them.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -356,7 +274,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with pre-computed aggregates because every product page depends on sub-50 ms star ratings.</p>
+          <p>The product page star rating is a cached aggregate, not a live COUNT(*) over billions of rows.</p>
           <section>
+            <p>Review writes fan out asynchronously — call out the five-minute eventual consistency window your interviewer will ask about.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -368,7 +289,9 @@ export const content: ProblemContent = {
       title: "Bayesian Average",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Product A: 1 review, 5.0 avg. Product B: 10K reviews, 4.5 avg.
+        <>
+          <p>A product with one five-star review beating a product with ten thousand four-star reviews is a classic trap — walk through Bayesian averaging before your interviewer asks.</p>
+          <CodeBlock code={`Product A: 1 review, 5.0 avg. Product B: 10K reviews, 4.5 avg.
 Simple average ranks A higher. That's statistically wrong.
 
 Bayesian Average (what Amazon/IMDB actually use):
@@ -382,6 +305,7 @@ Bayesian Average (what Amazon/IMDB actually use):
   
   Product B correctly ranks higher. As review count grows,
   bayesian_avg converges to true average.`} />
+        </>
       ),
     },
     {
@@ -389,7 +313,9 @@ Bayesian Average (what Amazon/IMDB actually use):
       title: "Fake Review Detection",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Signals for ML fraud detection:
+        <>
+          <p>Fake reviews are a staff-level follow-up. Explain the signal features you would feed an ML model and how human review queues handle borderline cases.</p>
+          <CodeBlock code={`Signals for ML fraud detection:
 
 Behavioral:
   - Account age < 7 days + review posted -> suspicious
@@ -421,6 +347,7 @@ ML Model (XGBoost):
   
   Suppressed reviews excluded from aggregate rating.
   Nightly recomputation corrects for retroactively suppressed reviews.`} />
+        </>
       ),
     },
     {
@@ -476,6 +403,18 @@ ML Model (XGBoost):
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Trust signals: verified-purchase badges and fraud filters (5 min)</li>
+                <li>Write path to PostgreSQL; async aggregate recompute (6 min)</li>
+                <li>Product average rating updated on review events (5 min)</li>
+                <li>Helpful-vote ranking with Wilson score interval (5 min)</li>
+                <li>Moderation: ML toxicity score → auto-reject or review queue (4 min)</li>
+              </ul>
+            </li>
               <li>Start with trust: verified-purchase badges and one-review-per-order prevent fake reviews from dominating the signal.</li>
               <li>Explain write path to PostgreSQL (source of truth) and async indexing to Elasticsearch for full-text search and faceted filters.</li>
               <li>Cover aggregate rating updates: recompute product average on each new review, cache in Redis with invalidation on write.</li>
@@ -494,6 +433,7 @@ ML Model (XGBoost):
       icon: "⇆",
       content: (
         <>
+          <p>Review ranking trades statistical confidence against recency — Wilson score vs raw helpful-count sorting.</p>
           <h4>Review Ordering: Wilson Score Interval</h4>
           <CodeBlock code={`Problem: Sort by helpful_count is biased toward old reviews (more time to accumulate votes).
 

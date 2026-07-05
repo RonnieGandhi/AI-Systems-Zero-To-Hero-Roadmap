@@ -20,8 +20,8 @@ export const architectureAscii = `
 │                      │          │                          │
 │  1. Parse lat/lng    │          │  • WebSocket per user    │
 │  2. Compute GeoHash  │          │  • Receive location      │
-│  3. Query QuadTree   │          │    updates every 4s      │
-│     or Redis Geo     │          │  • Query friends' locs   │
+│  3. Query GeoHash    │          │    updates every 4s      │
+│     index (9 cells)  │          │  • Query friends' locs   │
 │  4. Filter by radius │          │  • Push nearby list      │
 │  5. Enrich from cache│          │                          │
 └───────┬──────┬───────┘          └──────┬─────┬─────────────┘
@@ -40,11 +40,11 @@ export const architectureAscii = `
 │  Geospatial Index    │
 │                      │
 │  Option A: In-Memory │       ┌────────────────────┐
-│  QuadTree Servers    │       │  Redis             │
-│  (replicated, each   │       │  (Business Cache)  │
-│   holds full tree:   │       │                    │
-│   200M biz × 32B     │       │  biz:{id} → Hash   │
-│   = 6.4 GB per node) │       │  { name, category, │
+│  GeoHash Index       │       │  Redis             │
+│  (10 servers, each   │       │  (Business Cache)  │
+│   holds cell map:    │       │                    │
+│   200M biz × 1 KB    │       │  biz:{id} → Hash   │
+│   = 200 GB total)    │       │  { name, category, │
 │                      │       │    lat, lng,       │
 │  Option B: Redis     │       │    rating, ... }   │
 │  GeoIndex            │       │  TTL: 3600         │
@@ -62,7 +62,13 @@ export const architectureAscii = `
 │  all business data.   │
 │  QuadTree rebuilt     │
 │  from MySQL nightly.  │
-│  Incremental updates  │
-│  via Kafka CDC.       │
-└───────────────────────┘
+└──────────┬────────────┘
+           │ Debezium CDC
+    ┌──────▼───────┐
+    │    Kafka     │
+    │ business-    │
+    │ changes      │
+    └──────┬───────┘
+           │ incremental cell update
+           └──────────► Geospatial Index
 `;

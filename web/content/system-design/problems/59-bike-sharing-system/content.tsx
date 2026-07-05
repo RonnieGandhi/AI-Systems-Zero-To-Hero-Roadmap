@@ -110,6 +110,22 @@ ORDER BY (start_station, started_at);`;
 
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
+
+const kafkaEventDesign = `Topic: trip-completed
+  Partitions: 32
+  Partition key: trip_id
+  Retention: 7 days
+
+Topic: station-status-changes (dock sensor events via MQTT bridge)
+  Partition key: station_id
+
+Consumer groups:
+  1. billing — charge user async on trip-completed (idempotent by trip_id)
+  2. rebalancing — update demand forecast in ClickHouse
+  3. analytics — trip duration, route, fare metrics
+
+Sync path: dock return → MQTT → Trip Service → UPDATE trips → publish trip-completed → fare shown < 2s
+Async path: billing charge may take 5s; idempotent on duplicate sensor events`;
 export const content: ProblemContent = {
   slug: "59-bike-sharing-system",
   category: "commerce-marketplace",
@@ -121,161 +137,162 @@ export const content: ProblemContent = {
   "slug": "59-bike-sharing-system",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Start with Redis NX lock on bike checkout, station availability counters, and MQTT unlock to dock. Rush hour is only ~50 trips/sec.",
+    "arch50": "Add dock-sensor return flow, pricing by membership tier, and rebalancing predictions for 5K stations.",
+    "arch75": "Staff: incentive-based Bike Angels rebalancing, e-bike battery MQTT heartbeats at 1,700/sec, and saga for billing on trip complete."
   },
   "preamble": {
-    "prompt": "Design Bike Sharing System like Citi Bike.",
+    "prompt": "Design a bike sharing system like Citi Bike. Users find nearby stations, unlock a bike, ride, and dock at any station. The system tracks real-time dock availability, handles membership pricing, and keeps stations balanced across the city.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Station inventory, Rebalancing algorithm, Trip lifecycle?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Docked bikes only, or also dockless?",
+        "why": "Docked systems have station inventory and MQTT dock controllers; dockless shifts to GPS on the bike."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "What's the peak checkout rate?",
+        "why": "500K daily trips ≈ 50/sec at rush hour — low QPS but race conditions on the last bike at a station matter."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How does the physical unlock work?",
+        "why": "MQTT to dock hardware adds 2–3s latency and timeout handling to the critical path."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Is rebalancing in scope?",
+        "why": "Morning commute empties residential stations — ops or incentives need a prediction pipeline."
       }
     ],
     "inScope": [
-      "Station inventory",
-      "Rebalancing algorithm",
-      "Trip lifecycle",
-      "Pricing engine",
-      "IoT lock integration",
-      "Capacity estimation with shown math"
+      "Station map with real-time availability",
+      "Bike checkout with distributed lock",
+      "Dock-sensor return and fare calculation",
+      "Membership and time-based pricing",
+      "5-minute bike reservation",
+      "Station rebalancing predictions"
     ],
     "outOfScope": [
-      "Full payment processing (#24)",
-      "Turn-by-turn map rendering (#54)",
-      "Driver/rider identity verification and background checks"
+      "Full payment gateway internals (#24)",
+      "City permit and station placement planning",
+      "Manufacturing dock hardware"
     ],
     "assumptions": [
-      "Single metro / region unless interviewer asks for multi-city",
-      "Mobile clients with intermittent connectivity — server is source of truth",
-      "Managed geo + messaging infra (Kafka, Redis, RDS) is acceptable"
+      "50K bikes, 5K stations, 500K daily trips, ~50 trips/sec peak",
+      "Bike unlock completes in under 3 seconds",
+      "Station status updates within 10 seconds"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Station inventory?",
-      "answer": "Station inventory: When designing station inventory in bike sharing system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare station inventory to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you prevent two users from unlocking the same bike?",
+      "answer": "Redis SET bike_lock:{bike_id} {user_id} NX EX 30 — only one NX succeeds. Loser gets 'bike unavailable'. Winner sends MQTT unlock to dock, waits for ACK within 10s. If ACK fails, DEL the lock and release. On success, INSERT trip with status active. The 30s TTL auto-releases if the app crashes mid-checkout. At 50 trips/sec peak this is trivial QPS; correctness matters more than throughput.",
       "level": "senior"
     },
     {
-      "question": "How would you design rebalancing algorithm?",
-      "answer": "rebalancing algorithm: When designing rebalancing algorithm in bike sharing system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare rebalancing algorithm to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How is station availability kept accurate?",
+      "answer": "Redis counters: station:{id}:bikes_available and :docks_available. Checkout DECR bikes, INCR docks. Return (dock sensor MQTT event) does the reverse. PostgreSQL stations table is source of truth; Redis refreshed every 30s from DB for reads. Nearby-stations API reads Redis only — PostGIS GIST index for geo query, then batch MGET counters. 5K stations × 100 status updates/sec from dock heartbeats is manageable.",
       "level": "senior"
     },
     {
-      "question": "How would you design trip lifecycle?",
-      "answer": "trip lifecycle: server-authoritative states: REQUESTED → MATCHED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED → PAID | CANCELLED. CAS transitions with version field; append events to Kafka. Idempotent on client retry. Cancellation fees vary by state.",
+      "question": "Walk through the return and billing flow.",
+      "answer": "Dock sensor detects bike inserted → MQTT to Trip Service → find active trip by bike_id → set ended_at, compute duration_minutes → pricing engine applies membership free minutes then per-minute overage → UPDATE trips → publish trip-completed to Kafka → Billing Service charges async. Physical lock engages. User sees fare on app within 2s; charge may take 5s. Idempotent on duplicate sensor events via trip_id status check.",
       "level": "senior"
     },
     {
-      "question": "How would you design pricing engine?",
-      "answer": "pricing engine: When designing pricing engine in bike sharing system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare pricing engine to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does station rebalancing work at commute scale?",
+      "answer": "By 9 AM residential stations hit 0 bikes, business districts hit 0 docks. Rebalancing Service runs every 5 min: predicted_demand per station (ML on historical ClickHouse trips) minus current availability → sort by abs(delta) → truck VRP solver for pickup/dropoff plan. Cheaper alternative: Bike Angels incentive program — bonus points for returning to empty stations. Predictive pre-positioning beats reactive trucks by 2 hours.",
       "level": "staff"
     },
     {
-      "question": "How would you design IoT lock integration?",
-      "answer": "IoT lock integration: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "question": "How do e-bike battery levels fit in?",
+      "answer": "E-bikes MQTT heartbeat every 30s with battery_level → ~1,700 msgs/sec for half the fleet on e-bikes. Trip start checks battery > 20%. Station dashboard shows per-bike charge. Premium pricing tier for e-bikes applied in pricing engine. Low battery bike routed to charging dock by rebalancing service.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "What happens if MQTT to the dock fails during unlock?",
+      "answer": "Timeout 10s, retry once. Still no ACK → release Redis lock, return 503 to user, alert ops on dock_id. User can try adjacent dock. Trip NOT created — no phantom charges. Dock offline rate target < 0.1%; stations with 3+ offline docks get maintenance ticket auto-created.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core bike sharing system flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Monolith + PostgreSQL inventory",
+      "description": "Single app handles auth, trips, stations. SELECT FOR UPDATE on bike row for checkout. Works for one neighborhood pilot.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith API",
+        "PostgreSQL bikes + trips",
+        "Basic station geo queries"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Lock contention at popular stations; unlock latency > 5s with HTTP to docks"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Redis locks + MQTT docks",
+      "description": "Redis NX locks and station counters. MQTT to dock controllers. Kafka for trip-completed events. PostGIS for nearby search.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Redis bike_lock + station counters",
+        "MQTT dock gateway",
+        "Kafka trip events",
+        "ClickHouse trip analytics"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "5K stations citywide; 500K daily trips; 10-second station freshness SLO"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Predictive rebalancing + e-bikes",
+      "description": "ML demand forecast per station/hour. Truck routing optimizer. E-bike fleet with battery tracking. Incentive-based user rebalancing.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Rebalancing prediction service",
+        "Ops dashboard + truck routes",
+        "E-bike telemetry pipeline",
+        "Bike Angels incentive API"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "30% of trips fail due to empty/full stations; e-bike fleet launch"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Bike unlock p99 latency",
+        "target": "< 3 s",
+        "rationale": "User standing at dock; includes MQTT round-trip to hardware"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Station availability freshness",
+        "target": "< 10 s",
+        "rationale": "Rider needs accurate bike/dock counts before walking to station"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Trip record durability",
+        "target": "100% — no lost trips",
+        "rationale": "Billing disputes and membership accounting depend on trip rows"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Service availability",
+        "target": "99.9%",
+        "rationale": "Downtime strands riders mid-trip or blocks returns"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Rush-hour station runs out of bikes despite showing availability",
+        "detection": "Redis counter drift vs dock sensor; user complaints spike at station_id",
+        "mitigation": "Force resync counters from PostgreSQL; mark station unavailable until reconciled"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "MQTT broker outage blocks all unlocks",
+        "detection": "Unlock success rate drops to 0%; broker health check fails",
+        "mitigation": "Failover to backup broker cluster; manual unlock mode for critical stations"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Duplicate trip-completed charges user twice",
+        "detection": "Billing support tickets; duplicate Kafka consumer offset",
+        "mitigation": "Idempotent billing on trip_id; replay DLQ with dedup key"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "MQTT infrastructure for 5K dock controllers + 25K e-bike heartbeats",
+      "Rebalancing truck ops — often larger than software cost",
+      "ClickHouse trip analytics for demand forecasting",
+      "Redis cluster — small (5K station counters) vs PostgreSQL trip storage"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Bike sharing is city-scoped — one region per deployment. No cross-city trips. Multi-city expansion = separate regional stacks with shared user accounts via global auth service. Station data never crosses regions."
   }
 } as any,
   title: "Design a Bike Sharing System like Citi Bike",
@@ -286,7 +303,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Confirm unlock flow, station inventory, and rebalancing scope. You&apos;ll want find nearby bike, unlock/lock, trip billing, and station capacity tracking.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: two users unlocking the same bike is a classic race — mention distributed locks or conditional updates.</p>
+          </div>
+          <ul>
           <li><strong>Station map</strong>: Show nearby docking stations with availability</li>
           <li><strong>Rent a bike</strong>: Unlock a bike from a station</li>
           <li><strong>Return a bike</strong>: Dock at any station; end the trip</li>
@@ -298,6 +320,7 @@ export const content: ProblemContent = {
           <li><strong>Reservation</strong>: Reserve a bike for 5 minutes</li>
           <li><strong>E-bike support</strong>: Battery level tracking, premium pricing</li>
         </ul>
+      </>
       ),
     },
     {
@@ -305,7 +328,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Unlock in under a few seconds and accurate station bike counts. Concurrent unlocks on the last bike need strong consistency.</p>
+          <ul>
           <li><strong>Effectively-once checkout</strong>: Reservation lock + idempotency key: duplicate checkout requests return the same reservation</li>
           <li><strong>Low Latency</strong>: Bike unlock in &lt; 3 seconds</li>
           <li><strong>Real-time Station Data</strong>: Updates within 10 seconds</li>
@@ -314,6 +339,7 @@ export const content: ProblemContent = {
           <li><strong>Durability</strong>: Trip records for billing must never be lost</li>
           <li><strong>Fault Tolerant</strong>: Bikes unlockable during partial outages</li>
         </ul>
+      </>
       ),
     },
     {
@@ -321,7 +347,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Bikes, stations, and trips per day size inventory DB and GPS update throughput.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -329,7 +358,11 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            We track bike state (available/in-use), geo-index stations, handle unlock with distributed lock, and bill on trip end.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -338,6 +371,12 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk find-bike → reserve → unlock → ride → return. Last-bike-at-station is the consistency pivot.</p>
+          <p>
+            Checkout and return are the two state machines that matter. Checkout races are won with a Redis NX lock;
+            return is driven by dock hardware events, not the rider&apos;s phone. Everything else — pricing, billing,
+            rebalancing — can lag by seconds without the rider noticing.
+          </p>
           <section>
             <h3>Bike Checkout (Rent) Flow: The Critical Path</h3>
             <CodeBlock language="text" code={`User taps "Unlock Bike" at Station 42, Dock 7:
@@ -393,6 +432,7 @@ Rebalancing Service (every 5 min):
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show nearby-bikes, unlock, and end-trip endpoints.</p>
           <section><h3>Rent a Bike</h3><CodeBlock language="http" code={rentApi} /></section>
           <section><h3>Return a Bike</h3><CodeBlock language="http" code={returnApi} /></section>
           <section><h3>Get Nearby Stations</h3><CodeBlock language="http" code={nearbyStations} /></section>
@@ -424,6 +464,10 @@ ebike_battery:{bike_id} → FLOAT (TTL: 120)
 stations:geo → Sorted Set (GEOADD for nearby queries)`} />
           </section>
           <section><h3>ClickHouse — Trip Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -454,6 +498,18 @@ stations:geo → Sorted Set (GEOADD for nearby queries)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Start with physical-digital boundary: app unlock command must reach the dock via MQTT (5 min)</li>
+                <li>Rent flow: find nearby stations (PostGIS) → atomic Redis NX lock on bike → charge + start trip (6 min)</li>
+                <li>Station inventory as source of truth: dock sensors reconcile available bike counts (5 min)</li>
+                <li>Return flow: validate dock availability, end trip, compute fare, release lock (5 min)</li>
+                <li>Staff only: rebalancing trucks as async ops — predict shortages, not on the hot unlock path (4 min)</li>
+              </ul>
+            </li>
               <li>Start with the physical-digital boundary: unlocking a dock solenoid is as critical as the API — plan for hardware failure modes upfront.</li>
               <li>Walk through rent flow: find nearby stations (PostGIS) → atomic trip start (lock bike, decrement dock count, open trip record) in one PostgreSQL transaction.</li>
               <li>Explain station inventory as the source of truth: dock sensors + e-bike GPS heartbeats, with confidence scores when sensors disagree.</li>
@@ -495,6 +551,7 @@ This is why 99.9% (not 99.99%): physical hardware fails more than software`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Optimistic vs pessimistic inventory, station vs free-floating models, and rebalancing ops.</p>
           <section>
             <h3>Should You Allow Reservations?</h3>
             <CodeBlock language="text" code={`Pros: user knows bike is waiting, reduces frustration

@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import { SyncNudgeModal } from "@/components/sync-nudge-modal";
+import { StudyOnboardingWizard } from "@/components/study-onboarding-wizard";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 
@@ -85,6 +86,7 @@ export default function RootLayout({
         <GoogleAnalytics />
         <GoogleOneTap />
         <SyncNudgeModal />
+        <StudyOnboardingWizard />
         {children}
         <SpeedInsights />
       </body>

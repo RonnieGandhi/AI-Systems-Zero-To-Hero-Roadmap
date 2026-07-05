@@ -15,7 +15,7 @@ type CoreConceptExplorerProps = {
   hrefBase: "/core-concepts" | "/system-design/core-concepts";
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, boolean | number>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -268,6 +268,17 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
     );
   }
 
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
+
   return (
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
@@ -316,7 +327,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
           </label>
         </div>
 
-        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
       </div>
 
       {viewMode === "list" ? (
@@ -326,7 +337,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
           {grouped.map(([categoryKey, items]) => {
             const solvedInCategory = items.filter((concept) => progress[concept.id]).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

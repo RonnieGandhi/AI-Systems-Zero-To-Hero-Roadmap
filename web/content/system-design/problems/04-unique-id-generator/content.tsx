@@ -5,12 +5,12 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total ID generation rate", calculation: "Given", value: "10M IDs/sec (system-wide)" },
-  { metric: "Number of nodes", calculation: "Given", value: "1024 (10 bits)" },
-  { metric: "IDs per node per sec", calculation: "10M / 1024 nodes", value: "~10K" },
-  { metric: "Sequence bits (12)", calculation: "Given", value: "4096 per millisecond per node" },
+  { metric: "Total ID generation rate", calculation: "Given (cluster-wide)", value: "1M IDs/sec" },
+  { metric: "Number of workers", calculation: "5 DC bits × 5 worker bits", value: "1,024 max" },
+  { metric: "IDs per worker per sec", calculation: "1M / 1024 workers", value: "~1K (well under 4K/ms cap)" },
+  { metric: "Sequence bits (12)", calculation: "Given", value: "4096 per millisecond per worker" },
   { metric: "Epoch lifespan (41 bits)", calculation: "Given", value: "2^41 ms ≈ 69.7 years" },
-  { metric: "Storage per ID", calculation: "Given", value: "8 bytes" },
+  { metric: "Storage per ID", calculation: "Given", value: "8 bytes (BIGINT)" },
 ];
 
 const approachRows = [
@@ -289,7 +289,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Ask your interviewer what properties the IDs need. Globally unique, 64-bit, and roughly time-ordered are the usual baseline — confirm throughput and whether IDs must be opaque.</p>
+          <ul>
           <li>Generate globally unique IDs across a distributed system</li>
           <li>IDs must be <strong>64-bit integers</strong> (fit in a long)</li>
           <li>IDs must be <strong>roughly sortable by time</strong> (IDs generated later are larger)</li>
@@ -297,6 +299,7 @@ export const content: ProblemContent = {
           <li>No coordination between nodes required for ID generation</li>
           <li>IDs should not expose sensitive information (e.g., exact count of objects)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -304,7 +307,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Uniqueness and zero coordination on the hot path are non-negotiable. Clock skew handling is where most candidates stumble.</p>
+          <ul>
           <li><strong>Uniqueness</strong>: No two IDs are ever the same across all nodes and all time</li>
           <li><strong>High Availability</strong>: ID generation must never block (no single point of failure)</li>
           <li><strong>Low Latency</strong>: &lt; 1 ms per ID generation (ideally sub-microsecond)</li>
@@ -312,6 +317,7 @@ export const content: ProblemContent = {
           <li><strong>Time-Ordered</strong>: IDs generated at time T1 &lt; IDs generated at time T2 (within same node, guaranteed; across nodes, approximately)</li>
           <li><strong>Compact</strong>: 64-bit (not UUIDs which are 128-bit)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -320,6 +326,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
+          <p>Quick sanity check: sequence bits per millisecond and machine ID headroom tell you whether Snowflake fits your scale.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -330,6 +337,12 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: mention clock skew handling before your interviewer asks — backward timestamps cause duplicate IDs.</p>
+          </div>
+          <p>
+            Start with the bit layout, then walk how each app server generates IDs locally. We only touch ZooKeeper at startup for worker ID assignment — never per ID.
+          </p>
           <h3>Approaches Compared</h3>
           <ContentTable
             headers={["Approach", "Pros", "Cons"]}
@@ -349,6 +362,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
+            <p>ID generation happens in-process with no network hop — this is the hot path.</p>
             <h3>Snowflake Engine (In-Process Library)</h3>
             <ul>
               <li><strong>Why in-process</strong>: Zero network latency. Each app server has the Snowflake library embedded</li>
@@ -365,6 +379,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We only touch coordination at startup for worker ID assignment.</p>
             <h3>ZooKeeper / etcd (Worker ID Assignment)</h3>
             <ul>
               <li><strong>Why</strong>: Need to assign unique <code>(datacenter_id, worker_id)</code> pairs to each node</li>
@@ -375,11 +390,12 @@ export const content: ProblemContent = {
                   <li>If the node dies, the ephemeral znode is deleted → worker ID can be reused</li>
                 </ul>
               </li>
-              <li><strong>Alternative</strong>: Store worker ID mappings in a simple DB or config file (less dynamic but simpler)</li>
+              <li><strong>Lease semantics</strong>: Ephemeral znodes expire when the session dies — set session timeout to 2× expected GC pause (typically 30–60s) so a slow restart does not reuse a live worker&apos;s ID. Pre-assign datacenter_id from config; only worker_id comes from ZooKeeper sequence.</li>
             </ul>
           </section>
 
           <section>
+            <p>Clock sync is an operational requirement, not an afterthought.</p>
             <h3>NTP Synchronization</h3>
             <ul>
               <li><strong>Why</strong>: Snowflake depends on clock timestamps. Clocks must be reasonably synchronized</li>
@@ -396,6 +412,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>This is usually an in-process library, not a network service. Mention both patterns if your interviewer asks about a centralized ID service.</p>
           <section>
             <h3>Core API</h3>
             <CodeBlock language="java" code={apiExample} />
@@ -418,6 +435,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>There's almost no persistent data model — the ID itself is the payload. Focus on the 64-bit layout and lease metadata in ZooKeeper.</p>
           <section>
             <h3>ID Bit Layout</h3>
             <ContentTable
@@ -517,6 +535,7 @@ Starting from 1970 would only last until ~2039.`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Leap seconds, sequence overflow, and multi-region ID layout are strong senior-level follow-ups.</p>
           <section>
             <h3>Alternative Bit Allocations</h3>
             <ContentTable
@@ -576,7 +595,19 @@ Starting from 1970 would only last until ~2039.`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Start by comparing ID approaches — UUID v4, DB auto-increment, range allocation — and justify Snowflake for 64-bit, time-ordered, coordination-free IDs.</li>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>comparing ID approaches (5 min)</li>
+                <li>the 64-bit layout (timestamp, datacenter ID, worker… (6 min)</li>
+                <li>worker ID assignment via ZooKeeper/etcd coordination… (5 min)</li>
+                <li>clock synchronization: NTP drift,… (5 min)</li>
+                <li>sortability benefits: B-tree index locality in… (4 min)</li>
+              </ul>
+            </li>
+              <li>Start by comparing ID approaches — UUID v4, UUID v7 (time-ordered 128-bit), DB auto-increment, range allocation — and justify Snowflake for 64-bit, time-ordered, coordination-free IDs at web scale.</li>
               <li>Draw the 64-bit layout (timestamp, datacenter ID, worker ID, sequence) and show Back-of-the-Envelope Estimation: 12 sequence bits = 4096 IDs/ms per worker.</li>
               <li>Explain worker ID assignment via ZooKeeper/etcd coordination service — each machine gets a unique (datacenter, worker) pair at startup.</li>
               <li>Address clock synchronization: NTP drift, wait-if-clock-moves-backward logic, and why leap seconds matter for monotonicity.</li>
@@ -594,6 +625,7 @@ Starting from 1970 would only last until ~2039.`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Compare UUID, auto-increment, Snowflake, and DB sequences. Pick Snowflake for distributed scale and explain the clock-skew risk.</p>
           <section>
             <h3>Why Snowflake Over UUID? The Critical Trade-off</h3>
             <CodeBlock language="text" code={`UUID v4 (128-bit random):

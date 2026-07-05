@@ -1,61 +1,62 @@
 export const diagram1 = `
- [ Client Request ]
-        │
-        ▼
+  Transaction commit path (WAL before data pages)
+
+ [ Client COMMIT request ]
+            │
+            ▼
  ┌───────────────────────────────────────────────┐
- │ Database (In-Memory Buffer Pool)              │
- │  1. Log transaction intent to WAL buffer      │
+ │ Database (in-memory buffer pool)              │
+ │  1. Append transaction record to WAL buffer   │
  └──────────────────────┬────────────────────────┘
-                        │
+                        │ fsync (sync path)
                         ▼
  ┌───────────────────────────────────────────────┐
- │ Disk Storage (Durable WAL)                    │
- │  2. fsync WAL record sequentially to disk     │
+ │ Disk — Write-Ahead Log (sequential append)    │
+ │  2. Durably persisted on disk                   │
  └──────────────────────┬────────────────────────┘
                         │
+            ◄───────────┘  3. ACK client ("committed")
+                        │
+                        │ async / batched (background)
                         ▼
- [ Acknowledgment ] ◄───┘ (Transaction marked "Committed" in < 1ms)
-        │
-        │ (Async / Lazy / Batch)
-        ▼
  ┌───────────────────────────────────────────────┐
- │ Disk Storage (Data Pages / B+Tree)            │
- │  3. Flush dirty memory pages to disk          │
+ │ Disk — Data pages (B+Tree / heap files)       │
+ │  4. Flush dirty pages during checkpoint       │
  └───────────────────────────────────────────────┘`;
 
 export const diagram2 = `
-                [ System Crash / Memory Lost ]
+  Crash recovery after power loss (memory wiped)
+
+                [ Crash — buffer pool lost ]
                               │
                               ▼
                 ┌──────────────────────────┐
-                │ Load Last Checkpoint     │ (Consistent starting state)
+                │ 1. Load last checkpoint  │  (known-good data pages)
                 └─────────────┬────────────┘
                               │
                               ▼
                 ┌──────────────────────────┐
-                │ Replay WAL on Disk       │ (Log Sequence scan forward)
+                │ 2. Replay WAL forward    │  (scan LSN sequence)
                 └─────────────┬────────────┘
                               │
                 ┌─────────────┴─────────────┐
                 ▼                           ▼
-   [ Committed Transactions ]  [ Uncommitted Transactions ]
-          │                           │
-          ▼ (REDO)                    ▼ (UNDO)
-   Apply to Data Pages         Rollback Data Pages
-          │                           │
-          └─────────────┬─────────────┘
-                        ▼
-            [ Consistent DB State ]`;
+     [ Committed tx in log ]      [ Uncommitted tx in log ]
+                │                           │
+                ▼ REDO                      ▼ UNDO
+     Apply changes to pages        Roll back partial writes
+                │                           │
+                └─────────────┬─────────────┘
+                              ▼
+                   [ Consistent database state ]`;
 
 export const diagram3 = `
+  Streaming replication — WAL shipped to standby
+
  ┌────────────────────────────────┐       ┌────────────────────────────────┐
- │ Primary Database               │       │ Replica Database               │
+ │ Primary                        │       │ Standby / Replica              │
  │  ┌──────────────────────────┐  │       │                                │
- │  │ WAL (Log Sequence: LSN)  │  │       │                                │
- │  └────────────┬─────────────┘  │       │                                │
- │               │ (Stream Log)   │       │                                │
- │               └────────────────┼───────┼──► Receive WAL Stream          │
- │                                │       │       │                        │
- │                                │       │       ▼                        │
- │                                │       │    Apply WAL to Local Pages    │
+ │  │ WAL stream (LSN sequence)│  │──────►│ Apply WAL → local data pages   │
+ │  └──────────────────────────┘  │       │ (read-only queries optional)   │
+ │  Client writes ──► leader only │       │                                │
  └────────────────────────────────┘       └────────────────────────────────┘`;

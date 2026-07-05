@@ -88,9 +88,36 @@ GEOADD dashers:available:{city} {lng} {lat} {dasher_id}
 Key:    dasher:orders:{dasher_id}
 Value:  Set of order_ids (max 2)`;
 
-const kafkaTopics = `Topic: order-events        (placed, confirmed, preparing, ready, picked_up, delivered, cancelled)
-Topic: dasher-locations     (high throughput)
-Topic: dispatch-requests    (matching assignments)`;
+const kafkaEventDesign = `Topic: order-events
+  Partitions: 64 (partition by order_id — preserves per-order lifecycle ordering)
+  Retention: 7 days (dispute replay + saga compensation)
+  Producers: Order Service (PLACED → CONFIRMED → … → DELIVERED | CANCELLED)
+  Consumers: Notification Service, Payment Service (capture on DELIVERED), Dispatch Service
+
+Topic: dasher-locations
+  Partitions: 256 (partition by dasher_id)
+  Retention: 24h (high-volume telemetry)
+  Producers: Dasher Service (GPS every 4s via WebSocket)
+  Consumers: Real-Time Tracking Service, Dispatch geo-index updater, Flink analytics
+
+Topic: dispatch-events
+  Partitions: 32 (partition by H3 zone_id — single-writer per zone)
+  Producers: Dispatch Service (assignment offers, accept/decline, reassign)
+  Consumers: Dasher push workers, Order Service (dasher_id assignment)
+
+Topic: payment-events
+  Partitions: 32 (partition by order_id)
+  Producers: Payment Service (auth, capture, refund, restaurant/dasher payout)
+  Consumers: Order Service (payment_status), finance ledger
+
+Topic: tracking-events
+  Partitions: 64 (partition by order_id)
+  Producers: Real-Time Tracking Service (smoothed lat/lng, ETA updates)
+  Consumers: Customer WebSocket fan-out, Cassandra delivery_trail writer
+
+Replication factor: 3, min.insync.replicas: 2
+Sync path: place order → PostgreSQL + payment auth → order-events → 201
+Async path: dasher-locations → tracking; dispatch-events → dasher assignment`;
 
 const ftTableRows = [
   { concern: "Order placed but payment fails", solution: "Saga: compensate by cancelling order, releasing restaurant capacity" },
@@ -267,27 +294,28 @@ export const content: ProblemContent = {
   "slug": "21-food-delivery",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Three-sided marketplace flow: browse/search → cart → order saga → restaurant accept → dispatch → real-time tracking. Nail the order state machine and why food delivery dispatch differs from ride-sharing (batching, prep time).",
+    "arch50": "Add 125K location updates/sec via Kafka, H3 zone dispatch workers, Hungarian vs greedy matching, and saga compensation on restaurant timeout.",
+    "arch75": "Staff: dinner-rush 10× spike, dasher double-assignment prevention (Redis SETNX vs single-writer zones), payment capture-after-delivery failures, and proactive dispatch before food is ready."
   },
   "preamble": {
-    "prompt": "Design Food Delivery Platform (DoorDash / Zomato).",
+    "prompt": "Design a food delivery platform like DoorDash or Zomato. Customers browse restaurants, place orders, restaurants prepare food, and dashers pick up and deliver. Support real-time order tracking and intelligent dasher dispatch.",
     "clarifyingQuestions": [
       {
-        "question": "What city scale — concurrent trips, drivers, location update rate?",
-        "why": "Drives geo-index choice, matching QPS, and streaming ingestion throughput."
+        "question": "Single city or multi-city? Peak orders/sec and active dashers?",
+        "why": "30M orders/day with 125K location updates/sec drives Kafka ingestion and geo-index design — not a PostgreSQL lat/lng table."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Can one dasher carry multiple orders (batching)?",
+        "why": "Food delivery's key optimization vs Uber — same-restaurant batching changes the dispatch algorithm entirely."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "When is payment captured — at order or delivery?",
+        "why": "Auth at placement + capture at delivery is standard; affects saga compensation and restaurant payout timing."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "How fresh must dasher location be for customer tracking?",
+        "why": "4-second GPS pings × 500K dashers = 125K writes/sec; drives WebSocket fan-out and Cassandra trail storage."
       }
     ],
     "inScope": [
@@ -310,118 +338,122 @@ export const content: ProblemContent = {
   },
   "probes": [
     {
-      "question": "How would you design Three-sided marketplace (user, restaurant, driver)?",
-      "answer": "Three-sided marketplace (user, restaurant, driver): When designing three-sided marketplace (user, restaurant, driver) in food delivery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare three-sided marketplace (user, restaurant, driver) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does the three-sided marketplace differ from ride-sharing architecturally?",
+      "answer": "Uber matches rider→driver in one hop. Food delivery adds a restaurant with variable prep time (5–45 min) between order and pickup. The dispatch service must coordinate three timelines: customer ETA, restaurant prep, and dasher travel. Restaurant tablet is a third client with its own offline/failure modes. Payment splits three ways (platform, restaurant, dasher). Search/browse is read-heavy (50K QPS) while dispatch is write-heavy during dinner rush (1,500 orders/sec peak).",
       "level": "senior"
     },
     {
-      "question": "How would you design order dispatch?",
-      "answer": "order dispatch: When designing order dispatch in food delivery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare order dispatch to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Walk through order dispatch — how do you assign dashers without double-booking?",
+      "answer": "When order reaches READY (or proactively at prep_time_remaining ≈ travel_time): query Redis GEORADIUS on dashers:available:{city} within 3 km. Score candidates by distance, current load (max 2 orders), acceptance rate. Production pattern: H3 zone single-writer dispatch workers — each zone consumes one Kafka partition, batch-assigns every 30s with Hungarian algorithm for small batches, greedy for large. Redis SETNX dasher:lock:{id} as fast pre-check; DB optimistic concurrency (version column) as authoritative guard. Same pattern as Ticketmaster seat locks — one dasher, one assignment at a time.",
       "level": "senior"
     },
     {
-      "question": "How would you design real-time tracking?",
-      "answer": "real-time tracking: When designing real-time tracking in food delivery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare real-time tracking to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does real-time tracking work at 125K location updates/sec?",
+      "answer": "Dasher app sends GPS every 4s via WebSocket → Dasher Service → Kafka dasher-locations topic (partition by dasher_id). Real-Time Tracking Service consumes, filters to dashers with active deliveries, looks up customer WebSocket session for that order_id, pushes lat/lng. Customer sees map update every 4s. Trail persisted to Cassandra delivery_trail (order_id, timestamp) with 30-day TTL for disputes. Don't write every ping to PostgreSQL — that's 125K TPS. Geo-index in Redis GEOADD for dispatch queries only.",
       "level": "senior"
     },
     {
-      "question": "How would you design kitchen prep time estimation?",
-      "answer": "kitchen prep time estimation: When designing kitchen prep time estimation in food delivery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare kitchen prep time estimation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you estimate kitchen prep time?",
+      "answer": "ML model per restaurant: features = day_of_week, hour, order_item_count, current_queue_depth, historical prep distribution. Output: prep_time_estimate with p50/p90. Used two ways: (1) customer ETA display = prep + travel + 5min buffer; (2) proactive dispatch trigger when prep_time_remaining ≈ dasher_travel_time so dasher arrives as food is plated. Fallback: restaurant.avg_prep_time from catalog if model cold-start. Retrain nightly on completed orders. Staff: separate models for chain vs independent — variance differs 3×.",
       "level": "staff"
     },
     {
-      "question": "How would you design batching orders?",
-      "answer": "batching orders: When designing batching orders in food delivery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare batching orders to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "When does order batching help and how do you implement it?",
+      "answer": "Batch when two orders share restaurant (or restaurants < 200m apart) and delivery addresses are along the same route. Dispatch worker groups compatible READY orders, assigns single dasher with route optimization (TSP heuristic). Constraint: dasher max 2 concurrent; food quality window (30 min from ready). Score improvement must exceed 5 min saved vs separate dashes. At dinner rush in dense urban cores, batching cuts dasher utilization 20% — fewer dashers needed. Don't batch across cuisines with different prep times unless both are READY.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Location update ingestion — write QPS to geo-index exceeds single-cell capacity; matching latency degrades. Fix: partition by H3 cell, batch location pings, scale matching service independently from ingestion.",
+      "question": "What breaks first during dinner rush (10× normal)?",
+      "answer": "Location update ingestion — 125K writes/sec to geo-index exceeds single Redis cluster cell. Matching latency degrades from 200ms to 2s; customers see stale ETAs. Fix: partition dashers by H3 cell, batch location pings (send every 4s but index every 8s for non-active dashers), scale Kafka consumers independently from dispatch workers. Second breaker: restaurant tablet confirmation queue — auto-cancel + SMS fallback after 5 min.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core food delivery flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Monolith in one city",
+      "description": "Single Rails/Java app: PostgreSQL orders, Redis cart, synchronous payment, nearest-dasher greedy dispatch. Restaurant tablet polls for orders. Works until dinner rush exceeds 200 orders/sec.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith",
+        "PostgreSQL",
+        "Redis cart + GEOADD",
+        "Greedy dispatch",
+        "Polling tablet"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Dinner rush: dispatch p99 > 30s; double dasher assignment incident"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Service split + event-driven dispatch",
+      "description": "Extract Order, Dispatch, Dasher, Payment, Notification services. Kafka order-events + dasher-locations. Saga for placement. H3 zone dispatch workers with batch matching. WebSocket tracking. Elasticsearch restaurant search.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Microservices",
+        "Kafka",
+        "Order saga",
+        "Zone dispatch workers",
+        "WebSocket tracking",
+        "Elasticsearch"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Multi-city expansion; 30M orders/day; prep-time ML needed for ETA accuracy"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — National scale",
+      "description": "Shard orders by region. Cassandra delivery trails. ML prep-time per restaurant. Proactive dispatch. Payment capture-after-delivery with reconciliation. Multi-region read replicas for menu/search.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Regional sharding",
+        "Cassandra trails",
+        "ML prep estimation",
+        "Proactive dispatch",
+        "Capture-on-delivery"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Cross-city dasher pooling request; compliance data residency per state"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Order placement p99",
+        "target": "< 1s",
+        "rationale": "Customer at checkout — includes payment auth and saga start"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Search p99",
+        "target": "< 200ms",
+        "rationale": "Browse experience drives conversion; Elasticsearch + Redis cache"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Dispatch assignment p99",
+        "target": "< 30s from READY",
+        "rationale": "Food quality degrades; customer sees 'finding dasher'"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Location update freshness",
+        "target": "< 8s on map",
+        "rationale": "4s ping + 4s pipeline; customer expects live dot"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Dinner rush — dispatch queue backs up",
+        "detection": "Orders stuck in READY > 10 min; dispatch worker lag on Kafka; GEORADIUS p99 spikes",
+        "mitigation": "Scale zone workers; surge pricing to throttle demand; expand GEORADIUS radius temporarily; SMS restaurants to confirm prep status"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Dasher double-assigned to two orders",
+        "detection": "Customer complaints; dasher:lock audit shows overlapping assignments",
+        "mitigation": "Reassign one order; fix zone worker partition overlap; enable DB version check as hard gate"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Restaurant tablet offline — orders not confirmed",
+        "detection": "CONFIRMED rate drops; orders stuck in PLACED > 5 min",
+        "mitigation": "SMS/IVR fallback; auto-cancel at 8 min with refund; compensate customer with promo"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Dasher location Kafka: 125K msg/sec × 50 bytes = 6.25 MB/s continuous",
+      "Elasticsearch restaurant index: 1M restaurants × 50M menu items",
+      "Payment processing fees: 30M orders/day × ~3% take rate",
+      "Push/SMS notifications: 3× parties × 6 events per order"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Start single-region per metro (dispatch is inherently local). Replicate menu/search to secondary region for DR. Cross-metro only for corporate accounts — accept that dashers don't cross city boundaries."
   }
 } as any,
   title: "Design a Food Delivery Platform (DoorDash / Zomato)",
@@ -432,7 +464,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about customer ordering, restaurant management, delivery assignment, and real-time tracking. Payments and ratings are follow-ups once the order lifecycle is clear.</p>
+          <ul>
           <li><strong>Customer</strong>: Browse restaurants, view menus, place orders, track delivery in real-time</li>
           <li><strong>Restaurant</strong>: Manage menu items, accept/reject orders, update order status (preparing → ready)</li>
           <li><strong>Delivery Partner (Dasher)</strong>: Go online/offline, accept delivery requests, navigate to pickup/dropoff</li>
@@ -443,6 +477,7 @@ export const content: ProblemContent = {
           <li><strong>Promotions</strong>: Coupons, discounts, free delivery offers</li>
           <li><strong>ETA</strong>: Estimated delivery time considering prep time + pickup + travel</li>
         </ul>
+        </>
       ),
     },
     {
@@ -450,7 +485,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about order-to-delivery time and dispatcher assignment latency on this problem. Peak lunch and dinner rushes are when the architecture gets stress-tested.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%: especially during meal rushes (lunch/dinner peaks)</li>
           <li><strong>Low Latency</strong>: Search results &lt; 200 ms, order placement &lt; 1 s</li>
           <li><strong>Real-time Tracking</strong>: Dasher location updates every 4 seconds</li>
@@ -458,6 +495,7 @@ export const content: ProblemContent = {
           <li><strong>Consistency</strong>: Order and payment must be strongly consistent (no double charges, no lost orders)</li>
           <li><strong>Fault Tolerant</strong>: Active orders must survive any single component failure</li>
         </ul>
+        </>
       ),
     },
     {
@@ -465,7 +503,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you size the dispatcher. Orders per hour and concurrent active deliveries tell you how many dasher location updates you need to ingest per second.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -473,7 +514,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: walk the order state machine early — placed, accepted, preparing, picked up, delivered.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by order lifecycle. Customers browse cached restaurant menus, place orders that flow to restaurants for acceptance.
+            Once accepted, the dispatch service matches a nearby dasher using geospatial lookup, and both customer and restaurant receive real-time status updates via WebSocket.
+            Payments and ratings run async after delivery confirmation.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -482,6 +533,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Order flow, dispatch matching, and live tracking are three separate pipelines.
+          </p>
           <section>
             <h3>Restaurant & Menu Service</h3>
             <ul>
@@ -493,6 +547,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Checkout orchestrates cart, payment, and fulfillment.</p>
             <h3>Order Service: The Core State Machine</h3>
             <ul>
               <li><strong>Idempotent transitions</strong>: Each state change has a unique event_id → replay-safe</li>
@@ -502,6 +557,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Matching couriers or drivers to requests is the operational core.</p>
             <h3>Dispatch / Assignment Service: Complex Optimization</h3>
             <p>Unlike Uber (1 rider → 1 driver), food delivery has a <strong>batching opportunity</strong>: one dasher can pick up orders from the same restaurant or nearby restaurants.</p>
             <p><strong>Matching Algorithm</strong>:</p>
@@ -530,6 +586,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>ETA combines prep time, pickup travel, and delivery travel — cache route lookups where possible.</p>
             <h3>ETA Service</h3>
             <ul>
               <li><strong>Components of delivery ETA</strong>:</li>
@@ -547,6 +604,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Idempotency keys prevent duplicate charges on retries.</p>
             <h3>Payment Service</h3>
             <ul>
               <li><strong>Payment flow</strong>: Authorization on order placement → Capture on delivery confirmation</li>
@@ -556,23 +614,25 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Spatial indexing makes nearby queries fast.</p>
             <h3>Dasher Service (Location + Geospatial Index)</h3>
             <ul>
               <li><strong>GPS ingestion</strong>: Dasher app sends location every 4 seconds via WebSocket → Dasher Service updates the geospatial index</li>
               <li><strong>Geospatial index</strong>: Redis <code>GEOADD dashers:available {'\u007b'}lng{'\u007d'} {'\u007b'}lat{'\u007d'} {'\u007b'}dasher_id{'\u007d'}</code> for finding nearby dashers → <code>GEORADIUS</code> queries during dispatch</li>
               <li><strong>Dasher state</strong>: Redis hash <code>dasher:{'id'}</code> → <code>{'{\"status\": \"available|picking_up|delivering\", \"active_orders\": [order_ids], \"lat\", \"lng\", \"last_updated\"}'}</code></li>
-              <li><strong>Kafka publishing</strong>: Every location update → Kafka <code>dasher-location</code> topic → consumed by Real-Time Tracking Service and Analytics</li>
+              <li><strong>Kafka publishing</strong>: Every location update → Kafka <code>dasher-locations</code> topic → consumed by Real-Time Tracking Service and Analytics</li>
               <li><strong>Dasher availability management</strong>: When dasher goes online/offline, update availability index. When dispatched, set status to <code>picking_up</code> → remove from available pool</li>
             </ul>
           </section>
 
           <section>
+            <p>Customers and dashers both need live location — WebSocket push keeps the tracking UI fresh.</p>
             <h3>Real-Time Tracking Service</h3>
             <ul>
               <li><strong>Purpose</strong>: Stream live dasher location to the customer who is waiting for their order</li>
               <li><strong>How</strong>:
                 <ol>
-                  <li>Consume dasher location events from Kafka <code>dasher-location</code> topic</li>
+                  <li>Consume dasher location events from Kafka <code>dasher-locations</code> topic</li>
                   <li>Filter: only forward locations for dashers with active deliveries</li>
                   <li>Look up customer WebSocket connection for that order</li>
                   <li>Push location update to customer app via WebSocket (every 4 seconds)</li>
@@ -584,6 +644,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
             <h3>Notification Service</h3>
             <ul>
               <li>Consumes order events from Kafka and triggers notifications to all parties:
@@ -597,6 +658,12 @@ export const content: ProblemContent = {
               <li><strong>Urgency-based</strong>: "New order" to restaurant = high priority (immediate sound alert). "Rate your experience" = low priority (silent push, delayed 30 minutes after delivery)</li>
             </ul>
           </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -606,6 +673,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Place order, restaurant accept, courier assignment, and status update endpoints.</p>
           <section>
             <h3>Search Restaurants</h3>
             <CodeBlock language="http" code={searchApi} />
@@ -641,6 +709,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Orders, menus, courier locations, and delivery state — each with different access patterns.</p>
           <section>
             <h3>PostgreSQL: Orders (ACID required)</h3>
             <CodeBlock language="sql" code={ordersTable} />
@@ -655,7 +724,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={kafkaTopics} />
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -666,6 +735,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Courier no-show, restaurant timeout, and double-assignment need idempotent handling.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftTableRows}
@@ -683,6 +753,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Dynamic pricing, scheduled orders, and multi-restaurant carts are stretch topics.</p>
           <section>
             <h3>Dynamic Delivery Fees</h3>
             <CodeBlock language="python" code={dynDeliveryFee} />
@@ -723,6 +794,20 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and order lifecycle overview (3 min)</li>
+                <li>Menu caching for read-heavy browse (6 min)</li>
+                <li>Order state machine and restaurant timeout (7 min)</li>
+                <li>Geospatial dasher dispatch (6 min)</li>
+                <li>Real-time tracking via WebSocket (3 min)</li>
+              </ul>
+            </li>
+              <li>Walk the restaurant timeout sequence: T+2min SMS → T+5min IVR auto-call → T+10min auto-cancel with customer notification and saga compensation.</li>
+              <li>At peak, menu cache staleness (Redis TTL 60s) is acceptable — checkout re-validates item availability and price from the write DB.</li>
               <li>Split order lifecycle (state machine: placed → confirmed → picked up → delivered) from real-time tracking (location stream).</li>
               <li>Explain restaurant menu/catalog as read-heavy with Caching Patterns vs order writes requiring transactional consistency.</li>
               <li>Cover dispatch: match courier to order using geospatial search + ETA from a precomputed routing service.</li>
@@ -740,6 +825,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on dispatch architecture and order locking. Walk through centralized vs distributed dispatch and state what you&apos;d pick for peak dinner rush.</p>
           <section>
             <h3>Race Conditions in Dispatch</h3>
             <CodeBlock language="text" code={dispatchRaceCondition1} />

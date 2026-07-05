@@ -37,11 +37,11 @@ export const architectureAscii = `
 ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
 │ Redis        │  │ Kafka        │  │ Payment Svc  │
 │              │  │              │  │ (Stripe/PSP) │
-│ - Inventory  │  │ - Booking    │  │              │
+│ - Inventory  │  │ - booking-   │  │              │
 │   cache      │  │   events     │  │ - Charge     │
-│ - Price      │  │ - Search     │  │ - Refund     │
-│   cache      │  │   analytics  │  │ - Webhook    │
-│ - Session    │  │ - Pricing    │  │              │
-│              │  │   updates    │  │              │
+│ - Price      │  │ - inventory- │  │ - Refund     │
+│   cache      │  │   updates    │  │ - Webhook    │
+│ - Hold locks │  │ - search-    │  │              │
+│   (TTL 15m)  │  │   analytics  │  │              │
 └──────────────┘  └──────────────┘  └──────────────┘
 `;

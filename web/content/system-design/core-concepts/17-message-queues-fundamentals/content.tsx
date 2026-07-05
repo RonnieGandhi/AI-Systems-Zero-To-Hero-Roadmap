@@ -4,7 +4,20 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Message Queues Fundamentals";
-export const summary = "Message queues decouple distributed applications, enabling asynchronous task executions, absorbing traffic spikes, and isolating process blast radiuses.";
+export const summary = "Message queues decouple producers from consumers, buffer traffic spikes, and let slow work run asynchronously — with delivery guarantees you must design for explicitly.";
+
+const tableMessagingModels = [
+  {
+    "model": "Point-to-Point (Queue)",
+    "mechanic": "Each message consumed by exactly one worker; deleted or ACKed after processing.",
+    "use": "Task distribution — checkout jobs, email send, video transcode"
+  },
+  {
+    "model": "Pub/Sub (Topic)",
+    "mechanic": "Publisher fans out to multiple independent subscriber groups; each group gets a copy.",
+    "use": "Event notification — order placed → inventory, analytics, and email services all react"
+  }
+];
 
 const tableDataDelivery = [
   {
@@ -60,6 +73,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">When synchronous request-response can't absorb a traffic spike or decouple failure domains, we drop a message queue between producer and consumer. The queue buffers, throttles, and isolates.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -67,7 +81,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Decoupling transaction boundaries, buffering traffic spikes (throttling load), and isolating microservice failures.</p>
+              <p className="text-sm mt-1">Decouple transaction boundaries, buffer traffic spikes (throttling load), and isolate microservice failures.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -83,7 +97,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Producers enqueue work; consumers pull at their own pace — the queue absorbs spikes and isolates failures:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📭 Decoupled Buffers</p>
@@ -98,6 +112,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">If a message fails consumer processing N times, move it to a DLQ to prevent 'poison pills' from blocking the active queue.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">At-least-once delivery is the default — say how you handle duplicates (idempotency keys). Mention visibility timeout and DLQ for poison messages. Don't confuse a task queue (delete after ACK) with Kafka (retained log).</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +125,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Queues decouple producers from consumers — the right pattern depends on delivery guarantees and consumer speed. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -114,7 +133,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Client HTTP timeout melts under high server loads, database lock contentions, and catastrophic service cascades crashes.</p>
+              <p className="text-xs mt-1">HTTP client timeouts when work is done synchronously, database lock contention, and cascading failures across tightly coupled services.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
@@ -130,8 +149,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In message queue architectures, client requests write instantly to the queue buffer, which coordinates delivery retries and dead-letter isolates:</p>
+          <p className="text-sm">Walk the async path as interview steps. <strong>Step 1 — Produce:</strong> API validates request, publishes message to queue, returns 202/job-id immediately. <strong>Step 2 — Persist:</strong> broker writes message to durable storage. <strong>Step 3 — Consume:</strong> worker pulls message, processes, acks on success. <strong>Step 4 — Retry:</strong> on failure, requeue with backoff or move to DLQ. <strong>Step 5 — Scale:</strong> add workers horizontally; state whether ordering is required per partition.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Contrast with Kafka explicitly — "SQS for task queues with delete-on-ack, Kafka when multiple consumers need replay." That one comparison shows protocol maturity.</p>
+          </div>
         </div>
       )
     },
@@ -141,10 +165,16 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Point-to-point vs pub/sub, at-least-once vs exactly-once — we compare delivery semantics:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Delivery Guarantees Matrix</strong>: Navigating transaction levels:</li>
+            <li><strong>Point-to-point vs pub/sub</strong> — queues distribute work; topics broadcast events:</li>
+          </ul>
+          <ContentTable headers={["Model", "Delivery Pattern", "Typical Use"]} rows={tableMessagingModels} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>Delivery guarantees</strong> — state your contract explicitly:</li>
           </ul>
           <ContentTable headers={["Delivery Guarantee", "Operational Mechanic", "Performance / Deduplication Overhead"]} rows={tableDataDelivery} />
+          <p className="text-sm mt-3"><strong>Priority queues</strong> route urgent messages (fraud alerts, payment retries) ahead of bulk work — implement via separate queues with dedicated worker pools or broker-native priority levels; avoid starving low-priority queues entirely.</p>
         </div>
       )
     },
@@ -154,6 +184,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Async decoupling trades immediate consistency for resilience — we articulate both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -164,6 +195,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Poison messages, queue backlog, and duplicate delivery are queue interview staples — we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">☠️ The Poison Pill Blockade</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A corrupted message payload (e.g. invalid JSON) triggers parser exceptions inside consumer workers. The worker crashes without sending an ACK. The broker redelivers the message to worker B, which also crashes. The queue blocks indefinitely.</p>
@@ -171,9 +203,9 @@ export const content: ConceptContent = {
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🐢 Consumer Lag & Database Meltdowns</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> If producers write messages faster than consumers can process them, queue length grows, delaying processing times (high consumer lag).</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Monitor consumer lag metrics dynamically. Automatically scale the consumer worker pool size up (horizontal auto-scaling) based on lag thresholds.</p>
+            <span className="text-sm font-bold text-accent">🐢 Consumer Lag</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Producers enqueue faster than consumers drain the queue; lag grows and end-to-end latency rises.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Monitor lag and scale consumer workers horizontally when it crosses a threshold.</p>
           </div>
         </div>
       )
@@ -184,6 +216,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Email, transcoding, and order fulfillment map cleanly to queue patterns:</p>
           <ContentTable headers={["Production System", "Queue Selection", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -194,6 +227,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Use a queue when work exceeds ~200 ms or producers must not block on slow consumers:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Message Queues When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -211,6 +245,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Queues connect to Kafka (replayable logs), idempotency, and saga orchestration:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Kafka Architecture & Guarantees</strong>: Durable partitioned append-only event logs.</li>
             <li><strong>Distributed Transactions: 2PC vs Saga</strong>: Event-driven sagas orchestrating transactions via queues.</li>
@@ -232,7 +267,10 @@ export const content: ConceptContent = {
             <li>Messages are grouped into **Message Groups** via a hashing key (e.g. `user_id`).</li>
             <li>The broker routes all messages inside a specific group to a *single* worker thread sequentially, blocking subsequent tasks until the active message is ACKed.</li>
           </ol>
-          <p className="text-sm">**Design Warning**: While SQS FIFO guarantees strict ordering, it limits concurrent processing throughput to the maximum execution speed of a single worker thread per group (~300 QPS without batching). Only enforce strict FIFO when out-of-order logs are catastrophic.</p>
+          <p className="text-sm"><strong>Design warning:</strong> SQS FIFO caps throughput per message group to roughly one consumer thread (~300 QPS without batching). Use strict ordering only when out-of-order processing is unacceptable.</p>
+
+          <h3>Task Queue vs Event Log</h3>
+          <p className="text-sm">Message queues (RabbitMQ, SQS) are optimized for task distribution: a message is usually consumed once and deleted. Event logs (Kafka) retain messages for replay and multiple consumer groups — better when several services need the same stream or you need an audit trail. For interview checkout flows and background jobs, a task queue is the default; mention Kafka when you need durable ordered streams at high volume (see <strong>Kafka Architecture & Guarantees</strong>).</p>
         </div>
       )
     }

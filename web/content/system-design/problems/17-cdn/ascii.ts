@@ -31,7 +31,13 @@ export const architectureAscii = `
                          ┌──────▼───────┐
                          │   Origin     │  ← Customer's server or S3
                          │   Server     │
-                         └──────────────┘
+                         └──────┬───────┘
+                                │
+                    ┌───────────▼──────────────┐
+                    │  Control Plane (Purge API) │
+                    │  → Kafka: cache-purge      │
+                    │  → PoP consumers evict keys│
+                    └────────────────────────────┘
 `;
 
 export const hashRingAscii = `Hash Ring (virtual nodes):

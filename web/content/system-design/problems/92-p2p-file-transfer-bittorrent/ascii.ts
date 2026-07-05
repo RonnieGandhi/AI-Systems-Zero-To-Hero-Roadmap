@@ -71,5 +71,18 @@ export const architectureAscii = `
 │  Each peer simultaneously uploads AND downloads different pieces       │
 │  A downloads piece 42 from B while uploading piece 7 to D              │
 │                                                                        │
+│  ┌────────────────────────────────────────────────────────────┐        │
+│  │  FILE → PIECES (typical: 256 KB – 4 MB per piece)          │        │
+│  │                                                            │        │
+│  │  movie.mkv (2 GB) → info_hash = SHA-1(metadata)            │        │
+│  │    piece 0: [256 KB] → SHA-1 hash in .torrent              │        │
+│  │    piece 1: [256 KB] → SHA-1 hash                          │        │
+│  │    ...                                                     │        │
+│  │    piece N: [remainder]                                    │        │
+│  │                                                            │        │
+│  │  Rarest-first: download least-common piece first             │        │
+│  │    → maximizes swarm health, you become seeder faster      │        │
+│  └────────────────────────────────────────────────────────────┘        │
+│                                                                        │
 └────────────────────────────────────────────────────────────────────────┘
 `;

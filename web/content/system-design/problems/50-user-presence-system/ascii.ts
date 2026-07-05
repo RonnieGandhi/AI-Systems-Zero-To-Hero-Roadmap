@@ -50,7 +50,7 @@ export const architectureAscii = `
   │ 6.7M pings  │ │ "Is Alice   │  │ subscribed to whose  │
   │ /sec        │ │  online?"   │  │ presence changes     │
   │             │ │             │  │                      │
-  │ For each:   │ │ Batch API:  |  │ On subscribe:        │
+  │ For each:   │ │ Batch API:  │  │ On subscribe:        │
   │ SET presence│ │ check 50    │  │ SADD presence_subs:  │
   │ :{uid}:     │ │ user_ids in │  │   {target} {subber}  │
   │ {device}    │ │ one call    │  │                      │
@@ -62,8 +62,8 @@ export const architectureAscii = `
   │ CHANGE:     │ │ check perms │  │ subscribers          │
   │ was offline │ │ before      │  │                      │
   │ now online  │ │ returning   │  │ Cleanup: unsubscribe │
-  │ → Kafka     │ │ presence    │  │ on WS disconnect     │
-  │ event       │ │             │  │                      │
+  │ → fan-out   │ │ presence    │  │ on WS disconnect     │
+  │ trigger     │ │             │  │                      │
   └──────┬──────┘ └─────────────┘  └──────────────────────┘
          │
   ┌──────▼───────────────────────────────────────────────────────┐

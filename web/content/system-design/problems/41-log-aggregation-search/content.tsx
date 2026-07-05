@@ -58,21 +58,23 @@ const faultToleranceRows = [
 
 
 
-const kafkaEventDesign = `Topic: log_aggregation_search-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: logs-raw
+  Partitions: 128
+  Partition key: hash(service_name) (spreads load; ordering per service preserved)
+  Retention: 48 hours (buffer for reprocessing and live tail)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "log_aggregation_search-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: log_aggregation_search-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Log Agent (Vector/Filebeat) after parse + enrich + compress
+  Event: { timestamp, service_name, host, level, message, trace_id, labels }
 
-Design a Log Aggregation and Search System (like Splunk / ELK): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. log-processor — deep parse, PII redact → bulk index Elasticsearch (5K docs / 5s)
+  2. alert-evaluator — pattern match (OOM, disk full, error rate) → PagerDuty/Slack
+  3. live-tail — filter per active WebSocket tail session
+
+Ingest path: agent buffer → Kafka → processor → ES hot tier (0-48h)
+ILM: hot ES → warm HDD → cold S3 Parquet → Glacier archive
+DLQ: logs-raw-dlq; alert when consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -85,24 +87,29 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "41-log-aggregation-search",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Draw agent → Kafka → indexer → Elasticsearch. Quantify 1M lines/sec ingest and 4.3 TB/day compressed storage. Cover structured JSON logging and hot-warm-cold ILM.",
+    "arch50": "Add PII redaction at the agent, multiline stack trace assembly, live tail WebSocket scaling, and Elasticsearch vs Loki indexing trade-off.",
+    "arch75": "Staff: log volume cascade (50M lines/sec during outages), shard explosion at 4.3 TB/day, tiered storage cost ($376K vs $1.5M/year), and trace_id correlation."
+  },
   "preamble": {
-    "prompt": "Design Log Aggregation and Search System (like Splunk / ELK).",
+    "prompt": "Design a log aggregation and search system like Splunk or the ELK stack. Ingest from thousands of services, search with sub-5-second latency, stream live tails, and alert on error patterns.",
     "clarifyingQuestions": [
       {
-        "question": "Query QPS vs document corpus size vs index freshness SLA?",
-        "why": "Separates retrieval path from indexing pipeline design."
+        "question": "What is the ingest rate and retention window?",
+        "why": "1M lines/sec at 30-day retention is 130 TB — storage tiering becomes the dominant design decision."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Full-text search on message bodies or label-based filtering only?",
+        "why": "Elasticsearch indexes everything (fast search, 2× storage); Loki indexes labels only (10× cheaper, slower grep)."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How fresh must search results be after ingestion?",
+        "why": "Near-real-time (seconds) needs bulk indexing with short refresh intervals; batch indexing (minutes) is cheaper."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Do we need live tail, or is search-only sufficient?",
+        "why": "Live tail requires WebSocket fan-out and filtered Kafka consumers — a separate scaling problem from batch search."
       }
     ],
     "inScope": [
@@ -119,125 +126,124 @@ export const content: ProblemContent = {
       "On-call paging and escalation policy (#37)"
     ],
     "assumptions": [
-      "Index staleness of minutes is acceptable unless real-time is stated",
-      "Clarify query QPS vs index update rate early",
-      "Managed search/stream stack (Elasticsearch, Kafka) is fine to propose"
+      "1M log lines/sec, 500 bytes avg, 4.3 TB/day compressed after 10× compression",
+      "Search queries return in < 5 seconds for last 24 hours",
+      "30-day hot+warm retention, 1-year cold archive with tiering"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Agent → collector → indexer pipeline?",
-      "answer": "Agent → collector → indexer pipeline: When designing agent → collector → indexer pipeline in log aggregation search, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare agent → collector → indexer pipeline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Walk through the agent → Kafka → indexer pipeline.",
+      "answer": "Agent tails stdout/log files, assembles multiline stack traces, redacts PII via regex, batches 1000 lines or 5 seconds, compresses with ZSTD, and ships to Kafka. Kafka absorbs ingest bursts (43 TB/day raw = 500 MB/s sustained). Indexer consumers parse JSON, route to Elasticsearch bulk API (500-doc batches), and ack Kafka offset after ES confirms write. Agent buffers 1 GB locally if Kafka is down. First alert: indexer consumer lag > 60s, which means search results are stale.",
       "level": "senior"
     },
     {
-      "question": "How would you design structured logging?",
-      "answer": "structured logging: agent → collector → Elasticsearch/Loki. JSON logs with trace_id. ILM rotate indices; hot-warm-cold tiers.",
+      "question": "Why mandate structured JSON logging?",
+      "answer": "Unstructured logs need fragile Grok regex parsing that breaks on format drift. JSON logs inject directly into Elasticsearch with zero parsing overhead, preserve numeric types (duration_ms as a number, not a string), and compress well because field keys repeat. A 500-byte JSON line vs a 200-byte plain line costs 2.5× storage but saves indexer CPU and eliminates parsing failures at 1M lines/sec.",
       "level": "senior"
     },
     {
-      "question": "How would you design index rotation & retention?",
-      "answer": "index rotation & retention: agent → collector → Elasticsearch/Loki. JSON logs with trace_id. ILM rotate indices; hot-warm-cold tiers.",
+      "question": "How does index lifecycle management work at 4.3 TB/day?",
+      "answer": "ILM policy: hot (0-2 days, SSD, 5 shards, force merge on rollover) → warm (2-30 days, shrink to 1 shard, HDD) → cold (30-90 days, freeze + S3 snapshot, 0 replicas) → delete (> 90 days). Without tiering, 43 TB/day on hot SSD costs ~$1.57M/year. With tiering the annual cost drops to ~$376K — a 76% reduction. Alert when active shard count exceeds 1000 (Elasticsearch master node heap pressure).",
       "level": "senior"
     },
     {
-      "question": "How would you design full-text search at scale?",
-      "answer": "full-text search at scale: When designing full-text search at scale in log aggregation search, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare full-text search at scale to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Elasticsearch vs Loki — when do you pick each?",
+      "answer": "Elasticsearch: full inverted index on message text, ad-hoc wildcard queries in < 5s, but index files are 1.5-2× raw log size. Loki: indexes only labels (service, level, host), stores message bodies as compressed chunks, 10× less storage and 10× higher ingest. Pick Loki when queries are structured ('errors from payment-service'); pick Elasticsearch when engineers grep arbitrary text across all services. Hybrid: Loki for high-volume DEBUG/INFO, Elasticsearch for ERROR retention.",
       "level": "staff"
     },
     {
-      "question": "How would you design hot-warm-cold tiering?",
-      "answer": "hot-warm-cold tiering: When designing hot-warm-cold tiering in log aggregation search, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare hot-warm-cold tiering to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "What happens when a cascading failure floods logs at 50M lines/sec?",
+      "answer": "A DB timeout in 500 pods retrying every second can spike ingest 100×. Without protection, Kafka fills, indexer lag hits hours, and ES disks exhaust. Defense: agent rate limit (1000 lines/sec/container), Kafka per-service quotas, severity shedding (drop DEBUG/INFO, keep ERROR), and circuit breakers in app log libraries. The agent emits a summary line: 'Dropped 49,000 entries from payment-service in the last minute.'",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
+      "question": "How do you scale live tail without melting the search cluster?",
+      "answer": "Polling Elasticsearch every second per user does not scale. Instead: pre-filtered Kafka topics for common patterns (ERROR per service), WebSocket sessions capped at 50 concurrent, and distributed session filtering so each tail consumer reads a low-volume filtered topic rather than the raw 1M lines/sec stream. Beyond 50 sessions, fall back to 5-second polling against indexed logs.",
+      "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core log aggregation search flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Single-node ELK (single team)",
+      "description": "Filebeat agents ship to a single Elasticsearch cluster. No Kafka buffer. 7-day retention on SSD. Works until ingest exceeds one node's 50K docs/sec indexing capacity.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Filebeat agents",
+        "Single Elasticsearch cluster",
+        "Kibana dashboards"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Indexer queue backlog > 5 min; disk fills within 48 hours at current ingest rate"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Kafka buffer + ILM tiering",
+      "description": "Kafka decouples agents from indexers. ILM rotates indices through hot/warm/cold. Agent-side PII redaction and multiline parsing. Structured JSON mandated for new services.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka (64 partitions)",
+        "Indexer worker pool",
+        "ILM hot-warm-cold",
+        "Agent PII redaction"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Storage cost exceeds budget at 4.3 TB/day; need 30-day retention without linear cost growth"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Petabyte scale with tiered backends",
+      "description": "Loki for high-volume label queries, Elasticsearch for ERROR full-text. Live tail via filtered Kafka topics. Intelligent sampling (10% INFO, 100% ERROR). Cross-service trace_id correlation with Jaeger.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Dual backend (Loki + ES)",
+        "Live tail WebSocket service",
+        "Sampling pipeline",
+        "OpenTelemetry trace correlation"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Elasticsearch shard count > 5000; master node GC pauses; query p99 exceeds 5s SLO"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Search query p99 latency",
+        "target": "< 5 seconds (last 24h)",
+        "rationale": "Engineers debugging incidents cannot wait minutes for log results"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Ingest durability",
+        "target": "99.99% (no log loss after agent ack)",
+        "rationale": "Lost ERROR logs during an outage means flying blind on the next incident"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Indexer consumer lag",
+        "target": "< 60 seconds",
+        "rationale": "Lag beyond 60s means search results are stale during active debugging"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Platform availability",
+        "target": "99.99%",
+        "rationale": "Logging platform down during an incident compounds every other failure"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Cascading failure floods ingest at 50M lines/sec",
+        "detection": "Kafka bytes-in rate 100× baseline; agent drop counters spike; indexer lag > 10 min",
+        "mitigation": "Enable severity shedding (ERROR only); tighten per-service Kafka quotas; scale indexer workers; identify and fix retry storm in source service"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Elasticsearch master node OOM from shard explosion",
+        "detection": "Master heap > 90%; cluster state update latency spikes; new index creation fails",
+        "mitigation": "Force-merge and shrink warm indices; unify small services into data streams; increase master heap; alert on shard count > 1000"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "PII discovered in production logs",
+        "detection": "Compliance scanner flags SSN/email patterns in indexed logs",
+        "mitigation": "Block ingest for affected service; deploy agent redaction rules; tokenize existing fields; retrospective deletion at petabyte scale is impossible — prevention only"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Hot Elasticsearch storage: 43 TB/day × 2 days × $0.10/GB = $8.6K/day without tiering",
+      "Indexer compute: 1M lines/sec × parsing + bulk indexing = largest CPU cost",
+      "Kafka retention: 7-day buffer at 500 MB/s = ~30 TB Kafka disk",
+      "Sampling INFO/DEBUG at 10% cuts ingest volume ~70% with minimal observability loss"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Logs stay in the region where they originate (data residency). Per-region Kafka + Elasticsearch clusters. Cross-region search requires federated queries with added latency. Cold archive to regional S3 with lifecycle policies."
   }
 } as any,
   title: "Design a Log Aggregation and Search System (like Splunk / ELK)",
@@ -248,6 +254,14 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>Confirm log sources and search patterns with your interviewer. You&apos;ll want centralized collection, indexing for full-text search, retention tiers, and structured field extraction — ask about real-time tailing vs historical search.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Log pipeline using Elasticsearch as a sink</strong> — agents, Kafka, ILM tiers. Operating
+              Elasticsearch as a product (cluster roles, shards, scatter-gather): <strong>#117 Elasticsearch Search Cluster</strong>.
+            </p>
+          </div>
         <ul>
           <li><strong>Collect logs</strong>: Ingest logs from thousands of services, servers, containers, cloud resources</li>
           <li><strong>Structured and unstructured</strong>: Handle JSON, syslog, plain text, multi-line stack traces</li>
@@ -258,6 +272,7 @@ export const content: ProblemContent = {
           <li><strong>Alerting</strong>: Alert when error log rate exceeds threshold or specific patterns appear</li>
           <li><strong>Retention</strong>: Configurable per log source (7 days to 1 year)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -265,7 +280,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Ingest terabytes per day without dropping logs during spikes. Search latency under a few seconds across billions of documents.</p>
+          <ul>
           <li><strong>High Throughput</strong>: Ingest 1M+ log lines/sec</li>
           <li><strong>Low Latency Search</strong>: Query results in &lt; 5 seconds for last 24 hours</li>
           <li><strong>Scalability</strong>: Petabytes of logs, thousands of data sources</li>
@@ -273,6 +290,7 @@ export const content: ProblemContent = {
           <li><strong>Cost Efficient</strong>: Storage costs are the dominant expense: compress and tier aggressively</li>
           <li><strong>High Availability</strong>: 99.99%</li>
         </ul>
+      </>
       ),
     },
     {
@@ -281,6 +299,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Daily ingest volume and retention window drive hot/warm/cold tier sizing — run this before picking Elasticsearch vs columnar.</p>
           <p>
             At scale, storage costs and physical input/output throughput dominate the design. 
             Aggressive compression and smart data lifecycle tiering are required.
@@ -296,9 +315,8 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            The system employs a pull-collect-push architecture: local agents tail log files, enrich and compress events, 
-            and stream them to Kafka. Ingestors consume from Kafka, parse raw payloads into structured documents, 
-            redact sensitive PII, and route them to tiered storage.
+            We ship logs from agents to a buffer, index in a search cluster, and serve queries through a search API with retention-based tiering.
+            At scale, storage costs and physical input/output throughput dominate the design — aggressive compression and smart data lifecycle tiering are required.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </>
@@ -310,6 +328,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with collection and parsing, then index layout — shard count and hot/warm architecture matter at scale.</p>
+          <p>
+            The ingestion path is fully decoupled from search. Agents handle local concerns (buffering, redaction, multiline assembly)
+            while Kafka and indexer workers absorb volume spikes without blocking the applications that emit logs.
+          </p>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
@@ -323,8 +346,8 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <section>
-            <div className="stack-lg">
+          <p>Show log ship format and search query API with time-range filters.</p>
+          <div className="stack-lg">
           <section>
             <h3>Search Logs</h3>
             <p>
@@ -362,8 +385,7 @@ export const content: ProblemContent = {
   }
 }`} />
           </section>
-        </div>
-          </section>
+          </div>
           <section>
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
@@ -499,6 +521,7 @@ Delete Phase: > 90 days → delete index (or archive snapshot to Glacier)`} />
       icon: "⇆",
       content: (
         <div className="stack-lg">
+          <p>Index everything vs label-only indexing, and Elasticsearch vs Loki-style storage, are the usual closing debates on this problem.</p>
           <section>
             <h3>Indexing Everything vs Indexing Labels Only</h3>
             <p>
@@ -607,8 +630,29 @@ Structured JSON log line:
           </section>
 
           <section>
+            <h3>OpenTelemetry Logs &amp; Trace Correlation</h3>
+            <p>
+              Ship logs with <code>trace_id</code> and <code>span_id</code> fields (OTel log bridge) so engineers jump
+              from a log line to the distributed trace in #33. Sample DEBUG lines aggressively but always retain ERROR
+              with full trace context — correlating logs to metrics exemplars closes the outage loop faster than search alone.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Draw agent → Kafka → indexer → Elasticsearch and name each hop&apos;s backpressure role (5 min)</li>
+                <li>Quantify ingest: 1M lines/sec and ~4.3 TB/day compressed — justify Kafka buffer + ILM tiers (6 min)</li>
+                <li>Mandate structured JSON logging with low-cardinality index fields at the edge (5 min)</li>
+                <li>Cover hot-warm-cold ILM: recent logs on SSD, aged logs on object storage (5 min)</li>
+                <li>Staff only: multiline assembly, PII redaction in the collector pipeline (4 min)</li>
+              </ul>
+            </li>
               <li>Draw the pipeline: app → local agent (buffer + redact) → Kafka → indexer → hot/warm/cold storage tiers.</li>
               <li>Mandate structured JSON logging — unstructured Grok parsing breaks on format drift and adds ingest latency.</li>
               <li>Redact PII at the agent layer (regex + tokenization vault) before logs leave the host — retrospective deletion at petabyte scale is impossible.</li>

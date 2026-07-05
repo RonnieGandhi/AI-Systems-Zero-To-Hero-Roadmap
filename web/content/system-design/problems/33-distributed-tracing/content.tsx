@@ -109,21 +109,27 @@ CREATE TABLE service_operations (
 
 
 
-const kafkaEventDesign = `Topic: distributed_tracing-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: spans-raw
+  Partitions: 128
+  Partition key: trace_id (keeps all spans of one trace on one partition for tail sampling)
+  Retention: 24 hours (durable buffer between collectors and storage)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "distributed_tracing-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: distributed_tracing-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: spans-sampled (after tail-based sampling in OTel Collector)
+  Partitions: 64
+  Partition key: service_name (groups spans for bulk Elasticsearch indexing)
+  Retention: 7 days
 
-Design a Distributed Tracing System (like Jaeger / Zipkin): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Producer: OTel Collector exports batched spans via OTLP → Kafka exporter
+  Span: { trace_id, span_id, parent_span_id, service_name, operation, duration_ms, status, tags }
+
+Consumer groups:
+  1. span-ingester — bulk index to Elasticsearch hot tier (batch 5K docs / 5s)
+  2. dependency-graph — extract parent→child edges → Redis adjacency list
+  3. metrics-aggregator — Flink computes p50/p99 latency, error rates → ClickHouse
+
+Ingest path: SDK → Agent (head sampling) → Collector (tail sampling) → Kafka → storage
+DLQ: spans-raw-dlq after 3 retries; alert when consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -312,7 +318,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Open by asking what observability depth they want. You&apos;ll need span instrumentation, collection, correlation into traces, and a UI for waterfall search — confirm whether service dependency graphs and alerting are in scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: if they say &apos;design Jaeger,&apos; ask whether they care about OpenTelemetry compatibility and sampling strategy.</p>
+          </div>
+          <ul>
           <li><strong>Instrument services</strong>: Inject trace context (trace_id, span_id, parent_span_id) into all inter-service network calls.</li>
           <li><strong>Collect spans</strong>: Emit span records representing standard units of work (start time, duration, tags, metadata) from every service.</li>
           <li><strong>Correlate traces</strong>: Reconstruct the full request flow across multiple downstream microservices using a unified trace_id.</li>
@@ -321,6 +332,7 @@ export const content: ProblemContent = {
           <li><strong>Service dependency graph</strong>: Discover and visualize topological service-to-service dependencies dynamically.</li>
           <li><strong>Alerting</strong>: Alert on anomalies (p99 latency spikes, high error ratios) detected within the trace telemetry stream.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -328,7 +340,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Tracing must stay off the critical path — call out the &lt;1% CPU and &lt;5% latency overhead budget early. Your interviewer will also ask about sampling: you can&apos;t store every span at scale.</p>
+          <ul>
           <li><strong>Low Overhead</strong>: Tracing MUST add &lt; 1% CPU utilization and &lt; 5% latency overhead to the hot execution path.</li>
           <li><strong>High Throughput</strong>: Ingest 1M+ spans per second (every internal RPC or database lookup generates a span).</li>
           <li><strong>Sampling Control</strong>: Support head and tail-based adaptive sampling to balance diagnostic visibility and storage cost.</li>
@@ -337,6 +351,7 @@ export const content: ProblemContent = {
           <li><strong>Low Query Latency</strong>: Retrieve search results and specific trace IDs in &lt; 1 second.</li>
           <li><strong>Open Standards</strong>: Full compatibility with OpenTelemetry (OTel) conventions.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -345,6 +360,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Span volume explodes fast — run this math to justify head vs tail sampling. Unsampled ingest at 1M spans/sec is petabytes; sampling is a design requirement, not an optimization.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Bandwidth and Processing Calculations:
 1. Ingestion Volume (Sampled):
@@ -363,10 +379,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The distributed tracing architecture comprises three primary tiers: the <strong>Data Plane SDK</strong> (generates and propagates trace context), 
-            the <strong>Per-Host Agent Sidecar</strong> (batches, filters, and uploads spans), and the <strong>Centralized Collector &amp; Ingestion Pipeline</strong> 
-            (aggregates spans, enforces tail-based sampling, and writes asynchronously to cold/hot storage backends).
-          </p>
+            We instrument services to emit spans with shared trace context, batch them through collectors, and index them for search. The diagram flows left-to-right: app code → agent/sidecar → collector → storage → query UI.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -377,6 +390,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk through the path a span takes from injection to visualization. Sampling decisions happen early — explain where and why.</p>
           <section>
             <h3>1. Trace Context Propagation</h3>
             <p>
@@ -440,6 +454,7 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show how services emit spans and how the query API retrieves a trace by ID — keep it minimal but concrete.</p>
           <section>
             <h3>1. Ingest Spans (Collector API)</h3>
             <CodeBlock language="http" code={ingestSpanCode} />
@@ -504,7 +519,7 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
             </p>
             <ul>
               <li><strong>UI Adjustment</strong>: Use absolute parent-child relationship keys (not absolute timestamps) to draw the timeline tree sequentially.</li>
-              <li><strong>Relative Offsets</strong>: The parent SDK logs the exact duration of downstream HTTP requests. The collector estimates and normalizes network transport delays.</li>
+              <li><strong>Relative Offsets</strong>: Store span duration and parent-child links from the SDK; the UI orders by tree structure, not wall-clock alone. OTLP export uses gRPC or HTTP/protobuf to collectors — not UDP.</li>
               <li><strong>Clock Synchronization</strong>: Implement NTP synchronization across cluster nodes to keep skew under &lt; 10ms.</li>
             </ul>
           </section>
@@ -537,6 +552,18 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>State the scale problem first: 500K req/s × 10 spans = 5M spans/sec — you cannot store everything (5 min)</li>
+                <li>Draw three tiers: SDK propagation → per-host agent → central collector pipeline (6 min)</li>
+                <li>Explain W3C traceparent header injection so child spans link into one trace tree (5 min)</li>
+                <li>Propose hybrid sampling: head-based baseline + tail sampling that keeps all errors and p99 latency (5 min)</li>
+                <li>Buffer with Kafka between collectors and columnar storage to absorb ingest spikes (4 min)</li>
+              </ul>
+            </li>
               <li>Frame the scale problem first: 500K req/s × 10 spans = 5M spans/sec raw — storing everything is financially impossible without sampling.</li>
               <li>Describe the three tiers: SDK propagation → per-host agent batching → centralized collector with tail-based sampling.</li>
               <li>Explain W3C <code>traceparent</code> header injection so child spans link to parent spans across service boundaries.</li>
@@ -556,6 +583,7 @@ Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Head vs tail sampling, push vs pull collectors, and storage backend choices are the usual closing trade-offs.</p>
           <section>
             <h3>1. Why Introduce Kafka Durability Buffers?</h3>
             <p>

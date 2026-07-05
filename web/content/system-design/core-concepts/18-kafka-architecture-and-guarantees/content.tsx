@@ -1,10 +1,10 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagramOverview, diagram1, diagram2, diagram3, diagram4, diagram5 } from "./ascii";
+import { diagramOverview, diagram1, diagram2, diagram3, diagram4, diagram5, diagram6 } from "./ascii";
 
 export const title = "Kafka Architecture and Guarantees";
-export const summary = "Kafka is the standard for high-throughput async processing and durable event streaming in modern system architecture.";
+export const summary = "Kafka is a distributed append-only log for high-throughput event streaming. Producers write to partitioned topics; consumer groups pull at their own pace and can replay history when retention allows.";
 
 const tableTradeoffs = [
   {
@@ -23,8 +23,8 @@ const tableTradeoffs = [
 
 const tableUsage = [
   {
-    "problem": "WhatsApp Message Queueing",
-    "usage": "Broker-style message delivery queue"
+    "problem": "Order Fulfillment Pipeline",
+    "usage": "Durable event log decoupling checkout from inventory, shipping, and notification workers"
   },
   {
     "problem": "Real-time Activity Feeds (e.g. LinkedIn, Twitter)",
@@ -56,10 +56,11 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Kafka is the answer when multiple consumers need to replay the same event stream — not when you need a simple task queue. We think in topics, partitions, offsets, and consumer groups.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Kafka is a distributed, partitioned, replicated, append-only event log.</p>
+              <p className="text-sm mt-1">A distributed, partitioned, replicated append-only event log. Brokers store topics split into ordered partitions; replication keeps data available when nodes fail.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
@@ -79,15 +80,15 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Kafka is not a task queue — it is a <strong>replayable log</strong>. Think &quot;who needs to read this stream, in what order, and for how long?&quot; before drawing a broker box. Contrast with concept <strong>#17 Message Queues</strong> (consume-once tasks) and problem <strong>#32 Distributed Message Broker</strong> (full broker design interview).</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚡ Durable Event Pipeline</p>
-              <p className="text-xs mt-1">Unlike transient queues that delete items on consume, Kafka is a permanent record of truth on disk.</p>
+              <p className="text-xs mt-1">Unlike transient queues that delete messages after ACK, Kafka retains records on disk for a configurable window. Consumers read from an offset and can rewind.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📥 Pull-Based Consumption</p>
-              <p className="text-xs mt-1">Consumers poll the broker for data at their own pace, naturally resolving the backpressure problem.</p>
+              <p className="text-xs mt-1">Consumers poll brokers on their own schedule. Slow consumers simply fall behind (consumer lag) instead of overwhelming the broker with push traffic.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📊 Partitioned Ordered Log</p>
@@ -95,8 +96,12 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🛡️ Shock-Absorbing Async Layer</p>
-              <p className="text-xs mt-1">Acts as a massive buffer that isolates fast upstream systems from slower database updates downstream.</p>
+              <p className="text-xs mt-1">Sits between fast producers and slower downstream writers, absorbing bursts so spikes do not propagate as synchronous load.</p>
             </div>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">The classic mistake is using Kafka like SQS. Emphasize ordering is per-partition only, consumers track offsets, and retention means replay is possible. If they ask about exactly-once, mention idempotent producers plus transactional writes — it's hard.</p>
           </div>
         </div>
       )
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Kafka fits when multiple consumers need the same durable, replayable stream — not for simple task queues. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -114,7 +120,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Tight synchronous coupling, system cascading outages, and downstream write exhaustion.</p>
+              <p className="text-xs mt-1">Tight synchronous coupling, cascading outages when one service slows down, and downstream databases overwhelmed by write spikes.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
@@ -130,7 +136,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Here is where Kafka sits in the system, how data gets routed, and how consumers coordinate:</p>
+          <p className="text-sm">Walk write and read paths as interview steps. <strong>Step 1 — Produce:</strong> producer batches records, picks partition via key hash. <strong>Step 2 — Replicate:</strong> leader appends to log; ISR followers sync before acks=all. <strong>Step 3 — Consume:</strong> consumer group polls batches, tracks offset per partition. <strong>Step 4 — Commit offset:</strong> after processing, commit — at-least-once by default. <strong>Step 5 — Scale:</strong> add partitions and consumers up to partition count; state ordering is per-partition only.</p>
           <AsciiDiagram diagram={diagramOverview} />
           
           <h3>The Partition Model</h3>
@@ -145,13 +151,21 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Partition keys, ISR, and pull-based consumption are the characteristics we cite on the whiteboard:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
+            <li><strong>Message record shape</strong>: Each record has a value (payload), optional key (partition routing), timestamp, and headers (metadata). Ordering is by offset within a partition, not by timestamp.</li>
             <li><strong>Partition-Level Ordering</strong>: Messages are ordered strictly within a single partition, not globally across the topic.</li>
-            <li><strong>High Throughput via Sequential Writes</strong>: Kafka writes to disk sequentially (O(1) append speed), leveraging disk cache.</li>
+            <li><strong>Partition key routing</strong>: Messages with the same key land on the same partition, preserving order per entity (e.g., per match, per user, per order).</li>
+            <li><strong>High Throughput via Sequential Writes</strong>: Kafka appends to partition logs sequentially, which maps well to disk and OS page cache.</li>
             <li><strong>Zero-Copy Message Transfer</strong>: Data is copied directly from disk to network sockets without crossing into user-space memory.</li>
-            <li><strong>Durable & Replayable Consumers</strong>: Messages remain in the log even after consumption, allowing consumers to replay history.</li>
+            <li><strong>Offset-based progress</strong>: Consumers track their read position per partition and commit offsets back to Kafka. On restart they resume from the last commit (at-least-once by default).</li>
             <li><strong>Decoupled Pull Protocol</strong>: Consumers request batches when they are ready, preventing memory exhaustion.</li>
           </ul>
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Emphasize ordering is per-partition only. If they ask exactly-once, mention idempotent producers plus transactional writes — then say it is hard and most teams aim for at-least-once with idempotent consumers.</p>
+          </div>
         </div>
       )
     },
@@ -161,6 +175,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Throughput and replay cost operational complexity and eventual consumer lag — we compare:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -171,6 +186,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Hot partitions, consumer lag, and rebalance pauses — we lead with mitigations before diagrams:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🔥 Hot Partitions (Skew)</span>
@@ -182,14 +198,15 @@ export const content: ConceptContent = {
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🐢 Consumer Lag</span>
               <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Downstream consumers process events slower than producers are publishing them, causing the consumer to fall further behind (lag grows). This can exhaust storage or delay business workflows.</p>
-              <p className="text-xs"><strong>Mitigation:</strong> Add more partitions to the topic and increase consumer instances within the Consumer Group (up to the partition limit) or optimize consumer processing with batching/multi-threading.</p>
+              <p className="text-xs mb-2"><strong>Mitigation:</strong> Add more partitions to the topic and increase consumer instances within the Consumer Group (up to the partition limit) or optimize consumer processing with batching/multi-threading.</p>
+              <AsciiDiagram diagram={diagram4} />
             </div>
 
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">🛑 Rebalance Pauses (Stop-The-World)</span>
-              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When a consumer joins or leaves the group (or crashes/fails to heartbeat), Kafka stops processing all partitions to reassign them among surviving group members, inducing periodic latency spikes.</p>
+              <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When a consumer joins or leaves the group (or crashes/fails to heartbeat), Kafka revokes all partition assignments, pauses processing, then reassigns partitions — inducing periodic latency spikes.</p>
               <p className="text-xs font-mono mb-2"><strong>Mitigation:</strong> Tune heartbeat intervals (<code>session.timeout.ms</code>) and use Static Group Membership (Kafka 2.3+) to prevent rebalances during short networking blips or rolling deployments.</p>
-              <AsciiDiagram diagram={diagram4} />
+              <AsciiDiagram diagram={diagram6} />
             </div>
           </div>
         </div>
@@ -201,6 +218,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These HLD problems map to Kafka when replay, fan-out, or per-entity ordering matter:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       )
@@ -211,10 +229,11 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Choose Kafka over SQS/Rabbit when replay, multiple independent consumers, or high-volume ingest dominate:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Kafka When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You need async, fire-and-forget workflows with bulletproof durability.</li>
+              <li>You need async, fire-and-forget workflows with durable delivery (tune producer <code>acks</code> and replication for your SLA).</li>
               <li>You must replay and re-process historic messages (e.g. rebuilding read-model caches).</li>
               <li>You require event ordering strictly per entity (e.g. tracking banking transaction ledger events).</li>
               <li>You face high-volume streaming ingest (clickstreams, metrics, IoT sensors).</li>
@@ -230,12 +249,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Kafka connects to event sourcing, stream processing, WAL durability, and message broker design problems:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Replication & Quorums</strong> (how leaders replicate writes to followers safely)</li>
-            <li><strong>Event Sourcing & CQRS</strong> (using an append-only log to build projection engines)</li>
-            <li><strong>Stream Processing</strong> (real-time stream manipulations via Apache Flink / Spark)</li>
-            <li><strong>Change Data Capture (CDC)</strong> (turning DB updates into clean event streams)</li>
-            <li><strong>Write-Ahead Log (WAL)</strong> (durable sequential logging used in databases)</li>
+            <li><strong>#17 Message Queues Fundamentals</strong> — task queues vs durable replayable logs; when RabbitMQ/SQS beats Kafka.</li>
+            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — append-only event store and projection pipelines.</li>
+            <li><strong>#20 Stream Processing Basics</strong> — Flink/Kafka Streams consumers on top of the log.</li>
+            <li><strong>#23 Write-Ahead Log (WAL)</strong> — same sequential-durability idea inside databases.</li>
+            <li><strong>#32 Distributed Message Broker</strong> (problem) — end-to-end broker HLD with partitions, ISR, and compaction.</li>
           </ul>
         </div>
       )
@@ -247,7 +267,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>ISR & Durability Mathematics</h3>
-          <p className="text-sm">Kafka achieves partition reliability via replication. The leader replica handles all client reads and writes. Followers that are caught up with the leader form the <strong>ISR (In-Sync Replicas)</strong> set:</p>
+          <p className="text-sm">Kafka achieves partition reliability via replication. The leader replica handles producer writes and consumer reads (by default). Followers that are caught up with the leader form the <strong>ISR (In-Sync Replicas)</strong> set; lagging replicas drop out of <code>acks=all</code> quorum:</p>
           <AsciiDiagram diagram={diagram3} />
           <p className="text-sm">To balance write speed against durability risk, tune the producer's <code>acks</code> configuration:</p>
           <ul>

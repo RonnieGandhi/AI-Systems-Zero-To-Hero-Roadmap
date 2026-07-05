@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, continuousBatchingAscii, kvCacheAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const sseExample = `HTTP/1.1 200 OK
@@ -43,6 +43,17 @@ const nosqlDataModel = `// DynamoDB / Cassandra Table Schema
   "tokens": 6
 }`;
 
+const capacityRows = [
+  { metric: "Daily Active Users (DAU)", calculation: "Given", value: "100M" },
+  { metric: "Peak concurrent chat sessions", calculation: "DAU × 5%", value: "5M" },
+  { metric: "Messages / sec (peak)", calculation: "5M × 0.1 msg/min", value: "~8K msg/s" },
+  { metric: "Avg prompt tokens", calculation: "Given (history + system)", value: "~2K tokens" },
+  { metric: "Avg completion tokens", calculation: "Given", value: "~500 tokens" },
+  { metric: "Total tokens/sec (peak)", calculation: "8K × 2.5K tokens", value: "~20M tokens/s" },
+  { metric: "GPU inference nodes (A100 80GB)", calculation: "~500 tokens/s/GPU × batching", value: "~4K nodes" },
+  { metric: "Chat history storage", calculation: "100M DAU × 50 msgs × 1KB", value: "~5 TB/day" },
+];
+
 const commonApiErrors = buildApiErrors(["realtime"], []);
 
 export const content: ProblemContent = {
@@ -56,11 +67,12 @@ export const content: ProblemContent = {
   "slug": "108-llm-chat-application-chatgpt",
   "targetLevel": "staff",
   "sheetGuidance": {
+    "arch25": "SSE token stream. Context manager builds prompt from history. KV-cache affinity routes follow-ups to same GPU.",
     "arch50": "Focus on WebSocket connections, chat history storage, and streaming LLM responses.",
     "arch75": "Staff angles: Context window management, GPU orchestration, and KV cache scaling."
   },
   "preamble": {
-    "prompt": "Design an LLM Chat Application (like ChatGPT or Claude).",
+    "prompt": "Design ChatGPT for 100M DAU, ~8K messages/sec peak, ~20M tokens/sec inference throughput, TTFT p99 < 1.5s, and 500+ tokens/sec generation — with self-hosted GPU fleet and chat history at billion-message scale.",
     "clarifyingQuestions": [
       {
         "question": "Are we hosting our own LLM models or using a third-party API?",
@@ -108,9 +120,9 @@ export const content: ProblemContent = {
       "level": "staff"
     },
     {
-      "question": "How do you protect the system from abusive users generating infinite text?",
-      "answer": "Strict rate limiting (Token bucket) at the API Gateway based on token count, not just request count. Set a maximum generation limit (max_tokens). Monitor output continuously, and cut off connections that exceed thresholds or violate safety classifiers.",
-      "level": "senior"
+      "question": "How do you budget TTFT vs TPOT under continuous batching?",
+      "answer": "TTFT (time to first token) = prefill latency (process entire prompt) + scheduler queue wait. TPOT (time per output token) = decode step (~20–50ms/token batched). Larger batch → higher throughput but +200–500ms TTFT. Chat UX: cap batch at 32–64 for interactive; offline jobs batch 256+. Target: TTFT p99 < 1.5s, TPOT ~30–50ms (20–30 tok/s). Alert when TTFT p99 > 2s or TPOT > 80ms.",
+      "level": "staff"
     }
   ],
   "evolution": [
@@ -196,12 +208,15 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether you host your own models or call a third-party API — that single answer shifts the design from GPU fleet management to session storage and streaming UX. Confirm context window size, chat history retention, and whether multi-turn memory is in scope.</p>
+          <ul>
           <li><strong>Conversational UI</strong>: Users can send text prompts and receive text responses from an AI.</li>
           <li><strong>Streaming Responses</strong>: Responses must be streamed back to the user token-by-token in real-time.</li>
           <li><strong>Context/History</strong>: The AI must remember the context of the current conversation session.</li>
           <li><strong>Chat History</strong>: Users can view, resume, and delete past conversation threads.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -209,12 +224,43 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test TTFT (time to first token) versus TPOT (time per output token) as separate tuning knobs — users feel latency until the first token ships, then care about generation speed. They will also probe context window overflow and how you truncate or summarize history without losing coherence.</p>
+          <ul>
           <li><strong>Low TTFT (Time To First Token)</strong>: The user should see the first word within 500ms to feel the system is responsive.</li>
           <li><strong>High Throughput (Tokens per Second)</strong>: Generation speed should match or exceed human reading speed (~20-30 tokens/sec).</li>
           <li><strong>Scalability</strong>: GPU resources are extremely expensive and limited; the system must maximize GPU utilization via batching.</li>
           <li><strong>Context Window Limits</strong>: The system must gracefully handle truncating or summarizing history when the context window is exceeded.</li>
         </ul>
+        </>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "⊞",
+      content: (
+        <>
+          <p>Size the GPU fleet from peak tokens per second, not messages per second — each message carries ~2.5K tokens on average when history and system prompt are included.</p>
+          <CapacityTable rows={capacityRows} />
+          <h4>Latency Budget: TTFT vs TPOT</h4>
+          <ContentTable
+            headers={["Phase", "Component", "Budget", "Notes"]}
+            rows={[
+              { Phase: "Prefill", Component: "Context fetch (DynamoDB)", Budget: "50ms", Notes: "O(1) by session_id; cache hot sessions in Redis" },
+              { Phase: "Prefill", Component: "Prompt tokenization", Budget: "20ms", Notes: "2K tokens on CPU" },
+              { Phase: "Prefill", Component: "GPU prefill (attention over prompt)", Budget: "400–800ms", Notes: "Dominates TTFT; KV cache written here" },
+              { Phase: "Prefill", Component: "Scheduler queue wait", Budget: "0–500ms", Notes: "Grows with batch size; tune for chat vs batch jobs" },
+              { Phase: "Decode", Component: "TPOT per token (batched decode)", Budget: "30–50ms", Notes: "≈20–30 tokens/sec perceived speed" },
+              { Phase: "Decode", Component: "SSE flush to client", Budget: "5ms", Notes: "Per chunk; HTTP/2 multiplexed" },
+            ]}
+          />
+          <p>
+            <strong>TTFT target</strong>: sum of prefill rows ≈ 1.5s p99.
+            <strong> TPOT target</strong>: 30–50ms keeps generation ahead of reading speed (~250 WPM).
+            Prefix-aware routing to a GPU with warm KV cache can cut prefill by 60% on follow-up messages in the same session.
+          </p>
+        </>
       ),
     },
     {
@@ -224,14 +270,16 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            An LLM Chat application combines standard web architecture (databases for chat history, rate limiters) with specialized ML inference infrastructure. We can structure this into three distinct layers:
+            Walk your interviewer through a split that mirrors every production chat app: familiar web patterns on the left — session storage, rate limiting, auth — and GPU-bound inference on the right where TTFT and token throughput dominate UX. We keep a long-lived SSE connection from the API, the Context Manager assembles prompt history within the model window on every turn, and the inference fleet runs continuous batching with KV-cache affinity so follow-up messages in the same session skip expensive prefill.
+          </p>
+          <p>
+            When you run the capacity math — ~8K messages/sec peak and ~20M tokens/sec aggregate — prefix-aware routing to GPUs with warm KV caches can cut prefill latency 60% on multi-turn conversations. We land chat history in a write-optimized NoSQL store partitioned by session_id for O(1) retrieval on every turn.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
-          <ul>
-            <li><strong>API / Gateway Layer</strong>: Terminates SSL and handles user authentication and rate limiting. It maintains long-lived Server-Sent Event (SSE) connections to stream generated tokens directly back to the user's browser.</li>
-            <li><strong>Service Layer</strong>: The <em>Context Manager</em> fetches conversation history from the DB to build the full prompt, and the <em>Inference Engine Fleet</em> (vLLM / TensorRT-LLM) manages massive GPU clusters, performing Continuous Batching and KV-Caching to generate tokens.</li>
-            <li><strong>Data / Storage Layer</strong>: Relies on an ultra-fast NoSQL store (DynamoDB or Cassandra) for O(1) retrieval of chat histories, and distributed blob storage (S3) for persisting multi-gigabyte open-weights LLM model files.</li>
-          </ul>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Budget TTFT (prefill over the full context window) separately from TPOT (decode per token) — they have different tuning knobs. Larger continuous-batching batch size raises throughput but adds queue wait that hurts TTFT. Ask how they handle context window overflow before they probe summarization vs sliding window vs RAG.</p>
+          </div>
         </div>
       ),
     },
@@ -241,7 +289,13 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            The synchronous chat path is: fetch history → build prompt within context budget → route to GPU with
+            KV-cache affinity → stream tokens over SSE. Everything else — summarization of old turns, safety
+            filtering, model A/B tests — stays off the hot path or runs asynchronously after the first token ships.
+          </p>
           <section>
+            <p>Never wait for a full completion before responding — SSE streams tokens as the GPU generates them, keeping perceived latency under control even when total generation takes 10+ seconds.</p>
             <h3>1. Streaming via Server-Sent Events (SSE)</h3>
             <p>
               Waiting for a 500-word response to fully generate on the GPU before sending it to the client takes 10+ seconds. This is unacceptable UX.
@@ -251,6 +305,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The LLM is stateless — the Context Manager rebuilds the full prompt array from database history on every turn and enforces the model&apos;s context window budget.</p>
             <h3>2. Context Manager & Prompt Builder</h3>
             <p>
               LLMs are strictly stateless mathematical functions. To give the illusion of memory, the server must fetch the recent chat history from the database and prepend it to the user's prompt before sending it to the model.
@@ -265,6 +320,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Production inference requires vLLM or TensorRT-LLM, not raw PyTorch — continuous batching and PagedAttention are how you maximize GPU utilization without OOM crashes.</p>
             <h3>3. The Inference Engine & GPU Optimization ⭐</h3>
             <p>
               Running an LLM in production requires specialized, highly optimized inference engines (like <strong>vLLM</strong> or <strong>TensorRT-LLM</strong>), not just a raw PyTorch script.
@@ -286,6 +342,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Prefix-aware routing sends follow-up messages in the same session to a GPU that already holds the warm KV cache — this can cut prefill latency 60% on multi-turn conversations.</p>
             <h3>4. Model Router & Prefix Caching</h3>
             <p>
               A specialized L7 load balancer routes requests to Inference Nodes. 
@@ -339,6 +396,37 @@ export const content: ProblemContent = {
               { "Failure Case": "Database Slowdown", "System Solution Design": "Use a highly scalable NoSQL database (DynamoDB / Cassandra) keyed by SessionID for O(1) history retrieval." },
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>SSE token stream (8 min)</li>
+                <li>Context manager builds prompt from history (9 min)</li>
+                <li>KV-cache affinity routes follow-ups to same GPU (8 min)</li>
+              </ul>
+            </li>
+              <li>LLM is stateless — server rebuilds prompt array from DB history on every turn.</li>
+              <li>Stream via SSE (unidirectional, HTTP-friendly); never wait for full completion.</li>
+              <li>Split TTFT (prefill + queue) from TPOT (decode) — different tuning knobs.</li>
+              <li>GPU optimization: continuous batching + PagedAttention for KV cache; prefix routing for follow-ups.</li>
+              <li>Context window overflow: sliding window → summarization → RAG over past messages.</li>
+              <li>Rate limit by tokens, not requests; max_tokens cap per response.</li>
+              <li>Common pitfall: synchronous full-response API — 10s wait kills UX; always stream.</li>
+            </ul>
+          </section>
         </div>
       ),
     },

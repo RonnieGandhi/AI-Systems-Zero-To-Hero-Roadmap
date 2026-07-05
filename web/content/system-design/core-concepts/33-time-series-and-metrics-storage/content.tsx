@@ -66,6 +66,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Metrics and IoT data are write-heavy, time-ordered, and rarely updated — a different shape than relational rows. We use time-series databases or columnar stores tuned for append and range queries.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -89,7 +90,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Think in three dimensions:</p>
+          <p className="text-sm text-muted mb-2">We think in three dimensions when sizing a metrics pipeline:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⏱ Time</p>
@@ -104,6 +105,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Raw points are rarely queried forever; rollups (sum, avg, max) at 1m/5m/1h tiers shrink storage and query cost.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don&apos;t put metrics in PostgreSQL at scale. Mention downsampling (raw → 1min → 1hr aggregates), retention tiers, and cardinality explosion from high-cardinality labels (user_id as a tag kills Prometheus).</p>
+          </div>
         </div>
       ),
     },
@@ -113,6 +118,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Time-series data has write-heavy append patterns and time-range queries — specialized stores beat general SQL. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,8 +142,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Agents or services emit samples → hot TSDB serves real-time queries → background jobs downsample into warm/cold tiers:</p>
+          <p className="text-sm">Walk ingestion and query as interview steps. <strong>Step 1 — Ingest:</strong> agents push metrics with timestamp + tags. <strong>Step 2 — Buffer:</strong> batch writes to LSM or columnar chunks. <strong>Step 3 — Index tags:</strong> inverted index on labels for filter. <strong>Step 4 — Query:</strong> time-range scan + aggregation (sum, rate, histogram). <strong>Step 5 — Retention:</strong> downsample old data; state roll-up policy.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Warn about label cardinality — high-cardinality tags (user_id on every metric) explode storage. Use bounded tags and aggregate at ingest.</p>
+          </div>
         </div>
       ),
     },
@@ -147,12 +158,13 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Tag cardinality, compression, and downsampling — characteristics we compare across TSDBs:</p>
           <ContentTable headers={["Metric Type", "Behavior", "Typical Query"]} rows={tableMetricTypes} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Append-only writes</strong> — samples are inserted, rarely updated in place.</li>
             <li><strong>Compression</strong> — delta encoding and Gorilla-style algorithms exploit sequential timestamps.</li>
             <li><strong>Retention policies</strong> — raw 7–15 days, aggregated months/years at coarser resolution.</li>
-            <li><strong>Pull vs push</strong> — Prometheus pulls from /metrics endpoints; Influx/Telegraf often push via HTTP.</li>
+            <li><strong>Pull vs push</strong> — Prometheus pulls from /metrics endpoints; InfluxDB and M3 use push ingest (Telegraf, remote write). M3 (Uber) shards time series across nodes with embedded etcd — mention when interviewer asks about Prometheus at multi-million-series scale.</li>
           </ul>
         </div>
       ),
@@ -163,6 +175,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Optimized time-range queries trade general-purpose SQL flexibility — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       ),
@@ -173,6 +186,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cardinality explosion, hot shards on single metric, and query timeout — we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🏷 Label Cardinality Explosion</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A developer adds <code>user_id</code> as a metric label on HTTP requests. One million users → one million active time series; TSDB memory exhausts.</p>
@@ -199,6 +213,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Monitoring dashboards, IoT telemetry, and financial ticks use time-series stores:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       ),
@@ -209,6 +224,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for TSDB when writes are append-only time-stamped events and queries are range aggregates:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Reach for time-series storage when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -217,6 +233,8 @@ export const content: ConceptContent = {
               <li>Aggregations (sum, rate, percentile) matter more than fetching one row by ID.</li>
               <li>Write volume exceeds what a relational DB index can sustain on timestamp columns.</li>
             </ul>
+            <span className="text-sm font-bold text-accent block mt-3 mb-2">Avoid TSDB when the problem is cross-series ranking:</span>
+            <p className="text-xs text-muted mb-2">Top-K over millions of label combinations (e.g., &quot;hottest articles today&quot;) needs global sort/aggregate across series — most TSDBs are optimized for per-series range scans, not leaderboard queries. Use a columnar warehouse, Redis sorted sets, or a pre-aggregated counter store instead.</p>
             <span className="text-sm font-bold text-accent block mt-3 mb-2">🚫 Prefer OLTP or columnar analytics when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You need UPDATE/DELETE on individual business records.</li>
@@ -233,12 +251,14 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Time-series connects to stream processing, observability metrics, and analytics write scaling:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Stream Processing Basics</strong> — real-time aggregation before samples land in TSDB.</li>
-            <li><strong>Kafka Architecture &amp; Guarantees</strong> — durable buffer between emitters and metrics consumers.</li>
-            <li><strong>Observability &amp; Distributed Tracing</strong> — metrics complement traces and structured logs in the three pillars.</li>
-            <li><strong>Back-of-the-Envelope Estimation</strong> — sizing ingestion QPS, retention TB, and cardinality budgets.</li>
-            <li><strong>Probabilistic Data Structures</strong> — HyperLogLog for approximate unique counts when exact TSDB cardinality is too expensive.</li>
+            <li><strong>#20 Stream Processing Basics</strong> — real-time aggregation before samples land in TSDB.</li>
+            <li><strong>#26 Probabilistic Data Structures</strong> — HyperLogLog for approximate unique counts.</li>
+            <li><strong>#29 Observability &amp; Distributed Tracing</strong> — metrics complement traces and logs.</li>
+            <li><strong>#86 Time-Series Database</strong> (problem) — full TSDB HLD with retention and query paths.</li>
+            <li><strong>#39 Distributed Metrics Aggregation</strong> (problem) — multi-tenant metrics pipeline.</li>
+            <li><strong>#40 Real-Time Dashboard</strong> (problem) — Grafana-style visualization layer.</li>
           </ul>
         </div>
       ),
@@ -249,6 +269,9 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
+          <h3>Compression: delta and Gorilla encoding</h3>
+          <p className="text-sm">Adjacent samples in a time series are often similar. Delta encoding stores the difference from the previous value instead of the full float. Timestamps with fixed scrape intervals compress further with delta-of-delta (if every point is +15s apart, you store one constant). Facebook&apos;s Gorilla paper applies XOR compression to floats — similar values share leading zero bits — achieving roughly 1–2 bytes per sample in practice.</p>
+
           <h3>Rollup Tier Design</h3>
           <p className="text-sm">Production systems rarely keep raw 1-second resolution forever. A typical tier ladder:</p>
           <CodeBlock language="text" code={`Raw (1s resolution)     → retain 7 days   → SSD hot tier

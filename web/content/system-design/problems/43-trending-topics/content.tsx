@@ -217,21 +217,22 @@ Implementation: entity_id as the trend key, not the raw hashtag text
 
 
 
-const kafkaEventDesign = `Topic: trending_topics-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: raw-events
+  Partitions: 64
+  Partition key: region (keeps regional velocity windows co-located)
+  Retention: 24 hours
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "trending_topics-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: trending_topics-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Event sources (tweets, searches, posts, news webhooks)
+  Event: { event_id, source, text, region, user_id, timestamp }
 
-Design a Trending Topics System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups (Flink pipeline):
+  1. topic-extractor — NER, hashtags, keyword normalization
+  2. spam-filter — bot score, SimHash dedup, velocity anomaly
+  3. trend-detector — sliding 5-min window, velocity vs baseline → Redis ZSET
+
+Output: Top 50 trends per region every 60s → trending:{region} sorted set
+DLQ: raw-events-dlq; alert when Flink checkpoint lag > 120s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -245,161 +246,162 @@ export const content: ProblemContent = {
   "slug": "43-trending-topics",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Start with velocity formula (not raw count). Draw Kafka → Flink → Redis ZSET pipeline. Quantify 500K events/sec and 10M unique topics/hour.",
+    "arch50": "Add sliding vs tumbling windows, Count-Min Sketch for memory, spam/bot filtering inline, and baseline seasonality.",
+    "arch75": "Staff: hot partition during Super Bowl, checkpoint replay dedup, sensitive topic suppression, and multi-language entity merging."
   },
   "preamble": {
-    "prompt": "Design Trending Topics System.",
+    "prompt": "Design a trending topics system like Twitter's Trends. Detect hashtags and keywords with abnormal growth, rank by velocity, update every 1-5 minutes, and show top 20 per region.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Sliding window counting, Exponential decay, Count-Min Sketch?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Velocity vs raw count — which drives ranking?",
+        "why": "Taylor Swift always has 500K mentions/hour but is not trending. Velocity surfaces surprising spikes, not just popular topics."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "What event volume and unique topic cardinality?",
+        "why": "500K events/sec with 10M unique topics/hour means you cannot store exact counts for every topic in memory."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How do you handle bot/spam amplification?",
+        "why": "A coordinated bot army can fake a trend. Inline filtering must run before scoring, not as a post-hoc cleanup."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Regional trends or global only?",
+        "why": "200+ regions means partitioned Flink state and per-region Redis ZSETs. Super Bowl creates hot partitions in US."
       }
     ],
     "inScope": [
       "Sliding window counting",
-      "Exponential decay",
-      "Count-Min Sketch",
+      "Exponential decay / velocity scoring",
+      "Count-Min Sketch for approximate counts",
       "Heavy hitters algorithm",
       "Spam/bot filtering",
-      "Capacity estimation with shown math"
+      "Regional top-K serving from Redis"
     ],
     "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
+      "Full content moderation pipeline",
+      "Personalized feed ranking (only trend re-ranking)",
+      "Real-time full-text search on tweets"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for trending topics in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "500K events/sec ingest, 10M unique topics/hour, top 20 per region",
+      "5-minute sliding window with 1-minute slide interval",
+      "Trend list updates every 1-5 minutes; sub-second freshness not required"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Sliding window counting?",
-      "answer": "Sliding window counting: use event-time windows keyed by user/session ID. Tumbling = fixed non-overlapping buckets (e.g. 1 min); sliding = overlapping with slide interval for moving averages; session = gap-based (e.g. 30s inactivity closes window). Store aggregates in RocksDB keyed state; emit on watermark crossing window end. Allow 1–5 min lateness via allowedLateness + side output for corrections.",
+      "question": "Why velocity instead of raw mention count?",
+      "answer": "Raw count favors permanently popular topics (#TaylorSwift at 500K/hr always ranks high). Velocity = (V_current - V_baseline) / max(V_baseline, 10). A topic going from 10 to 5000 mentions scores 499× while a 2× spike on a popular topic scores 1.0. Baselines are updated weekly by Spark using day-of-week × hour-of-day seasonality. Cold-start topics use min_floor=10.",
       "level": "senior"
     },
     {
-      "question": "How would you design exponential decay?",
-      "answer": "exponential decay: When designing exponential decay in trending topics, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare exponential decay to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Tumbling vs sliding window — why does it matter?",
+      "answer": "Tumbling windows [10:00, 10:05) split a spike at 10:04-10:06 across two windows, each seeing only half. Sliding window (5 min wide, 1 min slide) at T=10:06 captures [10:01, 10:06] fully. Cost: 5× more Flink state (overlapping windows). For trending, the accuracy gain is worth it. Store state as a 12-slot ring buffer of 5-min counts per (topic, region).",
       "level": "senior"
     },
     {
-      "question": "How would you design Count-Min Sketch?",
-      "answer": "Count-Min Sketch: Count-Min Sketch or Space-Saving for approximate counts. Distributed merge in reducer. Time-decay for sliding window.",
+      "question": "How does Count-Min Sketch reduce memory at 10M topics/hour?",
+      "answer": "Exact HashMap for 10M topics = 2 GB per Flink worker. Count-Min Sketch uses fixed 200 KB with approximate counts (overestimates only). Hybrid 'sketch + promote': CMS tracks all topics; when estimate exceeds threshold, promote to exact HashMap. Only ~10K topics promoted → 2.2 MB total vs 2 GB, a 1000× reduction. Top-K ranking runs on the promoted exact counters only.",
       "level": "senior"
     },
     {
-      "question": "How would you design heavy hitters algorithm?",
-      "answer": "heavy hitters algorithm: Count-Min Sketch or Space-Saving for approximate counts. Distributed merge in reducer. Time-decay for sliding window.",
+      "question": "How do you filter bot-coordinated trend manipulation?",
+      "answer": "Five signals computed inline in Flink: (1) >30% accounts < 7 days old → score ×0.2, (2) >50% from <100 unique accounts → suppress, (3) SimHash content similarity >60% → suppress, (4) step-function velocity (instant spike vs organic ramp), (5) geographic mismatch between claimed region and account timezones. Bots create instant step functions; organic trends ramp gradually.",
       "level": "staff"
     },
     {
-      "question": "How would you design spam/bot filtering?",
-      "answer": "spam/bot filtering: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "question": "What breaks during a Super Bowl-scale regional spike?",
+      "answer": "US region gets 10× normal events → one Flink partition lags while others idle. Fixes: sub-partition hot regions (US-east, US-west, US-central) and merge in a second stage, or key by (region, topic_hash % 100) for 100 sub-partitions. Redis hot key trending:US also saturates — shard by region prefix. Monitor per-partition consumer lag; alert if any partition exceeds 2 min behind.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
+      "question": "How do you handle sensitive topics trending during crises?",
+      "answer": "Keyword blocklist auto-suppresses certain terms. Sentiment analysis flags overwhelmingly negative + sensitive keywords for human review. Editorial override lets Trust & Safety manually suppress or add context ('Trending with context' showing a news summary instead of raw hashtag). Better to show nothing than to amplify tragedy exploitatively.",
+      "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core trending topics flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Batch Spark job (hourly)",
+      "description": "Hourly Spark job counts mentions per hashtag, compares to 7-day average, writes top 20 to Redis. Simple but 60-min staleness misses fast-breaking news.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Kafka event archive",
+        "Spark batch job",
+        "Redis ZSET per region"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Users report trends appearing 30+ minutes after events break; hourly batch too slow"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Flink streaming with velocity scoring",
+      "description": "Flink sliding windows compute velocity per (topic, region). Spam filter inline. Results written to Redis ZSET every 60s. Spark updates baselines weekly. ClickHouse stores trend snapshots for analytics.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Flink (sliding windows)",
+        "Redis trending ZSETs",
+        "Spark baseline job",
+        "Count-Min Sketch"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "10M unique topics/hour exhausts Flink state memory; need approximate counting"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale with entity merging",
+      "description": "CMS + promote hybrid for memory. Multi-language entity merging (#WorldCup + #CopaDelMundo → one trend). Personalized re-ranking by user interest embeddings. Sensitive topic suppression pipeline.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Entity resolution dictionary",
+        "Personalized re-ranker",
+        "Trust & Safety pipeline",
+        "Sub-partitioned Flink"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Same event appears 3× in different languages; filter bubble in personalized trends"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Trend list freshness",
+        "target": "< 5 minutes from event spike",
+        "rationale": "Users expect near-real-time trends during breaking news"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "GET /trends p99 latency",
+        "target": "< 50ms",
+        "rationale": "Served from Redis ZSET — must be fast for homepage load"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Flink consumer lag",
+        "target": "< 2 minutes",
+        "rationale": "Lag beyond 2 min means trends miss fast-breaking events"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "False positive trend rate",
+        "target": "< 1% of displayed trends",
+        "rationale": "Bot-inflated or stale-baseline trends erode user trust"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Spark baseline job fails — stale baselines inflate velocity",
+        "detection": "Baseline freshness > 14 days; #MondayMotivation trends every Monday incorrectly",
+        "mitigation": "Fallback: conservative baseline = max(V_baseline, V_current × 0.5); auto-retry Spark job; alert on baseline age"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Flink checkpoint replay doubles counts",
+        "detection": "Topic volumes 2× expected after Flink restart; Redis ZSET scores jump",
+        "mitigation": "Enable exactly-once with Kafka transactions; use idempotent ZADD (same score overwrites); restore from Flink managed state, not Redis"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Bot army inflates fake trend",
+        "detection": "New topic velocity > 100× with <100 unique accounts; spam score triggers",
+        "mitigation": "Auto-suppress via inline filter; flag for Trust & Safety review; rate-limit account creation signals"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Flink compute: 500K events/sec × state per (topic, region) key",
+      "Redis: 200 regions × top-20 ZSETs = modest; hot keys during major events need sharding",
+      "ClickHouse trend history: 10 GB/day for analytics and baseline computation",
+      "Kafka retention: 7-day event buffer for replay and Flink recovery"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Trends are regional by definition. Per-region Flink jobs and Redis clusters. No cross-region consistency needed for trend lists. Entity dictionary (for multi-language merge) replicated globally via S3."
   }
 } as any,
   title: "Design a Trending Topics System",
@@ -410,15 +412,21 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Clarify trending definition: velocity vs volume, time window, and geography. You&apos;ll want hashtag extraction, sliding-window counts, and a ranked trending list API.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask how they define &apos;trending&apos; — #1 by volume in the last hour is different from spike detection.</p>
+          </div>
+          <ul>
           <li><strong>Detect trends</strong>: Identify topics/hashtags/keywords with abnormal surge in volume</li>
           <li><strong>Real-time</strong>: Trends update every 1-5 minutes</li>
           <li><strong>Ranking</strong>: Show Top 10/20/50 trending topics, ranked by velocity of growth</li>
-          <li><strong>Personalization</strong>: Regional/country-specific trends, optionally personalized</li>
+          <li><strong>Regional trends</strong>: Country/city-specific trend boards (personalized per-user ranking is a staff extension — see below)</li>
           <li><strong>Context</strong>: Show why it's trending ("50K tweets about #WorldCup")</li>
           <li><strong>Trend lifecycle</strong>: Detect start, peak, and decay of trends</li>
           <li><strong>Filter abuse</strong>: Prevent spam/manipulation from gaming trends</li>
         </ul>
+      </>
       ),
     },
     {
@@ -426,13 +434,16 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Freshness within minutes and resilience to spam hashtag inflation. Approximate counts are usually fine for trending.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Trend detection within 1-5 minutes of surge start</li>
           <li><strong>High Throughput</strong>: Process 500K+ events/sec (tweets, posts, searches)</li>
           <li><strong>Scalability</strong>: Handle billions of events/day across 100+ countries</li>
           <li><strong>Accuracy</strong>: Distinguish genuine trends from spam/bot campaigns</li>
           <li><strong>Availability</strong>: 99.99%</li>
         </ul>
+      </>
       ),
     },
     {
@@ -440,7 +451,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Tweet/event rate and unique hashtag cardinality drive stream processing partition count.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -448,7 +462,11 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <>
+          <p>
+            We ingest posts, extract hashtags in a stream processor, maintain sliding-window counts, and serve top-N from a fast store.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </>
       ),
     },
     {
@@ -457,6 +475,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with event ingestion and hashtag parsing, then windowing strategy — tumbling vs sliding is a common probe.</p>
+          <p>
+            Velocity scoring, approximate counting, and bot filtering all run in the Flink pipeline before results
+            reach Redis. The sections below walk through each algorithm and the failure modes that appear at scale.
+          </p>
           <section>
             <h3>Velocity Over Volume: The Core Algorithm</h3>
             <CodeBlock language="text" code={velocityFormula} />
@@ -485,6 +508,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show trending list and optional per-hashtag velocity endpoints.</p>
           <section>
             <h3>Get Trending Topics</h3>
             <CodeBlock language="http" code={getTrendsApi} />
@@ -553,6 +577,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Define trending as velocity (spike detection), not raw volume in the last hour (5 min)</li>
+                <li>Draw Kafka → Flink sliding window → Redis ZSET pipeline for near-real-time boards (6 min)</li>
+                <li>Quantify 500K events/sec and 10M unique hashtags/hour — sketches beat exact counters (5 min)</li>
+                <li>Add bot/spam filters: per-IP velocity caps before a hashtag enters the trending set (5 min)</li>
+                <li>Staff only: geographic segmentation and personalized trending vs global board (4 min)</li>
+              </ul>
+            </li>
               <li>Lead with velocity-over-volume: a topic trending means recent surge relative to its baseline, not highest absolute tweet count.</li>
               <li>Ingest events (tweets, searches, posts) into Kafka partitioned by topic hash for ordered per-topic counting.</li>
               <li>Compute scores in Flink with tumbling windows and watermarks — allow 2–5 minutes of late events before sealing a window.</li>
@@ -572,6 +608,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Sliding vs tumbling windows, exact vs Count-Min Sketch, and global vs regional trending.</p>
           <section>
             <h3>Exact Counting vs Count-Min Sketch</h3>
             <CodeBlock language="text" code={exactVsApprox} />
@@ -583,7 +620,12 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Personalized Trends</h3>
+            <h3>Personalized Trends (Staff Extension)</h3>
+            <p>
+              Per-user trend reordering risks filter bubbles and duplicates regional boards. Treat personalization as an
+              optional re-rank on top of the global velocity list — not a separate counting pipeline. Mention only if
+              time remains after covering CMS, spam signals, and Flink replay.
+            </p>
             <CodeBlock language="text" code={personalizedTrends} />
           </section>
 

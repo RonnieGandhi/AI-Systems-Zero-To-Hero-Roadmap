@@ -19,21 +19,24 @@ const capacityRows = [
 
 
 
-const kafkaEventDesign = `Topic: video_transcoding_pipeline-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: video-uploaded
+  Partitions: 128 (scale worker pools independently)
+  Partition key: video_id (preserves per-video job ordering)
+  Retention: 7 days (replay failed transcodes)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "video_transcoding_pipeline-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: video_transcoding_pipeline-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: S3 event notification → API enriches with { video_id, s3_key, codec_hint, priority }
+Consumer groups:
+  1. orchestrator — start Temporal DAG (probe → GOP split → parallel transcode → package)
+  2. status-updater — UPDATE videos SET status=processing|ready|failed in MySQL
+  3. cdn-purger — invalidate CDN manifest on transcode-complete
 
-Design a Video Transcoding Pipeline: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: transcode-progress (internal) — per-segment completion for DAG resume
+Topic: transcode-failed-dlq — poison jobs after 3 retries; alert ops
+
+Sync path: presigned upload ACK < 200ms; processing is fully async
+Async path: workers pull segment jobs from CPU/GPU pools; idempotent by segment_id
+Lag alert: consumer lag > 300s → scale GPU pool`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -47,161 +50,54 @@ export const content: ProblemContent = {
   "slug": "60-video-transcoding-pipeline",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Start with upload → S3 → Kafka job → GOP segment split → parallel FFmpeg. Why 10s segments change wall-clock from 20 min to 30 sec.",
+    "arch50": "Add DAG orchestrator with per-step retry, GPU pool for H.265/AV1, CPU pool for H.264, priority queues for premium creators.",
+    "arch75": "Staff: 480K CPU-hours + 120K GPU-hours/day cost math, spot instances, poison pill DLQ, 240 TB ingest / 720 TB output storage."
   },
   "preamble": {
-    "prompt": "Design Video Transcoding Pipeline.",
+    "prompt": "Design a video transcoding pipeline that accepts uploads in any format and produces multi-resolution adaptive streaming packages (HLS/DASH) with thumbnails, subtitles, and optional DRM.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: DAG-based job orchestration, GPU worker pools, Codec selection?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "What's the upload volume and turnaround SLA?", "why": "10K videos/hour with 30-min ready time drives segment parallelism vs one serial FFmpeg job."},
+      {"question": "How many codec/resolution variants per video?", "why": "12 variants (6 resolutions × 2 codecs) with 3× expansion = 720 TB transcoded output per day."},
+      {"question": "Must failed steps retry independently?", "why": "One bad 1080p segment should not restart transcode for all 12 variants."},
+      {"question": "GPU or CPU for which codecs?", "why": "H.265/AV1 on GPU (~0.5 GPU-h/video); H.264 on CPU (~2 CPU-h/video) — different pools and cost."}
     ],
-    "inScope": [
-      "DAG-based job orchestration",
-      "GPU worker pools",
-      "Codec selection",
-      "Chunk-level parallelism",
-      "Retry & poison pill handling",
-      "Capacity estimation with shown math"
-    ],
-    "outOfScope": [
-      "Recommendation / home feed ranking (#48, #65)",
-      "Live chat and comments (#36)",
-      "DRM license server internals"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for video transcoding pipeline in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
+    "inScope": ["Segment-based parallel transcoding", "DAG job orchestration", "HLS/DASH packaging", "GPU/CPU worker pools", "Priority queues", "Per-step retry and DLQ"],
+    "outOfScope": ["Live streaming ingest (#61)", "Video recommendations (#65)", "DRM license server"],
+    "assumptions": ["10K videos/hour, 1 GB avg upload, 30-min standard SLA", "Original never deleted; outputs regenerable", "~480K CPU-hours + ~120K GPU-hours per day"]
   },
   "probes": [
-    {
-      "question": "How would you design DAG-based job orchestration?",
-      "answer": "DAG-based job orchestration: bucket scheduled time in Redis ZSET; workers atomic ZREM claim. Exactly-once execution = idempotent task handler + dedup key (task_id + run_date). DAG deps via counter (decrement when upstream completes). Missed fire: misfire policy (skip vs catch-up). Leader election for scheduler singleton.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design GPU worker pools?",
-      "answer": "GPU worker pools: When designing gpu worker pools in video transcoding pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare gpu worker pools to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design codec selection?",
-      "answer": "codec selection: When designing codec selection in video transcoding pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare codec selection to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design chunk-level parallelism?",
-      "answer": "chunk-level parallelism: chunk files (4MB) with content hash — dedup identical blocks across users. Delta sync: rsync-style rolling hash for changed chunks only. Conflict: last-writer-wins vs version vectors for multi-device edit. Metadata in SQL; blobs in object store. Notify changes via long-poll or WebSocket.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design retry & poison pill handling?",
-      "answer": "retry & poison pill handling: circuit opens after error rate threshold — fail fast, probe half-open. Bulkhead thread pools isolate dependencies. Retries with jitter on idempotent ops only. Timeout budget per hop (100ms × 3 hops = 300ms client budget). Shed load before retry storm collapses upstream.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
-    }
+    {"question": "Why split into GOP-aligned segments before transcoding?", "answer": "Serial: 6 resolutions × 20 min = 20 min wall-clock. Segmented: 60 ten-second chunks × 6 resolutions = 360 tasks at ~3 sec each. Forty workers finish transcode in ~30 sec. ffmpeg -c copy splits at I-frames without re-encoding. HLS segments ARE the output — no concat step.", "level": "senior"},
+    {"question": "How does the DAG handle a single failed transcode task?", "answer": "Nodes: probe → split → transcode(per segment×variant) → package → post-process. Each task writes to S3 at deterministic path (video_id, segment, variant). Failure retries that task only. Three failures → DLQ. Orchestrator counts completed children; packaging waits for all transcode nodes. Progress exposed via Redis for upload UI.", "level": "senior"},
+    {"question": "How do you schedule GPU vs CPU workers?", "answer": "Tag jobs by codec. H.264 → CPU spot fleet (~2 CPU-h per 10-min video). H.265/AV1 → GPU pool (~0.5 GPU-h). At 10K videos/hr × 12 variants, queue depth peaks ~120K — autoscale on depth. Reserve 20% GPU for priority queue. CPU spot saves ~70% vs on-demand for batch backlog.", "level": "senior"},
+    {"question": "Walk through daily storage numbers.", "answer": "Uploads: 10K/hr × 24 × 1 GB = 240 TB/day originals (S3, never delete). Transcoded: 240 TB × 3× factor = 720 TB/day across variants. Glacier originals after 30 days if re-transcode unlikely. CDN serves HLS; cold variants expire from edge after 90 days.", "level": "staff"},
+    {"question": "What happens during a 10× viral upload spike?", "answer": "Queue depth outruns autoscale. GPU exhausts first — AV1 tasks stall. Mitigation: temporarily ship 1080p H.264 only, scale CPU spot 10×, extend SLA notification to creators. Originals safe in S3 regardless. Priority queue still drained first.", "level": "senior"},
+    {"question": "How are poison inputs handled?", "answer": "Corrupt file fails probe or crashes FFmpeg on segment 0. After 3 retries, job → DLQ, status failed, uploader notified. DLQ consumer never blocks main queue. Idempotent S3 paths prevent duplicate outputs on retry.", "level": "staff"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core video transcoding pipeline flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — Serial FFmpeg worker", "description": "S3 upload triggers single worker running all resolutions sequentially. PostgreSQL job status.", "components": ["S3", "Monolithic FFmpeg worker", "PostgreSQL jobs"], "trigger": "SLA missed above 1K videos/hour; full restart on any failure"},
+    {"phase": "Phase 2 — Segment DAG + worker pools", "description": "GOP split, parallel workers, DAG with per-task retry. Separate CPU and GPU pools. Kafka job queue.", "components": ["DAG orchestrator", "Kafka", "CPU/GPU autoscale pools"], "trigger": "10K videos/hour; 12 variants; partial failure recovery required"},
+    {"phase": "Phase 3 — Cost-optimized global pipeline", "description": "Spot CPU, priority/standard queues, S3 lifecycle, regional transcode near upload bucket.", "components": ["Spot fleet", "Priority queues", "Glacier lifecycle", "Regional workers"], "trigger": "480K CPU-hours/day bill; multi-region upload footprint"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Standard video ready time", "target": "< 30 min (10-min source)", "rationale": "Creator publish expectation; segment parallel targets ~5 min transcode phase"},
+      {"metric": "Short video ready time", "target": "< 5 min (< 5 min source)", "rationale": "Social clips need fast feedback"},
+      {"metric": "Original durability", "target": "S3 11-nines", "rationale": "Irreplaceable user upload"},
+      {"metric": "Task success after retry", "target": "> 99.5%", "rationale": "Poison pills isolated to DLQ"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "GPU cluster outage", "detection": "GPU queue > 5000; priority SLA burn", "mitigation": "Route H.265 to CPU degraded; defer AV1; burst CPU spot"},
+      {"scenario": "Worker S3 egress throttle", "detection": "Segment download p99 spike; transcode stall", "mitigation": "Co-locate workers with bucket AZ; transfer acceleration"},
+      {"scenario": "DAG orchestrator bug double-packages", "detection": "Duplicate HLS manifests; CDN hash mismatch", "mitigation": "Idempotent package step; rollback orchestrator version"}
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Compute: ~480K CPU-h + ~120K GPU-h per day",
+      "Storage: 240 TB originals + 720 TB transcoded/day",
+      "Cross-AZ S3 fetch to workers",
+      "Reserved GPU headroom for priority SLA"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Upload in nearest region; transcode workers same region. HLS replicated to global CDN. Job state regional — no cross-region DAG coordination."
   }
 } as any,
   title: "Design a Video Transcoding Pipeline",
@@ -212,7 +108,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Clarify input formats, output renditions (ABR ladder), and SLA. You&apos;ll want upload, probe, transcode to multiple bitrates, and package for HLS/DASH — confirm live vs VOD scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: spot instances save 60-80% but need idempotent segment jobs — say that when cost comes up.</p>
+          </div>
+          <ul>
           <li><strong>Ingest videos</strong>: Accept uploaded video files in any format (MP4, AVI, MOV, MKV, WebM)</li>
           <li><strong>Multi-resolution transcoding</strong>: Convert to multiple resolutions (240p, 360p, 480p, 720p, 1080p, 4K)</li>
           <li><strong>Multi-codec support</strong>: Encode in H.264, H.265/HEVC, VP9, AV1</li>
@@ -225,6 +126,7 @@ export const content: ProblemContent = {
           <li><strong>Progress tracking</strong>: Real-time progress reporting for upload → transcode → ready</li>
           <li><strong>Priority queues</strong>: Premium content (paid creators) gets transcoded faster</li>
         </ul>
+      </>
       ),
     },
     {
@@ -232,7 +134,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Transcode jobs complete within minutes for VOD; pipeline must survive worker preemption. GPU cost dominates.</p>
+          <ul>
           <li><strong>Throughput</strong>: Process 10,000+ videos/hour</li>
           <li><strong>Latency</strong>: Standard video ready within 30 minutes; short videos (&lt; 5 min) within 5 minutes</li>
           <li><strong>Durability</strong>: Original uploaded file NEVER lost; transcoded outputs can be regenerated</li>
@@ -242,6 +146,7 @@ export const content: ProblemContent = {
           <li><strong>Quality</strong>: Output quality comparable to or better than input</li>
           <li><strong>Idempotent</strong>: Re-running a failed job produces the same output</li>
         </ul>
+      </>
       ),
     },
     {
@@ -249,7 +154,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Upload volume, average video length, and rendition count drive worker pool and storage sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -258,7 +166,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
-          <p><em>The transcoding pipeline accepts uploaded videos, probes them for format info, splits into segments, transcodes in parallel across multiple resolutions/codecs, packages into HLS/DASH, and runs post-processing (thumbnails, subtitles, moderation, DRM).</em></p>
+          <p>We queue transcode jobs on upload, fan out parallel segment encodes on workers, then package manifests and push to CDN origin.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </>
       ),
@@ -269,8 +177,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk upload → probe → parallel transcode → package → publish. Spot instance preemption and job retry belong here.</p>
           <section>
             <h3>Segment-Based Parallel Transcoding: The Core Optimization</h3>
+            <p>Parallelism comes from segmenting before encoding — the orchestrator fans out hundreds of small FFmpeg tasks instead of a handful of long ones.</p>
             <p><strong>Why split into segments?</strong> Without splitting: 1 video × 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments × 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
             <p><strong>GOP-aligned splitting</strong>: Must split at GOP boundaries (I-frame positions). FFmpeg: <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during split (fast, lossless).</p>
             <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output: no reassembly needed! Just generate the .m3u8 playlist.</p>
@@ -322,6 +232,7 @@ def transcode_pipeline(video_id, s3_key):
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show upload initiation, job status, and playback URL endpoints.</p>
           <section>
             <h3>Initiate Upload</h3>
             <CodeBlock language="http" code={`POST /api/v1/videos/upload
@@ -495,6 +406,18 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Start with upload → S3 → Kafka job queue — return job ID immediately, never block on transcode (5 min)</li>
+                <li>Pipeline stages: probe metadata → GOP segment split → parallel FFmpeg workers → manifest assembly (6 min)</li>
+                <li>Explain why 10-second segments cut wall-clock from ~20 min to ~30 sec via parallelism (5 min)</li>
+                <li>Priority queues in Redis sorted sets: premium creators and live replays jump the line (5 min)</li>
+                <li>Staff only: spot-instance idempotency, Temporal-style workflow compensation, and CDN propagation (4 min)</li>
+              </ul>
+            </li>
               <li>Frame upload as async: accept the file to S3, return a job ID immediately — transcoding is minutes-long and must not block the API.</li>
               <li>Walk through the pipeline stages: probe → segment split → parallel transcode (CPU/GPU queues) → package HLS/DASH → publish to CDN origin.</li>
               <li>Explain why Temporal (or similar) orchestrates the workflow — heartbeat timeouts re-schedule failed segments on another worker automatically.</li>
@@ -513,6 +436,7 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Segment-based vs whole-file transcode, spot vs on-demand workers, and codec choice (H.264 vs AV1).</p>
           <section>
             <h3>CRF vs CBR vs VBR: Bitrate Control Strategies</h3>
             <ContentTable

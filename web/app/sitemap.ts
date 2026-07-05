@@ -8,6 +8,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // Static core routes
   const staticRoutes = [
     "",
+    "/prep-plan",
+    "/guide",
+    "/privacy",
+    "/terms",
     "/system-design/core-concepts",
     "/machine-coding/design-patterns",
     "/system-design/sheets/arch25",

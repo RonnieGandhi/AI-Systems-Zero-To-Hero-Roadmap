@@ -97,21 +97,32 @@ const followsSchema = `CREATE TABLE follows (
 
 
 
-const kafkaEventDesign = `Topic: twitter_timeline-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topics (each with dedicated consumer groups):
+  tweet-events       — new tweet, delete, retweet, quote
+  like-events        — like / unlike on tweets
+  follow-events      — follow / unfollow
+  mention-events     — @mention notifications
+
+tweet-events:
+  Partitions: 128
+  Partition key: author_id (tweet_id ordering per author on one partition)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "twitter_timeline-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: twitter_timeline-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: idempotent producer (enable.idempotence=true)
+  Event: { event_id, tweet_id, author_id, type, content, created_at }
 
-Design a Timeline and Tweet Service (Twitter): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups (each reads tweet-events independently):
+  1. fan-out-worker   — ZADD tweet_id to follower Redis timelines (< 10K followers)
+  2. search-indexer   — index tweet in Elasticsearch
+  3. notification     — @mention, reply, retweet push (APNs/FCM)
+  4. analytics        — Flink → ClickHouse engagement metrics
+
+Note: trending computation is out of scope here — see #43 Trending Topics for velocity-based hashtag ranking.
+
+Sync path: validate → persist to MySQL/Cassandra → publish tweet-events → return 201
+Async path: fan-out, search index, notifications — never block tweet create
+DLQ: tweet-events-dlq after 3 retries; alert when fan-out consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -163,7 +174,7 @@ export const content: ProblemContent = {
       "Trending topics computation"
     ],
     "assumptions": [
-      "300M DAU, 500M tweets/day (~6K tweets/sec avg, 60K peak)",
+      "400M DAU, 500M tweets/day (~6K tweets/sec avg, 30K peak)",
       "Average 200 followers, average 500 following per user",
       "Fan-out threshold: 10K followers (hybrid boundary)",
       "Timeline page size: 20 tweets, cache last 800 per user"
@@ -276,7 +287,7 @@ export const content: ProblemContent = {
       }
     ],
     "costDrivers": [
-      "Redis memory: 300M users × 800 tweet_ids × 8 bytes ≈ 1.9 TB timeline cache (only active users cached)",
+      "Redis memory: 400M users × 800 tweet_ids × 8 bytes ≈ 2.5 TB timeline cache (only active users cached)",
       "Fan-out write QPS: 6K tweets/sec × 200 avg followers = 1.2M Redis writes/sec — largest cost center",
       "Cassandra storage: 500M tweets/day × 500 bytes × 365 days ≈ 90 TB/year",
       "Kafka: fan-out event volume mirrors write QPS; 3× replication"
@@ -292,16 +303,23 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Variant of #06 News Feed</strong> — focus here on Twitter-specific constraints: 280-character tweets,
+              hybrid fan-out threshold, retweet/quote dedup, and list feeds. Read <strong>#06</strong> first for the canonical fan-out pattern.
+            </p>
+          </div>
         <ul>
-          <li><strong>Post a tweet</strong>: Text (280 chars), images, videos, links</li>
           <li><strong>User timeline</strong>: View a user's own tweets (profile page)</li>
           <li><strong>Home timeline (feed)</strong>: Aggregated tweets from followed users, ranked</li>
           <li><strong>Follow / Unfollow</strong> users</li>
           <li><strong>Like, Retweet, Reply, Quote Tweet</strong></li>
-          <li><strong>Search tweets</strong> by keyword, hashtag, user</li>
-          <li><strong>Trending topics</strong>: Real-time trending hashtags and topics</li>
+          <li><strong>Search tweets</strong> by keyword, hashtag, user (indexing only — full search is a separate problem)</li>
+          <li><strong>Trending topics</strong>: Out of scope — defer to <strong>#43 Trending Topics</strong></li>
           <li><strong>Notifications</strong>: Mentions, likes, retweets, new followers</li>
         </ul>
+        </>
       ),
     },
     {
@@ -309,14 +327,17 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Clarify tweet creation, home timeline, user profile timeline, and search scope. Your interviewer will expect you to name a celebrity fan-out threshold — retweets, likes, and media are typical follow-ups.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Home timeline loads in &lt; 200 ms</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Scalability</strong>: 400M+ DAU, 500M tweets/day</li>
           <li><strong>Eventual Consistency</strong>: Acceptable for timeline (few seconds delay OK)</li>
           <li><strong>Read-Heavy</strong>: 100× more reads than writes</li>
-          <li><strong>Real-time</strong>: Trending topics and search index updated within seconds</li>
+          <li><strong>Real-time search index</strong>: Elasticsearch updated within seconds of tweet create (trending velocity is separate)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -324,7 +345,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Tweets per day and fan-out factor determine whether you can precompute home timelines.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -333,9 +357,24 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: name your celebrity threshold before drawing fan-out — one misclassified account can enqueue millions of writes per tweet.</p>
+          </div>
+          <p>
+            We&apos;ll fan out tweets on write for normal users, pull on read for celebrities, and merge ranked results at serve time.
+          </p>
+          <p>
+            Normal users (&lt;10K followers) get fan-out on write — their tweets land in each follower&apos;s
+            pre-computed Redis timeline at post time. Celebrities skip push fan-out entirely; followers merge
+            celebrity tweets at read time instead of paying millions of writes per tweet.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
-          <h3>Hybrid Fan-Out Strategy (Same as News Feed: Critical for Twitter)</h3>
-          <p>Twitter's core architectural challenge:</p>
+          <h3>Hybrid Fan-Out Strategy</h3>
+          <p>
+            The core fan-out trade-off matches #06 News Feed. Twitter&apos;s twist is the celebrity threshold:
+            a single misclassified account can enqueue millions of unnecessary writes. The table below shows
+            where each user type lands on the push-vs-pull spectrum.
+          </p>
           <ContentTable
             headers={["User Type", "Followers", "Strategy", "Reason"]}
             rows={hybridStrategyRows}
@@ -363,101 +402,121 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Fan-out on write vs read is the pivotal decision. We&apos;ll cover tweet storage, timeline cache, and the social graph next — your interviewer expects the hybrid threshold before you name Redis or Cassandra.
+          </p>
           <section>
             <h3>Tweet Service</h3>
-            <ul>
-              <li>Validates tweet (280 char limit, content moderation)</li>
-              <li>Stores tweet in MySQL/Cassandra</li>
-              <li>Uploads media to S3 + CDN</li>
-              <li>Publishes to Kafka <code>tweet-events</code> topic</li>
-            </ul>
+            <p>
+              The write path must return in under 100ms regardless of follower count. Tweet Service validates
+              the 280-character limit and runs content moderation, persists the tweet to MySQL or Cassandra,
+              uploads any media to S3 behind a CDN, and publishes a <code>tweet-events</code> message to Kafka.
+              The API responds with 201 as soon as durable storage succeeds — fan-out, search indexing, and
+              notifications are entirely downstream.
+            </p>
           </section>
 
           <section>
+            <p>Timeline serving merges precomputed and on-demand data.</p>
             <h3>Timeline Service</h3>
-            <ul>
-              <li>Serves home timeline and user timeline requests</li>
-              <li><strong>Home timeline</strong>: Reads from Redis Sorted Set (pre-computed) + celebrity merge</li>
-              <li><strong>User timeline</strong>: Direct Cassandra query <code>WHERE user_id = X ORDER BY created_at DESC</code></li>
-              <li>Enriches tweet IDs with full tweet data (from Tweet Cache or DB)</li>
-            </ul>
+            <p>
+              Timeline Service owns both read paths. Home timeline reads a pre-computed Redis sorted set (up to
+              800 tweet IDs per user), merges in celebrity tweets fetched on demand, ranks candidates, and
+              hydrates full tweet objects from cache or Cassandra. User profile timelines skip fan-out entirely —
+              they query <code>WHERE user_id = X ORDER BY created_at DESC</code> directly against the author&apos;s
+              partition.
+            </p>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Fan-Out Service next on the diagram.</p>
             <h3>Fan-Out Service</h3>
-            <ul>
-              <li>Kafka consumer group processing <code>tweet-events</code></li>
-              <li>For each tweet: queries Social Graph for follower list → writes tweet_id to each follower's Redis timeline</li>
-              <li><strong>Performance</strong>: With Kafka parallelism, can process 100B fan-out writes/day</li>
-              <li><strong>Handles</strong>: New tweet, delete tweet (remove from timelines), retweet</li>
-            </ul>
+            <p>
+              Fan-Out Service is a Kafka consumer group on <code>tweet-events</code>. For each new tweet it
+              checks the author&apos;s follower count: below the 10K threshold it fetches the follower list from
+              Social Graph and ZADDs the tweet ID into each follower&apos;s Redis timeline; at or above the
+              threshold it skips push and writes only to the author&apos;s own timeline cache. The same worker
+              handles deletes (ZREM from follower timelines) and retweets. Kafka parallelism lets the fleet
+              absorb peak fan-out without blocking tweet creation.
+            </p>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Search Service + Elasticsearch next on the diagram.</p>
             <h3>Search Service + Elasticsearch</h3>
-            <ul>
-              <li><strong>Indexing</strong>: Consumes from Kafka → indexes tweets in Elasticsearch in near real-time</li>
-              <li><strong>Schema</strong>: <code>{'\u007b'}tweet_id, user_id, content, hashtags, mentions, created_at, engagement_score{'\u007d'}</code></li>
-              <li><strong>Query</strong>: Full-text search + filters (hashtag, user, date range)</li>
-              <li><strong>Relevance</strong>: BM25 text relevance + recency boost + engagement boost</li>
-            </ul>
+            <p>
+              Search indexing is a near-real-time consumer on <code>tweet-events</code> — not the full search
+              product (see #12), but enough to keep tweet discovery fresh within seconds of publish. Each indexed
+              document carries tweet ID, author, content, hashtags, mentions, timestamp, and an engagement score
+              for BM25 text relevance combined with recency and engagement boosts at query time.
+            </p>
           </section>
 
           <section>
-            <h3>Trending Service + Apache Flink</h3>
-            <ul>
-              <li><strong>Purpose</strong>: Identify trending hashtags and topics in real-time</li>
-              <li><strong>How Flink processes trends</strong>:
-                <ol>
-                  <li>Consume tweet events from Kafka</li>
-                  <li>Extract hashtags and keywords</li>
-                  <li>Sliding window aggregation (count per 5-minute window, sliding by 1 minute)</li>
-                  <li>Calculate velocity: <code>trend_score = current_window_count / previous_window_count</code></li>
-                  <li>Top-K: Maintain a min-heap of top 50 trending topics</li>
-                  <li>Output to Redis sorted set for serving</li>
-                </ol>
-              </li>
-              <li><strong>Heavy Hitters / Count-Min Sketch</strong>: For approximate counting of very high-cardinality hashtags with bounded memory</li>
-            </ul>
+            <p>We&apos;ll walk through Trending topics (out of scope — see #43) next on the diagram.</p>
+            <h3>Trending topics (out of scope — see #43)</h3>
+            <p>
+              Velocity-based hashtag trending (Flink sliding windows, Count-Min Sketch) is a separate problem.
+              This design publishes <code>tweet-events</code> to Kafka so a downstream trending service can consume
+              them, but we do not implement trending computation here — focus the interview on timeline merge and fan-out.
+            </p>
           </section>
 
           <section>
+            <p>The follow graph drives fan-out scope.</p>
             <h3>Social Graph Service</h3>
-            <ul>
-              <li>Stores follow/following relationships</li>
-              <li><strong>Redis</strong>: For fast lookups during fan-out (<code>followers:{'\u007b'}user_id{'\u007d'}</code> → SET)</li>
-              <li><strong>MySQL</strong>: Durable storage for relationships</li>
-            </ul>
+            <p>
+              Follow and unfollow relationships live in a dedicated Social Graph Service. MySQL holds durable
+              storage; Redis caches <code>followers:{'\u007b'}user_id{'\u007d'}</code> sets for fast fan-out
+              lookups and <code>follow_set</code> per user for lazy unfollow filtering at read time. The fan-out
+              worker calls this service on every tweet; timeline reads call it to filter stale entries from users
+              no longer followed.
+            </p>
           </section>
 
           <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
             <h3>Notification Service</h3>
-            <ul>
-              <li>Consumes events from Kafka (<code>tweet-events</code>, <code>like-events</code>, <code>retweet-events</code>, <code>follow-events</code>)</li>
-              <li><strong>Triggers</strong>:
-                <ul>
-                  <li><code>@mention</code> in a tweet → push notification to mentioned user</li>
-                  <li>Like/retweet → notification to tweet author (batched: "Alice and 15 others liked your tweet")</li>
-                  <li>New follower → "X started following you"</li>
-                  <li>Reply → notification to parent tweet author</li>
-                </ul>
-              </li>
-              <li><strong>Channels</strong>: APNs (iOS), FCM (Android), in-app notification tab, email digest (daily/weekly)</li>
-              <li><strong>Batching</strong>: Collapse multiple similar events to avoid notification spam (e.g., 50 likes → 1 push)</li>
-            </ul>
+            <p>
+              Notifications are fully async — they never sit on the tweet-create critical path. A separate
+              consumer group listens to <code>tweet-events</code>, <code>like-events</code>, and
+              <code>follow-events</code>, triggering push (APNs/FCM), in-app alerts, and email digests. Similar
+              events batch into a single notification (&quot;Alice and 15 others liked your tweet&quot;) to
+              avoid spamming users during viral moments.
+            </p>
           </section>
 
           <section>
+            <p>The read API serves pre-computed boards — no computation on the hot path.</p>
             <h3>ML Ranking Service</h3>
-            <ul>
-              <li>Timeline is NOT purely reverse-chronological: it's ranked by relevance</li>
-              <li><strong>Features</strong>: tweet recency, engagement velocity (likes/retweets per minute), user affinity (how often you interact with author), content type (image/video/text), author verification status</li>
-              <li><strong>Model</strong>: Lightweight gradient boosted tree for online scoring (&lt; 10ms per candidate set)</li>
-              <li><strong>Fallback</strong>: If ranking service is unavailable → return reverse-chronological feed</li>
-            </ul>
+            <p>
+              Home timeline is ranked, not purely reverse-chronological. After the k-way merge produces candidate
+              tweet IDs, a lightweight gradient-boosted model scores each by recency, engagement velocity, user
+              affinity, content type, and author verification status — all under 10ms for a page of candidates.
+              If the ranker is unavailable, Timeline Service falls back to reverse-chronological order (the
+              &quot;Latest Tweets&quot; toggle).
+            </p>
           </section>
+
           <section>
+            <p>Analytics runs on a separate SLA from the hot path.</p>
+            <h3>Analytics Pipeline</h3>
+            <p>
+              Engagement signals feed back into ranking offline. Flink aggregates <code>tweet-events</code>,
+              <code>like-events</code>, and <code>follow-events</code> into ClickHouse for creator dashboards
+              and feature engineering. This pipeline is read-only with respect to timeline serving — it never
+              blocks the hot path.
+            </p>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              <code>tweet-events</code> is the hub topic: fan-out, search indexing, notifications, and analytics
+              each run as independent consumer groups on the same stream. Trending velocity computation is out
+              of scope here — see #43 — but that service would consume the same topic downstream.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -470,6 +529,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Tweet compose and timeline fetch are your two core endpoints. Show cursor pagination.</p>
           <section>
             <h3>Post Tweet</h3>
             <CodeBlock language="http" code={postTweetExample} />
@@ -493,6 +553,10 @@ POST /api/v1/tweets/{tweet_id}/retweet`} />
           </section>
           <section>
             <h3>Get Trending</h3>
+            <p className="text-sm">
+              Trending computation is out of scope for this design — see <strong>#43 Trending Topics</strong>.
+              The endpoint below illustrates the API shape a downstream trending service would expose.
+            </p>
             <CodeBlock language="http" code={trendingExample} />
           </section>
           <section>
@@ -509,6 +573,7 @@ POST /api/v1/tweets/{tweet_id}/retweet`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Tweets by ID, timelines by user ID, follow graph as a separate store.</p>
           <section>
             <h3>MySQL (Sharded by tweet_id): Tweets</h3>
             <CodeBlock language="sql" code={tweetsSchema} />
@@ -527,7 +592,11 @@ Max:     800 entries
 TTL:     48 hours`} />
           </section>
           <section>
-            <h3>Redis: Trending Topics</h3>
+            <h3>Redis: Trending Topics (downstream — see #43)</h3>
+            <p className="text-sm">
+              This timeline design does not compute trending scores. A separate trending service (#43) would
+              consume <code>tweet-events</code> and maintain per-country sorted sets like the schema below.
+            </p>
             <CodeBlock language="text" code={`Key:    trending:{country_code}
 Type:   Sorted Set
 Members: hashtag
@@ -550,6 +619,7 @@ Scores:  trend_score`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Celebrity fan-out, hot tweets, and timeline staleness are what break first at scale.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Concern", "Solution"]}
@@ -559,7 +629,6 @@ Scores:  trend_score`} />
               { concern: "Redis timeline loss", solution: "Reconstructable from DB (fan-out service can rebuild)" },
               { concern: "Celebrity fan-out storm", solution: "Hybrid model avoids this entirely" },
               { concern: "Search index lag", solution: "Consumers process Kafka with at-least-once semantics; Elasticsearch is eventually consistent" },
-              { concern: "Trending accuracy", solution: "Flink checkpointing ensures exactly-once processing; Count-Min Sketch allows bounded error" },
               { concern: "Delete propagation", solution: "Tweet deletion published to Kafka → fan-out service removes from timelines + search index marked as deleted" },
               { concern: "Hot tweet (viral)", solution: "Cache full tweet object in distributed Redis; use read replicas" },
             ]}
@@ -582,26 +651,14 @@ Scores:  trend_score`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Trending topics, media attachments, and mute/block filters round out a strong answer.</p>
           <section>
-            <h3>Trending Algorithm Deep Dive</h3>
-            <ul>
-              <li><strong>Not just "most tweets"</strong>: that would always show popular permanent hashtags</li>
-              <li><strong>Velocity-based</strong>: <code>score = (count_in_current_window - count_in_previous_window) / count_in_previous_window</code></li>
-              <li>Topics with sudden spikes rank higher than consistently popular ones</li>
-              <li>Filter out spam/bot-generated trends</li>
-              <li>Geo-specific trends (per country/city)</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Count-Min Sketch for Trending</h3>
-            <ul>
-              <li>Memory-efficient probabilistic data structure</li>
-              <li>Uses d hash functions mapping to w counters (d × w matrix)</li>
-              <li>On increment: hash hashtag with each of d functions, increment corresponding counters</li>
-              <li>On query: take minimum of d counter values (overcounts, never undercounts)</li>
-              <li>Space: ~1 MB can track millions of unique hashtags with &lt; 1% error</li>
-            </ul>
+            <h3>Related problems</h3>
+            <p>
+              The hybrid fan-out pattern is covered generically in <strong>#06 News Feed</strong> — this article adds
+              retweet dedup, list feeds, and ranked merge. Search indexing overlaps <strong>#12 Search Engine</strong>;
+              trending velocity is <strong>#43 Trending Topics</strong>.
+            </p>
           </section>
 
           <section>
@@ -634,6 +691,18 @@ Scores:  trend_score`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Fan-out decision: push vs pull vs hybrid (5 min)</li>
+                <li>Celebrity threshold + Redis timeline cache (6 min)</li>
+                <li>Home timeline merge at read time (5 min)</li>
+                <li>Tweet write path + Kafka fan-out worker (5 min)</li>
+                <li>Capacity math: write amplification (4 min)</li>
+              </ul>
+            </li>
               <li>Open with fan-out on write vs read — this single decision shapes storage, latency, and celebrity handling for the entire design.</li>
               <li>Propose the hybrid model: precompute timelines for normal users (&lt;10K followers), merge celebrity tweets at read time for power users.</li>
               <li>Store home timelines in Redis sorted sets (tweet_id as score) for O(log N) range reads with cursor-based pagination.</li>
@@ -652,6 +721,7 @@ Scores:  trend_score`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Push vs pull fan-out for home timeline — defend your hybrid threshold.</p>
           <section>
             <h3>Home Timeline Assembly: The Merge Walkthrough</h3>
             <CodeBlock language="text" code={`User B opens home feed. B follows 300 normal users + 5 celebrities.

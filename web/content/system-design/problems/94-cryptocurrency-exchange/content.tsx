@@ -143,21 +143,24 @@ WS /ws/user                   → User order updates, balance changes`;
 
 
 
-const kafkaEventDesign = `Topic: cryptocurrency_exchange-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: trade-events
+  Partitions: 128 (partition by trading_pair — preserves per-pair ordering)
+  Retention: compacted by trade_id (compliance; replay rebuilds order book state)
+  Producers: Matching Engine immediately after WAL append (before ACK to client)
+  Payload: {trade_id, pair, price, qty, buyer_id, seller_id, maker_order_id, taker_order_id}
+  Consumers: Settlement Service, WebSocket broadcaster, audit log, market data feed
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "cryptocurrency_exchange-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: cryptocurrency_exchange-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: order-events
+  Partitions: 64 (partition by order_id)
+  Events: placed, partially_filled, cancelled, expired
+  Consumers: Order Service state sync, user notification WebSocket
 
-Design a Cryptocurrency Exchange: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: wallet-events
+  Events: deposit_confirmed, withdrawal_submitted, withdrawal_broadcast, balance_adjusted
+  Consumers: Blockchain Watcher, AML monitoring, Proof-of-Reserves aggregator
+
+Match path: in-memory match → WAL fsync → publish trade-events → return fill to client
+  Settlement (balance update, fees) consumes trade-events asynchronously`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -169,25 +172,18 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "94-cryptocurrency-exchange",
   "targetLevel": "staff",
+  "sheetGuidance": {
+    "arch25": "In-memory matching engine per pair. Hot wallet 5% of assets. WAL for durability.",
+    "arch50": "100K orders/sec peak, 50K trades/sec, 2M WebSocket connections. 500 trading pairs.",
+    "arch75": "Cold wallet multi-sig, blockchain confirmation tracking, withdrawal whitelist."
+  },
   "preamble": {
-    "prompt": "Design Cryptocurrency Exchange.",
+    "prompt": "Design a cryptocurrency exchange handling 100K orders/sec peak across 500 trading pairs, with in-memory matching, hot/cold wallet architecture, and 2M concurrent WebSocket price feeds.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Variant of stock exchange + wallet, Hot/cold wallet, Blockchain confirmation?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      { "question": "Custodial (exchange holds keys) or non-custodial (user holds keys)?", "why": "Custodial requires hot/cold wallet security; non-custodial is DEX model." },
+      { "question": "Matching engine — price-time priority like stock exchange?", "why": "100K orders/sec needs in-memory order book per pair with WAL." },
+      { "question": "How many blockchain confirmations before crediting deposit?", "why": "BTC: 3 confirmations (~30 min); ETH: 12 blocks (~3 min). Affects user experience." },
+      { "question": "Withdrawal limits and multi-sig for large amounts?", "why": "Hot wallet holds 5% of assets; large withdrawals need cold wallet multi-sig." }
     ],
     "inScope": [
       "Variant of stock exchange + wallet",
@@ -208,119 +204,32 @@ export const content: ProblemContent = {
     ]
   },
   "probes": [
-    {
-      "question": "How would you design Variant of stock exchange + wallet?",
-      "answer": "Variant of stock exchange + wallet: LSM = append-friendly writes + periodic compaction (leveled vs tiered trade write amp vs read amp). B-tree = in-place updates, better point reads, harder write scale. WAL before memtable flush for durability. Tunable consistency: quorum W/R for strong reads; R=1 for eventual. Vector clocks only if multi-writer conflict resolution is in scope.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design hot/cold wallet?",
-      "answer": "hot/cold wallet: LSM = append-friendly writes + periodic compaction (leveled vs tiered trade write amp vs read amp). B-tree = in-place updates, better point reads, harder write scale. WAL before memtable flush for durability. Tunable consistency: quorum W/R for strong reads; R=1 for eventual. Vector clocks only if multi-writer conflict resolution is in scope.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design blockchain confirmation?",
-      "answer": "blockchain confirmation: hot/warm/cold wallet tiers. In-memory matching per pair + WAL. Withdrawal whitelist + multi-sig for large moves.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design order matching?",
-      "answer": "order matching: When designing order matching in cryptocurrency exchange, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare order matching to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For cryptocurrency exchange: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    }
+    { "question": "How does the in-memory matching engine achieve sub-ms latency at 100K orders/sec?", "answer": "Invariant: trades execute at best price with price-time priority. In-memory order book per trading pair (500 pairs). Buy/sell limit orders in sorted data structure (red-black tree). Match: highest bid ≥ lowest ask → trade at maker's price. WAL persists every state change before ACK. 100K orders/sec, 50K trades/sec. WebSocket pushes trade/price updates to 2M connections.", "level": "senior" },
+    { "question": "How do hot/cold/warm wallet tiers limit blast radius on a breach?", "answer": "Invariant: 95% of assets safe in cold storage; 5% available for withdrawals. Hot wallet: online, automated withdrawals < $10K. Warm wallet: semi-online, $10K-$100K with 2-of-3 multi-sig. Cold wallet: air-gapped HSM, > $100K requires 3-of-5 multi-sig + 24h delay. Rebalance hot wallet when balance drops below 2% threshold.", "level": "senior" },
+    { "question": "When do you credit a deposit — on-chain or after N blockchain confirmations?", "answer": "Invariant: deposits credited only after sufficient confirmations. Monitor blockchain nodes for incoming transactions to deposit addresses. BTC: 3 confirmations (~30 min). ETH: 12 blocks (~3 min). Credit user balance after threshold. Show 'pending' status with confirmation count. 1M wallet transactions/day. Alert on blockchain node sync lag.", "level": "senior" },
+    { "question": "How do you prevent double-fills and lost orders during a matching-engine crash?", "answer": "Invariant: no order lost, no double-fill. Single-threaded matching per pair (avoid lock contention). Price-time priority: best price first, then earliest timestamp. Market orders sweep the book. WAL: log every order/trade before responding. Snapshot order book to disk every 1s for recovery. At 100K orders/sec across 500 pairs = ~200 orders/sec per pair.", "level": "staff" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "WebSocket fan-out — 2M connections receiving price updates on every trade (50K/sec × 500 pairs). Fix: throttle updates to 100ms batches, subscribe only to watched pairs, edge WebSocket servers. Alert on WebSocket message queue depth > 1000 per connection.", "level": "senior" },
+    { "question": "How do you roll out a schema or API change without downtime?", "answer": "Matching engine: dual-write to old and new order book format during migration. API: version endpoints (v1/v2 parallel). Wallet: add new address format support before deprecating old. Feature flag new matching logic; compare trade results in shadow mode before cutover. Rollback: flip flag within 5 minutes.", "level": "staff" }
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core cryptocurrency exchange flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    { "phase": "Phase 1 — Basic exchange", "description": "Single trading pair, PostgreSQL order book, manual wallet management.", "components": ["PostgreSQL order book", "Basic matching", "Manual deposits/withdrawals"], "trigger": "Volume exceeds 1K orders/sec or multiple trading pairs needed" },
+    { "phase": "Phase 2 — High-frequency matching", "description": "In-memory matching per pair, WAL, WebSocket feeds. Hot/cold wallet tiers.", "components": ["In-memory order books (500 pairs)", "WAL + snapshots", "WebSocket price feeds", "Hot/cold wallet"], "trigger": "100K orders/sec or security audit requires cold storage" },
+    { "phase": "Phase 3 — Institutional scale", "description": "2M WebSocket connections, multi-sig withdrawals, blockchain monitoring, compliance reporting.", "components": ["Edge WebSocket servers", "Multi-sig cold wallet", "Blockchain node cluster", "Compliance audit trail"], "trigger": "Regulatory requirements or hot wallet breach risk" }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "Order matching latency p99", "target": "< 1ms", "rationale": "100K orders/sec; in-memory matching must be sub-millisecond" },
+      { "metric": "WebSocket update latency", "target": "< 50ms", "rationale": "2M connections expect near-real-time price feeds" },
+      { "metric": "Deposit confirmation time", "target": "BTC < 30 min, ETH < 3 min", "rationale": "Blockchain confirmation thresholds" },
+      { "metric": "Hot wallet availability", "target": "> 2% of total assets always in hot wallet", "rationale": "Withdrawals must not stall waiting for cold→hot transfer" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "Hot wallet drained by exploit", "detection": "Hot wallet balance drops below 2%; unusual withdrawal pattern", "mitigation": "Freeze all withdrawals immediately; transfer remaining hot funds to cold; investigate; replenish from cold via multi-sig" },
+      { "scenario": "Matching engine crash mid-trade", "detection": "Order book unresponsive; WAL write failures", "mitigation": "Recover from last WAL snapshot + replay; verify order book integrity; halt trading until recovery confirmed" },
+      { "scenario": "Blockchain node out of sync", "detection": "Deposit confirmations delayed; block height lag > 10", "mitigation": "Switch to backup blockchain node; pause deposits until synced; manual confirmation for urgent deposits" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Hot wallet insurance / security audits", "Blockchain node infrastructure", "WebSocket server fleet (2M connections)", "Cold wallet HSM hardware"],
+    "multiRegion": "Matching engine single-region (latency-critical). WebSocket edge servers per region for 2M connections. Cold wallet in geographically secure location. Blockchain nodes in multiple regions for redundancy."
   }
 } as any,
   title: "Design a Cryptocurrency Exchange",
@@ -331,7 +240,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether you are designing the matching engine, custody layer, or both. Clarify regulatory scope (KYC/AML, fiat on-ramps) and confirm idempotency plus audit trail requirements before you sketch boxes — money correctness is non-negotiable.</p>
+          <ul>
           <li><strong>Order placement</strong>: limit, market, stop-loss orders for crypto pairs</li>
           <li><strong>Order matching engine</strong>: price-time priority</li>
           <li><strong>Wallet management</strong>: deposit, withdraw crypto (on-chain) and fiat</li>
@@ -343,6 +254,7 @@ export const content: ProblemContent = {
           <li><strong>Trading fees</strong> with tiered pricing (maker/taker)</li>
           <li><strong>Staking and lending</strong> features</li>
         </ul>
+        </>
       ),
     },
     {
@@ -350,7 +262,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will test whether you understand the latency split: sub-millisecond matching vs async settlement. Lead with &quot;balances must never be wrong&quot; and hot/cold wallet blast-radius before discussing throughput.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Order matching &lt; 1ms; API response &lt; 50ms</li>
           <li><strong>High Availability</strong>: 99.99% (downtime during volatility = massive losses)</li>
           <li><strong>Security</strong>: Cold wallet for 95% of assets; HSM for key management</li>
@@ -358,6 +272,7 @@ export const content: ProblemContent = {
           <li><strong>Auditability</strong>: Every transaction traceable for regulatory compliance</li>
           <li><strong>Throughput</strong>: 100K orders/sec peak (during market events)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -365,7 +280,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Size the matching engine per trading pair — single-threaded in-memory books avoid lock contention at 100K orders/sec peak. Wallet and WebSocket fan-out numbers justify why settlement stays async.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -373,7 +291,25 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: draw matching engine and wallet layer as separate boxes — hot wallet holds ~5% of assets; cold storage limits breach blast radius.</p>
+          </div>
+
+          <p>
+            In the interview, draw the matching engine and wallet layer as separate boxes with Kafka between them.
+            A crypto exchange is two systems welded together: a sub-millisecond matching engine where price-time
+            priority and WAL durability are non-negotiable, and a custodial wallet layer where hot/cold tiers
+            limit blast radius on breach. Kafka bridges the match event to async settlement so balance updates
+            never block the order ACK path.
+          </p>
+          <p>
+            At 100K orders/sec peak across 500 pairs, each pair runs single-threaded in memory — no lock
+            contention, predictable microsecond latency. WebSocket feeds fan out trade and order-book updates
+            to 2M concurrent connections; edge throttling prevents a volatility spike from melting the broadcast tier.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -382,23 +318,49 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Money paths split into a synchronous commit phase (reserve funds, match, WAL append) and an async
+            settlement phase (balance deduction, fees, notifications). The sections below trace that lifecycle
+            through the matching engine, wallet tiers, race-condition guards, and the Kafka topics that make
+            recovery after a crash replayable.
+          </p>
           <section>
             <h3>Order Lifecycle</h3>
+            <p>
+              The Order Service validates and reserves funds in Redis before the matching engine ever sees the
+              order — a failed reserve returns immediately without polluting the book. Settlement consumers
+              apply PostgreSQL ledger updates idempotently from trade events.
+            </p>
             <CodeBlock language="text" code={orderLifecycle} />
           </section>
 
           <section>
             <h3>Matching Engine Deep Dive</h3>
+            <p>
+              Price-time priority means the best bid meets the best ask at the maker&apos;s price; FIFO within a
+              price level prevents queue-jumping. Single-threaded execution per pair eliminates lock contention
+              and makes cancel-during-match semantics deterministic.
+            </p>
             <CodeBlock language="text" code={matchingEngine} />
           </section>
 
           <section>
             <h3>Deposit & Withdrawal Flow</h3>
+            <p>
+              Deposits wait for chain confirmations before crediting — a reorg deeper than the threshold reverses
+              pending credits. Withdrawals drain the hot wallet first; large amounts queue for cold-wallet
+              multi-sig with human review on anomaly signals.
+            </p>
             <CodeBlock language="text" code={depositWithdraw} />
           </section>
 
           <section>
             <h3>Race Conditions</h3>
+            <p>
+              Double-spend, cancel-during-match, and withdraw-while-trading are the three classic failure modes.
+              Redis Lua and PostgreSQL <code>SELECT FOR UPDATE</code> split available versus reserved balances
+              so concurrent orders cannot oversell the same coins.
+            </p>
             <CodeBlock language="text" code={raceConditions} />
           </section>
 
@@ -408,6 +370,11 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              Trade events partition by trading pair to preserve per-book ordering; settlement, WebSocket broadcast,
+              and audit consumers all replay from the same durable log. WAL fsync precedes Kafka publish so a
+              crash never loses a matched trade that was ACKed to the client.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -420,6 +387,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>REST for order placement and balances; WebSocket for live order-book and trade feeds. Stress idempotency keys on POST /orders — duplicate submits during volatility spikes are a classic failure mode.</p>
           <section>
             <CodeBlock language="http" code={exchangeApi} />
           </section>
@@ -495,6 +463,16 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>In-memory matching engine per pair + WAL (8 min)</li>
+                <li>Hot wallet ~5% of assets; cold for the rest (9 min)</li>
+                <li>Kafka bridges match to async settlement (8 min)</li>
+              </ul>
+            </li>
               <li>Split hot wallet (online trading) from cold wallet (majority of funds offline) — security architecture first.</li>
               <li>Explain order matching engine as single-threaded per trading pair with in-memory order book.</li>
               <li>Cover deposit/withdrawal pipeline with blockchain confirmation thresholds and reconciliation.</li>
@@ -512,6 +490,7 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Exchanges trade matching latency against settlement safety — in-memory books vs database-backed audit trail.</p>
           <section>
             <h3>Matching Engine: In-Memory vs Database-Backed</h3>
             <CodeBlock language="text" code={inMemoryVsDb} />

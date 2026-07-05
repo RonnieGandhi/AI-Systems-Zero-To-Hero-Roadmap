@@ -101,21 +101,33 @@ const clientTiersSchema = `CREATE TABLE client_tiers (
 );`;
 
 
-const kafkaEventDesign = `Topic: api_rate_limiter-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: rate-rules-updates
+  Partitions: 8 (low volume — config changes only)
+  Partition key: rule_id
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "api_rate_limiter-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: api_rate_limiter-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Rules Config Service (on admin CRUD)
+Consumer: consumer group "gateway-rule-sync"
+  - Each API Gateway / sidecar instance refreshes local rules cache
+  - Versioned rules in message payload — stale versions ignored
+  - Lag alert: consumer lag > 30s → rules propagation SLO breach
 
-Design an API Rate Limiter: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: rate-limit-violations
+  Partitions: 64
+  Partition key: client_id (preserves per-API-key ordering for audit)
+  Retention: 90 days (compliance / abuse investigation)
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: Rate Limiter Middleware (fire-and-forget on 429)
+  Event: { event_id, client_id, endpoint, tier, limit, window, retry_after, timestamp }
+Consumer groups:
+  1. abuse-detector — flag clients exceeding limits repeatedly
+  2. analytics-sink — ClickHouse dashboards (top limited endpoints)
+  DLQ: rate-limit-violations-dlq after 3 retries
+
+Sync path (every request): extract client_id → Lua check in Redis → allow or 429 (< 1ms)
+Async path: rule updates via Kafka; 429 audit events never block the request path`;
 export const content: ProblemContent = {
   slug: "02-api-rate-limiter",
       stars: 3,
@@ -164,7 +176,7 @@ export const content: ProblemContent = {
       "OAuth / identity system design"
     ],
     "assumptions": [
-      "10K API keys, peak 1M requests/sec aggregate",
+      "10M API keys, peak 1M requests/sec aggregate",
       "p99 limit check latency < 2ms",
       "Rules change at most once per minute; propagation delay < 30s acceptable"
     ]
@@ -290,7 +302,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which limits matter for this round. you&apos;ll want per-client throttling, configurable rules, and clear 429 responses — tiers and admin dashboards are common follow-ups.</p>
+          <ul>
           <li>Limit the number of requests a client can make to an API within a given time window</li>
           <li>Support multiple rate limiting rules (e.g., per user, per IP, per API key, per endpoint)</li>
           <li>Support configurable rules: X requests per Y seconds/minutes/hours</li>
@@ -300,6 +314,7 @@ export const content: ProblemContent = {
           <li>Support both hard limits (reject) and soft limits (log warning, allow)</li>
           <li>Dashboard to view rate limiting metrics and adjust rules in real-time</li>
         </ul>
+        </>
       ),
     },
     {
@@ -307,15 +322,18 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Rate limiting sits on every request path, so latency overhead and fail-open vs fail-closed behavior are what your interviewer will probe first.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: Rate check must add &lt; 1 ms overhead to each request</li>
-          <li><strong>High Availability</strong>: Rate limiter failure should not block legitimate traffic (fail-open)</li>
+          <li><strong>High Availability</strong>: Default to fail-open on Redis outage (allow traffic, log locally) — configurable fail-closed for abuse-sensitive endpoints (payments, auth)</li>
           <li><strong>Distributed</strong>: Work correctly across multiple servers/data centers (global rate limiting)</li>
           <li><strong>Accuracy</strong>: Minimal over-counting or under-counting in distributed setting</li>
           <li><strong>Scalability</strong>: Handle millions of requests/sec across all clients</li>
           <li><strong>Fault Tolerant</strong>: Gracefully degrade if the rate limiting backend is unavailable</li>
           <li><strong>Atomic Operations</strong>: Increment + check must be atomic to prevent race conditions</li>
         </ul>
+        </>
       ),
     },
     {
@@ -324,6 +342,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
+          <p>This math is light on storage but heavy on throughput — it tells you whether Redis can keep up at the gateway tier.</p>
           <CapacityTable rows={capacityRows} />
           <p>Rate limiting metadata is tiny: the main concern is <strong>throughput</strong> (ops/sec), not storage.</p>
         </>
@@ -334,7 +353,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask fail-open vs fail-closed before picking Redis — payment endpoints usually fail closed.</p>
+          </div>
+          <p>
+            Walk the diagram request-by-request. We intercept every call at the gateway middleware, look up rules from a local cache, and run an atomic check in Redis before the request reaches your backend.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -344,6 +371,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
+            <p>This is where enforcement happens — placement at the gateway vs sidecar is a common interview question.</p>
             <h3>Rate Limiter Middleware</h3>
             <ul>
               <li><strong>Where it runs</strong>: As a middleware in the API Gateway or as a sidecar proxy (e.g., Envoy filter)</li>
@@ -352,7 +380,7 @@ export const content: ProblemContent = {
                 <ol>
                   <li>Extract client identifier (API key, user ID, IP)</li>
                   <li>Look up applicable rate limit rules (from local cache, refreshed every 30s from Rules DB)</li>
-                  <li>Check counter in Redis: <code>INCR</code> + <code>EXPIRE</code> atomically</li>
+                  <li>Run token-bucket Lua script in Redis (atomic read-modify-write — not separate <code>GET</code>/<code>INCR</code> calls, which race under concurrent gateways)</li>
                   <li>If under limit → allow, pass <code>X-RateLimit-Remaining</code> header</li>
                   <li>If over limit → reject with <code>429 Too Many Requests</code> + <code>Retry-After</code> header</li>
                 </ol>
@@ -361,12 +389,13 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We store counters in Redis because we need atomic read-modify-write without a network round trip per field.</p>
             <h3>Redis Cluster (Rate State Store)</h3>
             <ul>
               <li><strong>Why Redis</strong>:
                 <ul>
                   <li>In-memory → sub-millisecond latency</li>
-                  <li>Atomic operations (<code>INCR</code>, <code>EXPIRE</code>) → no race conditions</li>
+                  <li>Lua scripts execute atomically on the shard — the entire check-and-decrement runs as one operation</li>
                   <li>Built-in TTL → counters auto-expire</li>
                   <li>Single-threaded model → no locking needed for atomic ops</li>
                 </ul>
@@ -377,6 +406,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Rules change rarely but must propagate quickly — we&apos;ll cache them locally and push updates via Kafka.</p>
             <h3>Rules Configuration Service</h3>
             <ul>
               <li><strong>Purpose</strong>: Admin UI/API to create, update, delete rate limiting rules</li>
@@ -387,6 +417,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Your interviewer will ask you to compare algorithms. Pick one, justify it, and mention what you'd use for burst tolerance.</p>
             <h3>Rate Limiting Algorithms: Deep Dive</h3>
 
             <h4>Algorithm 1: Token Bucket ⭐ (Most Common)</h4>
@@ -472,6 +503,7 @@ Lua Script (atomic):
             />
           </section>
           <section>
+            <p>Kafka carries rule updates and audit events without blocking the hot path.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -485,6 +517,7 @@ Lua Script (atomic):
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>These endpoints are mostly internal middleware contracts plus admin APIs. Sketch the 429 response and rate-limit headers — interviewers notice those.</p>
           <section>
             <h3>Check Rate Limit (Internal)</h3>
             <CodeBlock language="text" code={"// Middleware call — not exposed externally\ncheckRateLimit(client_id, endpoint, timestamp) \u2192 {allowed: bool, remaining: int, retry_after: int}"} />
@@ -516,6 +549,7 @@ X-RateLimit-Reset: 1710320460`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>The data model is small: counter keys in Redis, rule metadata in MySQL. Match each store to its access pattern.</p>
           <section>
             <h3>Redis: Rate Counters (Sliding Window Counter)</h3>
             <CodeBlock language="text" code={"Key:    ratelimit:{client_id}:{endpoint}:{window_start_epoch}\nValue:  integer (counter)\nTTL:    2 × window_size (keep previous window for weighted calculation)\n\nExample:\n  ratelimit:user123:/api/search:1710320400 → 45\n  ratelimit:user123:/api/search:1710320460 → 12"} />
@@ -532,6 +566,10 @@ X-RateLimit-Reset: 1710320460`} />
             <h3>MySQL: Client Tier Mapping</h3>
             <CodeBlock language="sql" code={clientTiersSchema} />
           </section>
+          <section>
+            <h3>Kafka: Rule Propagation &amp; Audit</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -541,6 +579,7 @@ X-RateLimit-Reset: 1710320460`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Close with failure modes. What happens when Redis is down is the question you&apos;ll get every time.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Technique", "Details"]}
@@ -636,8 +675,26 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Rate limiting shares Redis atomicity patterns with <strong>#42 Like Count</strong> (sharded INCR) and
+              <strong> #68 Flash Sale</strong> (Lua inventory scripts). Placement trade-offs mirror <strong>#110 API Gateway</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>one algorithm and defend it with math (8 min)</li>
+                <li>Redis+Lua atomicity, dimension keys (user/IP/API key),… (9 min)</li>
+                <li>429 semantics and burst allowance are must-haves (8 min)</li>
+              </ul>
+            </li>
               <li>Start by scoping the limit dimensions — per API key, per IP, per endpoint, per user tier — before picking an algorithm.</li>
               <li>Compare token bucket (allows bursts) vs sliding window (smoother enforcement) and justify your choice for the stated SLA.</li>
               <li>Use Redis Patterns for Interview Systems: a Lua script gives atomic check-and-decrement across distributed gateway instances.</li>
@@ -646,6 +703,7 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
               <li>Specify the rejection contract: HTTP 429, <code>Retry-After</code> header, and optional rate-limit response headers (<code>X-RateLimit-Remaining</code>).</li>
               <li>Quantify overhead with Back-of-the-Envelope Estimation — target sub-millisecond per check at gateway scale.</li>
               <li>Common pitfall: implementing an in-process counter on a horizontally scaled fleet, which lets each instance grant the full quota independently.</li>
+              <li>State the fail-open vs fail-closed policy explicitly: fail-open preserves availability when Redis is down; fail-closed protects revenue/abuse paths — most APIs default open with local burst logging.</li>
             </ul>
           </section>
         </div>
@@ -657,6 +715,7 @@ Level 4: Infrastructure level → Circuit breaker, bulkheads`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Walk through each fork and state what you'd pick for a general API gateway.</p>
           <section>
             <h3>Where Should the Rate Limiter Live?</h3>
             <ContentTable

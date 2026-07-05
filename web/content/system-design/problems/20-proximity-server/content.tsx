@@ -221,21 +221,21 @@ Implementation:
 
 
 
-const kafkaEventDesign = `Topic: proximity_server-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: business-changes (Debezium CDC from MySQL)
+  Partitions: 16 (partition by business_id)
+  Partition key: business_id
+  Retention: 24 hours (index catch-up only)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "proximity_server-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: proximity_server-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Debezium connector on MySQL binlog (INSERT/UPDATE on businesses table)
+Consumer: GeoHash index updater (consumer group "proximity-index-sync")
+  - Incremental cell update: remove old GeoHash cell, insert into new cell
+  - Invalidate Redis cache key biz:{business_id}
+  - At ~12 events/sec (1M updates/day), single consumer suffices
+  - Lag alert: CDC lag > 30s → search index stale
 
-Design a Proximity Server (Yelp / Nearby Friends): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Sync path: business owner updates listing → write MySQL → return 200
+Async path: CDC event → update in-memory GeoHash index + Redis cache (< 30s freshness)`;
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
@@ -249,24 +249,29 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "20-proximity-server",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Draw two paths: static business search (GeoHash index + MySQL) and real-time Nearby Friends (Redis GEO). State 100K search QPS and 2.5M location updates/sec.",
+    "arch50": "Add ranking (distance then category filter then text), denormalized avg_rating on business row, and Kafka CDC for index refresh on business updates.",
+    "arch75": "Staff: 200M business scale with geo-sharding by region, location-name polygon search (Mission District), and Haversine second-pass filtering."
+  },
   "preamble": {
-    "prompt": "Design Proximity Server (Yelp / Nearby Friends).",
+    "prompt": "Design a proximity server like Yelp — search 200M businesses within a radius, plus a Nearby Friends variant with real-time location sharing for 10M active users.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Geohash vs QuadTree vs S2, Spatial indexing in Redis, Radius search?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Static business search vs real-time friend locations — same index or separate paths?",
+        "why": "Businesses update ~1M/day (low write); friends update every 4 seconds (2.5M writes/sec). Mixing them in one index creates write amplification on the read-heavy business path."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "GeoHash, QuadTree, or Redis GEO — which spatial index for 200M businesses?",
+        "why": "200M × 1 KB = 200 GB fits in memory with GeoHash grid cells. QuadTree is better for uneven density; Redis GEO caps at ~50M members per key."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How do we rank results — pure distance, or distance + rating + relevance?",
+        "why": "A 5-star restaurant 500m away should beat a 2-star one 100m away. Ranking order matters: filter by distance first, then category, then text match."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "How do reviews affect search without a separate review database?",
+        "why": "At ~100K reviews/day, denormalized avg_rating on the business row (updated on each review insert) avoids a join at query time. Write throughput is tiny."
       }
     ],
     "inScope": [
@@ -283,125 +288,128 @@ export const content: ProblemContent = {
       "Driver/rider identity verification and background checks"
     ],
     "assumptions": [
-      "Single metro / region unless interviewer asks for multi-city",
-      "Mobile clients with intermittent connectivity — server is source of truth",
-      "Managed geo + messaging infra (Kafka, Redis, RDS) is acceptable"
+      "200M businesses (1 KB each = 200 GB), 100K search QPS, 1M business updates/day",
+      "10M users streaming location for Nearby Friends at 1 update per 4 seconds (2.5M updates/sec)",
+      "Search results in under 100 ms; friend location visible within 5 seconds",
+      "Read:write ratio ~1000:1 for business data; reviews denormalized into business row"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Geohash vs QuadTree vs S2?",
-      "answer": "Geohash vs QuadTree vs S2: H3 hex cells give equidistant neighbors; S2 has edge distortion. Index driver_id in cell → Redis ZSET with last_seen. Resolution: res 9 (~174m) urban, res 8 highway. Update: remove from old cell, add to new on each ping.",
+      "question": "GeoHash vs QuadTree vs S2 — which index for 200M businesses?",
+      "answer": "GeoHash divides the world into base-32 cells with shared prefixes for nearby points. At precision 6 (~1.2 km cells), 200M businesses map to ~500K cells — each cell holds ~400 businesses, small enough for in-memory sorted scan. QuadTree adapts to density (more splits in cities) but requires tree traversal per query. S2/H3 are better for globe-scale routing but add complexity for a Yelp-style local search. For 100K search QPS, GeoHash with 8 neighboring cells (to handle boundary cases) plus Haversine second-pass filtering is the sweet spot. Redis GEO works for Nearby Friends (10M users) but not 200M static businesses.",
       "level": "senior"
     },
     {
-      "question": "How would you design spatial indexing in Redis?",
-      "answer": "spatial indexing in Redis: When designing spatial indexing in redis in proximity server, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare spatial indexing in redis to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you design spatial indexing in Redis for Nearby Friends?",
+      "answer": "Nearby Friends needs sub-second location freshness for 10M active users at 2.5M updates/sec. Redis GEO stores user_id → (lat, lng) in a GEOADD key per city region. On location ping: GEOADD updates position; on friend query: GEORADIUSBYMEMBER returns friends within radius in O(N+log(M)). Partition by city bounding box — San Francisco users go to geo:sf, not a global key. At 2.5M updates/sec, shard across 50 Redis instances (~50K updates/sec each). Alternative: in-memory QuadTree per city in the app server avoids Redis network hop but loses persistence on crash. Alert on GEOADD latency p99 exceeding 5 ms.",
       "level": "senior"
     },
     {
-      "question": "How would you design radius search?",
-      "answer": "radius search: When designing radius search in proximity server, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare radius search to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you design radius search for businesses?",
+      "answer": "Given (lat, lng, radius_meters, category), the Proximity Search Service: (1) compute GeoHash of user location at precision matching radius, (2) fetch the cell plus 8 neighbors from the in-memory GeoHash index, (3) filter by category bitmask, (4) Haversine second-pass to exact distance, (5) sort by distance then rating. Step 2 returns ~3,600 candidates from 9 cells; step 4 narrows to ~200 within radius; step 5 returns top 50. At 100K QPS, the index must be in-memory (200 GB across 10 index servers). Business details (name, hours, photos) come from Redis cache (biz:{id}) with MySQL fallback. Without the Haversine pass, GeoHash cell corners include false positives up to 40% at cell boundaries.",
       "level": "senior"
     },
     {
-      "question": "How would you design ranking by distance + relevance?",
-      "answer": "ranking by distance + relevance: offline features → LambdaMART/neural LTR. Two-stage retrieve + rank. NDCG offline; A/B online.",
+      "question": "How would you design ranking by distance and relevance?",
+      "answer": "Two-stage ranking keeps latency under 100 ms at 100K QPS. Stage 1 (retrieve): GeoHash radius search returns ~200 candidates sorted by distance. Stage 2 (rank): re-score with weighted formula: score = 0.6 × (1 - distance/max_radius) + 0.3 × (avg_rating/5) + 0.1 × popularity_log. Text query ('pizza') filters candidates via inverted index on business name before geo search — sequence matters: geo filter first (200M → 200), then text (200 → 30), not text first. For staff: learned-to-rank (LambdaMART) replaces hand-tuned weights, trained offline on click-through data. A/B test ranking changes on 1% traffic before full rollout.",
       "level": "staff"
     },
     {
-      "question": "How would you design geo-sharding?",
-      "answer": "geo-sharding: shard by tenant_id or hash(key); virtual nodes for even spread. RF=3, W=2 R=2 for strong quorum reads. Active-passive multi-region first; active-active needs conflict strategy. Automate failover with health checks + DNS/connection drain. State RPO/RTO explicitly in the design review.",
+      "question": "How would you design geo-sharding for 200M businesses?",
+      "answer": "At 200 GB of business data, a single region's index fits in memory on 10 servers — no global sharding needed initially. Geo-shard by metro bounding box: US-West, US-East, EU, APAC each run an independent Proximity Search Service with its own GeoHash index loaded from regional MySQL replica. Cross-region search is rare (user in SF doesn't search Tokyo restaurants). Nearby Friends geo-shards by city in Redis — 50 cities × 200K users each. When a single metro exceeds 50M businesses (China, India), sub-shard by GeoHash prefix within the region. Kafka CDC (business-changes topic) propagates updates to all index replicas within 30 seconds.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Location update ingestion — write QPS to geo-index exceeds single-cell capacity; matching latency degrades. Fix: partition by H3 cell, batch location pings, scale matching service independently from ingestion.",
+      "answer": "Nearby Friends location ingestion at 25M updates/sec (10× the 2.5M baseline). Redis GEOADD on a single city key becomes CPU-bound. Fix: partition users across 10 Redis shards by user_id hash within each city. Second bottleneck: GeoHash index rebuild on Kafka CDC lag — 10M business updates/day (10×) means index staleness exceeds 5-minute SLO. Scale CDC consumers and switch to incremental cell updates instead of full index rebuild.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core proximity server flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MySQL + GeoHash in application memory (under 10M businesses)",
+      "description": "Single MySQL database with lat/lng columns. Application loads GeoHash index into memory on startup. Simple radius query with Haversine. No Redis, no Kafka — 10M businesses fit in 10 GB RAM.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "MySQL (business listings with lat/lng)",
+        "In-memory GeoHash index",
+        "REST search API",
+        "Denormalized avg_rating column"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "100K search QPS exceeds single-server capacity; business count grows past 10M"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Distributed index + Nearby Friends (10M to 100M businesses)",
+      "description": "GeoHash index sharded across 10 search servers. Redis GEO for Nearby Friends (10M users, 2.5M updates/sec). Kafka CDC propagates business updates to index replicas. Redis caches hot business details.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Proximity Search Service (10-node GeoHash cluster)",
+        "Redis GEO (Nearby Friends per city)",
+        "Kafka CDC (business-changes)",
+        "Redis business cache (biz:{id})",
+        "WebSocket gateway (friend location streaming)"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "200M businesses require 200 GB index; friend location updates hit 2.5M/sec"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale (100M to 200M businesses)",
+      "description": "Regional geo-sharding (US-West, US-East, EU, APAC). Location-name polygon search via Elasticsearch GeoJSON index. Learned-to-rank replaces hand-tuned scoring. Review denormalization with upsert constraint (one review per user per business).",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Regional Proximity Search clusters",
+        "Elasticsearch (location-name polygons, text search)",
+        "LambdaMART ranking service",
+        "Cross-region MySQL read replicas",
+        "Incremental GeoHash cell updates (no full rebuild)"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Users search by neighborhood name ('Mission District') not just coordinates; 100K QPS across multiple regions"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Business radius search p99",
+        "target": "< 100 ms",
+        "rationale": "GeoHash cell lookup + Haversine filter + Redis cache hit for 100K QPS"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Nearby Friends location freshness",
+        "target": "< 5 seconds",
+        "rationale": "10M users at 1 update per 4 seconds; friends see position within one ping cycle"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Business index freshness after update",
+        "target": "< 30 seconds",
+        "rationale": "Kafka CDC from MySQL to GeoHash index replicas; new restaurant visible quickly"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Search availability",
+        "target": "99.99%",
+        "rationale": "Read-heavy (1000:1); degraded mode serves stale index rather than empty results"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "GeoHash boundary false negatives (business at cell edge missed)",
+        "detection": "User reports restaurant visible on map but not in search results; support tickets cluster around specific coordinates",
+        "mitigation": "Always query 8 neighboring cells; Haversine second-pass confirms exact distance; add integration test for boundary coordinates"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Redis GEO shard overload during festival (500K users in one city)",
+        "detection": "GEOADD latency p99 exceeds 50 ms; friend location updates queue up",
+        "mitigation": "Pre-shard city into 10 Redis GEO keys by user_id prefix; scale Redis cluster; reduce update frequency to 10 seconds during event"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Kafka CDC lag causes stale business data in search index",
+        "detection": "Newly opened restaurant not appearing after 5 minutes; CDC consumer lag alert",
+        "mitigation": "Scale CDC consumers; switch to incremental cell update; serve MySQL fallback for recently updated businesses"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "In-memory GeoHash index: 200 GB across 10 search servers (RAM is primary cost)",
+      "Redis GEO cluster: 10M active users × ~100 bytes = 1 GB (cheap compared to search index)",
+      "MySQL storage: 200M rows × 1 KB = 200 GB with read replicas",
+      "Kafka CDC: low volume at 1M business updates/day (~12/sec)"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Business data is partitioned by metro region — each region runs an independent search cluster. Nearby Friends uses regional Redis GEO. Cross-region search routes via GeoDNS to the nearest regional cluster. MySQL primary per region with async replication for disaster recovery."
   }
 } as any,
   title: "Design a Proximity Server (Yelp / Nearby Friends)",
@@ -412,7 +420,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether the scope is nearby places, nearby friends, or both. Update frequency for moving objects and default query radius shape the entire geospatial design.</p>
+          <ul>
           <li><strong>Search nearby places</strong>: Given user's location and a radius, return nearby businesses/places (restaurants, gas stations, etc.)</li>
           <li><strong>Filter by category</strong>: Filter results by type (restaurant, hospital, ATM, etc.)</li>
           <li><strong>Sort by</strong>: Distance, rating, popularity, relevance</li>
@@ -421,6 +431,7 @@ export const content: ProblemContent = {
           <li><strong>Reviews and ratings</strong>: Users can write reviews and rate businesses</li>
           <li><strong>Nearby Friends</strong> (variant): Show friends who are nearby in real-time</li>
         </ul>
+        </>
       ),
     },
     {
@@ -428,7 +439,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about spatial query latency and location write throughput on this problem. The read-heavy ratio justifies aggressive geospatial indexing and cell-based caching.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Nearby search results in &lt; 100 ms</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Read-Heavy</strong>: 100:1 read to write (business data changes infrequently)</li>
@@ -436,6 +449,7 @@ export const content: ProblemContent = {
           <li><strong>Geospatial Efficiency</strong>: Efficient spatial queries over large datasets</li>
           <li><strong>Real-time</strong> (for Nearby Friends): Location updates within seconds</li>
         </ul>
+        </>
       ),
     },
     {
@@ -443,7 +457,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you shard the geospatial index. Object count, update rate, and query QPS tell you whether grid-based partitioning or geohash prefix routing fits.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -451,7 +468,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: scope nearby places vs nearby friends upfront — friends need real-time location writes; places are mostly static.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by read vs write path. Static businesses are indexed in a geospatial structure partitioned by grid cell.
+            For nearby friends, location updates stream in via WebSocket and overwrite the user&apos;s cell entry. Radius queries hit only the cells overlapping the search area, then results are sorted by distance and filtered.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -460,7 +486,16 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Index structure and update path are tightly coupled — we&apos;ll cover both before discussing query serving.
+          </p>
+          <p>
+            Business search is read-heavy with infrequent writes; friend location is write-heavy with
+            frequent reads. Each mode needs a different spatial index and caching strategy. The sections
+            below compare GeoHash, QuadTree, and Redis GEO approaches and walk through the radius search algorithm.
+          </p>
           <section>
+            <p>Spatial indexing makes nearby queries fast.</p>
             <h3>Core Algorithm: Geospatial Indexing</h3>
             <p><strong>Option 1: GeoHash</strong></p>
             <p>Divide the world into 2 halves alternately (longitude, latitude), encode as Base32. Nearby locations share a common GeoHash prefix.</p>
@@ -488,6 +523,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Radius queries hit overlapping grid cells, then sort and filter — this is the hot read path.</p>
             <h3>Proximity Search Service</h3>
             <ol>
               <li>Receive query: <code>{"{lat, lng, radius, category, sort_by}"}</code></li>
@@ -499,6 +535,7 @@ export const content: ProblemContent = {
             </ol>
           </section>
           <section>
+            <p>Business listings are mostly static — index once, update on owner edits.</p>
             <h3>Business Service</h3>
             <ul>
               <li>CRUD operations for business listings</li>
@@ -507,6 +544,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Kafka CDC: Incremental QuadTree Updates</h3>
             <ul>
               <li>Full QuadTree rebuild from MySQL runs nightly (~5 minutes for 200M businesses)</li>
@@ -524,6 +562,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Nearby friends need real-time writes — quantize coordinates for privacy before indexing.</p>
             <h3>Nearby Friends: Real-Time Architecture</h3>
             <ul>
               <li>Different from business search (businesses are static; friends move)</li>
@@ -538,6 +577,19 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Denormalize ratings onto business records so search results do not require a join.</p>
+            <h3>Reviews and Rating Denormalization</h3>
+            <p>
+              At roughly 100K reviews per day (~1 write/sec), reviews stay in the same MySQL database as
+              businesses — no separate review service or message queue is needed. Each review insert updates
+              the business row&apos;s <code>avg_rating</code> and <code>review_count</code> columns in the
+              same transaction. A UNIQUE constraint on (user_id, business_id) enforces one review per user
+              per business via upsert. Search reads the denormalized rating from Redis cache or the GeoHash
+              index without joining a reviews table.
+            </p>
+          </section>
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -551,6 +603,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Update location and nearby query are the two core endpoints.</p>
           <section>
             <h3>Search Nearby</h3>
             <CodeBlock language="http" code={getNearbyApi} />
@@ -581,6 +634,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Geospatial index entries keyed by cell ID; optional Redis for hot nearby results.</p>
           <section>
             <h3>MySQL: Business Listings</h3>
             <CodeBlock language="sql" code={businessesSchema} />
@@ -597,6 +651,10 @@ export const content: ProblemContent = {
             <h3>Redis: Nearby Friends (Real-Time)</h3>
             <CodeBlock language="text" code={redisNearbyFriends} />
           </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={"Topic: business-changes (Debezium CDC from MySQL)\n  Partition key: business_id\n  Consumers: GeoHash index updater, Redis biz:{id} cache invalidation"} />
+          </section>
         </div>
       ),
     },
@@ -606,6 +664,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Index lag on fast-moving objects, boundary effects at cell edges, and hot cells.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={[
@@ -632,6 +691,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Privacy (fuzzed locations), geofencing, and historical trails are follow-ups.</p>
           <section>
             <h3>Scaling the QuadTree</h3>
             <ul>
@@ -659,6 +719,19 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and places vs friends scope (3 min)</li>
+                <li>Geospatial grid indexing for radius queries (8 min)</li>
+                <li>WebSocket location update ingestion (6 min)</li>
+                <li>Privacy via coordinate quantization (4 min)</li>
+                <li>Hot-cell caching for dense urban areas (4 min)</li>
+              </ul>
+            </li>
+              <li><strong>Scope first:</strong> Two related problems — static business search (Yelp, 200M POIs) vs dynamic Nearby Friends (10M users). Use separate indexes; do not merge write paths.</li>
               <li>Frame as a geospatial nearest-neighbor problem with strict latency SLO — index choice (geohash grid vs quadtree) comes first.</li>
               <li>Explain location update ingestion via WebSocket and write to a spatial index sharded by geohash prefix.</li>
               <li>Cover privacy: quantize coordinates to grid cells, never expose exact GPS to friends without consent.</li>
@@ -676,6 +749,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on spatial index structure. Walk through grid vs geohash vs R-tree and state what you&apos;d pick for nearby-place search.</p>
           <section>
             <h3>GeoHash vs QuadTree vs Redis GeoSet vs S2 vs H3</h3>
             <CodeBlock language="text" code={tradeOffsTable} />

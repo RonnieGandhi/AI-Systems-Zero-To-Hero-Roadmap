@@ -27,6 +27,28 @@ const ftRows = [
 
 
 const commonApiErrors = buildApiErrors(["queue"], []);
+
+const kafkaEventDesign = `Topic: moderation-requests
+  Partitions: 128
+  Partition key: content_type (text, image, video, audio pipelines)
+  Retention: 7 days
+
+Topic: moderation-decisions
+  Partition key: content_id
+
+Consumer groups (moderation-requests):
+  1. text-pipeline — Bloom filter → BERT → LLM borderline scoring
+  2. image-pipeline — PhotoDNA (mandatory) → EfficientNet → OCR → text pipeline
+  3. video-pipeline — key frame extract → image pipeline per frame + Whisper STT
+
+Consumer groups (moderation-decisions):
+  1. user-notification — removal reason + appeal link
+  2. model-feedback — reviewer decisions → weekly ML retrain
+  3. strike-service — progressive enforcement (warn → ban)
+  4. analytics — ClickHouse precision/recall, review time, model drift
+
+Sync path: content hidden pending review; auto-allow < 0.3 score immediately
+DLQ: moderation-requests-dlq; CSAM hits bypass queue → immediate auto-remove`;
 export const content: ProblemContent = {
   slug: "81-content-moderation-system",
   category: "security-trust",
@@ -38,27 +60,28 @@ export const content: ProblemContent = {
   "slug": "81-content-moderation-system",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Tiered pipeline: regex → ML → human queue. Text < 50ms, image < 200ms, video sampled.",
+    "arch50": "610M items/day, ~1% to human review (5M cases, 15K reviewers). Fail-close new accounts.",
+    "arch75": "Multi-modal fusion, regional policy versions, appeal workflow with audit trail."
   },
   "preamble": {
-    "prompt": "Design Content Moderation System.",
+    "prompt": "Design a content moderation system processing 500M text posts, 100M images, and 10M videos per day, with ML classifiers routing ~1% (5M items) to 15K human reviewers.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Multi-modal detection (text, image, video), ML classifier + human review queue, Appeal flow?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Pre-publish blocking or post-publish async review?",
+        "why": "Text can block in 50ms; video at 120/sec needs async with takedown — different architecture."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Fail-open or fail-close when moderation service is down?",
+        "why": "Fail-close blocks new posts (safe); fail-open for trusted users avoids platform freeze."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Regional policy differences (EU hate speech vs US First Amendment)?",
+        "why": "Policy engine must version rules per jurisdiction; hot-reload every 60s."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Appeal flow in scope? What's the SLA for human review?",
+        "why": "5M human review cases/day needs priority queue; appeals add 20% volume."
       }
     ],
     "inScope": [
@@ -74,125 +97,125 @@ export const content: ProblemContent = {
       "Org structure, staffing, and hiring plan"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for content moderation system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "500M text posts, 100M images, 10M videos per day (~610M items total)",
+      "~1% routed to human review (5M cases/day across 15K reviewers)",
+      "Text moderation < 100ms sync on publish path; image/video async within SLA"
     ]
   },
   "probes": [
     {
       "question": "How would you design Multi-modal detection (text, image, video)?",
-      "answer": "Multi-modal detection (text, image, video): When designing multi-modal detection (text, image, video) in content moderation system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare multi-modal detection (text, image, video) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: harmful content removed before reaching users. Text: Bloom filter (< 1ms) → DistilBERT batch on GPU (50ms for 32 texts). Image: PhotoDNA hash (< 10ms) → EfficientNet (200ms). Video: sample key frames every 2s (300 frames/10min), parallel image pipeline. ~6K text/sec, ~1.2K images/sec, ~120 videos/sec. Alert on GPU queue depth. Alternative (single model for all modalities) misses modality-specific signals.",
       "level": "senior"
     },
     {
       "question": "How would you design ML classifier + human review queue?",
-      "answer": "ML classifier + human review queue: ML classifier → policy rules → human queue for borderline. Action: remove, flag, shadow-ban. Audit trail + appeal workflow.",
+      "answer": "Invariant: borderline content gets human eyes, obvious violations auto-actioned. Score thresholds: > 0.9 auto-remove, 0.3–0.7 → human queue, < 0.3 approve. Priority queue by severity × virality (engagement velocity). 5M cases/day ÷ 15K reviewers = ~333 cases/reviewer/day. SLA: 4 hours for priority-1. Audit trail on every decision.",
       "level": "senior"
     },
     {
       "question": "How would you design appeal flow?",
-      "answer": "appeal flow: When designing appeal flow in content moderation system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare appeal flow to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: wrongly removed content is restored within 48 hours. User submits appeal → separate reviewer pool (not original reviewer). Appeal queue prioritized by account age and prior false-positive rate. If appeal upheld, restore content + train classifier on false positive. Track appeal overturn rate per reviewer; > 10% triggers retraining.",
       "level": "senior"
     },
     {
       "question": "How would you design false positive handling?",
-      "answer": "false positive handling: rules for hard blocks (velocity, geo impossibility); ML for score-based review queue. Graph edges link devices/cards/merchants — ring detection via connected components. Optimize for precision on auto-decline (false positive = lost customer). Human review SLA for borderline scores. Never train on PII in logs.",
+      "answer": "Invariant: legitimate content is never silently removed without recourse. Circuit breaker: if auto-remove rate spikes 3× baseline, switch all decisions to 'review' mode. Shadow-ban only for spam (reversible). Monitor precision/recall daily; auto-rollback model if precision drops > 5%. User 'this was a mistake' feedback feeds active learning pipeline.",
       "level": "staff"
     },
     {
       "question": "How would you design latency vs accuracy trade-off?",
-      "answer": "latency vs accuracy trade-off: When designing latency vs accuracy trade-off in content moderation system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare latency vs accuracy trade-off to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: text blocks before publish (< 100ms); video reviewed async. Text: sync path through Layers 1–2 only; Layer 3 LLM only for 10% borderline. Image: sync for hash match (CSAM = immediate), async ML for rest. Video: publish first, review within 30 min; demote if flagged. At 6K text/sec, adding LLM to all traffic adds $5K/hour and 2s latency.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Human review queue — 5M cases/day becomes 50M; 15K reviewers can handle ~5M max. Fix: raise auto-action thresholds temporarily, auto-adjust ML thresholds to reduce borderline volume, surge contractor reviewers. Alert on queue depth > 24-hour backlog.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core content moderation system flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Text-only MVP",
+      "description": "Keyword filter + single ML classifier for text. Manual review queue in admin UI. No image/video.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Aho-Corasick keyword filter",
+        "DistilBERT text classifier",
+        "PostgreSQL review queue",
+        "Admin review UI"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Platform adds image/video uploads"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Multi-modal at scale",
+      "description": "GPU inference fleet for text/image, video frame sampling. Policy engine with regional rules. 15K reviewer workforce.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "GPU inference cluster",
+        "PhotoDNA hash database",
+        "Video frame extractor",
+        "Priority review queue"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Review backlog exceeds 24 hours or false-positive rate spikes"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Active learning and appeals",
+      "description": "Appeal workflow, model auto-retraining on corrections, regional policy versioning. LLM for nuanced borderline cases only.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Appeal review pipeline",
+        "Active learning feedback loop",
+        "Regional policy hot-reload",
+        "LLM borderline analyzer"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Regulatory audit or appeal overturn rate exceeds threshold"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Text moderation latency p99",
+        "target": "< 100ms",
+        "rationale": "6K text/sec on publish path; users wait for post confirmation"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Image moderation latency p99",
+        "target": "< 500ms",
+        "rationale": "1.2K images/sec; hash check sync, ML async acceptable"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Human review SLA (priority-1)",
+        "target": "< 4 hours",
+        "rationale": "5M cases/day across 15K reviewers"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "CSAM detection",
+        "target": "100% hash match, < 1 min report to NCMEC",
+        "rationale": "Legal requirement; PhotoDNA match is immediate block + report"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "ML model precision drops after retrain",
+        "detection": "Auto-remove rate spikes 3×; user appeal rate > 10%",
+        "mitigation": "Auto-rollback to previous model version; switch to review-only mode; circuit breaker on auto-remove"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Review queue backlog exceeds 48 hours",
+        "detection": "Queue depth alert; reviewer throughput below intake rate",
+        "mitigation": "Raise ML threshold to reduce borderline cases; activate surge reviewer pool; temporarily reduce video sampling rate"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Hash database (PhotoDNA) unavailable",
+        "detection": "Hash lookup failures; fallback to ML-only path",
+        "mitigation": "Continue ML classification; maintain local hash cache replica; fail-close on image upload for new accounts"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "GPU inference fleet (text + image classifiers at 6K + 1.2K/sec)",
+      "Human reviewer workforce (15K reviewers × cost per case)",
+      "LLM API costs for borderline text analysis (~10% of 500M posts/day)",
+      "PhotoDNA hash database licensing and storage"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "ML models deployed per region for latency; policy rules versioned per jurisdiction (EU, US, APAC). Human reviewers assigned by language and regional policy expertise. Hash database replicated globally for CSAM detection."
   }
 } as any,
   title: "Design a Content Moderation System",
@@ -203,7 +226,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by confirming which content modalities are in scope — text, image, video, audio. Ask whether pre-publish blocking or post-publish review applies to each, and whether regional policy differences matter.</p>
+          <ul>
           <li><strong>Multi-modal moderation</strong>: Moderate text, images, video, and audio content</li>
           <li><strong>Real-time scoring</strong>: Score content for violations before or immediately after publishing</li>
           <li><strong>Policy engine</strong>: Configurable rules per content type, region, and community standards</li>
@@ -215,6 +240,7 @@ export const content: ProblemContent = {
           <li><strong>Audit trail</strong>: Every moderation decision logged with reason, model version, reviewer</li>
           <li><strong>Feedback loop</strong>: Reviewer decisions retrain ML models</li>
         </ul>
+        </>
       ),
     },
     {
@@ -222,7 +248,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about recall on harmful content and cost-efficient tiered filtering. CSAM and hate speech demand high recall; only ~1% of volume should reach human reviewers.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Pre-publish moderation in &lt; 500 ms (text); &lt; 5 seconds (image); &lt; 30 seconds (video)</li>
           <li><strong>High Recall</strong>: Catch &gt; 99.5% of CSAM, &gt; 95% of hate speech</li>
           <li><strong>Acceptable Precision</strong>: False positive rate &lt; 5%</li>
@@ -231,6 +259,7 @@ export const content: ProblemContent = {
           <li><strong>Regional Compliance</strong>: Different rules per country</li>
           <li><strong>Reviewer Wellbeing</strong>: Limit harmful content exposure; rotate, counsel</li>
         </ul>
+        </>
       ),
     },
     {
@@ -238,7 +267,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you size GPU pools. Posts, images, and videos per day tell you pipeline throughput; the human review queue at ~1% of volume drives analyst staffing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -246,7 +278,24 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: pre-publish vs post-publish differs by modality — text can block in 200ms; video needs async frame sampling.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the tiered cascade first. Content enters modality-specific pipelines as soon as a user publishes: text runs synchronously on the
+            publish path (&lt; 100 ms), while images and video publish first and review asynchronously. Each pipeline
+            applies a tiered filter — cheap rules first, GPU classifiers second, human reviewers last — so cost scales
+            with uncertainty, not raw volume.
+          </p>
+          <p>
+            A shared policy engine applies regional thresholds before any action fires. At 610M items/day with only ~1%
+            routed to 15K human reviewers, the diagram below shows how auto-remove, auto-flag, and allow decisions branch
+            from a single scoring API without blocking the entire platform on ML latency.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -255,8 +304,19 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Moderation is not one model — it is a cascade of increasingly expensive checks gated by confidence scores.
+            Text blocks publish; images and video go live first and get reviewed within SLA. The pipelines below share
+            a policy engine and audit trail but route to separate GPU pools and human queues because each modality has a
+            different latency budget and failure mode.
+          </p>
           <section>
             <h3>Text Moderation Pipeline</h3>
+            <p>
+              Text is the highest-volume path (~6K/sec) and the only one that blocks publish. Layers 1–2 handle 90% of
+              traffic in under 50 ms; Layer 3 LLM analysis runs only on borderline scores (0.3–0.7) where context
+              matters and a false positive would silence legitimate speech.
+            </p>
             <CodeBlock language="text" code={`Layer 1: Keyword/Regex Filter (< 1ms)
   Bloom filter + Aho-Corasick for known bad terms
   Catches: obvious slurs, known spam phrases
@@ -275,6 +335,12 @@ Layer 4: Context Enrichment
           </section>
           <section>
             <h3>Image Moderation Pipeline</h3>
+            <p>
+              Images demand a hash-first strategy: PhotoDNA matches against known CSAM databases in under 10 ms and
+              trigger immediate removal plus NCMEC reporting — no ML latency budget can be spent here. Only after the
+              hash check passes does the CV classifier score nudity, violence, and hate symbols; OCR catches text
+              embedded in memes that bypass the text pipeline entirely.
+            </p>
             <CodeBlock language="text" code={`Step 1: Hash matching - PhotoDNA / pHash (< 10ms)
   Compare against known illegal content database (CSAM, terrorism)
   Match found -> IMMEDIATE removal + report to NCMEC
@@ -291,6 +357,11 @@ Step 4: Object Detection (YOLO/Faster-RCNN)
           </section>
           <section>
             <h3>Video Moderation Pipeline</h3>
+            <p>
+              Full-frame analysis of a 10-minute video would require 18,000 image inferences — far too expensive at
+              120 videos/sec. The pipeline samples key frames every 2 seconds and runs the image classifier in parallel,
+              with a prioritized scan that expands to all frames only when early samples flag risk.
+            </p>
             <CodeBlock language="text" code={`Approach: Sample + Classify (not every frame)
 
 Step 1: Extract key frames (every 2 seconds) + audio track
@@ -309,6 +380,11 @@ Optimization - Prioritized Scanning:
           </section>
           <section>
             <h3>Policy Engine: Regional Compliance</h3>
+            <p>
+              ML scores are raw probabilities — the policy engine maps them to actions using jurisdiction-specific
+              thresholds. The same hate-speech score might auto-remove in Germany but only flag for review in the US;
+              geo-restricted removal lets content stay visible where local law permits it.
+            </p>
             <CodeBlock language="text" code={`Same content may be legal in one country and illegal in another.
 
 Implementation:
@@ -318,6 +394,11 @@ Implementation:
           </section>
           <section>
             <h3>Human Review Queue: Prioritization</h3>
+            <p>
+              Five million flagged items per day cannot be FIFO — a viral CSAM clip and a borderline spam post compete
+              for the same 15K reviewers. Priority scoring weights severity, reach, and time sensitivity so the queue
+              surfaces harm that spreads fastest, not content that arrived first.
+            </p>
             <CodeBlock language="text" code={`5M flagged items/day. 15K reviewers. Not all items equal priority.
 
 Priority scoring:
@@ -421,6 +502,10 @@ user_trust:{user_id}     -> FLOAT (0.0 = untrusted, 1.0 = highly trusted)
 strikes:{user_id}        -> INT
 mod_score:{content_hash} -> JSON (scores) TTL: 3600`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -458,6 +543,18 @@ Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Multi-modal pipeline with different latency per type (5 min)</li>
+                <li>Tiered filtering: Bloom + regex → ML classifier (6 min)</li>
+                <li>Image path: PhotoDNA hash match for CSAM first (5 min)</li>
+                <li>Three-way action: auto-remove, review queue, allow (5 min)</li>
+                <li>Human review queue prioritized by severity × reach (4 min)</li>
+              </ul>
+            </li>
               <li>Frame as a multi-modal pipeline with different latency budgets: text (&lt; 500 ms), image (&lt; 5 s), video (sampled key frames, not every frame).</li>
               <li>Describe tiered filtering: Bloom filter + regex → ML classifier (BERT) → LLM for borderline cases only — cost scales with uncertainty, not volume.</li>
               <li>Image path: PhotoDNA hash match for CSAM first (immediate removal + NCMEC report), then CV classification for nudity/violence/gore.</li>
@@ -476,6 +573,7 @@ Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Moderation trades user experience against safety — pre-publish blocking vs post-publish takedown latency.</p>
           <section>
             <h3>Pre-Publish vs Post-Publish Moderation</h3>
             <CodeBlock language="text" code={`Pre-publish: moderate BEFORE content is visible

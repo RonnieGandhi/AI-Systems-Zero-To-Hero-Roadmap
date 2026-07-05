@@ -17,6 +17,25 @@ const capacityRows = [
 
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
+
+const kafkaEventDesign = `Topic: call-quality-events
+  Partitions: 64
+  Partition key: meeting_id
+  Retention: 30 days
+
+Topic: chat-events
+  Partition key: meeting_id
+
+Producer: SFU + client SDK (async, non-blocking)
+  Event: { meeting_id, user_id, metric: "packet_loss"|"jitter"|"bitrate", value, timestamp }
+
+Consumer groups:
+  1. analytics — ClickHouse call quality per region, network diagnostics
+  2. alerting — packet_loss > 5% sustained → notify host
+  3. chat-archive — persist chat history to PostgreSQL
+
+Media path is WebRTC/SRTP — Kafka is analytics only, never on media hot path
+DLQ: call-quality-events-dlq`;
 export const content: ProblemContent = {
   slug: "83-video-conferencing-zoom",
   category: "realtime-systems",
@@ -28,27 +47,28 @@ export const content: ProblemContent = {
   "slug": "83-video-conferencing-zoom",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Signaling (WebSocket) separate from media (UDP/SRTP). SFU forwards streams; MCU only for legacy.",
+    "arch50": "10M concurrent meetings, 50M streams, 175 Tbps bandwidth. TURN for NAT traversal.",
+    "arch75": "Simulcast 3 layers, REMB/TWCC bandwidth estimation, 1.25 PB/day recording storage."
   },
   "preamble": {
-    "prompt": "Design Video Conferencing System (like Zoom).",
+    "prompt": "Design a video conferencing system like Zoom supporting 10M concurrent meetings with 50M media streams, 175 Tbps total bandwidth, and sub-150ms end-to-end latency.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: SFU vs MCU media servers, WebRTC data channels, Bandwidth estimation (REMB/TWCC)?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "SFU (forward streams) or MCU (mix audio/video server-side)?",
+        "why": "SFU scales linearly; MCU is O(n²) bandwidth but works for legacy SIP clients."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "P2P fallback for 1:1 calls or always through SFU?",
+        "why": "P2P saves 50% bandwidth for 1:1 but fails behind symmetric NAT without TURN."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Recording in scope — cloud-side or client-side?",
+        "why": "1.25 PB/day recording needs dedicated ingest pipeline and transcoding farm."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Max participants per meeting — 10, 100, or 1,000?",
+        "why": "Drives simulcast layers, active speaker detection, and SFU fan-out design."
       }
     ],
     "inScope": [
@@ -64,125 +84,77 @@ export const content: ProblemContent = {
       "Org structure, staffing, and hiring plan"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for video conferencing zoom in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "10M concurrent meetings, 50M concurrent media streams, ~5 participants per meeting",
+      "175 Tbps peak edge bandwidth; 1.25 PB/day cloud recording storage",
+      "< 150ms glass-to-glass latency; 99.99% availability on join and media paths"
     ]
   },
   "probes": [
     {
       "question": "How would you design SFU vs MCU media servers?",
-      "answer": "SFU vs MCU media servers: SFU forwards streams; TURN for NAT. Simulcast for adaptive quality. Signaling for SDP; media on UDP.",
+      "answer": "Invariant: every participant sees active speakers without server mixing. SFU receives N streams, forwards M streams per client (active speaker + thumbnails). 50M streams at 2 Mbps down = 175 Tbps edge distribution. MCU mixes server-side — breaks at 50+ participants (CPU bound). Alert on SFU egress bandwidth per node.",
       "level": "senior"
     },
     {
       "question": "How would you design WebRTC data channels?",
-      "answer": "WebRTC data channels: SFU forwards streams; TURN for NAT. Simulcast for adaptive quality. Signaling for SDP; media on UDP.",
+      "answer": "Invariant: chat and screen-share metadata arrive in-order with media. SCTP over DTLS for data channels; separate from SRTP media path. Signaling server coordinates SDP exchange via WebSocket (20M signals/sec). Data channel for chat/file-share; media on dedicated UDP ports. Alternative (TCP for everything) adds 100ms+ head-of-line blocking.",
       "level": "senior"
     },
     {
       "question": "How would you design bandwidth estimation (REMB/TWCC)?",
-      "answer": "bandwidth estimation (REMB/TWCC): When designing bandwidth estimation (remb/twcc) in video conferencing zoom, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare bandwidth estimation (remb/twcc) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: video quality adapts to available bandwidth without packet loss. TWCC: receiver reports inter-arrival times; sender adjusts bitrate. REMB: receiver estimates max bitrate, sends to sender. Target 2 Mbps down + 1.5 Mbps up for 720p. Drop to 500 Kbps layer on congestion. Alert on packet loss > 5% per meeting.",
       "level": "senior"
     },
     {
       "question": "How would you design simulcast/SVC layers?",
-      "answer": "simulcast/SVC layers: When designing simulcast/svc layers in video conferencing zoom, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare simulcast/svc layers to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: each participant receives appropriate quality without transcoding. Publisher sends 3 simulcast layers (180p/360p/720p); SFU selects layer per subscriber bandwidth. SVC (VP9/AV1) is more efficient but harder to implement. Active speaker gets 720p; thumbnails get 180p. At 50M streams, simulcast avoids 50M transcoding jobs.",
       "level": "staff"
     },
     {
       "question": "How would you design screen sharing?",
-      "answer": "screen sharing: When designing screen sharing in video conferencing zoom, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare screen sharing to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: screen content is readable at full resolution. Screen share uses separate simulcast track at higher bitrate (4 Mbps) with content-hint encoding (text-optimized). SFU prioritizes screen share over camera when both active. Recording bot captures screen track separately. Alternative (same encoding as camera) makes text unreadable.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "TURN relay capacity — when NAT traversal fails for 30% of participants, TURN relays 15M streams at 3.5 Mbps each = 52 Tbps through relay servers. Fix: deploy TURN at edge PoPs, prefer SFU-direct paths, scale TURN horizontally. Alert on TURN relay bandwidth > 80% capacity.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core video conferencing zoom flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "phase": "Phase 1 — 1:1 MVP",
+      "description": "P2P WebRTC with STUN; signaling server only. No recording.",
+      "components": ["WebSocket signaling", "STUN server", "Basic WebRTC client"],
+      "trigger": "Users need group calls > 2 participants"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "phase": "Phase 2 — SFU at scale",
+      "description": "SFU media servers, TURN relay, simulcast. 10M concurrent meetings.",
+      "components": ["SFU cluster", "TURN servers", "Simulcast encoding", "Active speaker detection"],
+      "trigger": "Bandwidth exceeds 10 Tbps or P2P failure rate > 30%"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "phase": "Phase 3 — Enterprise features",
+      "description": "Cloud recording (1.25 PB/day), screen share, 1,000-participant webinars. Edge SFU distribution.",
+      "components": ["Recording pipeline", "Edge SFU PoPs", "Webinar mode (receive-only)", "Bandwidth estimation (TWCC)"],
+      "trigger": "Recording demand or global latency SLO"
     }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "End-to-end media latency", "target": "< 150ms", "rationale": "Conversational video requires < 150ms one-way for natural interaction" },
+      { "metric": "Signaling latency p99", "target": "< 100ms", "rationale": "20M signaling messages/sec; join must feel instant" },
+      { "metric": "Meeting join success rate", "target": "> 99.5%", "rationale": "NAT traversal + TURN fallback for 10M concurrent meetings" },
+      { "metric": "Video quality (720p)", "target": "> 95% of meeting-minutes at target bitrate", "rationale": "2 Mbps down budget per participant" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "SFU node failure mid-meeting", "detection": "SFU health check failure; participant disconnect spike", "mitigation": "Clients reconnect to backup SFU in same region; ICE restart; meeting state in signaling server enables seamless rejoin" },
+      { "scenario": "TURN relay exhaustion", "detection": "TURN allocation failures > 5%; relay bandwidth at capacity", "mitigation": "Scale TURN pool; redirect to nearest PoP; degrade to audio-only for affected participants" },
+      { "scenario": "Recording pipeline backlog", "detection": "Recording queue depth > 1 hour; S3 upload lag", "mitigation": "Scale recording workers; prioritize paid-tier recordings; temporarily disable recording for free tier" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Edge bandwidth (175 Tbps at peak)", "TURN relay infrastructure", "Recording storage (1.25 PB/day)", "SFU compute (media forwarding CPU)"],
+    "multiRegion": "SFU and TURN at edge PoPs near users (latency < 50ms to nearest SFU). Signaling servers regional. Recording uploaded to nearest object store region."
   }
 } as any,
   title: "Design a Video Conferencing System (like Zoom)",
@@ -193,7 +165,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by confirming meeting size, recording, and breakout room scope with your interviewer. Ask whether you are designing signaling only or the full media plane including SFU topology.</p>
+          <ul>
           <li>One-on-one and group video/audio calls (up to 1,000 participants)</li>
           <li>Screen sharing with annotation support</li>
           <li>Real-time chat during calls (text, file sharing)</li>
@@ -206,6 +180,7 @@ export const content: ProblemContent = {
           <li>Join via browser (WebRTC), desktop app, or phone (PSTN dial-in)</li>
           <li>End-to-end encryption for 1:1 calls</li>
         </ul>
+        </>
       ),
     },
     {
@@ -213,7 +188,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about glass-to-glass latency and the signaling vs media split. Call out sub-150 ms as the target and why UDP/SRTP never touches the signaling hot path.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: &lt; 150ms glass-to-glass for acceptable experience; &lt; 400ms tolerable</li>
           <li><strong>High Availability</strong>: 99.99%: outages during calls are catastrophic</li>
           <li><strong>Scalability</strong>: 100M+ concurrent users, 10M+ concurrent meetings</li>
@@ -222,6 +199,7 @@ export const content: ProblemContent = {
           <li><strong>Reliability</strong>: No dropped frames under normal conditions; reconnect within 2 seconds</li>
           <li><strong>Security</strong>: E2E encryption for 1:1, TLS for group calls</li>
         </ul>
+        </>
       ),
     },
     {
@@ -229,7 +207,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you size SFU clusters. Concurrent meetings and streams per meeting tell you media bandwidth — at peak, signaling is lightweight compared to 175 Tbps of RTP forwarding.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -237,10 +218,23 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <>
-          <p><em>Participants connect to signaling servers (WebSocket) for session management, then exchange media with SFU (Selective Forwarding Unit) servers via SRTP. TURN servers relay media when NAT traversal fails. Recording bots join as invisible participants.</em></p>
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: separate signaling (WebSocket/TCP) from media (UDP/SRTP) — interviewers conflate these; draw two planes explicitly.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the signaling vs media split first. Participants connect to signaling servers over WebSocket for session orchestration — join, SDP exchange, ICE
+            candidate trickling, and meeting controls — then exchange media directly with SFU nodes via UDP/SRTP. TURN
+            relays kick in only when NAT traversal fails; recording bots join as invisible participants on the SFU — I draw these as two completely separate planes.
+          </p>
+          <p>
+            The interview hinges on separating signaling (reliable TCP, 20M messages/sec) from media (loss-tolerant UDP,
+            175 Tbps at peak). At 10M concurrent meetings and 50M streams, the diagram below shows how clients discover
+            their SFU assignment through signaling while media never touches the signaling hot path.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
-        </>
+        </div>
       ),
     },
     {
@@ -249,8 +243,75 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Video conferencing is two systems pretending to be one: a lightweight signaling plane for session state and a
+            heavyweight media plane for real-time RTP forwarding. Signaling never touches video packets; the SFU forwards
+            without decode/encode. The sections below walk through join flow, breakout rooms, PSTN bridging, topology
+            choices, and the adaptations that keep 720p smooth on a congested home Wi-Fi link.
+          </p>
+          <section>
+            <h3>Signaling Server: Session Orchestration</h3>
+            <p>
+              Signaling is entirely separate from media transport. Clients open a persistent WebSocket to the signaling
+              cluster for join/leave, SDP offer/answer exchange, ICE candidate trickling, and meeting controls. At 20M
+              signals/sec the signaling tier is stateful but lightweight — it never touches RTP packets. Redis holds
+              ephemeral meeting state (participant list, SFU assignment, TURN credentials) with sub-second TTL refresh.
+            </p>
+            <p>
+              Join flow: client calls REST <code>POST /join</code> → receives JWT + assigned SFU endpoint → opens
+              WebSocket → sends <code>join</code> with SDP offer → signaling forwards to SFU → SFU returns SDP answer
+              → ICE candidates trickle bidirectionally until media path establishes over UDP/SRTP (or TURN relay).
+            </p>
+          </section>
+
+          <section>
+            <h3>Breakout Rooms</h3>
+            <p>
+              Breakout rooms are logical sub-meetings spawned from a parent webinar. The host assigns participants to
+              room buckets; signaling updates each client&apos;s <code>meeting_id</code> and triggers ICE restart on a
+              new SFU shard. Parent meeting state is preserved in Redis so participants can be recalled atomically.
+              Recording and chat scope to the active room — returning to the main session is another signaling-driven
+              SFU reassignment, not a full page reload.
+            </p>
+            <CodeBlock language="text" code={`Host: POST /api/meetings/{id}/breakout
+  { "rooms": 4, "assignment": "manual" | "random", "duration_minutes": 15 }
+
+Signaling broadcasts to each participant:
+  { "type": "breakout_assign", "room_id": "br-2", "sfu_endpoint": "sfu-us-east-7...", "token": "..." }
+
+On recall:
+  { "type": "breakout_close", "return_sfu": "sfu-us-east-3...", "main_meeting_id": "m_123" }
+
+State in Redis:
+  breakout:{parent_meeting_id} → Hash { room_id → [user_ids], timer_expires_at }`} />
+          </section>
+
+          <section>
+            <h3>PSTN Dial-In (SIP Gateway)</h3>
+            <p>
+              Phone participants cannot run WebRTC in a browser — they connect via a SIP/PSTN media gateway that bridges
+              the PSTN leg to the SFU as a synthetic participant. The gateway decodes G.711 audio from the phone network,
+              transcodes to Opus, and injects into the SFU mix path. Dial-in numbers map to meeting PINs; DTMF tones
+              authenticate the caller. This is where MCU-style mixing sometimes appears even in SFU-first architectures:
+              one PSTN leg still needs transcoding, but only for phone participants, not the entire meeting.
+            </p>
+            <CodeBlock language="text" code={`PSTN join flow:
+  1. User dials +1-800-xxx-xxxx, enters meeting PIN via DTMF
+  2. SIP gateway validates PIN → looks up meeting_id in PostgreSQL
+  3. Gateway registers as synthetic participant "Phone User" on SFU
+  4. Audio: PSTN (G.711 64 Kbps) ↔ gateway ↔ Opus ↔ SFU ↔ other participants
+
+Capacity: ~5K concurrent PSTN legs per gateway cluster; scale horizontally by region
+Latency budget: PSTN adds ~100-200ms one-way vs native WebRTC`} />
+          </section>
+
           <section>
             <h3>Why SFU Over MCU and Mesh?</h3>
+            <p>
+              Topology choice drives both cost and latency. Mesh works for 1:1 but explodes to N² streams; MCU collapses
+              upload to one stream but forces the server to decode and re-encode every participant. SFU forwards packets
+              without transcoding — the pattern Zoom, Meet, and Teams all use for group calls.
+            </p>
             <ContentTable
               headers={["Topology", "Pros", "Cons", "Use When"]}
               rows={[
@@ -259,28 +320,51 @@ export const content: ProblemContent = {
                 { topo: "SFU ✅", pros: "Low server CPU (no decode), per-client quality selection, simulcast", cons: "More downstream bandwidth than MCU", use: "2+ participant calls" },
               ]}
             />
-            <p>Zoom/Google Meet/Teams all use SFU because: server doesn't decode (10× less CPU than MCU), simulcast allows per-client quality adaptation, and can selectively forward only visible/speaking participants.</p>
+            <p>
+              SFU wins at scale because the server never decodes (roughly 10× less CPU than MCU), simulcast lets each
+              receiver get an appropriate quality layer, and the SFU can forward only active speakers instead of every
+              participant&apos;s full stream.
+            </p>
           </section>
 
           <section>
-            <h3>Simulcast & SVC</h3>
+            <h3>Simulcast &amp; SVC</h3>
+            <p>
+              Receivers on 3G and gigabit fiber cannot share one bitrate. Simulcast sends three independent encodes
+              (180p / 720p / 1080p); the SFU picks the right layer per subscriber. SVC achieves a similar outcome with
+              a single layered bitstream — more bandwidth-efficient but harder to implement across codec vendors.
+            </p>
             <p><strong>Simulcast (used by most)</strong>: Sender encodes 3 independent streams (High: 1080p @ 2.5 Mbps, Medium: 720p @ 1 Mbps, Low: 180p @ 150 Kbps). SFU selects per receiver: active speaker gets High from speaker, Low from others; gallery view gets Medium from all; mobile on 3G gets Low.</p>
             <p><strong>SVC</strong>: Single layered stream (base + enhancement layers). SFU drops upper layers for constrained receivers. Advantage: single encode, seamless quality transitions. Used by Google Meet (VP9-SVC), Zoom (newer versions).</p>
           </section>
 
           <section>
-            <h3>SFU Architecture & Cascading</h3>
+            <h3>SFU Architecture &amp; Cascading</h3>
+            <p>
+              Each meeting pins to a primary SFU with a hot-standby that already holds participant state. For global
+              meetings, regional SFU nodes cascade streams so each video track crosses a region boundary exactly once —
+              30 Mbps inter-region relay vs 870 Mbps if every participant connected directly.
+            </p>
             <p>Each meeting has a primary SFU and hot-standby. Hot-standby receives participant list + ICE candidates from signaling. On primary failure: signaling detects (heartbeat miss, &lt; 3 sec), signals clients to reconnect to backup, clients perform ICE restart (~1-2 sec).</p>
             <p><strong>Multi-region cascading</strong>: Meeting with participants in US-East, EU-West, APAC → SFU-US-East, SFU-EU-West, SFU-APAC each fan-out locally. Each stream crosses region ONCE via SFU-to-SFU relay. Bandwidth: 30 Mbps inter-region vs 870 Mbps if all direct (29× saving).</p>
           </section>
 
           <section>
             <h3>Network Quality Adaptation</h3>
+            <p>
+              Video quality must degrade gracefully before the call drops entirely. Clients monitor packet loss and RTT,
+              then step down resolution; FEC adds redundant packets for recovery without retransmission, and NACK requests
+              retransmission from the SFU jitter buffer only when RTT stays under 100 ms.
+            </p>
             <p>Client monitors packet loss, RTT, and available bandwidth. Loss &lt; 2% → 1080p 30fps. Loss 2-5% → 720p. Loss 5-10% → 360p 15fps. Loss &gt; 10% → audio-only. <strong>FEC</strong>: Send redundant packets (10% overhead) for recovery without retransmission. <strong>NACK</strong>: Request retransmission from SFU jitter buffer (only useful if RTT &lt; 100ms).</p>
           </section>
 
           <section>
             <h3>Large Meeting Optimization (1000+ participants)</h3>
+            <p>
+              A thousand WebRTC connections per client is impossible — webinar mode tiers participants so only active
+              speakers maintain full-duplex media while passive viewers consume a CDN HLS stream with a 5–10 second delay.
+            </p>
             <p>Tiered architecture: Tier 1 Speakers (5-10) → Full SFU mesh, send+receive video. Tier 2 Active participants → Receive video, can unmute. Tier 3 Viewers → Receive-only via CDN (HLS, 5-10s delay). Reduces from 1000 WebRTC connections to ~10 WebRTC + 990 CDN viewers.</p>
           </section>
         </div>
@@ -367,6 +451,15 @@ CREATE TABLE meeting_participants (
 ZADD meeting:participants:{meeting_id} {join_timestamp} {user_id}
 SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              Call-quality telemetry and chat archives ride a separate async bus — Kafka is never on the media hot path.
+              SFU nodes and client SDKs fire-and-forget quality metrics so ops can alert on regional packet-loss spikes
+              without adding latency to RTP forwarding.
+            </p>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -415,7 +508,20 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Signaling (WebSocket) separate from media (UDP/SRTP) (8 min)</li>
+                <li>SFU forwards streams; MCU only for legacy clients (9 min)</li>
+                <li>TURN relay only when NAT traversal fails (8 min)</li>
+              </ul>
+            </li>
               <li>Separate signaling (WebSocket over TCP, must be reliable) from media transport (UDP/SRTP, loss-tolerant) — interviewers expect this split immediately.</li>
+              <li>Walk through signaling join: REST token → WebSocket SDP/ICE exchange → SFU media path; signaling at 20M msg/sec stays off the media hot path.</li>
+              <li>Cover breakout rooms: signaling reassigns participants to sub-meeting SFU shards; parent state in Redis enables atomic recall.</li>
+              <li>Explain PSTN dial-in via SIP gateway — phone leg transcodes G.711 to Opus and joins SFU as a synthetic participant.</li>
               <li>Recommend SFU over mesh and MCU for 2+ participants: server forwards packets without decode/encode, enabling simulcast and per-client quality selection.</li>
               <li>Explain simulcast: sender encodes 3 layers (1080p/720p/180p); SFU forwards the appropriate layer per receiver based on bandwidth estimation.</li>
               <li>Regional SFU cascading for global meetings — each stream crosses a region boundary once via SFU-to-SFU relay, not N² direct connections.</li>
@@ -433,6 +539,7 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Video conferencing trades media quality against bandwidth — SFU selective forwarding vs MCU transcoding.</p>
           <section>
             <h3>P2P (Mesh) vs SFU vs MCU: Media Routing Architecture</h3>
             <p><strong>P2P (Mesh)</strong>: Zero server cost, true E2E encryption. Client upload = N-1 streams. Fails at &gt; 4-5 participants (bandwidth explosion). Use for 1:1 calls.</p>

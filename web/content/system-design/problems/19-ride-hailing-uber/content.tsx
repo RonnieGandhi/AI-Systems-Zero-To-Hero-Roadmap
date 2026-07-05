@@ -24,21 +24,31 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: ride_hailing_uber-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: driver-location
+  Partitions: 256 (partition by driver_id — preserves per-driver ordering)
+  Retention: 24h (high-volume telemetry; analytics sinks to warehouse)
   Replication factor: 3, min.insync.replicas: 2
+  Producers: Location Service (GPS ingest)
+  Consumers: trip tracking, ETA traffic model, fraud/GPS-spoof detection
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "ride_hailing_uber-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: ride_hailing_uber-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: trip-events
+  Partitions: 64 (partition by trip_id)
+  Retention: 7 days (compliance + dispute replay)
+  Producers: Ride Service (state transitions)
+  Consumers: Notification Service, Payment Service (on COMPLETED), analytics
+  Idempotency: (trip_id, transition, version) dedup on consumers
 
-Design a Ride-Hailing Service (Uber): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: payment-events
+  Partitions: 32 (partition by trip_id)
+  Producers: Payment Service (charge, refund, payout)
+  Consumers: Ride Service (COMPLETED → PAYMENT_DONE), finance ledger
+
+Topic: push-notif (optional fan-out)
+  Producers: Notification Service
+  Consumers: APNs/FCM workers
+
+Sync path: validate → PostgreSQL trip row → publish trip-events → return 201
+Async path: location ingest, surge recompute, notifications, analytics`;
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
@@ -91,7 +101,8 @@ export const content: ProblemContent = {
       "Food delivery multi-stop (#21)"
     ],
     "assumptions": [
-      "Single metro: 500K DAU riders, 50K online drivers peak",
+      "Global platform: 2M concurrent online drivers, 20M rides/day",
+      "Example metro (NYC-scale): ~50K online drivers, 500K DAU riders",
       "Driver location update every 4 sec when online",
       "Matching SLA: offer to driver within 5 sec of request",
       "99.95% availability for active trip tracking"
@@ -120,7 +131,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "Trip state machine — all states and what triggers transitions?",
-      "answer": "States: REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED → PAID | CANCELLED. Transitions server-authoritative; client displays mirror. REQUESTED→MATCHED: driver accepts (CAS with expected version). MATCHED→DRIVER_EN_ROUTE: automatic on accept. DRIVER_EN_ROUTE→ARRIVED: driver GPS within 100m of pickup + manual confirm. ARRIVED→IN_PROGRESS: rider confirms pickup (or auto after 5 min). IN_PROGRESS→COMPLETED: driver ends trip at dropoff. COMPLETED→PAID: payment service callback. CANCELLED: rider/driver/system with reason code — allowed from REQUESTED/MATCHED/EN_ROUTE with different cancellation fees. Every transition: append to trip event log (Kafka), idempotent by (trip_id, transition, version). Crash recovery: client syncs state on reconnect from server truth.",
+      "answer": "States: REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED → PAYMENT_DONE | CANCELLED. Transitions server-authoritative; client displays mirror. REQUESTED→MATCHED: driver accepts (CAS with expected version). MATCHED→DRIVER_EN_ROUTE: automatic on accept. DRIVER_EN_ROUTE→ARRIVED: driver GPS within 100m of pickup + manual confirm. ARRIVED→IN_TRIP: rider confirms pickup (or auto after 5 min). IN_TRIP→COMPLETED: driver ends trip at dropoff. COMPLETED→PAYMENT_DONE: payment service callback. CANCELLED: rider/driver/system with reason code — allowed from REQUESTED/MATCHED/DRIVER_EN_ROUTE with different cancellation fees. Every transition: append to trip-events (Kafka), idempotent by (trip_id, transition, version). Crash recovery: client syncs state on reconnect from server truth.",
       "level": "senior"
     },
     {
@@ -208,7 +219,7 @@ export const content: ProblemContent = {
       }
     ],
     "costDrivers": [
-      "Location ingest: 50K drivers × 0.25 updates/sec × 200 bytes = ~2.5 GB/hr Kafka — manageable; storage for 90-day replay is costly",
+      "Location ingest: 2M drivers × 0.25 updates/sec × 100 bytes = ~180 GB/hr Kafka — 24h retention keeps hot tier manageable; warehouse for long replay",
       "ETA graph queries: cache hit ratio is the cost lever — each 10% miss increase adds ~1K QPS to graph cluster",
       "Push notifications for driver offers: 500K offers/day × $0.001/push — minor vs driver incentives"
     ],
@@ -223,7 +234,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about rider booking, driver matching, real-time tracking, and fare estimation. Surge pricing and payments are typical follow-ups once the core match flow is clear.</p>
+          <ul>
           <li><strong>Rider</strong>: Request a ride by specifying pickup and dropoff locations</li>
           <li><strong>Driver</strong>: Go online/offline, accept/decline ride requests, navigate to pickup</li>
           <li><strong>Matching</strong>: Match riders with nearby available drivers in real-time</li>
@@ -235,6 +248,7 @@ export const content: ProblemContent = {
           <li><strong>Rating</strong>: Mutual rating (rider rates driver, driver rates rider)</li>
           <li><strong>Ride history</strong>: View past trips, receipts</li>
         </ul>
+        </>
       ),
     },
     {
@@ -242,7 +256,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about matching latency and location update frequency on this problem. The geospatial index is the architectural centerpiece — name it before you draw boxes.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Match rider with driver in {'<'} 5 seconds</li>
           <li><strong>High Availability</strong>: 99.99%: downtime means stranded riders</li>
           <li><strong>Real-time</strong>: Location updates every 3-5 seconds from all active drivers</li>
@@ -251,6 +267,7 @@ export const content: ProblemContent = {
           <li><strong>Geo-distributed</strong>: Multi-city, multi-country</li>
           <li><strong>Fault Tolerant</strong>: A matched ride must never be lost</li>
         </ul>
+        </>
       ),
     },
     {
@@ -258,7 +275,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you pick a geospatial index. Concurrent riders, location updates per second, and index size tell you whether geohash, S2, or a quadtree fits.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -266,7 +286,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: draw the match flow first — rider request, geospatial driver lookup, assignment, then real-time tracking.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by trip lifecycle. Drivers stream GPS updates into a geospatial index via WebSocket.
+            When a rider requests a trip, the matching service queries nearby available drivers, assigns one atomically, and both parties receive real-time location updates.
+            Pricing and ETA run as separate services so surge calculation never blocks the match path.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -275,7 +305,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Start with location ingestion, then matching, then trip state management.
+          </p>
           <section>
+            <p>Half a million location updates per second need a purpose-built geospatial index — not a relational database scan.</p>
             <h3>Location Service: Handling 500K Location Updates/Sec</h3>
             <p><strong>Ingestion</strong>: Driver app sends GPS coordinates every 4 seconds via WebSocket. Location Service receives and updates the in-memory geospatial index. Also publishes to Kafka driver-location topic for analytics and trip tracking.</p>
             <p><strong>Geospatial Index Options</strong>:</p>
@@ -287,6 +321,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Matching is the core algorithm — geospatial lookup plus atomic assignment to prevent double-booking.</p>
             <h3>Matching Service: The Core Algorithm</h3>
             <ol>
               <li>Rider requests a ride at location (lat, lng)</li>
@@ -295,28 +330,34 @@ export const content: ProblemContent = {
               <li>Send ride request to top-ranked driver</li>
               <li>Driver has 15 seconds to accept/decline. If declined or timed out {'\u2192'} send to next driver. If accepted {'\u2192'} create trip, notify rider</li>
             </ol>
+            <p><strong>Batch matching fallback</strong>: When k-ring expansion fails after 3 attempts, hold requests for 5 sec and run min-cost bipartite matching (drivers × pending requests in the H3 cell) — improves match rate in supply-starved zones without blocking the happy path.</p>
             <p><strong>Consistency</strong>: Use distributed lock on driver_id to prevent double-matching: <code>Redis SET driver:lock:{"{driver_id}"} {"{trip_id}"} NX EX 30</code></p>
           </section>
           <section>
+            <p>Surge pricing is supply-demand driven — keep it off the critical match path.</p>
             <h3>Pricing Service: Surge Pricing</h3>
             <p>Surge multiplier based on local supply-demand: surge = demand_in_area / supply_in_area. Cap at 8x. Divide city into hexagonal cells (H3 resolution 7). Count riders requesting rides (demand) and available drivers (supply) in each cell. Compute surge per cell every 30 seconds. Store in Redis.</p>
             <p><strong>Fare Calculation</strong>: fare = base_fare + (per_minute {'\u00d7'} duration) + (per_mile {'\u00d7'} distance) + booking_fee + tolls, then multiplied by surge multiplier, floored at minimum_fare.</p>
           </section>
           <section>
-            <h3>ETA Service</h3>
+            <p>ETA feeds both the match decision and the rider UI — cache or precompute where possible.</p>
+            <h3>Map / Route Service (ETA)</h3>
+            <p>Shown separately in the diagram from Pricing Service. Matching and Pricing both call it; it does not sit on the dispatch critical path beyond cached lookups.</p>
             <ul>
-              <li>Uses routing engine (OSRM, Google Maps Directions API, or Uber's in-house)</li>
-              <li><strong>Pre-computation</strong>: For each driver candidate, compute ETA to rider (road distance, not straight line)</li>
-              <li><strong>Real-time traffic</strong>: Aggregate driver speed data across road segments {'\u2192'} build live traffic model</li>
-              <li>ETA for trip: route from pickup to dropoff considering current traffic</li>
+              <li>Routing engine: OSRM, Google Maps Directions API, or in-house graph (contraction hierarchies)</li>
+              <li><strong>Pickup ETA</strong>: For each driver candidate, road-network distance to rider (not straight-line)</li>
+              <li><strong>Real-time traffic</strong>: Aggregate driver-location Kafka stream per road segment {'\u2192'} live speed multipliers</li>
+              <li><strong>Trip ETA</strong>: Route from pickup to dropoff with current traffic; cache (origin_cell, dest_cell) pairs ~60 sec</li>
             </ul>
           </section>
           <section>
+            <p>The trip state machine must be durable — a matched ride cannot be lost on service restart.</p>
             <h3>Ride Service: Trip State Machine</h3>
             <p>Manages the full lifecycle: REQUESTED {'\u2192'} MATCHED {'\u2192'} DRIVER_EN_ROUTE {'\u2192'} ARRIVED {'\u2192'} IN_TRIP {'\u2192'} COMPLETED {'\u2192'} PAYMENT_DONE. Cancellation possible at any stage with appropriate refund/fee. Each state transition is a PostgreSQL transaction with optimistic locking. On each transition, publish to Kafka trip-events topic.</p>
             <AsciiDiagram diagram={tripStateAscii} />
           </section>
           <section>
+            <p>Idempotency keys prevent duplicate charges on retries.</p>
             <h3>Payment Service</h3>
             <ul>
               <li>Triggered on trip completion</li>
@@ -327,6 +368,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
             <h3>Notification Service</h3>
             <ul>
               <li>Consumes events from Kafka trip-events and triggers push notifications (APNs for iOS, FCM for Android, SMS fallback)</li>
@@ -334,6 +376,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -347,9 +390,10 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Request ride, accept/cancel, and live location update endpoints cover the core flow.</p>
           <section>
             <h3>Request Ride</h3>
-            <CodeBlock language="http" code={"POST /api/v1/rides\n{\n  \"rider_id\": \"user-uuid\",\n  \"pickup\": {\"lat\": 37.7749, \"lng\": -122.4194, \"address\": \"...\"},\n  \"dropoff\": {\"lat\": 37.7849, \"lng\": -122.4094, \"address\": \"...\"},\n  \"ride_type\": \"UberX\"\n}\nResponse: 201 Created\n{\n  \"ride_id\": \"ride-uuid\",\n  \"status\": \"matching\",\n  \"estimated_fare\": {\"min\": 12.50, \"max\": 16.00, \"surge\": 1.2},\n  \"estimated_pickup_eta\": \"4 min\"\n}"} />
+            <CodeBlock language="http" code={"POST /api/v1/rides\n{\n  \"rider_id\": \"user-uuid\",\n  \"pickup\": {\"lat\": 37.7749, \"lng\": -122.4194, \"address\": \"...\"},\n  \"dropoff\": {\"lat\": 37.7849, \"lng\": -122.4094, \"address\": \"...\"},\n  \"ride_type\": \"UberX\"\n}\nResponse: 201 Created\n{\n  \"ride_id\": \"ride-uuid\",\n  \"status\": \"requested\",\n  \"estimated_fare\": {\"min\": 12.50, \"max\": 16.00, \"surge\": 1.2},\n  \"estimated_pickup_eta\": \"4 min\"\n}"} />
           </section>
           <section>
             <h3>Driver Accept/Decline</h3>
@@ -377,9 +421,10 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Geospatial index (QuadTree/Geohash/S2), trip state machine, and user profiles.</p>
           <section>
             <h3>PostgreSQL: Trips (ACID required for financial data)</h3>
-            <CodeBlock language="sql" code={"CREATE TABLE trips (\n    trip_id         UUID PRIMARY KEY,\n    rider_id        UUID NOT NULL,\n    driver_id       UUID,\n    status          ENUM('matching','driver_assigned','en_route_pickup',\n                         'arrived','in_trip','completed','cancelled'),\n    ride_type       VARCHAR(20),\n    pickup_lat      DECIMAL(10,7),\n    pickup_lng      DECIMAL(10,7),\n    dropoff_lat     DECIMAL(10,7),\n    dropoff_lng     DECIMAL(10,7),\n    pickup_address  TEXT,\n    dropoff_address TEXT,\n    surge_multiplier DECIMAL(3,1),\n    estimated_fare  DECIMAL(10,2),\n    actual_fare     DECIMAL(10,2),\n    distance_miles  DECIMAL(8,2),\n    duration_minutes DECIMAL(8,2),\n    started_at      TIMESTAMP,\n    completed_at    TIMESTAMP,\n    created_at      TIMESTAMP,\n    INDEX idx_rider (rider_id, created_at DESC),\n    INDEX idx_driver (driver_id, created_at DESC)\n);"} />
+            <CodeBlock language="sql" code={"CREATE TABLE trips (\n    trip_id         UUID PRIMARY KEY,\n    rider_id        UUID NOT NULL,\n    driver_id       UUID,\n    status          ENUM('requested','matched','driver_en_route',\n                         'arrived','in_trip','completed','payment_done','cancelled'),\n    ride_type       VARCHAR(20),\n    pickup_lat      DECIMAL(10,7),\n    pickup_lng      DECIMAL(10,7),\n    dropoff_lat     DECIMAL(10,7),\n    dropoff_lng     DECIMAL(10,7),\n    pickup_address  TEXT,\n    dropoff_address TEXT,\n    surge_multiplier DECIMAL(3,1),\n    estimated_fare  DECIMAL(10,2),\n    actual_fare     DECIMAL(10,2),\n    distance_miles  DECIMAL(8,2),\n    duration_minutes DECIMAL(8,2),\n    started_at      TIMESTAMP,\n    completed_at    TIMESTAMP,\n    created_at      TIMESTAMP,\n    INDEX idx_rider (rider_id, created_at DESC),\n    INDEX idx_driver (driver_id, created_at DESC)\n);"} />
           </section>
           <section>
             <h3>Redis: Driver Availability & Location</h3>
@@ -387,7 +432,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={"Topic: driver-locations       (high throughput, partitioned by driver_id)\nTopic: trip-events            (lifecycle events: created, matched, started, completed)\nTopic: surge-updates          (pricing updates per cell)"} />
+            <CodeBlock language="text" code={"Topic: driver-location  (high throughput, partitioned by driver_id)\nTopic: trip-events       (lifecycle: requested → matched → in_trip → completed)\nTopic: payment-events    (charge, refund, payout — partitioned by trip_id)\nTopic: surge-updates     (pricing multiplier per H3 cell, refreshed every 30s)"} />
           </section>
           <section>
             <h3>Cassandra: Location History</h3>
@@ -402,6 +447,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Driver ghosting, stale locations, and split-brain during matching need handling.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -425,6 +471,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Surge pricing, route optimization, and safety features are below-the-line unless asked.</p>
           <section>
             <h3>Geofencing</h3>
             <ul>
@@ -463,6 +510,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and match flow overview (3 min)</li>
+                <li>Geospatial indexing for driver lookup (7 min)</li>
+                <li>WebSocket location updates at 3-5s cadence (6 min)</li>
+                <li>Surge pricing as async supply/demand signal (5 min)</li>
+                <li>ETA as cached route lookup (4 min)</li>
+              </ul>
+            </li>
               <li>Clarify the match flow: rider request → geospatial driver search → dispatch → trip tracking as distinct subsystems.</li>
               <li>Explain geospatial indexing (geohash, S2, or quadtree) for nearby-driver queries with Interview Patterns for read-heavy location data.</li>
               <li>Cover driver location updates via WebSocket at adaptive frequency — balance GPS accuracy against battery and bandwidth.</li>
@@ -480,6 +539,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on spatial index choice and location update pattern. Walk through geohash vs S2 and state what you&apos;d pick for city-scale ride matching.</p>
           <section>
             <h3>Geospatial Index: QuadTree vs GeoHash vs H3 vs S2</h3>
             <p>Uber chose H3 because: hexagons tile uniformly (every neighbor is equidistant from center: circles approximate better with hexagons), multi-resolution (Res 9 for matching, Res 7 for surge zones), O(1) neighbor finding via h3.k_ring, and hierarchical containment for natural aggregation.</p>

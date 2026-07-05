@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -22,21 +22,24 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: ab_testing_platform-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: experiment-events
+  Partitions: 640 (50B events/day — scale Flink horizontally)
+  Partition key: user_id (co-locate all events for one user)
+  Retention: 7 days (replay for ClickHouse backfill)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "ab_testing_platform-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: ab_testing_platform-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Client SDK (idempotent producer, fire-and-forget)
+  Event: { event_id, user_id, experiment_id, variant, event_type: "exposure"|"conversion", value, timestamp }
 
-Design an A/B Testing and Experimentation Platform: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. metric-aggregator — Flink: dedup by (user_id, event_type, experiment_id, timestamp_bucket)
+     → tumbling 1-min windows → ClickHouse materialized views
+  2. guardrail-monitor — crash_rate, p99_latency, error_rate per variant → auto-pause if > 2σ
+  3. srm-detector — chi-squared test on assignment counts (expected 50/50 vs actual)
+
+Sync path: variant assignment is deterministic hash — no Kafka on read path (< 5ms)
+Async path: 50B events/day (~500K/sec avg) → Flink pre-aggregate before ClickHouse insert
+DLQ: experiment-events-dlq; alert when consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -49,27 +52,28 @@ export const content: ProblemContent = {
   "slug": "80-ab-testing-platform",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Hash user_id → sticky bucket. Assignment sync path < 5ms. Events async to Kafka.",
+    "arch50": "500K assignment calls/sec, 50B events/day to ClickHouse. Guardrail auto-pause on metric regression.",
+    "arch75": "1,000 concurrent experiments, interaction detection, sequential testing for peeking correction."
   },
   "preamble": {
-    "prompt": "Design A/B Testing and Experimentation Platform.",
+    "prompt": "Design an A/B testing platform for 500M users running 1,000 concurrent experiments, with deterministic variant assignment at 500K calls/sec and 50B experiment events/day for statistical analysis.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Experiment assignment (deterministic hashing), Metric pipeline, Statistical significance engine?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Sticky assignment per user or per session? Can users switch variants mid-experiment?",
+        "why": "Deterministic hashing on user_id ensures consistent experience; session-based breaks statistical validity."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Real-time significance or batch daily reports?",
+        "why": "50B events/day → 5 TB; real-time needs streaming aggregation; batch is simpler and cheaper."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How many concurrent experiments can overlap on the same user?",
+        "why": "1,000 experiments with interaction effects need factorial design or mutual exclusion groups."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Guardrail metrics — auto-stop bad variants or alert only?",
+        "why": "A checkout experiment degrading revenue 5% needs auto-pause within minutes, not next day's report."
       }
     ],
     "inScope": [
@@ -85,125 +89,125 @@ export const content: ProblemContent = {
       "Org structure, staffing, and hiring plan"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for ab testing platform in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "500M users, 1,000 concurrent experiments, 500K variant assignment calls/sec",
+      "50B experiment events/day (~5 TB/day); assignment p99 < 5ms",
+      "99.99% assignment availability; analytics pipeline may lag up to 5 minutes"
     ]
   },
   "probes": [
     {
       "question": "How would you design Experiment assignment (deterministic hashing)?",
-      "answer": "Experiment assignment (deterministic hashing): hash user_id → sticky bucket. Guardrail metrics auto-stop bad variants. Feature flags decouple deploy from release; local cache + TTL on flag service.",
+      "answer": "Invariant: same user always sees same variant. hash(user_id + experiment_salt) % 100 → bucket; map buckets to variants by allocation %. SDK caches experiment config locally; assignment is pure CPU (< 1ms). Chi-squared test on bucket counts alerts if deviation > 2%. Alternative (random per request) breaks stickiness and invalidates experiment results at 500K calls/sec.",
       "level": "senior"
     },
     {
       "question": "How would you design metric pipeline?",
-      "answer": "metric pipeline: When designing metric pipeline in ab testing platform, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare metric pipeline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: every exposure and conversion is counted exactly once. Client SDK fires events to Kafka (partition by user_id); Flink aggregates into ClickHouse materialized views. 50B events/day × ~100B = 5 TB/day. Dedup by (user_id, event_type, experiment_id, timestamp_bucket). Alert on Kafka consumer lag > 60s. Alternative (sync write to DB per event) breaks at 50B/day.",
       "level": "senior"
     },
     {
       "question": "How would you design statistical significance engine?",
-      "answer": "statistical significance engine: When designing statistical significance engine in ab testing platform, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare statistical significance engine to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: experimenters see trustworthy p-values. Batch job runs every hour on ClickHouse aggregates: two-proportion z-test for conversion rates, sequential testing (mSPRT) to correct for peeking. Minimum sample size gate before showing results. Alert when experiment reaches significance with < 1 week runtime (novelty effect risk).",
       "level": "senior"
     },
     {
       "question": "How would you design interaction effects?",
-      "answer": "interaction effects: When designing interaction effects in ab testing platform, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare interaction effects to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: overlapping experiments don't silently bias each other. Mutual exclusion groups for conflicting experiments (checkout UI + pricing). Factorial analysis for allowed overlaps. Layer system: hash(user_id + layer_id) so experiments in different layers are independent. At 1,000 concurrent experiments, ~10% need explicit exclusion rules.",
       "level": "staff"
     },
     {
       "question": "How would you design guardrail metrics?",
-      "answer": "guardrail metrics: When designing guardrail metrics in ab testing platform, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare guardrail metrics to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: bad variants auto-stop before damaging core metrics. Stream processor watches revenue, error rate, latency per variant. If treatment degrades guardrail > 2σ from control for 15 min, auto-pause experiment and notify owner. Manual kill switch for instant rollback. Alternative (daily batch check) lets a broken checkout experiment run 24 hours.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "ClickHouse ingestion — 50B events/day becomes 500B; Flink consumer lag exceeds 1 hour and experiment results are stale. Fix: increase Kafka partitions (64 → 640), scale Flink task managers, pre-aggregate in Flink before ClickHouse insert. Alert on event pipeline lag > 5 min.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core ab testing platform flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Single-experiment MVP",
+      "description": "One experiment at a time, hash-based assignment in app code, events to PostgreSQL. Daily batch significance report.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "In-app hash assignment",
+        "PostgreSQL event log",
+        "Daily significance cron",
+        "Admin UI for experiment config"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Product wants 10+ concurrent experiments"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Platform scale",
+      "description": "Assignment SDK, Kafka event pipeline, ClickHouse analytics. Guardrail auto-pause. 1,000 concurrent experiments.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Assignment service (500K/sec)",
+        "Kafka + Flink pipeline",
+        "ClickHouse metric store",
+        "Guardrail stream processor"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Event volume exceeds 5B/day or significance reports lag > 4 hours"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Enterprise experimentation",
+      "description": "Interaction detection, sequential testing, multi-region assignment. Experiment dependency graph and approval workflow.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Mutual exclusion layer system",
+        "Sequential testing engine",
+        "Multi-region SDK relay",
+        "Experiment approval workflow"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Experiment interaction causes metric corruption or compliance audit"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Assignment latency p99",
+        "target": "< 5ms",
+        "rationale": "500K assignment calls/sec on critical path; must not slow page load"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Event pipeline lag",
+        "target": "< 5 minutes",
+        "rationale": "50B events/day; guardrails and dashboards need near-real-time data"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Assignment consistency",
+        "target": "100% sticky per user",
+        "rationale": "Same user_id + experiment_id always returns same variant"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Guardrail auto-pause latency",
+        "target": "< 15 minutes from regression",
+        "rationale": "Bad variant must stop before significant revenue impact"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Assignment service down",
+        "detection": "SDK fallback rate spikes; assignment API 5xx",
+        "mitigation": "SDK serves cached config + control variant fallback; assignment is stateless so horizontal scale recovers quickly"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Experiment degrades revenue guardrail",
+        "detection": "Guardrail stream processor flags treatment variant > 2σ below control",
+        "mitigation": "Auto-pause experiment; notify owner; all users revert to control within SDK cache TTL (~60s)"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Kafka consumer lag on experiment events",
+        "detection": "Consumer lag > 5 min; ClickHouse insert rate drops",
+        "mitigation": "Scale Flink workers; increase partitions; temporarily sample events (1:10) for non-critical experiments"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "ClickHouse storage (5 TB/day event data; 90-day retention = ~450 TB)",
+      "Kafka cluster (50B events/day, 7-day retention)",
+      "Flink compute for real-time aggregation",
+      "Assignment SDK bandwidth (config push to 500M clients)"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Experiment config authoritative in primary region; SDK relay servers per region push config via SSE. Events routed to regional Kafka, aggregated globally in ClickHouse. Assignment is deterministic (no cross-region state) — same hash works everywhere."
   }
 } as any,
   title: "Design an A/B Testing and Experimentation Platform",
@@ -214,7 +218,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer what belongs in scope. For an A/B platform, confirm experiment assignment, guardrail metrics, and whether statistical significance testing is in-band for this round.</p>
+          <ul>
           <li><strong>Create experiments</strong>: Define experiment with name, hypothesis, variants, and traffic allocation</li>
           <li><strong>User assignment</strong>: Deterministically assign users to experiment variants</li>
           <li><strong>Feature flags</strong>: Toggle features on/off; gradual rollout</li>
@@ -225,6 +231,7 @@ export const content: ProblemContent = {
           <li><strong>Guardrail metrics</strong>: Auto-stop experiment if key metrics degrade</li>
           <li><strong>Segmentation</strong>: Run experiments on specific user segments</li>
         </ul>
+        </>
       ),
     },
     {
@@ -232,7 +239,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about sticky assignment and zero production impact. Variant lookup must stay under 5 ms with no Kafka on the read path — analytics lag is acceptable, wrong bucketing is not.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Variant assignment in &lt; 5 ms</li>
           <li><strong>Consistency</strong>: Same user always sees same variant</li>
           <li><strong>Scale</strong>: 1000+ concurrent experiments, 500M+ users, 50B+ events/day</li>
@@ -240,6 +249,7 @@ export const content: ProblemContent = {
           <li><strong>No Impact on Production</strong>: Experiment infrastructure must not slow down main services</li>
           <li><strong>Availability</strong>: 99.99% for assignment; analytics can tolerate minutes of lag</li>
         </ul>
+        </>
       ),
     },
     {
@@ -247,7 +257,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you split assignment from analytics. Assignment QPS and events per day tell you why the read path is pure CPU hashing while Kafka handles 50B events/day asynchronously.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -255,7 +268,24 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: draw assignment (sync hash, &lt;5ms) separately from analytics (async Kafka) — the hot path must never block on event logging.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the assignment vs analytics split first. Every page load triggers a synchronous variant lookup: the client SDK hashes <code>user_id + experiment_id</code> to
+            a sticky bucket and returns config in under 5 ms — no Kafka on the read path. Exposure and conversion events
+            fire asynchronously into Kafka, where Flink pre-aggregates before ClickHouse stores them for significance testing
+            and guardrail monitoring.
+          </p>
+          <p>
+            In the interview, draw these two paths separately: assignment must never block production traffic, while the
+            analytics pipeline can tolerate minutes of lag. At 500K assignment calls/sec and 50B events/day (~5 TB), the
+            diagram below shows how config flows down and events flow up without conflating the hot and cold paths.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -264,8 +294,23 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Start with deterministic assignment because sticky bucketing is the foundation of statistical validity — if users flip variants on refresh, your experiment is meaningless.
+          </p>
+          <p>
+            The platform splits into a read path (variant assignment on every page load) and a write path (event
+            ingestion for metrics). Assignment is pure CPU — a deterministic hash with no network round-trip on the
+            critical path — while the event pipeline handles 50B records/day through Kafka and Flink. The sections
+            below walk through stickiness guarantees, experiment layering, statistical rigor, and the async bus that
+            feeds guardrail auto-pause.
+          </p>
           <section>
             <h3>Deterministic User Assignment</h3>
+            <p>
+              Sticky assignment is the foundation of statistical validity: if the same user sees different variants on
+              refresh, conversion lift becomes meaningless. MurmurHash3 on <code>experiment_id:user_id</code> gives
+              uniform, reproducible bucketing in under 100 ns — no per-request randomness, no assignment database lookup.
+            </p>
             <CodeBlock language="python" code={`User must ALWAYS see the same variant. No randomness per request.
 
 Algorithm: hash-based assignment
@@ -295,6 +340,12 @@ Properties:
           </section>
           <section>
             <h3>Mutual Exclusion (Experiment Layers)</h3>
+            <p>
+              With 1,000 concurrent experiments, overlapping tests on the same surface corrupt attribution — you cannot
+              tell whether the green button or the new layout drove the conversion lift. Experiment layers partition the
+              hash space so each user enters at most one experiment per layer, while independent layers (UI vs backend)
+              can run in parallel without interaction.
+            </p>
             <CodeBlock language="text" code={`Problem: Experiment A tests checkout button color. Experiment B tests checkout page layout.
 If same user is in both: which caused the conversion improvement?
 
@@ -316,6 +367,11 @@ Implementation:
           </section>
           <section>
             <h3>Statistical Analysis Engine</h3>
+            <p>
+              Raw event counts are not experiment results — product teams need lift, confidence intervals, and guardrail
+              checks before shipping. An hourly batch job on ClickHouse aggregates runs two-proportion z-tests, applies
+              multiple-comparison correction, and auto-pauses variants that degrade crash rate or latency beyond 2σ.
+            </p>
             <CodeBlock language="text" code={`1. Conversion rate per variant
 2. Relative lift = (treatment_rate - control_rate) / control_rate
 3. Statistical significance (two-proportion z-test):
@@ -329,6 +385,11 @@ Implementation:
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              The event bus decouples fire-and-forget SDK telemetry from analytics compute. Partitioning by <code>user_id</code>
+              co-locates all events for one user so Flink can deduplicate exposures and conversions within tumbling windows
+              before inserting pre-aggregated rows into ClickHouse — raw 50B events/day never hit the OLAP store directly.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -443,6 +504,16 @@ TTL: 60`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Hash user_id to sticky bucket — deterministic assignment (8 min)</li>
+                <li>Assignment sync path &lt; 5ms — no Kafka on read (9 min)</li>
+                <li>Exposure/conversion events async to Kafka (8 min)</li>
+              </ul>
+            </li>
               <li>Split the problem into two paths: synchronous variant assignment (&lt; 5 ms, must never block production) and asynchronous event analytics (50B+ events/day via Kafka → ClickHouse).</li>
               <li>Lead with hash-based deterministic assignment — <code>murmurhash3(experiment_id:user_id)</code> guarantees the same user always sees the same variant with no per-request randomness.</li>
               <li>Introduce experiment layers early to handle mutual exclusion — overlapping UI tests on checkout button color vs page layout must not share the same user pool.</li>
@@ -461,6 +532,7 @@ TTL: 60`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>A/B platforms trade assignment stickiness against experiment velocity — deterministic hashing vs dynamic re-bucketing.</p>
           <section>
             <h3>Peeking Problem</h3>
             <CodeBlock language="text" code={`Problem: checking p-value daily and stopping when p < 0.05.

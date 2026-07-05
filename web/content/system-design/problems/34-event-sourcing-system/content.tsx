@@ -142,27 +142,28 @@ export const content: ProblemContent = {
   "slug": "34-event-sourcing-system",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Event log as source of truth — append-only streams, per-aggregate ordering, CAS on stream version. Contrast with CRUD and why audit/replay matter.",
+    "arch50": "Add CQRS projections, snapshot every N events, saga choreography vs orchestration, and schema upcasting.",
+    "arch75": "Staff: projection rebuild at 5B events/day, global_position vs stream_version, Kafka as log vs EventStoreDB, temporal queries."
   },
   "preamble": {
-    "prompt": "Design Event Sourcing System.",
+    "prompt": "Design an event sourcing system where application state is derived from an immutable append-only event log. Support CQRS read models, snapshots, sagas, and temporal 'as-of' queries.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Event log as source of truth, CQRS pattern, Projections/materialized views?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Write volume — events/sec and aggregates count?",
+        "why": "5B events/day (58K avg, 200K peak) drives Kafka partition count and snapshot frequency."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How many read models (projections) from one event stream?",
+        "why": "CQRS fan-out: each projection is independent consumer — affects replay and lag SLOs."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Strong ordering — per aggregate or global?",
+        "why": "Per-stream ordering is natural; global ordering needs global_position column or single partition."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Snapshot interval and max events before replay is too slow?",
+        "why": "10K events × 500M aggregates without snapshots = unusable read path."
       }
     ],
     "inScope": [
@@ -179,125 +180,127 @@ export const content: ProblemContent = {
       "Building Kafka from scratch"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for event sourcing system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "5B events/day, 500M aggregates, ~50 events per aggregate lifetime",
+      "Per-aggregate strict ordering; cross-aggregate ordering not required",
+      "Read models tolerate 1–5 sec projection lag",
+      "Kafka or PostgreSQL event store acceptable; EventStoreDB for specialized cases"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Event log as source of truth?",
-      "answer": "Event log as source of truth: When designing event log as source of truth in event sourcing system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare event log as source of truth to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why is the event log the source of truth instead of CRUD tables?",
+      "answer": "CRUD UPDATE loses history — you only see current state. Event sourcing APPENDs OrderCreated, PaymentReceived, OrderShipped — complete audit trail, temporal replay, and multiple read models from one write stream. Enables debugging ('what was state at 3pm?'), regulatory audit, and rebuilding projections after bugs. Trade-off: read path needs projection or replay; write path is append-only (no row locks, no lost updates via CAS on stream version).",
       "level": "senior"
     },
     {
-      "question": "How would you design CQRS pattern?",
-      "answer": "CQRS pattern: event log = source of truth; projections rebuild read models async. CQRS separates write model from query-optimized views. Snapshots every N events for fast rebuild. Sagas for multi-step workflows with compensation steps. Version events for temporal \"as-of\" queries.",
+      "question": "How does CQRS separate writes from reads?",
+      "answer": "Command side: validate business rules, append event to stream (order-12345 v4), return ACK. Query side: read from denormalized projection (PostgreSQL orders table, Redis counters, ClickHouse revenue). Projection builder consumes event stream async: OrderCreated → INSERT, PaymentReceived → UPDATE status='paid'. Multiple projections from same stream — each consumer group independent offset. Reads never hit event store directly in production (too slow for hot paths).",
       "level": "senior"
     },
     {
-      "question": "How would you design projections/materialized views?",
-      "answer": "projections/materialized views: event log = source of truth; projections rebuild read models async. CQRS separates write model from query-optimized views. Snapshots every N events for fast rebuild. Sagas for multi-step workflows with compensation steps. Version events for temporal \"as-of\" queries.",
+      "question": "How do projections stay consistent and recover from failure?",
+      "answer": "At-least-once delivery from Kafka → projection worker tracks offset/checkpoint. On crash: replay from last checkpoint. Idempotent projection handlers: UPSERT by aggregate_id, or check event_id dedup table. Lag metric: projection_offset_lag per consumer group. Rebuild: deploy new projection version, consume from offset=0 on new topic/group, swap read alias when caught up (blue-green). Never mutate projection without corresponding event.",
       "level": "senior"
     },
     {
-      "question": "How would you design snapshot optimization?",
-      "answer": "snapshot optimization: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "question": "When and how do snapshots optimize replay?",
+      "answer": "Replay 10K events per aggregate on every read is O(n) — unacceptable. Snapshot every 100 events (or on high-read aggregates): persist serialized state + stream_version at checkpoint. Read path: load snapshot at v9900, replay events 9901–10000 only. Trigger: every N events, time-based, or on-demand for hot aggregates. Snapshot store: S3 or PostgreSQL snapshots table. Staff: snapshot + event replay must be deterministic — same events → same state.",
       "level": "staff"
     },
     {
-      "question": "How would you design saga pattern for distributed transactions?",
-      "answer": "saga pattern for distributed transactions: event log = source of truth; projections rebuild read models async. CQRS separates write model from query-optimized views. Snapshots every N events for fast rebuild. Sagas for multi-step workflows with compensation steps. Version events for temporal \"as-of\" queries.",
+      "question": "How do sagas work across multiple aggregates?",
+      "answer": "Saga = multi-step workflow with compensating events. Choreography: each service listens and emits — OrderService emits OrderCreated → PaymentService emits PaymentFailed → OrderService emits OrderCancelled. Orchestration: central saga manager issues commands. On failure: compensating events (ReleaseInventory, VoidPayment) — never DELETE, always append. Persist saga state in event stream saga:{id}. Temporal/Camunda for complex flows; hand-rolled for 3–4 step sagas.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "What breaks first at 10× event volume?",
+      "answer": "Projection consumer lag — hot aggregates (viral order) or skewed partition keys leave one consumer processing 10× events. Checkpoint duration exceeds interval. Fix: partition by aggregate_id hash, scale consumer groups, snapshot hot aggregates, separate fast projections (Redis counter) from slow ones (ClickHouse). Storage: 2.5 TB/day raw — tier to S3, compact old segments.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core event sourcing system flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — PostgreSQL event store + one projection",
+      "description": "events table with stream_id + stream_version + global_position. CAS on write. Single PostgreSQL read model. Snapshots every 100 events. Works to ~10K events/sec.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "PostgreSQL event store",
+        "CAS stream version",
+        "Single projection",
+        "Periodic snapshots"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Write throughput exceeds single PostgreSQL primary; need Kafka"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Kafka log + multiple projections",
+      "description": "Events published to Kafka after DB commit (outbox). Consumer groups for orders projection, analytics, audit. Schema registry for event evolution. Saga orchestrator for payment flows.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka event bus",
+        "Outbox pattern",
+        "Multiple projections",
+        "Schema registry",
+        "Saga orchestrator"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Projection rebuild takes hours; need faster replay infrastructure"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Hyperscale (5B events/day)",
+      "description": "Kafka tiered storage + compaction for changelog aggregates. Snapshot service on S3. Temporal queries via event replay to timestamp. Global position for audit ordering. ClickHouse for analytics projections.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Kafka tiered storage",
+        "S3 snapshots",
+        "Temporal queries",
+        "ClickHouse analytics",
+        "Blue-green projection rebuild"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "900 TB/year storage cost; compliance requires point-in-time state queries"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Event append p99",
+        "target": "< 20ms",
+        "rationale": "Write path blocks user command until event durably stored"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Projection lag p99",
+        "target": "< 5 sec",
+        "rationale": "Read models slightly stale; acceptable for most UIs"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Event durability",
+        "target": "11 nines (RF=3, acks=all)",
+        "rationale": "Events are the only source of truth — loss is catastrophic"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Snapshot replay time",
+        "target": "< 50ms for hot aggregate",
+        "rationale": "Order detail page must not replay 10K events synchronously"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Buggy projection corrupts read model",
+        "detection": "Read/write mismatch; customer reports wrong order status",
+        "mitigation": "Stop projection consumer; fix handler; replay from offset 0 on new consumer group; swap read alias"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Event schema break — old consumers fail",
+        "detection": "Deserialization errors spike; consumer lag grows",
+        "mitigation": "Schema registry BACKWARD compatibility; upcast old events in consumer; never delete fields"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Kafka partition hot spot",
+        "detection": "Single partition consumer lag 100× others",
+        "mitigation": "Repartition with better key; split aggregate types to separate topics"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Event storage: 2.5 TB/day × retention policy",
+      "Projection compute: N consumer groups × replay bandwidth",
+      "Snapshot storage: 500M aggregates × periodic snapshots"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Event log replicated cross-region (Kafka MirrorMaker) for DR. Projections region-local. Active-active writes need conflict resolution — prefer single write region with global audit log replication."
   }
 } as any,
   title: "Design an Event Sourcing System",
@@ -308,6 +311,11 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>Frame the write model first: state changes are append-only events, not in-place updates. You&apos;ll want event append, replay to rebuild aggregates, projections for reads, and snapshots to cap replay cost — confirm temporal queries and schema evolution scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask what happens when a projection bug ships — replay from the log is the whole point.</p>
+          </div>
         <ul>
           <li><strong>Append events</strong>: Persist all application state changes as an immutable, ordered stream of events rather than direct updates.</li>
           <li><strong>Rebuild state</strong>: Reconstruct the current state of any domain aggregate at runtime by replaying its complete sequence of events.</li>
@@ -318,6 +326,7 @@ export const content: ProblemContent = {
           <li><strong>Schema evolution</strong>: Support robust schema versioning strategies to upcast historical event structures smoothly.</li>
           <li><strong>Pub/Sub streaming</strong>: Allow downstream microservices to subscribe to aggregate streams reactively.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -325,6 +334,8 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
+        <>
+          <p>Immutability and per-aggregate ordering are non-negotiable. Your interviewer will ask how reads stay fast when writes are an ever-growing log — that&apos;s your cue for projections and snapshots.</p>
         <ul>
           <li><strong>Durability</strong>: Events are the immutable source of truth and must guarantee 11 nines of durability (zero data loss).</li>
           <li><strong>Immutability</strong>: Enforce append-only storage. Events must be structurally protected from updates, deletion, or tampering.</li>
@@ -334,6 +345,7 @@ export const content: ProblemContent = {
           <li><strong>Horizontal Scalability</strong>: Scale to billions of global events across hundreds of millions of distinct aggregate entities.</li>
           <li><strong>Backward Compatibility</strong>: Ensure older versions of serialized events can be deserialized safely by newer software layers.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -342,6 +354,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Event volume grows forever — size the append log and projection fan-out before picking storage. Replay bandwidth for new projections can dwarf write throughput.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 1. Daily Telemetry/Data Ingestion:
@@ -361,10 +374,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The write path handles incoming commands by validating them against the current domain aggregate state (assembled using snapshots and events). 
-            Validated commands write immutable events to the <strong>Event Store</strong> (PostgreSQL). Change Data Capture (CDC via Debezium) forwards 
-            events to <strong>Kafka</strong> to push them down to projection engines, maintaining eventual consistency in read databases.
+            We separate the command side (append events to the log) from the query side (materialized projections).
+            The write path validates commands against current aggregate state, appends immutable events to the <strong>Event Store</strong> (PostgreSQL),
+            and CDC via Debezium forwards events to <strong>Kafka</strong> for projection engines that maintain eventual consistency in read databases.
+            Snapshots cap replay time for long-lived aggregates — without them, every read replays thousands of events.
           </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: CQRS is not optional here — the log is write-optimized; reads come from projections you can rebuild.</p>
+          </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -375,7 +392,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start at the event store — it&apos;s the source of truth. Then cover how projections catch up and when snapshots break the replay chain.</p>
           <section>
+            <p>The event store is append-only and ordered per aggregate — get this right before discussing CQRS projections.</p>
             <h3>1. Event Store: Aggregate Streams & CAS Locking ⭐</h3>
             <p>
               Each domain entity is modeled as an independent stream of sequential events. The database enforces <strong>Optimistic Concurrency Control</strong> 
@@ -414,6 +433,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Command APIs append events; query APIs hit projections. Show both paths to demonstrate you understand CQRS separation.</p>
           <section>
             <h3>1. Command Execution (Write Path)</h3>
             <CodeBlock language="http" code={writeApiCode} />
@@ -517,8 +537,30 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Saga Choreography vs Orchestration</h3>
+            <p>
+              <strong>Choreography</strong>: services react to each other&apos;s events (OrderCreated → PaymentCharged →
+              InventoryReserved). Simple for 2–3 steps; hard to debug when flows branch. <strong>Orchestration</strong>:
+              a saga manager issues commands and tracks state in <code>saga:{'{id}'}</code> — better for compensations
+              across 5+ steps. Both append compensating events (VoidPayment, ReleaseInventory); never delete history.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Contrast CRUD overwrites with append-only events and when audit/replay justify the complexity (5 min)</li>
+                <li>Draw CQRS split: event store for writes, projection builders for denormalized reads (6 min)</li>
+                <li>Explain optimistic concurrency with expected stream version on every append (5 min)</li>
+                <li>Cover snapshots to cap replay cost and Kafka as the durable event backbone (5 min)</li>
+                <li>Staff only: schema evolution, temporal queries, and projection rebuild after bugs (4 min)</li>
+              </ul>
+            </li>
               <li>Start by contrasting CRUD (state overwritten) with append-only events (full audit trail) — justify when history and replay matter.</li>
               <li>Draw the CQRS split: PostgreSQL event store for writes, Kafka-driven projection builders for denormalized read models.</li>
               <li>Explain optimistic concurrency with expected stream version — reject conflicting writes instead of row locking.</li>
@@ -538,6 +580,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Event sourcing vs CRUD, snapshot frequency, and projection rebuild cost are the classic closing debates.</p>
           <section>
             <h3>1. Event Store Storage Selection</h3>
             <ContentTable

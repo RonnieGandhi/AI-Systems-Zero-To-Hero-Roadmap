@@ -1,26 +1,27 @@
 export const diagram1 = `
-                       GFS / HDFS Cluster Architecture
-                                 
+              GFS / HDFS — metadata separate from data bytes
+
                       ┌──────────────────────┐
-                      │   Master / NameNode  │ (In-memory Metadata)
+                      │ Master / NameNode    │
+                      │ (file → block map)   │
                       └──────────▲───────────┘
                                  │
-                   1. Ask Block  │  2. Return Block Locations
-                     Location    │     & Lease Holder IPs
+              1. get block       │  2. return block IDs
+                 locations       │     + DataNode IPs
                                  │
-   ┌─────────┐                   ▼                   ┌──────────────┐
-   │ Client  │───────────────────┼──────────────────►│ Primary DN 1 │
-   └─────────┘                   │                   └──────┬───────┘
-                                 │                          │
-                                 │                          ▼ 3. Replicate Pipeline
-                                 │                   ┌──────────────┐
-                                 │                   │ Secondary DN2│
-                                 │                   └──────┬───────┘
-                                 │                          │
-                                 │                          ▼ 4. Replicate Pipeline
-                                 │                   ┌──────────────┐
-                                 │                   │ Secondary DN3│
-                                 └──────────────────►└──────────────┘`;
-
-export const diagram2 = ``;
-export const diagram3 = ``;
+   ┌─────────┐                   │                   ┌──────────────┐
+   │ Client  │───────────────────┘                   │ DataNode 1   │
+   └────┬────┘                                       │ (primary)    │
+        │                                            └──────┬───────┘
+        │ 3. write/read data directly (bypass master)       │
+        └──────────────────────────────────────────────────►│
+                                                            │ 4. pipeline
+                                                            ▼ replicate
+                                                     ┌──────────────┐
+                                                     │ DataNode 2   │
+                                                     └──────┬───────┘
+                                                            ▼
+                                                     ┌──────────────┐
+                                                     │ DataNode 3   │
+                                                     └──────────────┘
+  Block size: 64–128 MB  |  Default replication factor: 3  |  Append-only files`;

@@ -25,21 +25,29 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: payment_gateway-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: payment-events
+  Partitions: 64 (partition by payment_id — state transitions ordered per payment)
+  Retention: 90 days (compliance + dispute replay)
+  Producers: Payment Orchestrator (created, validated, authorized, captured, settled, refunded)
+  Consumers: Webhook Delivery Service, merchant dashboard indexer, analytics
+  Idempotency: (payment_id, new_status, version) dedup on consumers
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "payment_gateway-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: payment_gateway-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: webhook-delivery
+  Partitions: 32 (partition by merchant_id)
+  Producers: Webhook Delivery Service (outbound HTTP jobs)
+  Consumers: webhook worker pool (retry with exponential backoff up to 24h)
 
-Design a Payment Gateway (Handling ACID Transactions): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: settlement-events
+  Partitions: 16 (partition by merchant_id)
+  Producers: Settlement Service (daily batch aggregates)
+  Consumers: ledger reconciliation, payout batch system, finance reporting
+
+Replication factor: 3, min.insync.replicas: 2
+Producer: idempotent (enable.idempotence=true)
+DLQ: payment-events-dlq, webhook-delivery-dlq
+
+Sync path: idempotency check → fraud → PSP call → ledger TX → publish payment-events → return 200
+Async path: merchant webhooks, settlement batch, reconciliation`;
 
 const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
@@ -93,7 +101,7 @@ export const content: ProblemContent = {
       "Building a PSP from scratch"
     ],
     "assumptions": [
-      "50M transactions/month, 500 TPS peak",
+      "500M transactions/day (~6K avg TPS, 20K peak)",
       "Tokenized cards only — never store raw PAN (PCI SAQ A)",
       "99.99% availability for payment API; reconciliation can lag 24h",
       "USD primary; multi-currency via PSP FX"
@@ -217,7 +225,7 @@ export const content: ProblemContent = {
     ],
     "costDrivers": [
       "PSP interchange + scheme fees (~2-3% of GMV — largest cost, not infra)",
-      "PostgreSQL ledger storage: append-only grows ~500 GB/year at 50M txns",
+      "PostgreSQL ledger storage: append-only ~500 GB/day at 500M txns/day",
       "Reconciliation compute: batch jobs dwarf real-time API infra cost"
     ],
     "multiRegion": "Active-passive initially: primary region handles writes, secondary for read-only merchant dashboards. Payment state must not split across regions (no dual-write to PSP). Failover: DNS flip + replay unprocessed webhooks from PSP. Merchant payout batches run in primary only."
@@ -231,7 +239,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about payment processing, refunds, and idempotency requirements. PCI scope boundaries and multi-currency are typical follow-ups.</p>
+          <ul>
           <li><strong>Process payments</strong>: Accept payments via credit/debit cards, bank transfers, digital wallets (PayPal, Apple Pay, Google Pay)</li>
           <li><strong>Authorize &amp; Capture</strong>: Two-phase payment: authorize (hold funds) → capture (charge): or single-step direct charge</li>
           <li><strong>Refunds</strong>: Full and partial refunds</li>
@@ -243,6 +253,7 @@ export const content: ProblemContent = {
           <li><strong>Ledger</strong>: Double-entry bookkeeping for every transaction</li>
           <li><strong>Merchant dashboard</strong>: View transactions, settlements, chargebacks, analytics</li>
         </ul>
+        </>
       ),
     },
     {
@@ -250,7 +261,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about exactly-once payment processing and ACID guarantees on this problem. Latency matters, but correctness and auditability come first — say that before you draw the state machine.</p>
+          <ul>
           <li><strong>ACID + effectively-once charges</strong>: Strong consistency per payment; idempotency keys ensure duplicate API calls never double-charge</li>
           <li><strong>High Availability</strong>: 99.999% (five nines): downtime = lost revenue for all merchants</li>
           <li><strong>Low Latency</strong>: Payment authorization in &lt; 2 seconds</li>
@@ -260,6 +273,7 @@ export const content: ProblemContent = {
           <li><strong>Scalability</strong>: Process 10,000+ transactions per second</li>
           <li><strong>Fault Tolerant</strong>: Survive datacenter failures without data loss</li>
         </ul>
+        </>
       ),
     },
     {
@@ -267,7 +281,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you size the ledger database. TPS and transaction log growth tell you storage requirements and how long you must retain audit records.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -275,7 +292,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state idempotency keys and authorize-then-capture before diving into PCI details.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by payment lifecycle. Merchants submit payment requests with idempotency keys; the orchestrator runs a state machine with ACID persistence.
+            We tokenize card data so raw PANs never touch merchant servers, route to card networks for authorization, and reconcile settlements asynchronously via webhooks.
+            Every state transition is logged in an immutable ledger for audit and dispute resolution.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -284,17 +311,23 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Idempotency, the payment state machine, and reconciliation are the three pillars interviewers probe.
+          </p>
           <section>
+            <p>The orchestrator owns the payment state machine — every transition must be durable and auditable.</p>
             <h3>Payment Orchestrator: The Core State Machine</h3>
             <AsciiDiagram diagram={stateMachineAscii} />
             <p>A payment goes through a well-defined state machine. Each state transition is a database transaction with an audit log entry. <strong>Idempotency</strong>: Every API call includes an idempotency_key. Before processing, check if this key was already processed → return cached result.</p>
           </section>
           <section>
+            <p>Idempotency keys are the most critical design decision — duplicate API calls must never double-charge.</p>
             <h3>Idempotency: The Most Critical Design Decision</h3>
             <CodeBlock language="text" code={"Payment Request Flow:\n1. Receive request with idempotency_key\n2. BEGIN TRANSACTION\n3. SELECT * FROM idempotency_keys WHERE key = ? FOR UPDATE\n4. If exists → return cached_response (already processed)\n5. If not exists → INSERT into idempotency_keys\n6. Process payment\n7. UPDATE idempotency_keys SET response = ?, status = 'completed'\n8. COMMIT TRANSACTION"} />
             <p><strong>Why this matters</strong>: If a merchant's server crashes after sending the payment request but before receiving the response, it will retry. Without idempotency, the customer gets double-charged.</p>
           </section>
           <section>
+            <p>Raw PANs never touch merchant servers — tokenization keeps you inside PCI scope boundaries.</p>
             <h3>Tokenization Service (Card Vault)</h3>
             <ul>
               <li><strong>Purpose</strong>: Store sensitive card data (PAN, CVV) in an isolated, PCI-compliant vault</li>
@@ -304,6 +337,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Fraud scoring runs inline on authorize — block before funds move, not after.</p>
             <h3>Fraud Detection Engine</h3>
             <ul>
               <li><strong>Real-time checks</strong> (&lt; 100 ms): Velocity checks (&gt; 5 txns in 1 minute), geolocation mismatch, amount anomaly, known fraudulent BINs/IPs/devices</li>
@@ -312,6 +346,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Idempotency keys prevent duplicate charges on retries.</p>
             <h3>Payment Processor Connector (PSP Router)</h3>
             <ul>
               <li><strong>Smart routing</strong>: Choose the optimal PSP for each transaction based on card network, geography, cost, success rate</li>
@@ -320,10 +355,12 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Every payment state change posts to a double-entry ledger — auditability is non-negotiable.</p>
             <h3>Ledger Service: Double-Entry Bookkeeping</h3>
             <p>Every financial transaction creates TWO ledger entries (debits and credits must balance). Example: Payment of $100 creates DEBIT customer_account $100 and CREDIT merchant_account $100, with platform commission adjustments. Ledger is append-only (immutable). Daily reconciliation job verifies sum of all debits = sum of all credits.</p>
           </section>
           <section>
+            <p>Settlement batches captured charges and reconciles with bank networks asynchronously.</p>
             <h3>Settlement Service</h3>
             <ul>
               <li>T+1 or T+2 settlement: Aggregate captured payments per merchant → batch payout</li>
@@ -332,6 +369,17 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Merchants learn about status changes via signed webhooks with retry and idempotency.</p>
+            <h3>Webhook Delivery Service</h3>
+            <ul>
+              <li>Consumes <code>payment-events</code> from Kafka; enqueues outbound HTTP POSTs to merchant <code>callback_url</code></li>
+              <li>Signs payloads (HMAC-SHA256) so merchants can verify authenticity</li>
+              <li>Retries with exponential backoff (1s → 24h); merchants can poll GET /payments/{'{id}'} if webhook fails</li>
+              <li>Idempotent on <code>(payment_id, event_type)</code> — PSP retries do not double-notify</li>
+            </ul>
+          </section>
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -345,6 +393,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Charge, refund, and status check with idempotency keys — sketch these with error codes.</p>
           <section>
             <h3>Create Payment</h3>
             <CodeBlock language="http" code={"POST /api/v1/payments\nIdempotency-Key: idem-uuid-12345\nAuthorization: Bearer <merchant_api_key>\n\n{\n  \"amount\": 10000,           // in smallest currency unit (cents)\n  \"currency\": \"USD\",\n  \"payment_method\": \"tok_4242424242424242\",\n  \"capture\": true,           // false for auth-only\n  \"description\": \"Order #12345\",\n  \"metadata\": {\"order_id\": \"ORD-12345\"},\n  \"return_url\": \"https://merchant.com/payment/complete\"\n}\n\nResponse: 200 OK\n{\n  \"payment_id\": \"pay_uuid\",\n  \"status\": \"captured\",      // or \"authorized\"\n  \"amount\": 10000,\n  \"currency\": \"USD\",\n  \"payment_method\": \"tok_4242...\",\n  \"created_at\": \"2026-03-13T10:00:00Z\"\n}"} />
@@ -375,9 +424,10 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Transactions table with state machine, idempotency keys, and reconciliation ledger.</p>
           <section>
             <h3>PostgreSQL: Payments</h3>
-            <CodeBlock language="sql" code={"CREATE TABLE payments (\n    payment_id      UUID PRIMARY KEY,\n    merchant_id     UUID NOT NULL,\n    amount          BIGINT NOT NULL,          -- in cents\n    currency        VARCHAR(3) NOT NULL,\n    status          VARCHAR(20) NOT NULL,     -- created, authorized, captured, refunded, failed\n    payment_method  VARCHAR(64),              -- token reference\n    capture_method  VARCHAR(20),              -- 'automatic' or 'manual'\n    description     TEXT,\n    metadata        JSONB,\n    psp_reference   VARCHAR(128),             -- PSP's transaction ID\n    psp_name        VARCHAR(64),              -- which PSP processed it\n    failure_reason  TEXT,\n    idempotency_key VARCHAR(128) UNIQUE,\n    created_at      TIMESTAMP NOT NULL,\n    updated_at      TIMESTAMP NOT NULL,\n    INDEX idx_merchant (merchant_id, created_at DESC),\n    INDEX idx_status (status)\n);"} />
+            <CodeBlock language="sql" code={"CREATE TABLE payments (\n    payment_id      UUID PRIMARY KEY,\n    merchant_id     UUID NOT NULL,\n    amount          BIGINT NOT NULL,          -- in cents\n    currency        VARCHAR(3) NOT NULL,\n    status          VARCHAR(20) NOT NULL,     -- created, validated, authorized, captured, settled, refunded, failed\n    payment_method  VARCHAR(64),              -- token reference\n    capture_method  VARCHAR(20),              -- 'automatic' or 'manual'\n    description     TEXT,\n    metadata        JSONB,\n    psp_reference   VARCHAR(128),             -- PSP's transaction ID\n    psp_name        VARCHAR(64),              -- which PSP processed it\n    failure_reason  TEXT,\n    idempotency_key VARCHAR(128) UNIQUE,\n    created_at      TIMESTAMP NOT NULL,\n    updated_at      TIMESTAMP NOT NULL,\n    INDEX idx_merchant (merchant_id, created_at DESC),\n    INDEX idx_status (status)\n);"} />
           </section>
           <section>
             <h3>PostgreSQL: Idempotency Keys</h3>
@@ -404,6 +454,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Duplicate charges, partial failures, and network timeouts between gateway and bank.</p>
           <section>
             <h3>ACID Guarantees</h3>
             <ContentTable
@@ -432,6 +483,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>PCI compliance, fraud scoring, and chargeback handling are senior follow-ups.</p>
           <section>
             <h3>PCI DSS Compliance</h3>
             <ul>
@@ -440,6 +492,21 @@ export const content: ProblemContent = {
               <li>Network segmentation: vault is in an isolated network</li>
               <li>Quarterly vulnerability scans, annual penetration testing</li>
             </ul>
+          </section>
+          <section>
+            <h3>Chargeback lifecycle</h3>
+            <p>
+              PSP sends chargeback webhook → verify signature → freeze merchant balance → attach evidence (receipt, delivery proof) →
+              submit dispute within 7-day window → on loss, debit merchant ledger and mark payment REVERSED. Idempotent
+              chargeback_id prevents double-processing the same dispute.
+            </p>
+          </section>
+          <section>
+            <h3>Webhook signature verification</h3>
+            <p>
+              PSP callbacks include HMAC-SHA256 over raw body with a shared secret. Verify before parsing JSON; reject
+              replays by checking timestamp ±5 min and storing processed event_id in Redis SET NX with 24h TTL.
+            </p>
           </section>
           <section>
             <h3>Reconciliation</h3>
@@ -479,11 +546,24 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and idempotency golden rule (3 min)</li>
+                <li>Authorize-then-capture state machine (8 min)</li>
+                <li>Idempotency keys on every mutation (6 min)</li>
+                <li>PCI scope and tokenization sketch (5 min)</li>
+                <li>Async settlement and webhook reconciliation (3 min)</li>
+              </ul>
+            </li>
               <li>State the golden rule immediately: payments must never double-charge — idempotency keys on every create/capture request are non-negotiable.</li>
               <li>Model the flow as a Saga pattern: authorize → capture → settle, with explicit compensation (void/refund) on each failure step.</li>
               <li>Insist on ACID transactions in PostgreSQL for the ledger — CAP Theorem trade-offs that favor availability over consistency are unacceptable here.</li>
               <li>Minimize PCI scope: card data never touches your servers; tokenize at the edge and store only vault references.</li>
               <li>Design webhook ingestion as idempotent event processing — PSPs retry notifications and out-of-order delivery is normal.</li>
+              <li>For recurring billing (subscriptions, invoices, dunning), defer to <strong>#112 Subscription Billing</strong> — this article covers one-time charge orchestration only.</li>
               <li>Cover reconciliation: hourly internal ledger checks, daily PSP settlement matching, and alerting on discrepancy rates.</li>
               <li>Discuss multi-PSP routing with Circuit Breaker and Retries and Bulkheads — failover when one provider degrades.</li>
               <li>Common pitfall: treating payment status as eventually consistent without a durable state machine and audit trail.</li>
@@ -498,6 +578,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on distributed transaction patterns. Walk through saga vs 2PC and state what you&apos;d pick for authorize-then-capture payments.</p>
           <section>
             <h3>Why PostgreSQL (Not Cassandra/DynamoDB) for Payments?</h3>
             <p>Payments demand ACID transactions (atomic debit + credit together), strong consistency (never "eventually"), complex SQL queries for finance/compliance, foreign keys, CHECK constraints, and audit requirements. PostgreSQL provides all of these. Cassandra has no transactions, no constraints, no JOINs, and eventual consistency: financial regulators would reject this architecture. DynamoDB has limited transactions (up to 100 items per transaction) and query flexibility.</p>

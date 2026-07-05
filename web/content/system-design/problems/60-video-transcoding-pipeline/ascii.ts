@@ -10,6 +10,11 @@ export const architectureAscii = `
 │   /originals │
 └──────┬───────┘
        │ S3 Event Notification
+┌──────▼───────┐
+│    Kafka     │  video-uploaded (partition by video_id)
+│  Job Queue   │  → Temporal / Step Functions workflow start
+└──────┬───────┘
+       │
 ┌──────▼─────────────────────────────────────────────────────┐
 │                    Pipeline Orchestrator                   │
 │              (Step Functions / Temporal / Airflow)         │

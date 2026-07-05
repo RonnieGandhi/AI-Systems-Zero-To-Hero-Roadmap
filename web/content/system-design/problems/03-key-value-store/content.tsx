@@ -5,15 +5,14 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total key-value pairs", calculation: "Given", value: "1 billion" },
-  { metric: "Average key size", calculation: "Given", value: "100 bytes" },
-  { metric: "Average value size", calculation: "Given", value: "5 KB" },
-  { metric: "Storage per entry", calculation: "Given", value: "~5.1 KB" },
-  { metric: "Total data", calculation: "Given", value: "1B × 5.1 KB ≈ 5 TB" },
-  { metric: "Replication factor 3", calculation: "Given", value: "15 TB total" },
-  { metric: "Writes/sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
-  { metric: "Reads/sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "200K" },
-  { metric: "Nodes (if 1TB per node)", calculation: "Given", value: "15 nodes" },
+  { metric: "Total logical data", calculation: "Given", value: "1 PB" },
+  { metric: "Average key size", calculation: "Given", value: "~100 bytes" },
+  { metric: "Average value size", calculation: "Given", value: "1 KB" },
+  { metric: "Storage per entry", calculation: "100B + 1 KB", value: "~1.1 KB" },
+  { metric: "Replication factor 3", calculation: "1 PB × 3", value: "~3 PB physical" },
+  { metric: "Writes/sec (peak)", calculation: "Given", value: "1M" },
+  { metric: "Reads/sec (peak)", calculation: "Given", value: "3M" },
+  { metric: "Nodes (10 TB each)", calculation: "3 PB ÷ 10 TB", value: "~300 nodes" },
 ];
 
 const walEntryFormat = `| CRC (4B) | Timestamp (8B) | Key Length (4B) | Value Length (4B) | Key | Value |`;
@@ -235,7 +234,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Clarify scope with your interviewer: basic get/put/delete is the core, then confirm TTL support, versioning, and whether you need multi-datacenter replication in this round.</p>
+          <ul>
           <li><code>put(key, value)</code> — Store a key-value pair; overwrite if key exists</li>
           <li><code>get(key)</code> → value — Retrieve the value for a given key; return null if not found</li>
           <li><code>delete(key)</code> — Remove a key-value pair</li>
@@ -244,6 +245,7 @@ export const content: ProblemContent = {
           <li>Support TTL-based expiration on keys</li>
           <li>Support range queries on keys (if ordered store)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -251,7 +253,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>For a Dynamo-style store, your interviewer cares about availability under partition, write throughput, and tunable consistency — not ACID transactions.</p>
+          <ul>
           <li><strong>High Availability</strong>: AP system (prefer availability over consistency) — always writable</li>
           <li><strong>Tunable Consistency</strong>: Allow clients to choose (eventual, quorum, strong)</li>
           <li><strong>Low Latency</strong>: &lt; 10 ms p99 for reads and writes</li>
@@ -260,6 +264,7 @@ export const content: ProblemContent = {
           <li><strong>Partition Tolerant</strong>: System continues operating during network partitions</li>
           <li><strong>Automatic failure detection and recovery</strong></li>
         </ul>
+        </>
       ),
     },
     {
@@ -267,7 +272,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this before picking replication factor and node count. Read:write ratio and QPS drive how many coordinators you need — your interviewer will ask what happens when a node dies mid-write.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -275,7 +283,18 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state your CAP choice before naming Cassandra — interviewers want AP with tunable quorum, not ACID transactions.</p>
+          </div>
+          <p>
+            Walk the ring first. Clients send reads and writes to a coordinator node that hashes the key onto the ring, picks N replica successors, and applies quorum rules before returning.
+          </p>
+          <p>
+            On the write path, data lands in the coordinator&apos;s local LSM engine (WAL → MemTable → SSTable) and replicates asynchronously to successors. On the read path, the coordinator contacts R replicas, resolves version conflicts with vector clocks or last-write-wins, and returns the winning value. Hinted handoff covers temporary replica outages without sacrificing availability.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -284,7 +303,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Dynamo trades strong consistency for partition tolerance. We&apos;ll cover hashing, quorums, the storage engine, and conflict resolution in that order.
+          </p>
           <section>
+            <p>We distribute keys across the ring so adding a node only reshuffles a fraction of data.</p>
             <h3>Consistent Hashing with Virtual Nodes</h3>
             <ul>
               <li><strong>Why</strong>: Distributes data evenly across nodes; adding/removing nodes only affects neighboring keys</li>
@@ -301,6 +324,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The LSM engine is why this store handles write-heavy workloads — walk through write and read paths.</p>
             <h3>Storage Engine — LSM Tree (Log-Structured Merge Tree)</h3>
             <p><strong>Why LSM over B-Tree</strong>: Optimized for write-heavy workloads (sequential disk writes)</p>
 
@@ -350,6 +374,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Quorum reads and writes are how we tune the consistency vs availability trade-off.</p>
             <h3>Replication</h3>
             <ul>
               <li><strong>Replication Factor (N)</strong>: Configurable, default 3</li>
@@ -369,6 +394,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Decentralized membership avoids a single coordinator for failure detection.</p>
             <h3>Gossip Protocol (Failure Detection + Membership)</h3>
             <ul>
               <li><strong>Why</strong>: Decentralized — no single point of failure (unlike Raft/Paxos leader)</li>
@@ -380,6 +406,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>When a replica is temporarily down, we still accept writes without blocking the client.</p>
             <h3>Hinted Handoff (Temporary Failure Handling)</h3>
             <ul>
               <li><strong>When</strong>: A write's designated replica is DOWN but the write must still succeed (AP system)</li>
@@ -398,6 +425,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Background repair catches drift that hinted handoff missed.</p>
             <h3>Anti-Entropy Repair (Merkle Trees)</h3>
             <ul>
               <li><strong>Purpose</strong>: Detect and repair data inconsistencies between replicas that hinted handoff couldn't fix (e.g., node was down longer than hint TTL)</li>
@@ -418,6 +446,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Your interviewer will ask what happens when two clients write the same key concurrently.</p>
             <h3>Conflict Resolution</h3>
             <ul>
               <li><strong>When</strong>: Two clients write to the same key concurrently (or during a network partition)</li>
@@ -440,6 +469,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The coordinator node owns routing for a key range — explain its read and write paths.</p>
             <h3>Coordinator Node</h3>
             <ul>
               <li><strong>Role</strong>: The node that receives the client request (determined by consistent hashing of the key)</li>
@@ -480,6 +510,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Keep the API minimal — get, put, delete. I&apos;d default to a simple REST or Thrift interface unless asked for something else.</p>
           <section>
             <h3>Client APIs</h3>
             <CodeBlock language="text" code={putExample} />
@@ -502,6 +533,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Partition keys and replication placement drive the schema. There are no joins here — design around key lookups.</p>
           <section>
             <h3>On-Disk SSTable Format</h3>
             <p>The file is divided into sequential blocks, each compressed independently:</p>
@@ -541,6 +573,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Hinted handoff, anti-entropy repair, and sloppy quorum are the failure-mode topics interviewers love on this problem.</p>
           <h3>Core Mechanisms</h3>
           <ContentTable
             headers={["Mechanism", "How It Works"]}
@@ -606,6 +639,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>These are below-the-line for a 45-minute round unless your interviewer asks about operations.</p>
           <section>
             <h3>Merkle Trees for Anti-Entropy</h3>
             <ul>
@@ -655,6 +689,17 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip Merkle trees and vector-clock deep dive unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>CAP/AP choice (3 min)</li>
+                <li>consistent hashing (5 min)</li>
+                <li>quorum R/W (5 min)</li>
+                <li>LSM write path (7 min)</li>
+                <li>hinted handoff (5 min)</li>
+              </ul>
+            </li>
               <li>Frame the problem as a write-heavy, partition-tolerant store — state CAP Theorem choice (AP) and why most KV workloads prefer availability over linearizability.</li>
               <li>Walk through Consistent Hashing with virtual nodes before naming a storage engine; interviewers expect you to explain rebalancing when nodes join or leave.</li>
               <li>Contrast LSM-Tree vs B-Tree using Back-of-the-Envelope Estimation on write amplification — sequential writes matter at millions of ops/sec.</li>
@@ -673,6 +718,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Compare CAP trade-offs and compaction strategies — state what you'd optimize for given a write-heavy workload.</p>
           <section>
             <h3>Why LSM-Tree Over B-Tree?</h3>
             <ContentTable

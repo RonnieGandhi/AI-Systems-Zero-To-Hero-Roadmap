@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -236,21 +236,23 @@ Same approach as Like Count:
 
 
 
-const kafkaEventDesign = `Topic: tiktok-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topics:
+  video-uploaded — partition key: video_id (transcoding pipeline)
+  engagement-events — partition key: user_id (watch heartbeats, likes, shares)
+  Partitions: 256 each; Retention: 7 days; RF=3
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "tiktok-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: tiktok-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer events:
+  video-uploaded: { video_id, user_id, s3_key, duration_sec, timestamp }
+  engagement: { event_id, user_id, video_id, action: watch_start|heartbeat|like|skip, watch_ms }
 
-Design TikTok (Short Video Platform): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. transcoding-workers — GPU transcode HLS, thumbnails, moderation, embeddings
+  2. rec-feature-updater — Flink updates Redis feature store from engagement stream
+  3. model-training — Spark ETL → S3 Parquet for offline DNN retrain
+
+Sync path: upload → S3 pre-signed URL → MySQL metadata → publish video-uploaded
+Feed path: engagement events feed recommendation model without blocking video playback
+DLQ: engagement-events-dlq; alert when transcoding lag > 5 min`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -263,26 +265,28 @@ export const content: ProblemContent = {
   "slug": "45-tiktok",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Split upload/transcode/CDN pipeline from FYP recommendation. Budget FYP latency: 20ms features + 30ms ANN + 50ms rank ≈ 100ms.",
+    "arch50": "Two-tower retrieval → cross-encoder re-rank. Pre-computed feed candidates in Redis. Engagement signal hierarchy (watch time > likes).",
+    "arch75": "Staff: 225 PB/day CDN bandwidth, content safety at upload, cold-start exploration with ε-greedy, 870K feed requests/sec."
   },
   "preamble": {
-    "prompt": "Design Design TikTok (Short Video Platform).",
+    "prompt": "Design TikTok — a short-video platform where users upload 15s–10min videos and scroll an AI-personalized For You Page. 500M DAU watch 150 videos/day; the recommendation engine is the core product.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Interest graph vs social graph, Engagement-loop optimization, Cold-start exploration?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Interest graph (FYP) or social graph (following feed) — which is primary?",
+        "why": "FYP needs ML retrieval + ranking at 870K req/sec. Following feed is simpler fan-out."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How fast must uploaded videos be watchable?",
+        "why": "Transcode pipeline latency vs publishing before all bitrates ready. Users expect < 60s for short clips."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "What engagement signals drive ranking — watch time, likes, shares, or completion rate?",
+        "why": "Watch time > likes prevents clickbait. Completion rate matters for 15s clips. Drives feature store design."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Is content moderation blocking (reject upload) or async (deprioritize in feed)?",
+        "why": "Blocking adds latency to upload path; async allows faster publish with safety net in recommendation."
       }
     ],
     "inScope": [
@@ -294,130 +298,131 @@ export const content: ProblemContent = {
       "Capacity estimation with shown math"
     ],
     "outOfScope": [
+      "Generic recommendation architecture deep dive (see #48 Recommendation System)",
       "Full ads auction and monetization stack",
       "Content moderation at scale (#81)",
       "Direct messaging (#07)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for tiktok in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "500M DAU, 75B video plays/day, 870K feed requests/sec",
+      "FYP p99 < 500ms; video start < 2s via CDN pre-warm",
+      "10M uploads/day, 150 TB new storage/day; 225 PB CDN egress/day"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Interest graph vs social graph?",
-      "answer": "Interest graph vs social graph: adjacency list sharded by followee (fan-out) or follower (timeline). Cache counts with reconciliation. Asymmetric follow vs mutual friend.",
+      "question": "How does the FYP differ from a following feed at the storage layer?",
+      "answer": "FYP uses interest graph: two-tower model embeds user and video independently, ANN retrieves top-1000 candidates in 30ms. Following feed uses social graph: fan-out on write to follower timelines (or pull for celebrities). Different stores: user_features:{id} in Redis for FYP; follows table sharded by followee for social. FYP is 90% of traffic at 870K req/sec.",
       "level": "senior"
     },
     {
-      "question": "How would you design engagement-loop optimization?",
-      "answer": "engagement-loop optimization: When designing engagement-loop optimization in tiktok, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare engagement-loop optimization to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Which engagement signals should drive ranking, and in what order?",
+      "answer": "Signal hierarchy: watch_time (strongest) > share > comment > like > skip. Feature store serves <10ms lookup: user embedding, video stats, session context. Re-rank stage applies diversity (don't show 5 dance videos in a row), freshness boost for uploads < 1h, and fatigue penalty for repeated creators. Feedback loop: every swipe updates user embedding async via Kafka → training pipeline.",
       "level": "senior"
     },
     {
-      "question": "How would you design cold-start exploration?",
-      "answer": "cold-start exploration: retrieve top-1K with ANN (embeddings), rank top-50 with heavy model. Two-tower for scalable retrieval; cross-encoder for precision on shortlist. Cold start: popularity + content features. ε-greedy exploration with guardrails. Feature store separates offline training from online serving (<10ms feature lookup).",
+      "question": "How do new uploads get distribution before engagement data exists?",
+      "answer": "New videos lack engagement data. Initial distribution: content features (hashtags, audio) + popularity prior. ε-greedy: 10% of FYP slots go to random new uploads with guardrails (content safety pass). If video gets >5% completion in first 1000 impressions, promote to wider pool. Two-tower handles cold users via demographic + onboarding topic picks.",
       "level": "senior"
     },
     {
-      "question": "How would you design short-video pipeline?",
-      "answer": "short-video pipeline: When designing short-video pipeline in tiktok, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare short-video pipeline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Walk through upload → transcode → CDN publish under 60 seconds.",
+      "answer": "Upload → S3 raw → Kafka transcode job → multi-bitrate ladder (360p–1080p) → CDN distribute. Status = 'processing' until all variants ready. 10M uploads/day × 15 MB = 150 TB/day. Parallel transcode workers scale on queue depth. Client pre-fetches next 3 videos while user watches current. CDN cache hit ratio target > 95% for 225 PB/day egress.",
       "level": "staff"
     },
     {
-      "question": "How would you design content safety at upload?",
-      "answer": "content safety at upload: When designing content safety at upload in tiktok, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare content safety at upload to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Where does content safety run relative to the upload ACK?",
+      "answer": "Async pipeline: thumbnail + audio frame extraction → ML classifiers (NSFW, violence, copyright). Fast path: publish after basic hash check (< 5s). Deep scan runs in background; >10 reports auto-deprioritizes in FYP, >50 removes from recommendations. Block only on high-confidence classifier hit. Upload API returns 201 immediately; moderation never blocks the upload ACK.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "GPU ranking service at 8.7M feed req/sec. ANN retrieval scales horizontally, but cross-encoder re-rank is O(candidates) per request. Fix: increase pre-filter aggressiveness (top-200 not top-1000), cache ranked feeds per user for 30s, and pre-compute candidate pools offline every 5 minutes for inactive users.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core tiktok flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (chronological + popular)",
+      "description": "Upload to S3, serve chronological feed from following list. Popular tab sorted by view count in Redis. No ML ranking.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Upload API + S3",
+        "MySQL video metadata",
+        "Redis view counters",
+        "CDN for playback"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Engagement drops; users churn because feed isn't personalized"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — FYP recommendation engine",
+      "description": "Two-tower retrieval, GPU ranking service, feature store. Pre-computed candidate pools in Redis. Transcode pipeline with multi-bitrate.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Two-tower ANN retrieval",
+        "GPU ranking service",
+        "Feature store (Redis + offline)",
+        "Transcode workers (Kafka)"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "870K feed req/sec; on-demand ranking exceeds 500ms p99"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale (225 PB/day CDN)",
+      "description": "Multi-region CDN, content safety pipeline, cold-start exploration, engagement-loop feedback to training. Vitess-sharded MySQL.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Multi-region CDN with origin shield",
+        "Content safety ML pipeline",
+        "ε-greedy exploration",
+        "Vitess-sharded metadata"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "CDN egress cost dominates; moderation required in new markets"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "FYP load p99 latency",
+        "target": "< 500ms",
+        "rationale": "20ms features + 30ms ANN + 50ms rank + 10ms re-rank + CDN URL signing"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Video playback start",
+        "target": "< 2 seconds",
+        "rationale": "CDN edge cache + client pre-fetch of next 3 videos"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Upload-to-watchable latency",
+        "target": "< 60 seconds",
+        "rationale": "Transcode pipeline for 15s clip; status polling until all bitrates ready"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Feed availability",
+        "target": "99.99%",
+        "rationale": "Core engagement loop; fallback to cached feed on ranking service failure"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Ranking service GPU pool exhausted",
+        "detection": "FYP p99 exceeds 500ms; GPU utilization at 100%",
+        "mitigation": "Serve pre-computed feed from Redis cache; reduce re-rank candidate count; scale GPU pool"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Viral video overwhelms CDN origin",
+        "detection": "Origin bandwidth spike; cache miss ratio exceeds 10%",
+        "mitigation": "CDN pre-warm on upload complete; origin shield; redirect to additional edge PoPs"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Content safety classifier false negative",
+        "detection": "Report rate exceeds 50 on video within 1 hour of publish",
+        "mitigation": "Auto-remove from FYP; flag for human review; retrain classifier on confirmed violations"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "CDN egress: 225 PB/day dominates — cache hit ratio is the key metric",
+      "GPU ranking inference: scales with 870K feed req/sec",
+      "Transcode compute: 10M uploads/day × multi-bitrate ladder",
+      "Storage: 150 TB/day new uploads; tier older content to cold storage"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "CDN is inherently multi-region. Metadata and ranking compute in primary region; replicate feature store to regional read replicas for < 500ms FYP in EU/APAC."
   }
 } as any,
   title: "Design TikTok (Short Video Platform)",
@@ -428,6 +433,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>This is a broad product — narrow scope fast with your interviewer. You&apos;ll want video upload, feed recommendation, and engagement — confirm live streaming and creator monetization are out of band.</p>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
         <ul>
           <li><strong>Upload short videos</strong>: 15s to 10min videos with music, effects, filters</li>
           <li><strong>For You Page (FYP)</strong>: AI-driven personalized infinite-scroll video feed</li>
@@ -439,6 +447,8 @@ export const content: ProblemContent = {
           <li><strong>Live streaming</strong>: Real-time broadcast with gifts/donations</li>
           <li><strong>Monetization</strong>: Creator fund, brand partnerships, in-app purchases</li>
         </ul>
+          </div>
+        </>
       ),
     },
     {
@@ -446,7 +456,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Feed load under 200ms and smooth video playback globally. Your interviewer will focus on recommendation latency and CDN delivery.</p>
+          <ul>
           <li><strong>Low Latency Feed</strong>: FYP loads in &lt; 500 ms with pre-fetched videos</li>
           <li><strong>High Throughput</strong>: Serve 1B+ video plays/day</li>
           <li><strong>Global CDN</strong>: Videos cached at edge worldwide, &lt; 100 ms first byte</li>
@@ -455,6 +467,7 @@ export const content: ProblemContent = {
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Scalability</strong>: 1B+ MAU, 500M+ DAU</li>
         </ul>
+      </>
       ),
     },
     {
@@ -462,7 +475,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>DAU, videos per day, and feed requests/sec drive storage, CDN, and recommendation infra sizing.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -470,7 +486,11 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            We split upload/transcode, recommendation serving, and feed API. The feed path is read-heavy: candidate generation → ranking → cache.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -479,6 +499,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with the feed request path — that&apos;s what interviewers care about most. Upload/transcode can be a shorter branch.</p>
           <section>
             <h3>FYP Recommendation Pipeline (Two-Tower → Rank → Re-rank)</h3>
             <CodeBlock language="text" code={twoTower} />
@@ -509,6 +530,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show feed fetch and upload initiation endpoints at minimum.</p>
           <section>
             <h3>Get Feed (For You Page)</h3>
             <CodeBlock language="http" code={getFeedApi} />
@@ -570,8 +592,29 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
+            <h3>Related problems</h3>
+            <p>
+              <strong>#48 Recommendation System</strong> covers the generic retrieval→rank funnel (ANN, feature store,
+              cold start). This article adds TikTok-specific constraints: watch-time objective, upload/transcode/CDN
+              loop, and 225 PB/day egress — do not conflate CTR optimization with video completion ranking.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Split upload/transcode/CDN pipeline from FYP recommendation — two async paths on the whiteboard (5 min)</li>
+                <li>Walk upload path: client → object storage → transcoding queue → CDN edge propagation (6 min)</li>
+                <li>Budget FYP latency: ~20ms features + ~30ms ANN + ~50ms rank ≈ 100ms total (5 min)</li>
+                <li>Pre-compute candidate pools in Redis refreshed every few minutes for active users (5 min)</li>
+                <li>Staff only: cold-start creators, diversity constraints, and engagement feedback loop via Kafka (4 min)</li>
+              </ul>
+            </li>
               <li>Split the problem into two pipelines: upload/transcode/CDN for video delivery, and a separate recommendation engine for the For You Page.</li>
               <li>Describe the upload path: client → object storage → transcoding queue (multiple bitrates) → CDN edge propagation within 5 minutes.</li>
               <li>Propose a two-tower model: user tower + video tower embeddings, ANN search retrieves top-500 candidates in ~30ms.</li>
@@ -591,6 +634,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>On-read vs precomputed feed, two-tower vs full ranking on every request, and regional CDN strategy.</p>
           <section>
             <h3>Recommendation: Two-Tower vs Single-Tower Model</h3>
             <CodeBlock language="text" code={twoTower} />

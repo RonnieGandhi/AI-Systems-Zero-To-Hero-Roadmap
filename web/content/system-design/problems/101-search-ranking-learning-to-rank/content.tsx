@@ -107,6 +107,7 @@ export const content: ProblemContent = {
   "slug": "101-search-ranking-learning-to-rank",
   "targetLevel": "staff",
   "sheetGuidance": {
+    "arch25": "Three-stage funnel: BM25/ANN recall (10M→500) → LambdaMART rank (500→50) → cross-encoder re-rank (50→10). NDCG@10 is the north-star.",
     "arch75": "ML systems design — expect multi-stage ranking pipeline, offline vs online metrics, and model deployment safety (shadow → interleaving → canary).",
     "arch50": "Understand retrieval → ranking → re-ranking stages and why you can't run a cross-encoder on 10M docs."
   },
@@ -270,7 +271,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer for corpus size, query QPS, and the full-pipeline latency budget — 100B docs at 100K QPS forces a multi-stage funnel, not one big model. Clarify personalization scope and whether offline NDCG or online CTR is the north-star metric before diving into LambdaMART.</p>
+          <ul>
           <li><strong>Multi-stage ranking pipeline</strong>: retrieval → coarse ranking → fine ranking → re-ranking</li>
           <li><strong>Feature extraction</strong>: query, document, and query-document interaction features</li>
           <li><strong>Support multiple ranking objectives</strong>: relevance, freshness, diversity, personalization</li>
@@ -278,6 +281,7 @@ export const content: ProblemContent = {
           <li><strong>Click-through feedback loop</strong>: use user clicks to improve ranking</li>
           <li><strong>Support for different verticals</strong>: web, images, videos, news, shopping</li>
         </ul>
+        </>
       ),
     },
     {
@@ -285,12 +289,15 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test the 200ms latency budget — ~50ms ANN retrieval, ~100ms ranking, ~50ms re-rank — and whether offline NDCG and online CTR can diverge. They will also probe position bias in click data and safe model deployment before full traffic rollout.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Full ranking pipeline &lt; 200ms p99</li>
           <li><strong>High Throughput</strong>: 100K+ queries/sec</li>
           <li><strong>Freshness</strong>: Model updated daily; index updated hourly</li>
           <li><strong>Quality</strong>: NDCG@10 primary offline metric; CTR@1 online</li>
         </ul>
+        </>
       ),
     },
     {
@@ -298,7 +305,9 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <ContentTable
+        <>
+          <p>You cannot score 100B documents per query — the funnel from 10K ANN candidates to 500 cross-encoder inputs is what makes 100K QPS feasible. Feature store reads (2M/sec) often bottleneck before GPU inference does.</p>
+          <ContentTable
           headers={["Metric", "Calculation", "Value"]}
           rows={[
             { metric: "Queries / sec", calculation: "Given", value: "100K" },
@@ -310,6 +319,7 @@ export const content: ProblemContent = {
             { metric: "Daily training data", calculation: "100K × 86400 × 10 results", value: "~86B impression logs/day" },
           ]}
         />
+        </>
       ),
     },
     {
@@ -317,7 +327,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>Walk the funnel left to right: ANN retrieval over 100B documents narrows to 10K candidates in ~50ms, a coarse ranker (bi-encoder or LambdaMART) scores those down to 500, and a cross-encoder fine ranker handles the top 500 in ~100ms.</p>
+          <p>Business-rule re-ranking on the final 50 adds diversity, freshness, and policy constraints without touching the ML models. The entire pipeline must stay under 200ms p99 at 100K queries/sec — that budget is why you cannot run a cross-encoder on 10M docs.</p>
+          <p>Offline training optimizes NDCG@10 on human judgments and de-biased click data. Online deployment follows shadow → interleaving → canary with automatic rollback on NDCG drop or latency regression.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Ask whether personalization is required — it adds a feature-store lookup on the hot path and cold-start complexity for new users.</p>
+          </div>
+        </div>
       ),
     },
     {
@@ -326,27 +345,33 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Staff depth is position bias and safe deploy — shadow mode before canary, interleaving to compare rankers without position distortion. Lead with why three stages beat one big model on 100B docs.</p>
           <section>
+            <p>Learning-to-rank approaches differ in what they optimize — I compare pointwise, pairwise, and listwise before recommending LambdaMART for direct NDCG optimization.</p>
             <h3>Learning to Rank Approaches</h3>
             <CodeBlock language="text" code={ltrDeepDive} />
           </section>
 
           <section>
+            <p>Training labels come from human judgments and click data — the interviewer will ask how you handle position bias, since top slots get clicks regardless of relevance.</p>
             <h3>Relevance Labels & Training Data</h3>
             <p><strong>Human judgments</strong> (gold standard, expensive): Raters judge (query, document) pairs on 0-4 scale. <strong>Click data</strong> (cheap, biased): Click = positive signal, but position-biased. De-biasing via inverse propensity scoring (IPS). <strong>Engagement metrics</strong>: Time on page, scroll depth, share, bookmark.</p>
           </section>
 
           <section>
+            <p>Feature categories span query, document, and query-document interaction signals — BM25 and embedding similarity are features for the ranker, not replacements for it.</p>
             <h3>Key Features for Search Ranking</h3>
             <CodeBlock language="text" code={rankingFeatures} />
           </section>
 
           <section>
+            <p>The feature store feeds both online inference and offline training — point-in-time snapshots in S3 prevent leakage when joining labels to features.</p>
             <h3>Feature Store Architecture</h3>
             <CodeBlock language="text" code={featureStoreSection} />
           </section>
 
           <section>
+            <p>Safe deploy is staff-level depth — shadow mode, interleaving, and canary with auto-rollback prevent a ranker regression from reaching 100% of traffic.</p>
             <h3>Model Deployment Pipeline</h3>
             <CodeBlock language="text" code={modelDeployment} />
           </section>
@@ -359,6 +384,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Present search as a single POST returning ranked results with model_version for debugging — click feedback is a separate async endpoint that must never block the search response path.</p>
           <section>
             <h3>Search API</h3>
             <CodeBlock language="http" code={`POST /api/v1/search
@@ -426,6 +452,18 @@ Point-in-time joins: feature snapshot at impression time (avoid leakage)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Separate retrieval (BM25/ANN gets top 1000) from… (5 min)</li>
+                <li>training data from click logs with position debiasing (6 min)</li>
+                <li>feature categories: query-document match, page… (5 min)</li>
+                <li>offline NDCG evaluation before online A/B testing any… (5 min)</li>
+                <li>semantic search (embeddings) vs keyword search hybrid… (4 min)</li>
+              </ul>
+            </li>
               <li>Separate retrieval (BM25/ANN gets top 1000) from learning-to-rank (ML scores top 50) — two-stage funnel.</li>
               <li>Explain training data from click logs with position debiasing — top results get clicks unfairly.</li>
               <li>Cover feature categories: query-document match, page quality, freshness, personalization signals.</li>

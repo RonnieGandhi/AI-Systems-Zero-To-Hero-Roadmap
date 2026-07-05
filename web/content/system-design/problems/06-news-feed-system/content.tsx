@@ -79,21 +79,23 @@ const kafkaSchema = `{
 
 
 
-const kafkaEventDesign = `Topic: news_feed_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: new-posts
+  Partitions: 128
+  Partition key: author_user_id (orders posts from same author)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "news_feed_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: news_feed_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Post Service (after persist to Post DB + media upload)
+  Event: { post_id, user_id, created_at, is_celebrity, follower_count, content_preview }
 
-Design a News Feed System (Facebook / Instagram): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. fan-out-workers — ZADD post_id to follower Redis timelines (skip if celebrity)
+  2. notification-workers — push "friend posted" to close contacts
+  3. search-indexer — index post text in Elasticsearch
+  DLQ: new-posts-dlq after 3 retries; lag alert > 30s (feed freshness SLO)
+
+Sync path: validate → store post → publish event → return 201
+Async path: fan-out workers materialize timelines; Feed Service reads pre-computed Redis ZSETs`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -145,7 +147,7 @@ export const content: ProblemContent = {
       "Comment thread ranking"
     ],
     "assumptions": [
-      "300M DAU, 500M posts/day, avg 200 followers, 0.1% users have >1M followers",
+      "500M DAU, 100M posts/day, avg 200 followers, 0.1% users have >1M followers",
       "Feed read 100× post write QPS",
       "Timeline page size 20 posts, cursor pagination"
     ]
@@ -272,6 +274,13 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Essential article</strong> for fan-out / feed design. Twitter-specific variant:{" "}
+              <strong>#08 Twitter Timeline</strong> (280-char tweets, retweet mechanics, list feeds).
+            </p>
+          </div>
         <ul>
           <li>User can create a post (text, image, video, link)</li>
           <li>User can follow/unfollow other users (or friend them)</li>
@@ -281,6 +290,7 @@ export const content: ProblemContent = {
           <li>Support reactions (like, love, etc.) and comments on posts</li>
           <li>Support re-sharing / reposting</li>
         </ul>
+        </>
       ),
     },
     {
@@ -288,7 +298,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Ask whether you're building a pull feed, push feed, or hybrid. Confirm posting, timeline read, follow graph, and ranking as the top features.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Feed loads in &lt; 200 ms (p99)</li>
           <li><strong>High Availability</strong>: 99.99% uptime</li>
           <li><strong>Scalability</strong>: 500M+ DAU, each with a personalized feed</li>
@@ -296,6 +308,7 @@ export const content: ProblemContent = {
           <li><strong>Read-Heavy</strong>: Read:Write ratio ~1000:1 (users read feed far more than they post)</li>
           <li><strong>Ranking</strong>: Feed should be ranked (not purely chronological) for engagement</li>
         </ul>
+        </>
       ),
     },
     {
@@ -303,7 +316,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Fan-out math is the key insight here — it tells you whether push, pull, or hybrid fan-out fits your scale.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -312,6 +328,12 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask push vs pull fan-out before drawing boxes — celebrity followers change everything.</p>
+          </div>
+          <p>
+            We&apos;ll start at post creation, fan out to follower feeds (or defer to read time), and serve the home timeline from a precomputed or merged view.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
           <h3>The Two Approaches: Fan-Out on Write vs. Fan-Out on Read</h3>
           <h4>Fan-Out on Write (Push Model)</h4>
@@ -343,20 +365,30 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Fan-out strategy is the heart of this design. We&apos;ll cover the write path, feed storage, and ranking separately.
+          </p>
+          <p>
+            The feed pipeline spans post creation, fan-out to follower caches, and feed assembly on read.
+            Celebrity accounts with millions of followers break naive fan-out on write, so the hybrid model
+            below is where most of the engineering depth lives.
+          </p>
           <section>
+            <p>We&apos;ll walk through Post Service next on the diagram.</p>
             <h3>Post Service</h3>
             <ul>
               <li>Handles post creation (text, media references, privacy settings)</li>
               <li>Stores posts in Posts DB (MySQL sharded by user_id)</li>
               <li>Uploads media to Object Store (S3) via CDN</li>
-              <li>Publishes <code>new-post</code> event to Kafka</li>
+              <li>Publishes <code>new-posts</code> event to Kafka</li>
             </ul>
           </section>
 
           <section>
+            <p>We&apos;ll walk through Fan-Out Service next on the diagram.</p>
             <h3>Fan-Out Service</h3>
             <ul>
-              <li>Consumes <code>new-post</code> events from Kafka</li>
+              <li>Consumes <code>new-posts</code> events from Kafka</li>
               <li>For each new post:
                 <ol>
                   <li>Fetch the poster's follower list from Social Graph Service</li>
@@ -365,11 +397,13 @@ export const content: ProblemContent = {
                 </ol>
               </li>
               <li><strong>Scaling</strong>: Kafka consumer group with many workers; each worker handles fan-out for assigned partitions</li>
-              <li><strong>Rate</strong>: For a post by a user with 200 followers, fan-out is 200 Redis writes: trivial. For 10K followers, still manageable</li>
+              <li><strong>Backpressure</strong>: At ~230K fan-out writes/sec average (100M posts/day × 200 followers), workers must shed load before Redis saturates — monitor consumer lag; when lag &gt; 5 min, pause low-priority accounts, batch ZADD in pipelines of 100, and shed inactive followers (no login in 30 days). A viral celebrity post skipped at write time avoids a 30M-write storm entirely.</li>
+              <li><strong>Rate</strong>: For a post by a user with 200 followers, fan-out is 200 Redis writes: trivial. For 10K followers, still manageable at async pace (~10K writes over 2–5 seconds per worker shard)</li>
             </ul>
           </section>
 
           <section>
+            <p>The follow graph drives fan-out scope.</p>
             <h3>Social Graph Service</h3>
             <ul>
               <li>Stores follower/following relationships</li>
@@ -384,6 +418,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Feed Service next on the diagram.</p>
             <h3>Feed Service</h3>
             <ul>
               <li>Handles feed read requests</li>
@@ -400,6 +435,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The read API serves pre-computed boards — no computation on the hot path.</p>
             <h3>Ranking Service</h3>
             <ul>
               <li><strong>Input</strong>: List of candidate post_ids with features</li>
@@ -411,6 +447,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Pre-computed rankings live here so reads never sort at query time.</p>
             <h3>Feed Cache (Redis)</h3>
             <ul>
               <li><strong>Data Structure</strong>: Sorted Set per user → <code>feed:{'\u007b'}user_id{'\u007d'}</code> with score = timestamp</li>
@@ -420,6 +457,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -433,6 +471,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Timeline and post APIs are what you&apos;ll sketch on the board. Keep pagination cursor-based.</p>
           <section>
             <h3>Create Post</h3>
             <CodeBlock language="http" code={createPostExample} />
@@ -460,6 +499,7 @@ DELETE /api/v1/users/{user_id}/follow`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Feed tables vs post tables vs follow graph — three access patterns, three storage choices.</p>
           <section>
             <h3>MySQL (Sharded by user_id): Posts</h3>
             <CodeBlock language="sql" code={postsSchema} />
@@ -498,6 +538,7 @@ Cassandra (backup/overflow):`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Hot users, stale feeds, and partial fan-out failures are the scenarios to address.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Technique", "Application"]}
@@ -558,6 +599,7 @@ Cassandra (backup/overflow):`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Ranking signals, read receipts, and feed deduplication are good stretch topics.</p>
           <section>
             <h3>Cursor-Based Pagination</h3>
             <ul>
@@ -592,8 +634,29 @@ Cassandra (backup/overflow):`} />
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              This article covers the generic fan-out-on-write/read hybrid. <strong>#08 Twitter Timeline</strong> applies
+              the same pattern with retweet dedup, list feeds, ranked merge, and quote-tweet mechanics — read both to
+              see how a product-specific variant extends the base design.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>the fan-out decision (5 min)</li>
+                <li>Introduce the hybrid model for celebrity accounts:… (6 min)</li>
+                <li>Apply Caching Patterns to store precomputed feed… (5 min)</li>
+                <li>Insist on cursor-based pagination over OFFSET (5 min)</li>
+                <li>ranking requirements upfront: pure chronological vs… (4 min)</li>
+              </ul>
+            </li>
               <li>Lead with the fan-out decision — push (write on post) vs pull (read on request) — because it drives every downstream choice in this problem.</li>
               <li>Introduce the hybrid model for celebrity accounts: fan-out on write for normal users, fan-out on read for users with millions of followers.</li>
               <li>Apply Caching Patterns to store precomputed feed timelines in Redis sorted sets keyed by <code>user_id</code>.</li>
@@ -613,6 +676,7 @@ Cassandra (backup/overflow):`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Push vs pull fan-out is the main trade-off. State your hybrid approach and when you'd switch strategies.</p>
           <section>
             <h3>The Fan-Out Decision: The Most Important Architectural Choice</h3>
             <CodeBlock language="text" code={`Fan-Out on Write (Push):

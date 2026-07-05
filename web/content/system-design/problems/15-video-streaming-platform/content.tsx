@@ -5,16 +5,16 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, dagPipelineAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "DAU", calculation: "Given (product assumption)", value: "800M" },
-  { metric: "Videos watched / day", calculation: "800M DAU \u00d7 ~6 videos", value: "5B" },
-  { metric: "Avg video duration", calculation: "Given (typical workload assumption)", value: "5 min" },
+  { metric: "DAU", calculation: "Given (product assumption)", value: "200M" },
+  { metric: "Videos watched / day", calculation: "200M DAU \u00d7 ~6 videos", value: "1.2B" },
+  { metric: "Avg video duration", calculation: "Given (typical workload assumption)", value: "10 min" },
   { metric: "Streaming bandwidth / video", calculation: "Given (assumption documented in value)", value: "5 Mbps (avg bitrate)" },
-  { metric: "Concurrent viewers", calculation: "Given (peak load assumption)", value: "100M" },
-  { metric: "Peak bandwidth", calculation: "100M \u00d7 5 Mbps", value: "500 Tbps" },
-  { metric: "Videos uploaded / day", calculation: "500 hrs/min \u00d7 60 min \u00d7 24", value: "720K" },
+  { metric: "Concurrent viewers", calculation: "Given (peak load assumption)", value: "25M" },
+  { metric: "Peak bandwidth", calculation: "25M \u00d7 5 Mbps", value: "125 Tbps" },
+  { metric: "Videos uploaded / day", calculation: "Given (product assumption)", value: "500K" },
   { metric: "Avg original video size", calculation: "Given (typical workload assumption)", value: "500 MB" },
-  { metric: "Upload storage / day", calculation: "720K \u00d7 500 MB", value: "360 TB" },
-  { metric: "Transcoded versions (6 resolutions)", calculation: "360 TB \u00d7 3", value: "~1 PB/day" },
+  { metric: "Upload storage / day", calculation: "500K \u00d7 500 MB", value: "250 TB" },
+  { metric: "Transcoded versions (6 resolutions)", calculation: "250 TB \u00d7 3", value: "~750 TB/day" },
   { metric: "Total storage (existing)", calculation: "Given", value: "~1 EB (exabyte)" },
 ];
 
@@ -29,21 +29,33 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: video_streaming_platform-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: video-uploaded
+  Partitions: 64 (partition by video_id — one upload job per partition)
+  Retention: 7 days
+  Producers: Upload Service (on S3 multipart complete + metadata insert)
+  Consumers: DAG Scheduler / transcode workers (start pipeline)
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "video_streaming_platform-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: video_streaming_platform-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: video-ready
+  Partitions: 64 (partition by video_id)
+  Retention: 7 days
+  Producers: Merge + HLS/DASH packaging task (manifest URL + rendition list)
+  Consumers: Video Metadata DB updater, Elasticsearch indexer, CDN pre-warm worker
 
-Design a Video Streaming Platform (YouTube / Netflix): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: view-events
+  Partitions: 256 (partition by video_id — aggregate per video)
+  Retention: 24h (high-volume telemetry)
+  Producers: Playback beacon API (client heartbeats every 10s, batched)
+  Consumers: Flink view-aggregation job → Redis INCR + ClickHouse sink
+  Dedup: (user_id, video_id) per 24h rolling window
+
+Topic: search-index-updates (CDC)
+  Partitions: 32 (partition by video_id)
+  Producers: Debezium on MySQL videos table
+  Consumers: Elasticsearch sync (title, tags, transcript, status)
+
+Replication factor: 3, min.insync.replicas: 2 on all topics
+Sync path: upload-url / metadata → MySQL row (status=processing) → video-uploaded → 201
+Async path: transcode → video-ready → index + CDN; playback beacons → view-events → counters`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -228,7 +240,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about VOD vs live streaming, upload/transcode scope, and whether recommendations are in-band. Adaptive bitrate and CDN delivery are almost always core.</p>
+          <ul>
           <li><strong>Upload videos</strong>: Users upload videos with title, description, tags, thumbnails</li>
           <li><strong>Stream videos</strong>: Adaptive bitrate streaming (adjust quality based on bandwidth)</li>
           <li><strong>Search videos</strong>: By title, description, tags, channel</li>
@@ -239,6 +253,7 @@ export const content: ProblemContent = {
           <li><strong>Live streaming</strong> (optional: YouTube Live)</li>
           <li><strong>Monetization</strong>: Ads, premium subscriptions</li>
         </ul>
+        </>
       ),
     },
     {
@@ -246,7 +261,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about startup latency and buffering ratio on this problem. Video egress cost drives CDN placement — mention that before you draw boxes.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Low Startup Latency</strong>: Video starts playing within 2 seconds</li>
           <li><strong>Smooth Playback</strong>: No buffering under normal network conditions</li>
@@ -255,6 +272,7 @@ export const content: ProblemContent = {
           <li><strong>Global</strong>: Low latency streaming worldwide (CDN)</li>
           <li><strong>Cost Efficient</strong>: Video storage and bandwidth are the biggest costs</li>
         </ul>
+        </>
       ),
     },
     {
@@ -262,7 +280,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you size the CDN. Video bitrate and concurrent viewers tell you egress bandwidth; storage per hour of uploaded content drives origin cost.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -270,7 +291,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: clarify VOD vs live upfront — live adds real-time transcoding and sub-5s glass-to-glass latency constraints.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by write vs read path. We split upload and playback because they have very different latency budgets.
+            Uploads land in object storage, get transcoded into multiple bitrates, packaged as HLS/DASH segments, and distributed through a CDN with origin shielding.
+            Metadata and engagement events flow through Kafka to async pipelines for search indexing and view counting.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -279,7 +310,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Cover the upload/transcode pipeline first, then CDN delivery, then async features like recommendations.
+          </p>
           <section>
+            <p>Keep the upload path off your API servers — clients write directly to object storage via pre-signed URLs.</p>
             <h3>Upload Flow</h3>
             <ol>
               <li>Client requests a pre-signed upload URL from Upload Service</li>
@@ -290,12 +325,14 @@ export const content: ProblemContent = {
             </ol>
           </section>
           <section>
+            <p>Transcoding is the expensive write-path step — parallelize by segment and package for adaptive bitrate switching.</p>
             <h3>Video Processing Pipeline: The Most Complex Part</h3>
             <p><strong>Step 1: Transcoding</strong>: Convert original video to multiple resolutions and bitrates: 240p (400 Kbps) through 4K (20 Mbps). Codec: H.264 (broad compatibility), H.265/HEVC (50% better compression), or AV1 (royalty-free, best compression). Parallel processing: split video into 10-second segments, transcode each in parallel, then reassemble.</p>
             <p><strong>Step 2: Adaptive Bitrate Streaming Packaging</strong>: HLS (HTTP Live Streaming) uses Master Playlist (.m3u8) referencing quality playlists. Client downloads master playlist, selects quality based on available bandwidth. If bandwidth drops, client switches to lower quality seamlessly. Each segment is 2-10 seconds, independently cacheable by CDN. DASH is the open standard alternative using .mpd manifest and .m4s segments.</p>
             <p><strong>Step 3: DRM Encryption</strong>: Widevine (Google/Android), FairPlay (Apple), PlayReady (Microsoft). Each segment encrypted with AES-128. License server provides decryption keys to authenticated clients.</p>
           </section>
           <section>
+            <p>Edge caching is what makes global delivery feasible.</p>
             <h3>CDN (Content Delivery Network)</h3>
             <ul>
               <li>Popular videos (top 20%) cached at edge {'\u2192'} serve 80% of traffic</li>
@@ -307,6 +344,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Recommendations are offline-computed — never block playback on ML inference.</p>
             <h3>Recommendation Service</h3>
             <ul>
               <li><strong>Collaborative filtering</strong>: "Users who watched X also watched Y"</li>
@@ -316,15 +354,18 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>View counts are a classic async aggregation problem — buffer writes through Kafka so viral videos do not hammer a single counter.</p>
             <h3>View Count Aggregation Pipeline</h3>
             <p>Real-time view counting at scale: Client sends "view" event {'\u2192'} buffered on API server for 5 seconds {'\u2192'} Kafka topic view-events absorbs the write burst {'\u2192'} Flink streaming job aggregates per video per minute {'\u2192'} Redis INCR for real-time approximate display count {'\u2192'} ClickHouse stores granular view data for analytics. Hourly reconciliation batch job: exact count from ClickHouse {'\u2192'} update Redis and MySQL metadata.</p>
           </section>
           <section>
+            <p>The scheduler leader assigns work — HA here prevents lost jobs.</p>
             <h3>DAG Scheduler (Pipeline Orchestrator)</h3>
             <p>The video processing pipeline has task dependencies that form a DAG. Orchestrator options: Temporal (recommended), AWS Step Functions, Apache Airflow. Tasks can run in parallel but merge must wait for ALL to complete. Each task retries independently: if 720p transcode fails, only that task retries.</p>
             <AsciiDiagram diagram={dagPipelineAscii} />
           </section>
           <section>
+            <p>Video search reuses the inverted-index pattern from problem #12 — index metadata, not raw video bytes.</p>
             <h3>Search Service (Elasticsearch)</h3>
             <ul>
               <li>Indexed fields: Video title, description, tags, channel name, transcript</li>
@@ -333,6 +374,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -346,6 +388,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch upload, playback manifest fetch, and watch-progress endpoints on the whiteboard — those three cover the core user journey.</p>
           <section>
             <h3>Upload Video</h3>
             <CodeBlock language="http" code={"POST /api/v1/videos/upload-url\nResponse: 200 OK\n{\n  \"upload_url\": \"https://s3.amazonaws.com/uploads/...\",\n  \"video_id\": \"video-uuid\"\n}\n\nPOST /api/v1/videos/{video_id}/metadata\n{\n  \"title\": \"System Design in 10 Minutes\",\n  \"description\": \"...\",\n  \"tags\": [\"system design\", \"tutorial\"],\n  \"category\": \"education\",\n  \"visibility\": \"public\"\n}"} />
@@ -376,6 +419,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model splits hot metadata in a relational DB from cold video segments in object storage — view events flow async to analytics.</p>
           <section>
             <h3>MySQL: Video Metadata (Sharded by video_id)</h3>
             <CodeBlock language="sql" code={"CREATE TABLE videos (\n    video_id        BIGINT PRIMARY KEY,\n    channel_id      BIGINT NOT NULL,\n    title           VARCHAR(100),\n    description     TEXT,\n    tags            JSON,\n    category        VARCHAR(50),\n    duration_sec    INT,\n    status          ENUM('processing', 'ready', 'failed', 'removed'),\n    visibility      ENUM('public', 'unlisted', 'private'),\n    view_count      BIGINT DEFAULT 0,\n    like_count      INT DEFAULT 0,\n    dislike_count   INT DEFAULT 0,\n    manifest_url    TEXT,\n    thumbnail_url   TEXT,\n    upload_date     TIMESTAMP,\n    INDEX idx_channel (channel_id, upload_date DESC)\n);"} />
@@ -392,6 +436,10 @@ export const content: ProblemContent = {
             <h3>Redis: View Counters + Hot Video Cache</h3>
             <CodeBlock language="text" code={"Key:    views:{video_id}\nValue:  counter (INCR)\n\nKey:    video:meta:{video_id}\nValue:  Hash { title, channel, manifest_url, thumbnail_url }\nTTL:    3600"} />
           </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={"Topic: video-uploaded      → transcode pipeline trigger\nTopic: video-ready         → metadata + search index + CDN pre-warm\nTopic: view-events          → Flink → Redis view counters + ClickHouse\nTopic: search-index-updates → Elasticsearch sync (CDC from MySQL)"} />
+          </section>
         </div>
       ),
     },
@@ -401,6 +449,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Transcode backlog, CDN origin overload on viral videos, and segment delivery failures.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -423,6 +472,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>DRM, live streaming, and recommendation ranking are stretch goals.</p>
           <section>
             <h3>Video Segment Prefetching</h3>
             <ul>
@@ -469,10 +519,23 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and VOD vs live scope (3 min)</li>
+                <li>Upload and transcode pipeline (7 min)</li>
+                <li>HLS/DASH adaptive streaming (6 min)</li>
+                <li>CDN placement and origin shield (6 min)</li>
+                <li>Async view counting sketch (3 min)</li>
+              </ul>
+            </li>
               <li>Clarify VOD vs live upfront — live adds real-time transcoding, short HLS segments, and glass-to-glass latency constraints.</li>
               <li>Walk the upload path: ingest {'\u2192'} transcode to multiple bitrates/resolutions {'\u2192'} package as HLS/DASH segments {'\u2192'} store in object storage.</li>
               <li>Place a CDN in front of segment delivery; discuss adaptive bitrate switching based on client bandwidth measurements.</li>
-              <li>For live streams, target &lt;5s latency with 2-second segments and LL-HLS; trade segment size against buffering and CDN cache efficiency.</li>
+              <li>For VOD-only scope, state that live/LL-HLS is out of scope — segments are 6–10s, glass-to-glass latency is not a constraint.</li>
+              <li>For live scope, target &lt;5s latency with 2-second segments and LL-HLS (partial segments + blocking playlist updates); trade segment size against CDN cache efficiency.</li>
               <li>Separate metadata (title, thumbnails, view counts) in a database from video blobs in S3 — never serve video through the API tier.</li>
               <li>Quantify bandwidth with Back-of-the-Envelope Estimation: 1M concurrent viewers × 5 Mbps = 5 Tbps peak egress — CDN is mandatory.</li>
               <li>Common pitfall: serving video files directly from origin without CDN — a viral video takes down the entire platform.</li>
@@ -487,6 +550,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on HLS vs DASH and where transcoding runs. Walk through each trade-off and state what you&apos;d pick for a YouTube-scale VOD platform.</p>
           <section>
             <h3>HLS vs DASH vs WebRTC: Choosing the Streaming Protocol</h3>
             <p>HLS is the most widely compatible (all browsers + native iOS/Android). DASH is the open standard. WebRTC offers {'<'} 500ms latency but no DRM and doesn't scale to millions of viewers. YouTube/Netflix choose HLS + DASH leveraging existing CDN infrastructure. CMAF is the future standard unifying both.</p>

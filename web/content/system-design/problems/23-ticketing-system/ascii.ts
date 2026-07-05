@@ -41,18 +41,13 @@ export const architectureAscii = `
                     │    Kafka    │  ← booking-events, payment-events, notification-events
                     └──────┬──────┘
                            │
-           ┌───────────────┼────────────────┐
-           │               │                │
-    ┌──────▼──────┐ ┌──────▼──────┐  ┌──────▼──────┐
-    │ Hold Expiry │ │ Analytics   │  │ Waitlist    │
-    │ Worker      │ │ Consumer    │  │ Consumer    │
-    │ (cleanup)   │ │(ClickHouse) │  │             │
-    └─────────────┘ └─────────────┘  └─────────────┘
-
-┌─────────────────────┐
-│ Seat Map Service    │  ← WebSocket / SSE for real-time seat status push
-│ (Real-time updates) │
-└─────────────────────┘
+           ┌───────────────┼────────────────┬───────────────┐
+           │               │                │               │
+    ┌──────▼──────┐ ┌──────▼──────┐  ┌──────▼──────┐ ┌────▼────────┐
+    │ Hold Expiry │ │ Analytics   │  │ Waitlist    │ │ Seat Map    │
+    │ Worker      │ │ Consumer    │  │ Consumer    │ │ Service     │
+    │ (cleanup)   │ │(ClickHouse) │  │             │ │ (WebSocket) │
+    └─────────────┘ └─────────────┘  └─────────────┘ └─────────────┘
 `;
 
 export const bookingFlowAscii = `
@@ -85,6 +80,7 @@ Seat Lifecycle:
 
   ┌───────────┐    hold acquired     ┌───────────┐    payment OK       ┌───────────┐
   │ AVAILABLE │ ──────────────────►  │   HELD    │ ──────────────────► │  BOOKED   │
+  │ (available)│                     │  (held)   │                     │ (booked)  │
   └───────────┘                      └─────┬─────┘                     └─────┬─────┘
        ▲                                   │                                 │
        │              hold expired /       │                          cancel/refund

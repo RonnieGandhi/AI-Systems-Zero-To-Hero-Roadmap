@@ -5,15 +5,14 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "Total users", calculation: "Given (product assumption)", value: "2B" },
-  { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
-  { metric: "Concurrent connections", calculation: "Given (peak load assumption)", value: "100M" },
-  { metric: "Messages / day", calculation: "500M DAU × 100 msgs", value: "50B (~100 msgs per user/day)" },
-  { metric: "Messages / sec", calculation: "50B ÷ 86400", value: "~580K" },
-  { metric: "Avg message size", calculation: "Given (typical workload assumption)", value: "200 bytes (text)" },
-  { metric: "Storage / day", calculation: "50B × 200B", value: "10 TB" },
-  { metric: "Storage / year", calculation: "Given", value: "~3.6 PB" },
-  { metric: "Media messages (10%)", calculation: "5B/day × 500KB avg", value: "2.5 PB/day" },
+  { metric: "DAU", calculation: "Given", value: "50M" },
+  { metric: "Concurrent connections (peak)", calculation: "Given", value: "~10M" },
+  { metric: "Messages / day", calculation: "50M DAU × 10 msgs", value: "500M" },
+  { metric: "Messages / sec (avg)", calculation: "500M ÷ 86400", value: "~5.8K" },
+  { metric: "Messages / sec (peak 10×)", calculation: "Given", value: "~58K" },
+  { metric: "Avg text message size", calculation: "Given", value: "~200 bytes" },
+  { metric: "Text storage / day", calculation: "500M × 200B", value: "~100 GB" },
+  { metric: "Media messages (10%)", calculation: "50M/day × 500KB avg", value: "~25 TB/day (S3)" },
 ];
 
 const sendMsgExample = `WebSocket Frame:
@@ -106,7 +105,36 @@ CREATE TABLE group_members (
     PRIMARY KEY (group_id, user_id)
 );`;
 
+const kafkaEventDesign = `Topic: chat-server-{server_id}
+  Partitions: 1 per chat-server instance (or partition by server_id hash)
+  Partition key: recipient_user_id
+  Retention: 24 hours (online delivery buffer)
+  Replication factor: 3, min.insync.replicas: 2
 
+Producer: Chat Server (cross-server routing when recipient on different pod)
+  Event: { message_id, conversation_id, sender_id, recipient_id, payload, timestamp }
+
+Topic: group-fanout-{group_id}
+  Partitions: 16 per large group
+  Partition key: member_user_id
+  Retention: 24 hours
+  Producer: Group Service for groups > 50 members
+
+Topic: push-notifications
+  Partitions: 64
+  Partition key: user_id
+  Retention: 7 days
+  Producer: Chat Server when recipient offline
+  Event: { user_id, conversation_id, sender_name, unread_count, collapse_key }
+
+Consumer groups:
+  1. chat-server consumers — each pod consumes its server_id topic for delivery
+  2. group-fanout-workers — route to member chat servers via Session Service lookup
+  3. push-workers — APNs/FCM with collapse ("Alice sent 5 messages")
+  DLQ: push-notifications-dlq after 3 retries
+
+Sync path: persist to Cassandra → ACK sender → route via Session Service (local WS or Kafka)
+Async path: offline push via push-notifications; group fan-out via group topics`;
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
@@ -289,7 +317,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Confirm one-to-one vs group chat, message ordering, delivery receipts, and online presence with your interviewer before drawing boxes.</p>
+          <ul>
           <li><strong>1:1 messaging</strong>: Send and receive text messages between two users in real-time</li>
           <li><strong>Group messaging</strong>: Support group chats with up to 256 members (WhatsApp) or thousands (Slack channels)</li>
           <li><strong>Online/Offline presence</strong>: Show whether a user is online, offline, or last seen</li>
@@ -299,6 +329,7 @@ export const content: ProblemContent = {
           <li><strong>Push notifications</strong>: Notify offline users of new messages</li>
           <li><strong>End-to-end encryption</strong> (for WhatsApp-style): Messages encrypted on device, server cannot read content</li>
         </ul>
+        </>
       ),
     },
     {
@@ -306,7 +337,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Message delivery latency and per-conversation ordering are what matter most. Your interviewer will probe WebSocket scaling and what happens when two users message across different gateway pods. Presence can be eventually consistent.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: Message delivered in &lt; 100 ms between online users</li>
           <li><strong>High Availability</strong>: 99.99% uptime: chat is a core communication tool</li>
           <li><strong>Message Ordering</strong>: Messages within a conversation must appear in correct order</li>
@@ -315,6 +348,7 @@ export const content: ProblemContent = {
           <li><strong>Consistency</strong>: Messages must be delivered at least once (at-least-once, idempotent on client)</li>
           <li><strong>Offline Support</strong>: Messages sent to offline users are delivered when they come back online</li>
         </ul>
+        </>
       ),
     },
     {
@@ -322,7 +356,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Concurrent connections and messages per second drive your WebSocket gateway sizing and shard count.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -330,7 +367,23 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask about cross-server routing before drawing storage — User A on pod 1 messaging User B on pod 2 is the first scaling question.</p>
+          </div>
+          <p>
+            Walk the diagram by connection lifecycle first, then message flow. Each user opens a persistent WebSocket to a
+            gateway pod; the session registry records which pod owns which user. Incoming messages persist to Cassandra,
+            then fan out to online recipients via Redis Pub/Sub or Kafka depending on durability needs.
+          </p>
+          <p>
+            Online users get sub-100ms delivery over the WebSocket hot path. Offline users never block the sender — the
+            message is durably stored, a push notification fires via APNs/FCM, and the client syncs history on reconnect
+            using cursor-based pagination on <code>message_id</code>. Group chats add a fan-out step: one write, N session
+            lookups, N cross-pod deliveries.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -339,6 +392,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Work through connection management, message flow, and group chat fan-out in that order. Your interviewer will
+            usually spend the most time on cross-pod routing and ordering — save E2E encryption for a staff follow-up unless asked.
+          </p>
           <section>
             <h3>WebSocket Connection &amp; Chat Servers</h3>
             <ul>
@@ -353,7 +410,7 @@ export const content: ProblemContent = {
               </li>
               <li><strong>Scaling</strong>: Each chat server handles ~100K concurrent WebSocket connections
                 <ul>
-                  <li>100M concurrent users / 100K per server = <strong>1,000 chat servers</strong></li>
+                  <li>~10M concurrent users / 100K per server = <strong>~100 chat servers</strong></li>
                 </ul>
               </li>
               <li><strong>Sticky sessions</strong>: A user's WebSocket must remain on the same server for the duration of the connection. Use consistent hashing on <code>user_id</code> at the L4 load balancer</li>
@@ -362,6 +419,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Cross-pod routing depends on knowing which gateway owns each user — this registry is the lookup every message send hits.</p>
             <h3>Session Service + Redis</h3>
             <ul>
               <li><strong>Purpose</strong>: Track which chat server each user is connected to</li>
@@ -372,6 +430,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Message ordering and delivery guarantees are defined here.</p>
             <h3>Message Router (Cross-Server Communication)</h3>
             <ul>
               <li><strong>Problem</strong>: User A is on Chat Server 1, User B is on Chat Server 2. How does the message get from Server 1 to Server 2?</li>
@@ -396,6 +455,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Message ordering and delivery guarantees are defined here.</p>
             <h3>Message Service</h3>
             <ul>
               <li><strong>Purpose</strong>: Persist messages, retrieve chat history</li>
@@ -412,11 +472,12 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Partition key design determines lookup performance.</p>
             <h3>Cassandra (Message Store)</h3>
             <ul>
               <li><strong>Why Cassandra</strong>:
                 <ul>
-                  <li>Write-heavy workload (580K writes/sec)</li>
+                  <li>Write-heavy workload (~58K writes/sec peak for text messages)</li>
                   <li>Natural time-series access pattern (messages by conversation, ordered by time)</li>
                   <li>Horizontal scaling, multi-DC replication</li>
                   <li>No complex joins needed</li>
@@ -428,6 +489,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Online status can be eventually consistent — messages cannot.</p>
             <h3>Presence / Online Status</h3>
             <ul>
               <li><strong>How</strong>:
@@ -448,6 +510,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Group Service next on the diagram.</p>
             <h3>Group Service</h3>
             <ul>
               <li><strong>Manages</strong>: Group creation, membership, admin roles</li>
@@ -464,6 +527,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Media Service next on the diagram.</p>
             <h3>Media Service</h3>
             <ul>
               <li><strong>Flow</strong>:
@@ -480,6 +544,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
             <h3>Push Notification Service</h3>
             <ul>
               <li><strong>When triggered</strong>: Chat Server detects recipient is OFFLINE (no session in Redis) → publishes to Kafka topic <code>push-notifications</code></li>
@@ -498,6 +563,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through E2EE Key Service next on the diagram.</p>
             <h3>E2EE Key Service</h3>
             <ul>
               <li><strong>Public key directory</strong>: Each user registers their public key (identity key + signed pre-key + one-time pre-keys) with the server</li>
@@ -515,6 +581,13 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
+
+          <section>
+            <p>We&apos;ll walk through End-to-End Encryption (E2EE) next on the diagram.</p>
             <h3>End-to-End Encryption (E2EE)</h3>
             <ul>
               <li><strong>Signal Protocol</strong> (used by WhatsApp):
@@ -538,6 +611,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>WebSocket for real-time plus REST for history sync is the pattern most interviewers expect.</p>
           <section>
             <h3>Send Message</h3>
             <CodeBlock language="json" code={sendMsgExample} />
@@ -568,6 +642,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Message store partitioned by conversation ID; presence in Redis with TTL.</p>
           <section>
             <h3>Cassandra: Messages</h3>
             <CodeBlock language="sql" code={messagesSchema} />
@@ -599,9 +674,7 @@ Value:  epoch_timestamp`} />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={`Topic: messages          (partitioned by conversation_id)
-Topic: presence-updates  (partitioned by user_id)
-Topic: push-notifications`} />
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -612,6 +685,7 @@ Topic: push-notifications`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Gateway failure, message ordering across partitions, and offline sync are the hard parts.</p>
           <h3>General</h3>
           <ContentTable
             headers={["Technique", "Application"]}
@@ -699,6 +773,7 @@ Topic: push-notifications`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>End-to-end encryption, typing indicators, and message search are common extensions.</p>
           <section>
             <h3>Message Sync Protocol</h3>
             <ul>
@@ -754,11 +829,32 @@ Topic: push-notifications`} />
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              WebSocket scaling and cross-pod routing overlap <strong>#50 User Presence</strong>. Offline push delivery
+              connects to <strong>#05 Notification System</strong>. Group fan-out math mirrors <strong>#06 News Feed</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Scope chat modes: 1:1 vs group (3 min)</li>
+                <li>WebSocket lifecycle + session registry (6 min)</li>
+                <li>Cross-pod routing via Redis Pub/Sub or Kafka (6 min)</li>
+                <li>Per-conversation ordering with sequence IDs (5 min)</li>
+                <li>Offline sync + push on reconnect (5 min)</li>
+              </ul>
+            </li>
               <li>Scope the chat modes first — 1:1, group, and channels have different fan-out and storage costs; pick one to depth, mention others.</li>
               <li>Draw the connection lifecycle: WebSocket handshake → session registry → heartbeat/reconnect — this is where scaling interviews focus.</li>
-              <li>Guarantee per-conversation message ordering with a monotonic sequence ID; cross-conversation ordering is not required.</li>
+              <li>Guarantee per-conversation message ordering with a monotonic sequence ID assigned by the Message Service (single authority per conversation_id — not client timestamps); cross-conversation ordering is not required.</li>
+              <li>If E2E is in scope: sketch X3DH key exchange (pre-key bundles in Key Service) and Double Ratchet per message — server relays ciphertext only.</li>
               <li>Frame delivery guarantees using CAP Theorem and Consistency Models — online users get real-time push; offline users sync on reconnect.</li>
               <li>Persist messages through Kafka or a write-ahead log before acknowledging delivery, so crashes do not lose in-flight messages.</li>
               <li>For large groups, avoid naive broadcast — use a fan-out service or channel-based pub/sub rather than N individual WebSocket writes.</li>
@@ -775,6 +871,7 @@ Topic: push-notifications`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Compare WebSocket gateways vs long polling, and Kafka vs Redis pub/sub for fan-out.</p>
           <section>
             <h3>WebSocket vs Long Polling vs SSE: Why WebSocket?</h3>
             <ContentTable

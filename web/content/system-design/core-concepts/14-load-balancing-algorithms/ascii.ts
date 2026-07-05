@@ -1,13 +1,14 @@
-export const diagram1 = `                                 L4 vs L7 Load Balancing Topologies
-                                 
-      Layer 4 (L4) Load Balancing                 Layer 7 (L7) Load Balancing
-  ┌───────────────────────────────────┐       ┌───────────────────────────────────┐
-  │ Client ──► L4 LB (TCP Packets)    │       │ Client ──► L7 LB (HTTP Request)   │
-  │            - Routes by IP & Port  │       │            - Reads Headers/Paths  │
-  └─────────────┬───────────┬─────────┘       └─────────────┬───────────┬─────────┘
-                │           │                               │           │
-                ▼           ▼                               ▼           ▼
-           ┌────────┐   ┌────────┐                     ┌────────┐   ┌────────┐
-           │ Server │   │ Server │                     │ /users │   │ /posts │
-           │ Node A │   │ Node B │                     │ Node A │   │ Node B │
-           └────────┘   └────────┘                     └────────┘   └────────┘`;
+export const diagram1 = `                          L4 vs L7 Load Balancing
+
+      Layer 4 (TCP/UDP)                           Layer 7 (HTTP)
+
+  Client ──► L4 LB ──► Server A                 Client ──► L7 LB ──┬──► /users  → User Svc pool
+             routes IP:port only                         reads Host,  │
+             (fast, no TLS inspect)                      path, cookies └──► /posts  → Feed Svc pool
+
+           ┌────────┐  ┌────────┐                  TLS termination, sticky sessions,
+           │Server A│  │Server B│                  WAF rules happen here
+           └────────┘  └────────┘
+
+  Health checks: LB probes /health ──► eject unhealthy nodes from pool
+  WebSockets: prefer least-connections (not round-robin) for long-lived sockets`;

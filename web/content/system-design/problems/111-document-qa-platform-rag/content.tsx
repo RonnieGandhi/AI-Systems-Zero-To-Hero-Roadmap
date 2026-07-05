@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ingestionAscii, retrievalAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const promptTemplate = `System: You are an expert Q&A system. 
@@ -49,6 +49,51 @@ const vectorDbSchema = `// Vector Database Schema (e.g., Pinecone, Milvus, pgvec
   }
 }`;
 
+const capacityRows = [
+  { metric: "Enterprise tenants", calculation: "Given", value: "10K" },
+  { metric: "Documents per tenant (avg)", calculation: "Given", value: "10K" },
+  { metric: "Total documents", calculation: "10K × 10K", value: "100M" },
+  { metric: "Chunks (512 tokens each)", calculation: "100M docs × 20 chunks/doc", value: "2B chunks" },
+  { metric: "Vector dimensions", calculation: "Given", value: "1536" },
+  { metric: "Vector index RAM (HNSW)", calculation: "2B × 1536 × 4B × 1.5 overhead", value: "~18 TB (sharded)" },
+  { metric: "Q&A queries/sec (peak)", calculation: "Given", value: "5K QPS" },
+  { metric: "Ingestion jobs/day", calculation: "Given", value: "1M new/updated docs" },
+];
+
+const rerankBudget = `Re-ranking latency budget (target: retrieval + re-rank < 500ms):
+
+Stage 1 — Hybrid recall (parallel):
+  Dense ANN (HNSW):     Top-100 candidates     ~30ms
+  BM25 (Elasticsearch): Top-100 candidates     ~40ms
+  RRF merge:            Top-50 unified          ~5ms
+
+Stage 2 — Cross-encoder re-rank:
+  Model: Cohere Rerank / ms-marco-MiniLM
+  Input: 50 pairs × (query + 512-token chunk)
+  GPU batch inference:  ~150–250ms (A10G)
+  Output: Top-5 chunks for LLM context
+
+Stage 3 — LLM generation:
+  5 chunks × 512 tokens + query → stream answer
+  TTFT: ~800ms; total Q&A p99 target: < 3s
+
+Cost trade-off: skip re-rank for low-stakes queries (internal FAQ);
+  always re-rank for compliance/legal tenants.`;
+
+const evalMetrics = `Offline evaluation (pre-deploy):
+  - Recall@K: % of gold passages in top-K retrieved (target Recall@50 > 95%)
+  - MRR (Mean Reciprocal Rank): position of first relevant chunk
+  - nDCG@5: ranking quality after re-rank (target > 0.85)
+
+Online evaluation (production):
+  - Faithfulness / groundedness: LLM-as-judge — answer supported by cited chunks? (target > 90%)
+  - Citation accuracy: cited chunk actually contains the claim (human audit sample)
+  - Answer relevance: thumbs up/down + implicit signals (copy, follow-up reformulation)
+  - Hallucination rate: answers with no supporting chunk (target < 5%)
+  - Latency: retrieval p99, re-rank p99, end-to-end p99
+
+Regression gate: block deploy if Recall@10 drops > 2% or faithfulness < 85% on golden set.`;
+
 const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
@@ -61,11 +106,12 @@ export const content: ProblemContent = {
   "slug": "111-document-qa-platform-rag",
   "targetLevel": "staff",
   "sheetGuidance": {
+    "arch25": "Ingest → chunk → embed → vector DB. Query → hybrid retrieve → re-rank → cite in prompt.",
     "arch50": "Focus on the fundamental RAG pipeline: Ingestion, Chunking, Embedding, and Retrieval.",
     "arch75": "Staff angles: Advanced chunking strategies, hybrid search (Sparse + Dense), and mitigating LLM hallucination."
   },
   "preamble": {
-    "prompt": "Design a Document Q&A Platform using RAG (Retrieval-Augmented Generation).",
+    "prompt": "Design an enterprise Document Q&A platform (RAG) for 10K tenants, 100M documents, 2B vector chunks, 5K QPS peak, with tenant ACL enforcement at retrieval time and faithfulness/citation requirements.",
     "clarifyingQuestions": [
       {
         "question": "What types of documents are we ingesting?",
@@ -113,9 +159,14 @@ export const content: ProblemContent = {
       "level": "staff"
     },
     {
-      "question": "How do you prevent the LLM from hallucinating when it doesn't find the answer in the retrieved chunks?",
-      "answer": "Prompt Engineering. We explicitly instruct the LLM: 'Answer ONLY using the provided context. If the context does not contain the answer, say 'I don't know'. We also ask the LLM to cite its sources (chunk IDs) so the UI can highlight the original text for the user to verify.",
-      "level": "senior"
+      "question": "What is your re-ranking budget and when do you skip it?",
+      "answer": "Hybrid recall (ANN + BM25) → 50 candidates in ~75ms. Cross-encoder re-rank 50→5 in ~200ms on GPU. Total retrieval budget < 500ms before LLM call. Skip re-rank for low-stakes internal FAQ (ANN top-5 direct); always re-rank for legal/compliance tenants. At 5K QPS, re-rank fleet = ~25 GPU nodes (200ms × 5K / batch 40).",
+      "level": "staff"
+    },
+    {
+      "question": "How do you measure RAG quality in production?",
+      "answer": "Offline: Recall@K, nDCG@5 on golden Q&A set before deploy. Online: faithfulness score (LLM-as-judge: is answer supported by cited chunks?), citation accuracy (human audit), hallucination rate (answers without chunk support < 5%), thumbs down rate. Block deploy if Recall@10 drops > 2% or faithfulness < 85%.",
+      "level": "staff"
     }
   ],
   "evolution": [
@@ -201,12 +252,15 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer what document types you ingest, whether answers must cite sources, and how strict tenant ACL enforcement must be. Hallucination control — grounded answers only — is usually the product constraint that shapes every downstream choice.</p>
+          <ul>
           <li><strong>Document Upload</strong>: Users can upload PDFs, Word docs, and text files.</li>
           <li><strong>Q&A Interface</strong>: Users can ask natural language questions about their uploaded documents.</li>
           <li><strong>Citations</strong>: The AI's response must include exact citations (e.g., "Source: Employee_Handbook.pdf, Page 4").</li>
           <li><strong>Access Control</strong>: Users should only be able to query documents they have permission to view.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -214,11 +268,29 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test retrieval quality and latency budgets — retrieve first, generate second, and keep end-to-end Q&amp;A under a few seconds. They will also ask how you enforce ACLs at retrieval time, not just in the UI, and how you size vector storage when chunk counts reach billions.</p>
+          <ul>
           <li><strong>Low Hallucination Rate</strong>: The system must strictly adhere to the source documents and avoid making up facts.</li>
           <li><strong>Fast Retrieval</strong>: Searching through thousands of documents to find relevant context should take &lt; 500ms.</li>
           <li><strong>Scalable Storage</strong>: The system must efficiently store and search millions of high-dimensional vectors.</li>
         </ul>
+        </>
+      ),
+    },
+    {
+      type: "capacity-estimations",
+      title: "Capacity Estimations",
+      icon: "⊞",
+      content: (
+        <>
+          <p>Run this math before you pick a vector database vendor. Chunk count drives index RAM; ingest rate drives embedding API cost; QPS drives how much re-ranking you can afford per query.</p>
+          <CapacityTable rows={capacityRows} />
+          <p>
+            2B vectors at 1536 dims requires ~18 TB RAM if held in a single HNSW index — shard by <code>tenant_id</code> across a Pinecone/Milvus cluster.
+            Ingestion: 1M docs/day × 20 chunks × embedding API ≈ 20M embed calls/day; batch with 512-chunk requests and async Kafka workers.
+          </p>
+        </>
       ),
     },
     {
@@ -228,14 +300,25 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Retrieval-Augmented Generation (RAG) bridges the gap between a user's private data and a public LLM. We can break this architecture down into three explicit layers handling both Ingestion (Offline) and Retrieval (Online):
+            Walk your interviewer through two paths: offline ingestion and online query. Documents enter through an async pipeline — parse, chunk, embed, index — while queries take a separate hot path through hybrid retrieval, re-ranking, and LLM generation with citations.
           </p>
-          
+          <p>
+            RAG bridges private enterprise data and a public LLM. The ingestion layer must handle messy PDFs and enforce tenant metadata on every chunk; the retrieval layer must return the right passages before the model ever sees the user&apos;s question. Splitting these explicitly shows you understand where latency and quality actually live.
+          </p>
+          <p>
+            On the query path, I draw hybrid search (dense ANN + BM25) feeding a cross-encoder re-ranker, then a prompt builder that injects cited chunks. ACL pre-filtering happens inside the vector DB — never post-filter after ANN, or a confidential doc can leak through a clever question.
+          </p>
+
           <h3>1. The Ingestion Pipeline (Offline)</h3>
           <AsciiDiagram diagram={ingestionAscii} />
 
           <h3>2. The Retrieval & Generation Pipeline (Online)</h3>
           <AsciiDiagram diagram={retrievalAscii} />
+
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say early: &quot;I retrieve first, then generate — and ACL enforcement happens at retrieval, not in the prompt.&quot; If they push on SKUs or legal citations, pivot to hybrid search without redrawing the whole diagram.</p>
+          </div>
 
           <ul>
             <li><strong>API / Gateway Layer</strong>: Exposes the document upload endpoints (handling multi-part form data) and the chat query endpoints (handling SSE streaming for real-time LLM responses).</li>
@@ -251,7 +334,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. Start with chunking and parsing — interviewers probe table extraction and overlap before they care which embedding model you pick.</p>
           <section>
+            <p>Chunk quality is the silent killer of RAG — bad parsing upstream means perfect retrieval still fails.</p>
             <h3>1. Document Parsing & Text Chunking</h3>
             <p>
               LLMs have strict context window limits and degrade in reasoning capability when overloaded with text. We cannot feed a 500-page PDF directly into the prompt. The ingestion pipeline must meticulously parse and chunk the document.
@@ -265,6 +350,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Embeddings turn text into geometry — similar meaning should land close in vector space even without shared keywords.</p>
             <h3>2. Vector Embeddings</h3>
             <p>
               An embedding model (like OpenAI's <code>text-embedding-3</code>) converts a chunk of text into a high-dimensional array of floats (e.g., 1536 dimensions). 
@@ -273,6 +359,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The vector DB is where tenant isolation and search speed meet — pre-filtering metadata before HNSW traversal is non-negotiable for enterprise ACLs.</p>
             <h3>3. Vector Database (Pinecone / Milvus / pgvector) ⭐</h3>
             <p>
               A Vector Database stores these embeddings and performs Approximate Nearest Neighbor (ANN) search to find the closest vectors to the user's query vector using metrics like Cosine Similarity or Dot Product.
@@ -284,11 +371,24 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Prompt construction is how you turn retrieval into verifiable answers — explicit source headers make citations auditable and cut hallucinations.</p>
             <h3>4. Prompt Building & Citations</h3>
             <p>
               Once the Top-K chunks are retrieved, the Context Builder injects them into the LLM's system prompt. To guarantee verifiable citations and reduce hallucinations, we prepend explicit metadata headers to each chunk.
             </p>
             <CodeBlock language="text" code={promptTemplate} />
+          </section>
+
+          <section>
+            <p>Re-ranking is your precision lever — ANN gives recall, the cross-encoder picks what actually belongs in the LLM context.</p>
+            <h3>5. Re-Ranking Budget & Hybrid Retrieval</h3>
+            <CodeBlock language="text" code={rerankBudget} />
+          </section>
+
+          <section>
+            <p>You cannot improve what you do not measure — offline Recall@K gates deploys; online faithfulness catches production drift.</p>
+            <h3>6. Evaluation Metrics (Offline & Online)</h3>
+            <CodeBlock language="text" code={evalMetrics} />
           </section>
         </div>
       ),
@@ -299,6 +399,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Ingestion is async by design — say that out loud when you show the API. Clients poll job status; never block on OCR and embedding.</p>
           <section>
             <h3>Ingest Document (Async)</h3>
             <p>Document ingestion (OCR, chunking, embedding) takes too long for a synchronous response, so the API returns a Job ID immediately.</p>
@@ -335,6 +436,43 @@ export const content: ProblemContent = {
               { "Problem": "The answer requires synthesizing multiple documents.", "Advanced Solution": "Agentic RAG: Instead of a single pass, deploy an Agent that can issue multiple sequential search queries to the Vector DB to gather missing puzzle pieces before synthesizing the final answer." },
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Split offline ingestion (parse</li>
+                <li>chunk</li>
+                <li>embed</li>
+                <li>… (5 min)</li>
+                <li>Chunking: 512–1024 tokens with 10–20% overlap;… (6 min)</li>
+                <li>Hybrid search: dense ANN for meaning + BM25 for exact… (5 min)</li>
+                <li>ACL at retrieval: pre-filter by tenant_id/access_level… (5 min)</li>
+                <li>Re-rank top-50</li>
+                <li>top-5 with cross-encoder (~200ms GPU… (4 min)</li>
+              </ul>
+            </li>
+              <li>Split offline ingestion (parse → chunk → embed → index) from online query (retrieve → re-rank → generate).</li>
+              <li>Chunking: 512–1024 tokens with 10–20% overlap; semantic chunking by section beats fixed char splits.</li>
+              <li>Hybrid search: dense ANN for meaning + BM25 for exact terms; merge with RRF.</li>
+              <li>ACL at retrieval: pre-filter by tenant_id/access_level in vector DB — never post-filter.</li>
+              <li>Re-rank top-50 → top-5 with cross-encoder (~200ms GPU budget).</li>
+              <li>Eval: Recall@K offline, faithfulness + citation accuracy online; block bad deploys.</li>
+              <li>Common pitfall: trusting vector search alone for SKUs/acronyms — hybrid search is mandatory in production.</li>
+            </ul>
+          </section>
         </div>
       ),
     },

@@ -2,25 +2,27 @@ export const architectureAscii = `
 ┌──────────────┐     ┌──────────────┐
 │  Purchase    │     │  Download    │
 │  Service     │     │  Service     │
+│ (event API)  │     │ (event API)  │
 └──────┬───────┘     └───────┬──────┘
        │                     │
        └─────────┬───────────┘
                  │
           ┌──────▼───────┐
           │    Kafka     │  ← ranking-events topic
-          │              │
+          │ (partitioned │
+          │  by item_id) │
           └──────┬───────┘
                  │
-       ┌─────────┤
-       │         │
-┌──────▼──────┐  │
-│ Apache Flink│  │  ← Real-time aggregation
-│ (Stream     │  │
-│ Processing) │  │
+       ┌─────────┼─────────┐
+       │         │         │
+┌──────▼──────┐  │  ┌──────▼──────┐
+│ Apache Flink│  │  │ Event       │
+│ (min-heap + │  │  │ Archiver    │──► Cassandra (raw events)
+│  CMS top-K) │  │  └─────────────┘
 └──────┬──────┘  │
        │         │
 ┌──────▼──────┐  │
-│   Redis     │  │  ← Sorted Sets for top K
+│   Redis     │  │  ← Sorted Sets: ranking:{category}:{period}
 │  (Ranking   │  │
 │   Cache)    │  │
 └──────┬──────┘  │
@@ -28,7 +30,7 @@ export const architectureAscii = `
 ┌──────▼──────┐  │  ┌──────────────┐
 │  Ranking    │  │  │  Batch       │
 │  Service    │  │  │  Pipeline    │  ← Hourly Spark job for recalibration
-│  (API)      │  │  │  (Spark)     │
+│  (Read API) │  │  │  (Spark)     │
 └─────────────┘  │  └──────┬───────┘
                  │         │
                  │  ┌──────▼────────┐

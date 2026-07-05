@@ -1,4 +1,4 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -25,6 +25,23 @@ const ftRows = [
 
 
 const commonApiErrors = buildApiErrors(["payment"], []);
+
+const kafkaEventDesign = `Topic: ledger-events
+  Partitions: 128
+  Partition key: account_id
+  Retention: 7 years (banking compliance)
+
+Producer: Ledger Service via transactional outbox after ACID posting
+  Event: { txn_id, account_id, entries[], balance_after, idempotency_key, timestamp }
+
+Consumer groups:
+  1. notification — txn receipts, low-balance alerts
+  2. analytics — ClickHouse daily volumes, account trends, anomaly detection
+  3. reconciliation — nightly batch recompute balances from entries
+
+Sync path: double-entry posting with sum(entries)=0 in single ACID txn
+Async path: notifications and analytics never block posting < 50ms
+DLQ: ledger-events-dlq`;
 export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
   category: "fintech-payments",
@@ -36,162 +53,58 @@ export const content: ProblemContent = {
   "slug": "78-banking-ledger-system",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Append-only double-entry ledger. SUM(entries)=0 per currency. INSERT-only DB permissions.",
+    "arch50": "1B entries/day, 12K postings/sec. Balance snapshots for 100K reads/sec.",
+    "arch75": "7-year immutable retention, nightly reconciliation, cross-ledger settlement, 180 TB/year."
   },
   "preamble": {
-    "prompt": "Design Distributed Banking Ledger System.",
+    "prompt": "Design a distributed banking ledger with double-entry bookkeeping, immutable audit trail, and 1 billion ledger entries per day.",
     "clarifyingQuestions": [
-      {
-        "question": "Authorize-only vs capture later? Refunds and chargebacks in scope?",
-        "why": "Sets idempotency, ledger, and reconciliation boundaries."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "Balance as materialized column or computed from entries?", "why": "Computed is source of truth; snapshots trade storage for 100K balance queries/sec."},
+      {"question": "Can entries ever be updated or deleted?", "why": "Regulators require append-only; corrections are reversing entries."},
+      {"question": "Single currency or multi-currency?", "why": "Per-currency balancing: SUM(EUR debits)=SUM(EUR credits) independently."},
+      {"question": "Cross-ledger settlement between internal books?", "why": "Inter-company transfers need settlement account and T+1 reconciliation."}
     ],
-    "inScope": [
-      "Double-entry bookkeeping",
-      "Immutable append-only ledger",
-      "ACID at scale",
-      "Balance snapshot optimization",
-      "Regulatory audit",
-      "Cross-ledger settlements"
-    ],
+    "inScope": ["Double-entry bookkeeping", "Immutable ledger", "ACID postings", "Balance snapshots", "Regulatory audit", "Cross-ledger settlement"],
     "outOfScope": [
-      "Fraud ML model training (#75) — rules engine is enough unless asked",
-      "Merchant onboarding / KYC workflows",
-      "Building a PSP or bank from scratch"
+      "Fraud ML",
+      "Customer mobile app",
+      "Building core banking from scratch",
+      "Consumer wallet UX flows (see problem #74 — top-up, P2P, KYC limits, merchant checkout)"
     ],
     "assumptions": [
-      "Strong consistency required on money/inventory paths — clarify idempotency early",
-      "External PSP or bank APIs exist; design integration boundaries only",
-      "99.99% availability target for the commit/authorize path"
+      "100M accounts, 1B entries/day, 12K postings/sec",
+      "7-year retention (~180 TB/year); append-only ledger with reversing entries only",
+      "99.99% on posting path; balance reads via snapshots at 100K/sec"
     ]
   },
   "probes": [
-    {
-      "question": "How would you design Double-entry bookkeeping?",
-      "answer": "Double-entry bookkeeping: When designing double-entry bookkeeping in banking ledger system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare double-entry bookkeeping to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design immutable append-only ledger?",
-      "answer": "immutable append-only ledger: append-only double-entry — every debit has matching credit. Balance = SUM(entries), never updated in place. Partition by merchant_id. Immutable audit log for regulators. Snapshot balances periodically for fast reads.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design ACID at scale?",
-      "answer": "ACID at scale: When designing acid at scale in banking ledger system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare acid at scale to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design balance snapshot optimization?",
-      "answer": "balance snapshot optimization: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design regulatory audit?",
-      "answer": "regulatory audit: When designing regulatory audit in banking ledger system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare regulatory audit to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Database connection pool exhaustion and lock contention on hot inventory rows — p99 latency spikes cause timeout retries that make it worse. Fix: queue writes, partition ledger, shorten transactions, idempotent retries with dedup.",
-      "level": "senior"
-    }
+    {"question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day × 500 bytes ≈ 500 GB/day.", "level": "senior"},
+    {"question": "How would you design the immutable append-only ledger?", "answer": "INSERT-only DB privileges; no UPDATE/DELETE. Corrections via reversing entries. Partition by month. WAL + sync replica. Entries are truth; balance is derived.", "level": "senior"},
+    {"question": "How would you design ACID at scale?", "answer": "All entries in one transaction — partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior"},
+    {"question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not Google Docs OT — this is materialized balance from ledger entries.", "level": "staff"},
+    {"question": "How would you design regulatory audit?", "answer": "7-year retention; cold archive after 90 days. Export API by account + date range. Daily trial balance proving SUM=0. INSERT-only enforced at DB role.", "level": "staff"},
+    {"question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core banking ledger system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec"},
+    {"phase": "Phase 2 — Snapshots + partitions", "description": "Monthly partitions, balance snapshots, read replicas.", "components": ["Partitions", "Snapshots", "Read replicas", "Cold archive"], "trigger": "Cross-ledger settlement needed"},
+    {"phase": "Phase 3 — Sharded ledger", "description": "Shard by account_id. 7-year compliance archive.", "components": ["Sharding", "Settlement", "Audit export", "Glacier"], "trigger": "180 TB/year storage cost"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Posting p99", "target": "< 50ms", "rationale": "12K postings/sec"},
+      {"metric": "Balance query p99", "target": "< 20ms", "rationale": "100K reads/sec via snapshot"},
+      {"metric": "Ledger integrity", "target": "SUM(entries)=0", "rationale": "Hourly reconciliation"},
+      {"metric": "Durability", "target": "Zero committed loss", "rationale": "Sync replication + WAL"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "Partial posting", "detection": "SUM≠0 alert", "mitigation": "All-or-nothing transaction; reversing entry"},
+      {"scenario": "Balance drift", "detection": "Snapshot vs recompute mismatch", "mitigation": "Rebuild from entries"},
+      {"scenario": "Duplicate posting", "detection": "Duplicate idempotency_key", "mitigation": "UNIQUE returns cached result"}
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["180 TB/year retention", "Write IOPS on append-only", "Audit export compute", "Read replica fleet"],
+    "multiRegion": "Primary for postings. Read replicas per region. Async replication for analytics only."
   }
 } as any,
   title: "Design a Distributed Banking Ledger System",
@@ -202,6 +115,14 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <div className="p-4 rounded-xl border border-line bg-panel mb-4">
+            <p className="text-sm">
+              <strong>Ledger + compliance focus</strong> — double-entry bookkeeping, audit trails, regulatory reporting.
+              Consumer wallet product flows: <strong>#74 Digital Wallet</strong> (read that first for P2P/top-up UX).
+            </p>
+          </div>
+          <p>Start by confirming whether you are designing institutional bookkeeping or a consumer wallet — this problem is ledger and compliance focused. Ask about chart of accounts, trial balance, and regulatory retention requirements.</p>
         <ul>
           <li><strong>Double-entry bookkeeping</strong>: Every transaction creates debit and credit entries that sum to zero</li>
           <li><strong>Account management</strong>: Create accounts (checking, savings, loan, revenue, expense)</li>
@@ -212,6 +133,7 @@ export const content: ProblemContent = {
           <li><strong>Multi-currency</strong>: Support transactions in multiple currencies with exchange rates</li>
           <li><strong>Immutable audit trail</strong>: Entries cannot be modified or deleted, only corrected via reversals</li>
         </ul>
+        </>
       ),
     },
     {
@@ -219,7 +141,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about ACID posting and append-only immutability. State the double-entry invariant early — every transaction must balance to zero, and entries are never updated, only reversed.</p>
+          <ul>
           <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
           <li><strong>Immutability</strong>: Ledger entries are append-only; no UPDATE or DELETE ever</li>
           <li><strong>Effectively-once posting</strong>: Double-entry invariants + idempotency keys: duplicate requests return the same ledger entry</li>
@@ -227,6 +151,7 @@ export const content: ProblemContent = {
           <li><strong>Scale</strong>: 1B+ ledger entries/day, 100M+ accounts</li>
           <li><strong>Low Latency</strong>: Balance check &lt; 10 ms; posting &lt; 100 ms</li>
         </ul>
+        </>
       ),
     },
     {
@@ -234,7 +159,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you partition the ledger. Entries per day and account count tell you write throughput; seven-year retention drives archival and cold-storage strategy.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -242,7 +170,24 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state the double-entry invariant first — every posting must balance; trial-balance reconciliation is the audit backbone.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the posting API as the choke point first. A banking ledger is the institution&apos;s books of record — not a consumer wallet UI (see problem
+            #74). Every financial event posts as balanced double-entry lines across a chart of accounts; balances
+            are derived from an append-only ledger with nightly trial-balance reconciliation and 7-year
+            regulatory retention. I draw writes as a single ACID lane and reads via materialized balance snapshots.
+          </p>
+          <p>
+            The posting API is the choke point: each request must produce a self-balanced set of entries, update
+            materialized balances atomically, and emit an audit event — all in a single ACID transaction under
+            50ms at 12K postings per second.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -251,8 +196,19 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with the posting service because every financial event must produce balanced entries in one ACID transaction.</p>
+          <p>
+            The posting service is the choke point: each request must produce a self-balanced set of entries, update
+            materialized balances atomically, and emit an audit event — all in one transaction. Reads scale via nightly
+            snapshots; writes scale via sharding and monthly partitions.
+          </p>
           <section>
             <h3>Double-Entry Transaction Posting</h3>
+            <p>
+              Unlike a consumer wallet (#74) where the interview centers on P2P sagas and idempotency keys, banking
+              interviews probe whether you understand institutional bookkeeping: every posting must balance per currency,
+              map to the correct GL account, and leave an immutable audit trail regulators can replay.
+            </p>
             <CodeBlock language="text" code={`Every financial event creates balanced entries:
 
 Transfer $500 from Account A to Account B:
@@ -271,6 +227,12 @@ Atomic posting (PostgreSQL transaction):
           </section>
           <section>
             <h3>Balance Computation: Running Balance vs Calculated</h3>
+            <p>
+              The ledger entries table is the source of truth; <code>account_balances</code> is a performance cache
+              updated in the same transaction as each posting. Summing all entries for a 10-year-old account on
+              every balance query is O(n) and unusable at 100K reads per second — so production systems maintain
+              a running balance per account and reconcile nightly against a full recompute.
+            </p>
             <CodeBlock language="text" code={`Approach 1: Calculated (sum all entries) - slow for old accounts
 Approach 2: Running balance in separate table - O(1), < 1ms
 Approach 3: Periodic checkpoint + delta - nightly batch
@@ -278,7 +240,12 @@ Approach 3: Periodic checkpoint + delta - nightly batch
 We use Approach 2 (running balance) for real-time + Approach 3 for reconciliation.`} />
           </section>
           <section>
-            <h3>Immutability: How to "Fix" Errors</h3>
+            <h3>Immutability: How to &quot;Fix&quot; Errors</h3>
+            <p>
+              Regulators require an append-only audit trail — no UPDATE or DELETE on ledger rows, ever. When an
+              entry is wrong, the correction is itself a new posting: a reversal entry that negates the original,
+              followed by the correct entry. The full history remains intact for auditors to replay.
+            </p>
             <CodeBlock language="text" code={`Entry is wrong. Cannot UPDATE or DELETE. How to correct?
 Reversal: post a new entry that reverses the original.
 
@@ -294,6 +261,45 @@ Correct posting:
   Entry 5: { acct: customer, DEBIT, $5 }
   Entry 6: { acct: fee_rev,  CREDIT, $5 }`} />
           </section>
+          <section>
+            <h3>Chart of Accounts and Trial Balance</h3>
+            <p>
+              Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense.
+              Each account has a type that determines normal balance (assets/expenses debit-normal; liabilities/revenue
+              credit-normal). A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across
+              all accounts. Run hourly in production; daily export for finance close.
+            </p>
+            <CodeBlock language="text" code={`Chart of accounts (simplified):
+  1000 — Customer deposits (liability)
+  2000 — Suspense: cross-shard transfers (asset)
+  4000 — Fee revenue (revenue)
+  5000 — Operating expenses (expense)
+
+Trial balance check (hourly cron):
+  SELECT currency,
+         SUM(CASE WHEN entry_type='debit'  THEN amount ELSE 0 END) AS total_debits,
+         SUM(CASE WHEN entry_type='credit' THEN amount ELSE 0 END) AS total_credits
+  FROM ledger_entries
+  WHERE posted_at >= NOW() - INTERVAL '1 hour'
+  GROUP BY currency
+  HAVING total_debits != total_credits;  -- must return 0 rows`} />
+          </section>
+          <section>
+            <h3>Cross-Ledger Settlement and Regulatory Close</h3>
+            <p>
+              Large banks run multiple internal ledgers (retail, corporate, card network). Inter-company transfers post
+              to suspense accounts on each ledger; a nightly settlement batch nets positions and posts clearing entries.
+              Month-end close freezes postings to prior periods; corrections use reversing entries dated in the current
+              period. Audit export API returns immutable entry streams by account and date range for 7+ years.
+            </p>
+            <CodeBlock language="text" code={`Cross-ledger transfer (retail → card network):
+  Retail ledger:  DEBIT customer:alice $100, CREDIT suspense:outgoing $100
+  Card ledger:    DEBIT suspense:incoming $100, CREDIT network:settlement $100
+
+Nightly settlement nets suspense balances to zero across ledgers.
+Regulatory export: SELECT * FROM ledger_entries WHERE account_id IN (...)
+  AND posted_at BETWEEN '2019-01-01' AND '2026-03-14' ORDER BY posted_at;`} />
+          </section>
         </div>
       ),
     },
@@ -303,6 +309,11 @@ Correct posting:
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>
+            Three endpoints cover the core ledger API: atomic posting with an idempotency key, real-time balance
+            reads from the materialized cache, and statement export for any date range. All writes require
+            <code>Idempotency-Key</code> to survive client retries.
+          </p>
           <section>
             <CodeBlock language="http" code={`POST /api/v1/ledger/post
 Idempotency-Key: "txn-uuid-123"
@@ -356,6 +367,15 @@ CREATE TABLE account_balances (
     currency CHAR(3) DEFAULT 'USD', updated_at TIMESTAMPTZ DEFAULT NOW()
 );`} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <p>
+              Posting commits synchronously through a transactional outbox; Kafka consumers handle everything
+              that does not need to block the 50ms posting SLO — customer notifications, analytics sinks, and
+              nightly reconciliation batches.
+            </p>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -376,7 +396,18 @@ CREATE TABLE account_balances (
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Append-only double-entry ledger (8 min)</li>
+                <li>SUM(entries)=0 per currency invariant (9 min)</li>
+                <li>INSERT-only DB permissions on ledger table (8 min)</li>
+              </ul>
+            </li>
               <li>Lead with double-entry bookkeeping: every transaction produces balanced debit and credit entries — the sum of all entries is always zero.</li>
+              <li>Differentiate from problem #74 (digital wallet): #74 is consumer flows; this article is institutional books — chart of accounts, trial balance, regulatory close, cross-ledger settlement.</li>
               <li>Explain append-only ledger_entries as immutable source of truth; account_balances is a derived cache updated in the same transaction.</li>
               <li>Walk through idempotent posting: check idempotency_key → insert processed_requests → post entries + update balance atomically.</li>
               <li>Cover cross-shard transfers via saga with suspense accounts — each shard posts a self-balanced transaction, ops reconciles if a shard fails.</li>
@@ -394,8 +425,15 @@ CREATE TABLE account_balances (
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Ledgers trade posting latency against audit completeness — synchronous double-entry vs async event sourcing.</p>
           <section>
             <h3>Why PostgreSQL (Not Blockchain/DynamoDB)</h3>
+            <p>
+              Blockchain solves decentralized trust between untrusted parties — but a bank <em>is</em> the trusted
+              authority and needs 12K+ TPS with multi-row atomic writes. DynamoDB cannot atomically post a debit
+              and credit in one transaction. PostgreSQL gives ACID, serializable isolation, CHECK constraints,
+              and native partitioning — the right foundation for a financial ledger.
+            </p>
             <CodeBlock language="text" code={`Blockchain: decentralized trust, but 7-30 TPS for Bitcoin.
   Banking ledger doesn't need decentralized trust — the bank IS the trusted authority.
   PostgreSQL: 12K TPS easily.
@@ -408,6 +446,11 @@ PostgreSQL: ACID, serializable isolation, CHECK constraints, partitioning.
           </section>
           <section>
             <h3>Cross-Shard Transfers</h3>
+            <p>
+              A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with
+              suspense accounts: each shard posts a self-balanced transaction locally, and operations reconciles
+              suspense balances if a downstream shard fails. Stripe, Square, and PayPal all use this pattern.
+            </p>
             <CodeBlock language="text" code={`Problem: Account A (Shard 3) to Account B (Shard 11).
   Single PostgreSQL transaction can't span two shards.
 
@@ -424,6 +467,11 @@ Solution: Saga Pattern with suspense accounts
           </section>
           <section>
             <h3>Idempotent Posting: Preventing Double Charges</h3>
+            <p>
+              Network retries are inevitable on a payment API. An idempotency key checked before insert — backed
+              by a UNIQUE constraint on <code>processed_requests</code> — ensures duplicate POSTs return the
+              original result instead of posting twice.
+            </p>
             <CodeBlock language="text" code={`Flow:
   1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
   2. INSERT INTO processed_requests -> UNIQUE constraint prevents duplicates
@@ -434,6 +482,12 @@ The UNIQUE constraint on idempotency_key is the final safety net.`} />
           </section>
           <section>
             <h3>Race Condition: Concurrent Withdrawals</h3>
+            <p>
+              Two simultaneous ATM withdrawals against the same account require pessimistic row locking —
+              <code>SELECT ... FOR UPDATE</code> — plus a <code>CHECK (balance &gt;= 0)</code> constraint as a
+              belt-and-suspenders guard. Hot merchant accounts that receive thousands of deposits per second
+              batch in Redis and flush as a single ledger entry every few seconds to reduce row contention.
+            </p>
             <CodeBlock language="text" code={`Account A balance: $500. Two ATM withdrawals simultaneously: $400 each.
 
 Solution: SELECT ... FOR UPDATE (pessimistic row lock)

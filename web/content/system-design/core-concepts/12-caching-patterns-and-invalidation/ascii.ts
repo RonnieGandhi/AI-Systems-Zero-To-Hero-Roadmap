@@ -1,25 +1,30 @@
-export const diagram1 = `                               The Caching Tier Hierarchy
-                               
+export const diagram1 = `                          Multi-Layer Caching Hierarchy
+
                       ┌───────────────────────────────────────┐
-                      │    User Browser (Service Worker)      │  ◄──  ~10 ms (Local RAM/Disk)
+                      │  Browser / Service Worker             │  ~0–10 ms
                       └───────────────────────────────────────┘
-                                          │
+                                          │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │     CDN Edge PoP (Static/Dynamic)     │  ◄──  ~30 ms (Edge Server)
+                      │  CDN Edge PoP                         │  ~20–50 ms
                       └───────────────────────────────────────┘
-                                          │
+                                          │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │    App Cache (Distributed Redis)      │  ◄──  <1 ms (In-Memory Fleet)
+                      │  In-Process Cache (per app pod)       │  ~0.01 ms
                       └───────────────────────────────────────┘
-                                          │
+                                          │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │    Database Buffer Pool (Postgres)    │  ◄──  <5 ms (Shared RAM Buffers)
+                      │  Distributed Cache (Redis / Memcached)│  <1 ms
                       └───────────────────────────────────────┘
-                                          │
+                                          │ miss
                                           ▼
                       ┌───────────────────────────────────────┐
-                      │   Disk Persistent Store (SSD Array)   │  ◄──  ~50 ms (Durable Blocks)
+                      │  DB Buffer Pool (shared RAM pages)    │  ~1–5 ms
+                      └───────────────────────────────────────┘
+                                          │ miss
+                                          ▼
+                      ┌───────────────────────────────────────┐
+                      │  Disk / SSD (source of truth)         │  ~5–50 ms
                       └───────────────────────────────────────┘`;

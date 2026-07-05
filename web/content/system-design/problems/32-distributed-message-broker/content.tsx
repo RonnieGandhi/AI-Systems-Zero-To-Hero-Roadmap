@@ -521,7 +521,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by framing this as a durable append-only log, not a task queue (#31). You&apos;ll want publish/subscribe with partitions, consumer groups, offset tracking, and replay — confirm delivery semantics and retention window with your interviewer.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: delivery semantics (at-most / at-least / exactly-once) and when you commit offsets are the first deep probes.</p>
+          </div>
+          <ul>
           <li><strong>Publish</strong>: Producers publish messages to named topics.</li>
           <li><strong>Subscribe</strong>: Consumers subscribe to topics and receive messages in strict partition-level order.</li>
           <li><strong>Persistence</strong>: Messages durably stored on disk for a configurable retention period (time or size-based).</li>
@@ -533,6 +538,7 @@ export const content: ProblemContent = {
           <li><strong>Log Compaction</strong>: Retain only the latest value per key, essential for changelogs and CDC use cases.</li>
           <li><strong>Schema Evolution</strong>: Support schema validation and evolutionary compatibility checks via an external Schema Registry.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -540,7 +546,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will push on throughput, durability (acks=all, ISR), and what happens during broker failure. Sampling and backpressure matter less here than on tracing — focus on zero message loss vs availability trade-offs.</p>
+          <ul>
           <li><strong>High Throughput</strong>: 1M+ messages/sec per broker (multiple GBs per second across the cluster).</li>
           <li><strong>Low Latency</strong>: End-to-end latency &lt; 10 ms (producer to consumer write-to-read path).</li>
           <li><strong>Durability</strong>: Zero message loss during leader or node broker failures (using <code>acks=all</code> and ISR consensus).</li>
@@ -549,6 +557,7 @@ export const content: ProblemContent = {
           <li><strong>Backpressure</strong>: Bounded pull model naturally protects slow consumers from getting overwhelmed.</li>
           <li><strong>Multi-Tenancy</strong>: Quotas (bandwidth, rate limits) per client-id to prevent noisy-neighbor congestion.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -557,6 +566,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Partition count and retention drive storage — run this math before you commit to broker sizing. Peak write bandwidth and days of retention tell you how many brokers and how much disk.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={capacityNotes} />
         </div>
@@ -569,9 +579,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The Kafka HLD decouples producers, brokers, and consumers. Producers bypass API gateways and publish
-            directly to partition leaders. Metadata is managed via KRaft (Kafka Raft consensus) instead of ZooKeeper.
+            Walk the diagram as a log pipeline: producers append to partition leaders, followers replicate via ISR, and consumers pull at their own offset. We skip a gateway layer — producers talk directly to brokers once they have metadata from KRaft.
           </p>
+          <p>
+            Unlike task queues (#31), messages are retained for days and replayed by resetting consumer offsets — partition count sets the max parallelism per consumer group, and acks=all + min.insync.replicas trade availability for durability on broker failure.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: when they ask exactly-once, describe idempotent producer + transactional consume-process-produce — not a magic broker flag alone.</p>
+          </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -582,7 +597,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we go partition by partition. Start with how topics split for parallelism, then the append-only storage engine — that&apos;s Kafka&apos;s core interview story.</p>
           <section>
+            <p>Partitions are the unit of ordering and scale-out. You&apos;ll want to explain partition keys before anything else.</p>
             <h3>1. Topics and Partitions ⭐</h3>
             <p>
               Topics are divided into partitions for parallelism. Partitions enable horizontal scale-out as different
@@ -600,6 +617,7 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
           </section>
 
           <section>
+            <p>The storage engine is why Kafka hits 1M+ msg/sec — sequential writes and zero-copy reads.</p>
             <h3>2. Broker Storage Engine: Why Append-Only is Fast ⭐</h3>
             <p>
               Kafka's core innovation is treating log data as an append-only ring buffer of segment files.
@@ -692,6 +710,7 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch producer and consumer APIs to show you understand offsets and commit timing — that&apos;s how delivery semantics become concrete.</p>
           <section>
             <h3>Producer API Example (Java)</h3>
             <CodeBlock language="java" code={producerCode} />
@@ -967,8 +986,28 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           </section>
 
           <section>
+            <h3>Interview Time Budgets (25 / 50 / 75 min)</h3>
+            <p>
+              <strong>25 min</strong>: log + partitions + consumer groups + at-least-once vs exactly-once.
+              <strong>50 min</strong>: add ISR, min.insync.replicas, rebalance, compaction, tiered storage.
+              <strong>75 min</strong>: EOS transactions, controller failover, rebalance storms, multi-region mirroring.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip KRaft/ZooKeeper migration unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Log + partitions + key routing (5 min)</li>
+                <li>consumer groups + rebalance (5 min)</li>
+                <li>at-least-once vs exactly-once (7 min)</li>
+                <li>ISR + min.insync.replicas (5 min)</li>
+                <li>retention/replay use case (3 min)</li>
+              </ul>
+            </li>
               <li>Start with the log abstraction: an append-only, partitioned commit log — producers append, consumers read at their own offset.</li>
               <li>Explain partitions: key-based routing preserves ordering per key; more partitions = higher parallelism but more consumer coordination.</li>
               <li>Cover consumer groups: each partition assigned to exactly one consumer in the group — rebalance on consumer join/leave.</li>
@@ -987,6 +1026,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Close with broker comparisons and partition-count trade-offs. Your interviewer may ask why not RabbitMQ for this workload.</p>
           <section>
             <h3>1. Broker Technology: Kafka vs RabbitMQ vs Pulsar</h3>
             <p>

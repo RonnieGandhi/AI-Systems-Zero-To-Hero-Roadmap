@@ -128,7 +128,32 @@ const moderationPipeline = `Upload → NSFW Detection (ML) → Hate Speech (NLP)
   → Score borderline → Queue for human review
   → Score OK → Publish`;
 
+const kafkaEventDesign = `Topics (each with dedicated consumer groups):
+  post-events          — post created / published / deleted
+  story-events         — story uploaded / expired
+  like-events          — like / unlike on posts
+  follow-events        — follow / unfollow
+  comment-events       — new comment on post
+  notification-events  — batched push triggers
 
+post-events:
+  Partitions: 128
+  Partition key: author_id (ordering per creator; fan-out reads follower list async)
+  Retention: 7 days
+  Replication factor: 3, min.insync.replicas: 2
+
+Producer: idempotent producer (enable.idempotence=true)
+  Event: { event_id, post_id, author_id, status: "processing"|"published", media_urls, created_at }
+
+Consumer groups:
+  1. media-pipeline    — resize, blurhash, NSFW moderation → flip status to published
+  2. fan-out-worker    — ZADD post_id to follower feeds (< 50K followers; skip celebrities)
+  3. notification      — "X liked your photo", "X started following you" (batched)
+  4. analytics         — Flink → ClickHouse creator metrics
+
+Sync path: pre-signed S3 upload → persist post (status=processing) → publish post-events → return 201
+Async path: media processing must complete before fan-out; notifications never block upload
+DLQ: post-events-dlq after 3 retries; alert when fan-out consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -142,34 +167,36 @@ export const content: ProblemContent = {
   "slug": "09-instagram",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Cover the upload path (pre-signed S3, async resize, two-phase publish) and hybrid feed fan-out. State 500M DAU, 100M uploads/day, and why you never fan-out before media is ready.",
+    "arch50": "Add Stories (24h TTL, story tray in Redis), Explore ranking pipeline, and hashtag search via Elasticsearch. Tie celebrity threshold (~50K followers) to the Fan-Out Service in the diagram.",
+    "arch75": "Staff: 600 TB/day storage tiering (S3 Glacier for originals), multi-region CDN, media processing backpressure at 1,200 uploads/sec peak, and cost of serving 5B feed reads/day."
   },
   "preamble": {
-    "prompt": "Design Design Instagram (Photo Sharing + Social Features).",
+    "prompt": "Design Instagram — a photo-sharing app with a personalized feed, ephemeral Stories, and content discovery.",
     "clarifyingQuestions": [
       {
-        "question": "Fan-out on write vs read vs hybrid? Any celebrity users?",
-        "why": "The defining trade-off for social feed architecture."
+        "question": "For the home feed, do we fan-out on write, read, or a hybrid? How do celebrity accounts (50M+ followers) change the answer?",
+        "why": "This is the central feed trade-off. A celebrity post that fans out on write becomes 50M Redis writes — you need the hybrid model before anything else scales."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "What's the Stories TTL and do expired stories need hard deletion or is lazy expiry OK?",
+        "why": "Stories are 500M uploads/day with a 24-hour lifetime. TTL drives Cassandra row expiry, S3 lifecycle rules, and whether the story tray cache needs hourly refresh."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How do we store photos — original plus resized variants? What's acceptable upload-to-visible latency?",
+        "why": "At 100M uploads/day (3 MB originals, four resized versions), you're looking at 600 TB/day. The answer determines S3 layout, CDN warming, and the two-phase publish gate."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What scale are we designing for — DAU, feed reads, and storage growth?",
+        "why": "Anchors the math: 500M DAU, 5B feed reads/day (~58K/sec), 100M photo uploads/day. Without these numbers every component choice is guesswork."
       }
     ],
     "inScope": [
-      "Photo upload pipeline",
-      "CDN + S3 storage",
-      "Explore/discovery feed",
-      "Story rendering",
-      "Hashtag search",
+      "Photo upload pipeline (pre-signed S3, media processing, moderation)",
+      "CDN + S3 storage with four resized variants",
+      "Hybrid feed fan-out (write for normal users, read-merge for celebrities)",
+      "Stories (24h TTL, story tray, CDN delivery)",
+      "Hashtag search and Explore discovery",
       "Capacity estimation with shown math"
     ],
     "outOfScope": [
@@ -178,125 +205,136 @@ export const content: ProblemContent = {
       "Ad insertion and monetization"
     ],
     "assumptions": [
-      "Millions of DAU with heavy fan-out — clarify celebrity/hot-key cases early",
-      "Eventual consistency acceptable for non-critical side effects (counts, notifications)",
-      "WebSocket or push infrastructure available at the edge"
+      "500M DAU, 100M photo uploads/day, 5B feed reads/day, 500M story uploads/day",
+      "Hybrid fan-out: push to follower feeds for users under ~50K followers; pull-merge for celebrities",
+      "Eventual consistency OK for like counts, follower counts, and notifications",
+      "Uploaded media must never be lost (S3 11-nines durability)"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Photo upload pipeline?",
-      "answer": "Photo upload pipeline: pre-signed S3 multipart upload for large files. Async worker generates thumbnails + CDN purge. Metadata in SQL; serve via CDN. Moderation async before public visibility. Return 202 + poll or push when ready.",
+      "question": "Walk me through the photo upload pipeline end to end.",
+      "answer": "Client requests a pre-signed S3 URL from Post Service, then uploads the original directly to S3 — your servers never proxy 3 MB files. Once S3 confirms, the client sends post metadata (caption, hashtags, location). Post Service writes to Cassandra with status = 'processing' and publishes a post-created event to Kafka. The Media Processing Pipeline (triggered by S3 notification) generates four sizes (150, 320, 640, 1080), a blurhash placeholder, strips EXIF, and runs NSFW moderation. Only when all variants pass moderation does status flip to 'published' and the Fan-Out Service starts. At 100M uploads/day that's ~1,200/sec average, ~6K/sec peak — Lambda auto-scales, but you need a DLQ for failed jobs and a 3-retry cap before asking the user to re-upload.",
       "level": "senior"
     },
     {
-      "question": "How would you design CDN + S3 storage?",
-      "answer": "CDN + S3 storage: When designing cdn + s3 storage in instagram, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare cdn + s3 storage to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do CDN and S3 work together for photo delivery?",
+      "answer": "S3 is the durable store: /{user_id}/{year}/{month}/{media_id}/ with original plus four JPEG/WebP variants. CloudFront sits in front as the CDN — thumbnails and feed-resolution images get edge-cached because 80% of serves hit content from the last 30 days. Originals (>1 MB) are never served directly; users get the 1080px variant. At 600 TB/day ingested, storage tiering matters: hot (CDN edge) for recent thumbnails, S3 Standard for 30–180 day content, Glacier for originals older than 180 days. A celebrity photo served 1B times costs zero S3 egress because CDN hit rate on hot content runs ~95%. Purge CDN by URL pattern on delete; new uploads warm the edge via the processing pipeline's final step.",
       "level": "senior"
     },
     {
-      "question": "How would you design explore/discovery feed?",
-      "answer": "explore/discovery feed: mix ranked content from follow graph + interest model + trending. Two-stage: candidate generation (1000s) → rank (50). Cache page in Redis; cursor pagination. Exploration slots for new creators.",
+      "question": "How does hybrid feed fan-out work at Instagram scale?",
+      "answer": "Regular users (<50K followers): on publish, the Fan-Out Service reads the follower list from MySQL and writes post_id into each follower's Redis sorted set (feed:{user_id}, max 500 entries). Feed reads are O(1) — just ZREVRANGE the pre-built cache. Celebrities (>50K followers): skip fan-out entirely. On feed load, Feed Service merges the pre-computed Redis feed with the latest ~50 posts pulled from each followed celebrity's timeline. An ML Ranking Service scores the merged ~500 candidates and returns the top 50. At 5B feed reads/day (~58K/sec), almost all reads hit Redis. The expensive path — celebrity pull-merge — only runs for the handful of celebs a user follows, keeping p99 under 200ms.",
       "level": "senior"
     },
     {
-      "question": "How would you design story rendering?",
-      "answer": "story rendering: append-only per user with 24h TTL. Fan-out to followers on publish; CDN edge cache. View counts batch via Kafka. Story tray ranked by recency + affinity.",
+      "question": "How do Stories work differently from the main feed?",
+      "answer": "Stories are ephemeral: 24-hour TTL enforced at every layer. Cassandra rows use default_time_to_live = 86400, S3 lifecycle deletes story media after 24h, and the client checks expires_at as a backstop. On publish, Story Service writes to Cassandra and updates a Redis story tray (story_tray:{user_id}) — a sorted set of poster user_ids ranked by latest story timestamp, refreshed hourly. Stories don't fan-out to the main feed; followers fetch the tray on open and pull media from CDN. View counts batch through Kafka to avoid write amplification. At 500M story uploads/day (~5,800/sec), the TTL keeps storage bounded — you're never retaining more than one day of story data per user.",
       "level": "staff"
     },
     {
-      "question": "How would you design hashtag search?",
-      "answer": "hashtag search: inverted index on normalized hashtag → post_ids. Trending = velocity (z-score), not raw count. Hot tags get dedicated cache. Async indexer on publish event.",
+      "question": "How would you implement hashtag search and trending?",
+      "answer": "When a post publishes, an async indexer normalizes hashtags (lowercase, strip #) and updates an Elasticsearch inverted index: hashtag → post_ids sorted by created_at. User search and hashtag search share the Elasticsearch cluster but use different ranking: hashtags rank by post count plus trending velocity (z-score of likes in the last hour, not raw count). A trending hashtag like #WorldCup gets a dedicated Redis cache key so 10M searches/hour don't hammer Elasticsearch. Hashtag pages support 'recent' (time-ordered from the index) and 'top' (engagement-weighted). Caption full-text search is intentionally out of scope — discovery flows through hashtags, Explore, and location pages.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Fan-out write amplification for celebrities — one post becomes millions of timeline writes. Fix: hybrid fan-out (write for normal, read merge for celebrities), async workers with backpressure, and rate limits on publish.",
+      "question": "What breaks first when a celebrity with 100M followers posts a photo?",
+      "answer": "Fan-out write amplification. Pre-computing that post into 100M follower feeds means 100M Redis ZADDs in minutes — the Fan-Out Service chokes and Redis hot-shards the celebrity's follower graph. That's why celebrities are on the pull path: zero writes at publish time. The second failure mode is the like counter: 100M followers liking within an hour creates a single hot Redis key. Mitigate with sharded counters (like_count:{post_id}:0..7) and async Cassandra writes. Third: CDN origin load if the photo isn't edge-cached before the notification push goes out — warm CDN in the media processing pipeline's final step, before fan-out or notification.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core instagram flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (0 to 1M DAU)",
+      "description": "Monolith with direct-to-S3 upload, single-region PostgreSQL for users and follows, and chronological feed built on read. No fan-out, no ranking — just ship upload and feed.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith (Post + Feed + Social)",
+        "PostgreSQL (users, follows, posts)",
+        "S3 + CloudFront CDN",
+        "Synchronous image resize on upload"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Feed p99 exceeds 500ms at 100K DAU; synchronous resize blocks upload path"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Growth (1M to 50M DAU)",
+      "description": "Split into Post, Feed, Story, and Social services. Introduce Kafka for post-created events, async media processing (Lambda resize + moderation), Redis feed cache with fan-out on write, and Cassandra for posts and stories. Hybrid fan-out kicks in when celebrity accounts appear.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka (post-events, story-events, like-events)",
+        "Fan-Out Service + Redis feed cache",
+        "Media Processing Pipeline (async, 4 sizes)",
+        "Cassandra (posts, stories with TTL)",
+        "Elasticsearch (user + hashtag search)",
+        "Hybrid fan-out (write <50K followers, read for celebrities)"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Celebrity account with 1M+ followers causes 30-minute fan-out lag; 10M uploads/day saturates synchronous resize workers"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Instagram scale (50M to 500M DAU)",
+      "description": "Full diagram architecture: ML Ranking Service for feed and Explore, Flink analytics pipeline to ClickHouse, notification batching, S3 storage tiering (Glacier for >180-day originals), and multi-region CDN. MySQL social graph moves to Vitess sharding. Storage hits 600 TB/day — compaction, TTL, and tiering become the top cost lever.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Vitess-sharded MySQL (social graph)",
+        "ML Ranking Service (feed + Explore)",
+        "Explore Service (collab filtering + content signals)",
+        "Notification Service (APNs/FCM, batched pushes)",
+        "Analytics Pipeline (Flink → ClickHouse)",
+        "S3 tiering (Standard → Glacier) + multi-region CDN",
+        "Content moderation pipeline (NSFW ML + human review queue)"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "600 TB/day storage cost unsustainable without tiering; 5B feed reads/day requires ML ranking latency budget <100ms; regional outage needs cross-region CDN failover"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Feed load p99 latency",
+        "target": "< 200ms",
+        "rationale": "5B feed reads/day (~58K/sec); Redis ZREVRANGE + ML ranking of 500 candidates must complete in one round trip"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Image render p99 (CDN)",
+        "target": "< 500ms",
+        "rationale": "Thumbnails are 2–3 KB (blurhash → 150px → viewport-appropriate size); 95% CDN hit rate on recent content"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Upload-to-published p99",
+        "target": "< 8s",
+        "rationale": "Covers S3 upload + 4-variant resize + moderation; client shows spinner until status = 'published'"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Service availability",
+        "target": "99.99%",
+        "rationale": "Feed and upload are core paths; degraded mode serves cached feed without ranking if ML service is down"
+      },
+      {
+        "metric": "Media durability",
+        "target": "99.999999999% (11 nines)",
+        "rationale": "S3 cross-region replication for originals; 110 PB/year growth means you cannot afford silent data loss"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Celebrity posts during peak hours (100M+ followers)",
+        "detection": "Fan-Out Service queue depth spikes; Redis ZADD latency on feed:* keys exceeds 10ms p99",
+        "mitigation": "Celebrity is already on pull path — verify no accidental fan-out. Pre-warm CDN before push notification. Enable sharded like counters. Rate-limit Explore indexing for the post."
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Media processing backlog (resize/moderation)",
+        "detection": "Kafka consumer lag on post-created topic; posts stuck in 'processing' >30s",
+        "mitigation": "Auto-scale Lambda workers; route borderline moderation to human review queue instead of blocking; DLQ failed jobs after 3 retries"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "S3 storage growth exceeds budget (600 TB/day)",
+        "detection": "Daily storage cost alert; S3 Standard bucket size growing linearly without tiering",
+        "mitigation": "Enforce lifecycle policy: originals → Glacier after 180 days; delete orphaned uploads (metadata saved but processing never completed) after 7 days"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "CDN egress: 5B feed reads/day × ~30 KB avg thumbnail = ~150 PB/month served; WebP compression saves ~40%",
+      "S3 storage: 600 TB/day ingest × 365 = ~210 PB/year with tiering; ~110 PB without tiering",
+      "Media processing compute: 100M uploads/day × 4 resize operations = 400M Lambda invocations/day",
+      "Redis memory: 500M DAU × ~500 feed entries × 8 bytes/post_id ≈ 2 TB for feed cache cluster"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Start single-region (us-east-1) with cross-AZ redundancy. Add CloudFront edge POPs globally for media — latency SLO is CDN-driven, not API-driven. Move Cassandra and Vitess to multi-region active-active only when data residency (EU GDPR) requires it; accept conflict resolution on follower counts and like totals."
   }
 } as any,
   title: "Design Instagram (Photo Sharing + Social Features)",
@@ -307,7 +345,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Ask about photo upload, feed, stories, and social graph scope. Confirm whether direct messaging and explore/discovery are in-band.</p>
+          <ul>
           <li><strong>Upload photos/videos</strong> with captions, tags, location, filters</li>
           <li><strong>News feed</strong>: Personalized feed of posts from followed users</li>
           <li><strong>Stories</strong>: Ephemeral content that disappears after 24 hours</li>
@@ -319,6 +359,7 @@ export const content: ProblemContent = {
           <li><strong>Hashtags</strong> and location-based discovery</li>
           <li><strong>Notifications</strong> for likes, comments, follows, mentions</li>
         </ul>
+        </>
       ),
     },
     {
@@ -326,7 +367,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Photo upload latency and feed read speed matter most. Your interviewer will ask whether fan-out starts before transcoding finishes — CDN and object storage choices follow from media size.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Low Latency</strong>: Feed loads in &lt; 200 ms, image renders in &lt; 500 ms</li>
           <li><strong>Scalability</strong>: 2B+ registered users, 500M+ DAU</li>
@@ -335,6 +378,7 @@ export const content: ProblemContent = {
           <li><strong>Eventual Consistency</strong>: OK for feed, likes count, follower count</li>
           <li><strong>Global</strong>: CDN for media delivery worldwide</li>
         </ul>
+        </>
       ),
     },
     {
@@ -342,7 +386,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Storage for photos and feed fan-out math are the numbers that change your architecture.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -350,7 +397,23 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: separate upload from fan-out — never push a post to followers until all media variants are ready.</p>
+          </div>
+          <p>
+            Walk two pipelines in parallel: media upload (client → S3 via presigned URL → async transcoding) and feed
+            delivery (post metadata → hybrid fan-out → Redis timeline → CDN-served thumbnails). They meet only after
+            <code>status = published</code> — fan-out never fires on a processing post.
+          </p>
+          <p>
+            Normal accounts (&lt;10K followers) get fan-out on write into each follower&apos;s Redis sorted-set timeline.
+            Influencers skip push fan-out; followers merge celebrity posts at read time, same hybrid pattern as
+            <strong> #06 News Feed</strong> and <strong>#08 Twitter</strong>. Stories are a third path: 24-hour TTL in
+            Redis, separate CDN objects, no main-feed fan-out.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -359,6 +422,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Media handling and feed fan-out are separate concerns — we&apos;ll tackle each on its own path. Start with the
+            upload gate that blocks fan-out, then walk hybrid timeline merge and Stories TTL.
+          </p>
           <section>
             <h3>Post Service</h3>
             <ul>
@@ -376,6 +443,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Media Processing Pipeline next on the diagram.</p>
             <h3>Media Processing Pipeline</h3>
             <ul>
               <li><strong>Triggered by</strong>: S3 event notification or Kafka event</li>
@@ -395,6 +463,18 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Fan-Out Service next on the diagram.</p>
+            <h3>Fan-Out Service</h3>
+            <ul>
+              <li>Kafka consumer on <code>post-events</code> (only when status = <code>published</code>)</li>
+              <li><strong>Normal users (&lt; 50K followers)</strong>: fetch follower list from MySQL social graph → ZADD <code>post_id</code> into each follower's <code>feed:{'{'}user_id{'}'}</code> Redis ZSET (max 500 entries)</li>
+              <li><strong>Celebrities (≥ 50K followers)</strong>: skip fan-out; posts stay in author's <code>user_posts</code> Cassandra partition and are pulled at feed read time</li>
+              <li><strong>Media gate</strong>: fan-out starts only after Media Processing Pipeline marks all variants ready and CDN-warmed</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>We&apos;ll walk through Feed Service (Hybrid Fan-Out) next on the diagram.</p>
             <h3>Feed Service (Hybrid Fan-Out)</h3>
             <ul>
               <li>Same hybrid approach as Twitter/Facebook (see News Feed design)</li>
@@ -413,6 +493,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Story Service next on the diagram.</p>
             <h3>Story Service</h3>
             <ul>
               <li><strong>24-hour ephemeral content</strong></li>
@@ -425,6 +506,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Explore Service next on the diagram.</p>
             <h3>Explore Service</h3>
             <ul>
               <li><strong>Purpose</strong>: Surface interesting content from users you don't follow</li>
@@ -446,6 +528,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Threaded comments need a tree-friendly storage model.</p>
             <h3>Social Service (Follow, Like, Comment)</h3>
             <ul>
               <li><strong>Follow</strong>: Write to MySQL (source of truth for social graph) + update Redis follower sets + publish <code>follow-event</code> to Kafka</li>
@@ -457,6 +540,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
             <h3>Notification Service</h3>
             <ul>
               <li>Consumes events from Kafka (<code>like-events</code>, <code>follow-events</code>, <code>comment-events</code>, <code>mention-events</code>)</li>
@@ -468,6 +552,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>We&apos;ll walk through Search Service (Elasticsearch) next on the diagram.</p>
             <h3>Search Service (Elasticsearch)</h3>
             <ul>
               <li><strong>Indexed entities</strong>: Users (username, full name, bio), Hashtags (#sunset → post count, trending score), Locations (place name, coordinates)</li>
@@ -479,12 +564,30 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The read API serves pre-computed boards — no computation on the hot path.</p>
+            <h3>ML Ranking Service</h3>
+            <ul>
+              <li>Scores merged feed candidates (~500 post_ids from Redis cache + celebrity pulls)</li>
+              <li><strong>Features</strong>: relationship strength, recency, engagement velocity, content type (photo vs video vs carousel), historical preferences</li>
+              <li><strong>Used by</strong>: Feed Service (home feed) and Explore Service (discovery candidates)</li>
+              <li><strong>Fallback</strong>: reverse-chronological sort if ranker unavailable</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>Analytics runs on a separate SLA from the hot path.</p>
             <h3>Analytics Pipeline</h3>
             <ul>
               <li>Consumes all Kafka event streams → Flink aggregation → ClickHouse</li>
               <li><strong>Metrics</strong>: Post engagement rates, story completion rates, follower growth, creator analytics dashboard</li>
               <li><strong>Used by</strong>: Explore ranking model training, content moderation signal enrichment, ad targeting</li>
             </ul>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -495,6 +598,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Upload (multipart), feed read, and follow/unfollow are the three endpoints to sketch first.</p>
           <section>
             <h3>Upload Photo</h3>
             <CodeBlock language="http" code={uploadPostExample} />
@@ -533,6 +637,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Photos in object storage; metadata, feeds, and graph in separate tables.</p>
           <section>
             <h3>Cassandra: Posts</h3>
             <CodeBlock language="sql" code={postsSchema} />
@@ -604,6 +709,7 @@ TTL:     3600 (refresh hourly)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Image processing pipeline, stories TTL, and content moderation are strong follow-ups.</p>
           <section>
             <h3>Progressive Image Loading</h3>
             <ol>
@@ -694,6 +800,22 @@ Solution: Two-phase publishing
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Phase 1 (10 min): Upload pipeline (5 min)</li>
+                <li>Phase 2 (10 min): Hybrid feed fan-out (#06 pattern) (6 min)</li>
+                <li>Phase 3 (8 min): Stories TTL (24h at every layer) and… (5 min)</li>
+                <li>Phase 4 (7 min): CDN/storage math and failure modes… (5 min)</li>
+                <li>Separate media upload (async, multi-resolution… (4 min)</li>
+              </ul>
+            </li>
+              <li><strong>Phase 1 (10 min):</strong> Upload pipeline — presigned S3 URL, async transcoding, status=processing gate before fan-out.</li>
+              <li><strong>Phase 2 (10 min):</strong> Hybrid feed fan-out (#06 pattern) — Redis ZSET timelines, celebrity pull at read.</li>
+              <li><strong>Phase 3 (8 min):</strong> Stories TTL (24h at every layer) and Explore tab as a separate ranked feed (velocity score, not chronological).</li>
+              <li><strong>Phase 4 (7 min):</strong> CDN/storage math and failure modes (processing stuck, moderation reject).</li>
               <li>Separate media upload (async, multi-resolution transcoding) from feed fan-out — never fan-out until all variants are ready.</li>
               <li>Use object storage (S3) for originals and CDN for delivery; discuss thumbnail, feed, and full-resolution pipelines.</li>
               <li>Apply the same hybrid fan-out strategy as Twitter: push for normal accounts, pull-merge for celebrity/influencer posts.</li>
@@ -712,6 +834,7 @@ Solution: Two-phase publishing
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Object storage vs block storage for media, and push vs pull feed fan-out.</p>
           <section>
             <h3>Fan-Out on Write vs Fan-Out on Read for Feed Generation</h3>
             <CodeBlock language="text" code={`Instagram's core design decision: how to deliver posts to followers' feeds?

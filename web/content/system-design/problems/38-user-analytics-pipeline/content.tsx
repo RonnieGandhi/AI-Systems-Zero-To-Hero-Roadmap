@@ -213,21 +213,26 @@ Cookie-Less Tracking Strategies:
 
 
 
-const kafkaEventDesign = `Topic: user_analytics_pipeline-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topics (central Kafka cluster):
+  raw-events — collector output after schema validation (partition key: site_id)
+  enriched-events — after GeoIP, UA parse, bot filter, PII scrub (partition key: site_id)
+  session-events — after Flink session stitching (partition key: user_id)
+
+  Partitions: 128 per topic
+  Retention: raw-events 48h; enriched/session 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "user_analytics_pipeline-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: user_analytics_pipeline-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Edge Collector (idempotent, batched from SDK buffer)
+  Event: { event_id, site_id, user_id, event_type, properties, timestamp, geo, device }
 
-Design a User Analytics Pipeline (like Google Analytics): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. flink-realtime — 1-min active users, events/sec, top pages → Redis
+  2. spark-batch — hourly session recon, funnels, cohorts → ClickHouse
+  3. alert-pipeline — anomaly rules → PagerDuty / Slack
+
+Sync path: SDK batch → collector validate/enrich → Kafka → 204 No Content (< 50ms)
+Async path: Flink/Spark pipelines materialize dashboards without blocking collect API
+DLQ: raw-events-dlq; alert when consumer lag > 120s`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -240,24 +245,29 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "38-user-analytics-pipeline",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Collect → Kafka → stream (Flink) for real-time + batch (Spark) for warehouse. Nail event schema, client SDK batching, and ClickHouse for analytics queries.",
+    "arch50": "Add Lambda vs Kappa trade-off, schema registry evolution, star schema in warehouse, ELT to data lake.",
+    "arch75": "Staff: 100B events/day ingestion, bot filtering, session reconstruction, and 4.5 PB retention economics."
+  },
   "preamble": {
-    "prompt": "Design User Analytics Pipeline (like Google Analytics).",
+    "prompt": "Design a user analytics pipeline like Google Analytics. Track pageviews, clicks, and custom events from websites/apps, process them for real-time dashboards and batch reporting.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Lambda vs Kappa architecture, Event schema evolution, Data warehouse star schema?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Event volume — events/day and peak ingestion rate?",
+        "why": "100B events/day (1.2M/sec) drives Kafka partitioning and collector scale-out."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Real-time vs batch latency requirements?",
+        "why": "Active users in 1-min window needs Flink; daily reports tolerate hours — Lambda architecture."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Query patterns — real-time counters vs ad-hoc SQL?",
+        "why": "ClickHouse for OLAP; Redis for live counters; S3 data lake for raw retention."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Privacy — PII in events, retention, GDPR delete?",
+        "why": "Affects schema design and partition keys for user deletion."
       }
     ],
     "inScope": [
@@ -273,125 +283,127 @@ export const content: ProblemContent = {
       "Org structure, staffing, and hiring plan"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for user analytics pipeline in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "100B events/day, 1.2M events/sec average, 600 MB/s ingestion",
+      "1B unique users tracked via client_id cookie/fingerprint",
+      "90-day hot storage in ClickHouse; cold archive in S3 Parquet",
+      "Client SDK batches events (max 20 per request, flush every 5s)"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Lambda vs Kappa architecture?",
-      "answer": "Lambda vs Kappa architecture: When designing lambda vs kappa architecture in user analytics pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare lambda vs kappa architecture to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Lambda vs Kappa — which do you use and why?",
+      "answer": "Lambda: separate speed layer (Flink → Redis active users, top pages) and batch layer (Spark → S3 → ClickHouse daily rollups). Same events, two pipelines — code duplication risk. Kappa: single Kafka stream, Flink handles both real-time and batch via windowed aggregation + replay for backfill. Pick Lambda when batch logic differs significantly (session reconstruction, funnel joins). Pick Kappa when one stream processor suffices. At 100B events/day, most teams use Lambda: Flink for < 1 min latency, Spark for heavy ETL.",
       "level": "senior"
     },
     {
-      "question": "How would you design event schema evolution?",
-      "answer": "event schema evolution: Avro/Protobuf with Schema Registry. Compatibility modes: BACKWARD (new consumer, old data), FORWARD, FULL. Never break readers — add optional fields with defaults. CI checks schema diff before deploy.",
+      "question": "How do you evolve event schemas without breaking pipelines?",
+      "answer": "Avro/Protobuf in Schema Registry. BACKWARD compatibility default: new consumers read old data (add optional fields with defaults). FORWARD: old consumers read new data (don't remove fields). CI blocks breaking changes. Upcast old events in Flink consumer if needed. Never change field type in place — add new field, deprecate old. site_id, client_id, session_id, event_type are stable core; custom_props is Map for extensibility.",
       "level": "senior"
     },
     {
-      "question": "How would you design data warehouse star schema?",
-      "answer": "data warehouse star schema: SKU × warehouse qty; reserve on order, deduct on ship. Optimistic concurrency or Redis DECR with floor at zero.",
+      "question": "How do you model the data warehouse star schema?",
+      "answer": "Fact table: events (site_id, session_id, client_id, event_type, url, timestamp, custom_props). Dimensions: dim_date, dim_page (url → category), dim_device (user_agent parsed), dim_geo (IP → country). Pre-aggregate: daily_pageviews (site_id, date, url, count), funnel_steps (site_id, funnel_id, step, conversions). ClickHouse MergeTree partitioned by (event_date, site_id) for prune on query. Star schema optimizes BI queries; raw events stay in lake for ad-hoc.",
       "level": "senior"
     },
     {
-      "question": "How would you design ETL vs ELT?",
-      "answer": "ETL vs ELT: When designing etl vs elt in user analytics pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare etl vs elt to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "ETL vs ELT — where do transforms run?",
+      "answer": "ETL: transform before load (Spark cleans/enriches → write clean Parquet to S3 → load ClickHouse). Good when raw data is messy or PII must be stripped before storage. ELT: load raw to S3/ClickHouse first, transform with SQL (dbt models). Good when schema evolves frequently and warehouse SQL is fast. Analytics pipeline: ELT to ClickHouse (load raw events, materialized views for rollups). PII scrubbing at collector (ETL edge) before Kafka — GDPR delete propagates from there.",
       "level": "staff"
     },
     {
-      "question": "How would you design data lake partitioning?",
-      "answer": "data lake partitioning: When designing data lake partitioning in user analytics pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare data lake partitioning to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you partition the data lake?",
+      "answer": "S3 path: s3://events/raw/site_id={id}/date=2026-06-30/hour=14/part-000.parquet. Partition by site_id + date (required filters). Hour sub-partition for compaction jobs. File size target 128–256 MB. Small file problem: Spark compaction job merges hourly files nightly. Query engines (Athena, Spark) prune partitions — never full scan 4.5 PB. Hot site_id skew: sub-partition by hash(client_id) for parallel writes.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
+      "question": "What breaks first at 10× event volume?",
+      "answer": "Kafka consumer lag on Flink job — hot site_id partition processes 10× events. ClickHouse insert rate on single shard. Fix: repartition Kafka by site_id + hash(client_id); scale Flink parallelism; ClickHouse distributed cluster; collector returns 503 with Retry-After to shed load (SDK buffers locally).",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core user analytics pipeline flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Collector + Kafka + batch only",
+      "description": "JS SDK → Collector API → Kafka → nightly Spark → PostgreSQL reports. No real-time. Works to 1B events/day.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Collector API",
+        "Kafka",
+        "Nightly Spark",
+        "PostgreSQL reports"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Product wants real-time active user counter"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Lambda (Flink + Spark)",
+      "description": "Flink for 1-min windows → Redis. Spark ETL → S3 Parquet → ClickHouse. Schema registry. Session reconstruction in batch layer.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Flink speed layer",
+        "Spark batch",
+        "ClickHouse",
+        "S3 data lake",
+        "Schema registry"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "100B events/day; PostgreSQL/Spark too slow for ad-hoc queries"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Hyperscale analytics",
+      "description": "Regional collectors. Kafka tiered storage. ClickHouse cluster with TTL to S3. Bot filtering pipeline. GDPR delete by client_id propagation.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Regional collectors",
+        "ClickHouse cluster",
+        "S3 cold tier",
+        "Bot filter",
+        "GDPR delete pipeline"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "4.5 PB retention cost; compliance requires EU data residency"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Collector ingest availability",
+        "target": "99.9%",
+        "rationale": "SDK buffers locally on failure — but prolonged outage loses events"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Real-time counter freshness",
+        "target": "< 60 sec",
+        "rationale": "Active users dashboard — Flink 1-min tumbling window"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Batch report latency",
+        "target": "< 4 hours after midnight UTC",
+        "rationale": "Daily executive dashboards"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "ClickHouse query p99",
+        "target": "< 3 sec",
+        "rationale": "Analyst ad-hoc exploration"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Flink job failure — stale real-time counters",
+        "detection": "Checkpoint failures; Redis active_users not updating",
+        "mitigation": "Restart from last S3 checkpoint; show stale banner in UI; batch layer still correct"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Bot traffic skews metrics 10×",
+        "detection": "Single site_id event rate anomaly; bounce rate impossible",
+        "mitigation": "Enable bot filter rules; rate limit per IP; CAPTCHA on collector"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Schema deploy breaks deserializer",
+        "detection": "Kafka consumer deserialization errors spike",
+        "mitigation": "Rollback schema version; consumers use BACKWARD compatible reader"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "S3 storage: 50 TB/day raw × 90 days = 4.5 PB",
+      "Kafka: 600 MB/s retention buffer",
+      "ClickHouse: compression ~10× but hot cluster RAM for merges"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Regional collectors write to regional Kafka. Aggregate to global ClickHouse via cross-region replication or federated queries. GDPR: EU events never leave EU bucket."
   }
 } as any,
   title: "Design a User Analytics Pipeline (like Google Analytics)",
@@ -402,7 +414,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Clarify event schema and reporting needs. You&apos;ll want client-side event capture, reliable ingestion, sessionization, and dashboards for funnels/retention — confirm real-time vs batch reporting.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask whether they need per-user funnels or only aggregate page views — that changes storage entirely.</p>
+          </div>
+          <ul>
           <li><strong>Event tracking</strong>: Capture client-side page views, link clicks, scroll events, and custom events across web and mobile.</li>
           <li><strong>Real-time dashboard</strong>: Show active current users, global events/sec, and top trending pages instantaneously.</li>
           <li><strong>Historical reports</strong>: Run aggregations (e.g. pageviews over 30 days grouped by country or device category).</li>
@@ -411,6 +428,7 @@ export const content: ProblemContent = {
           <li><strong>Custom dimensions</strong>: Allow developers to attach arbitrary key-value metadata to events.</li>
           <li><strong>Session management</strong>: Stitch independent event streams into discrete user sessions with a 30-minute inactivity threshold.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -418,7 +436,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Ingestion must survive client spikes without dropping events. Your interviewer will ask about data accuracy (dedup, bot filtering) vs latency of reports.</p>
+          <ul>
           <li><strong>High Scale Ingestion</strong>: Process 1M+ incoming events per second originating from millions of active client domains.</li>
           <li><strong>Low Ingestion Latency</strong>: Enriched event data must reach historical analytics engines in &lt; 5 seconds.</li>
           <li><strong>Sub-Second Queries</strong>: Deliver high-performance dashboard aggregations in &lt; 2 seconds.</li>
@@ -426,6 +446,7 @@ export const content: ProblemContent = {
           <li><strong>Tiered Retention</strong>: Retain high-fidelity raw event data for 90 days and pre-aggregated rollups for 2 years.</li>
           <li><strong>At-Least-Once Delivery</strong>: Enforce zero-event-loss ingestion pipelines utilizing replica confirmation loops.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -434,6 +455,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Billions of events per day — size Kafka ingestion and columnar storage before designing the query layer.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 - Global Ingestion rate: 100,000,000,000 events / 86,400 sec = ~1,157,400 events/sec average.
@@ -451,10 +473,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Web and Mobile SDKs batch and forward events to a geo-distributed <strong>Edge Collector Cluster</strong> (which executes validation, GeoIP enrichment, 
-            and bot filtering). Enriched events pass through <strong>Kafka</strong> queues. <strong>Apache Flink</strong> aggregates real-time metrics (writing to Redis), 
-            while <strong>Spark</strong> jobs build session models and load columnar <strong>ClickHouse</strong> databases for historical OLAP queries.
-          </p>
+            We collect events from SDKs, buffer through a queue, process in stream/batch jobs, and serve aggregates from OLAP storage.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -465,6 +484,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk from pixel/SDK fire to dashboard query. Sessionization and identity stitching are common deep-dive pivots.</p>
           <section>
             <h3>1. Edge Collector & Enrichment Architecture</h3>
             <p>
@@ -517,6 +537,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show the event ingest endpoint and a sample analytics query API.</p>
           <section>
             <h3>1. Collect Events (Ingestion API)</h3>
             <CodeBlock language="http" code={collectApiCode} />
@@ -619,6 +640,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Separate ingest (client SDK → Kafka) from query (ClickHouse/warehouse) paths on the whiteboard (5 min)</li>
+                <li>Cover client reliability: sendBeacon, local buffering, and batching so tab closes don&apos;t drop events (6 min)</li>
+                <li>Apply Lambda architecture: Flink speed layer for real-time + Spark batch for reconciliation (5 min)</li>
+                <li>Stitch sessions with Flink session windows and identity stitching across anonymous IDs (5 min)</li>
+                <li>Choose event time over processing time — late events and watermarks matter for funnel accuracy (4 min)</li>
+              </ul>
+            </li>
               <li>Separate the ingest path (client SDK → Kafka) from the query path (ClickHouse OLAP) — they have opposite optimization needs.</li>
               <li>Use <code>navigator.sendBeacon()</code> and local-storage buffering so page-unload events are not lost when the browser closes.</li>
               <li>Apply Lambda architecture: Redis speed layer for real-time counters, ClickHouse batch layer for historical funnel analysis.</li>
@@ -638,6 +671,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Real-time vs batch pipelines, sampling, and privacy (GDPR delete) trade-offs.</p>
           <section>
             <h3>1. Columnar OLAP Database Analysis</h3>
             <ContentTable

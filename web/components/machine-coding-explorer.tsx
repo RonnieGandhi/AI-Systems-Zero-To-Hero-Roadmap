@@ -18,7 +18,7 @@ type ExplorerProps = {
   initialCompanyFilter?: string;
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, boolean | number>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -323,6 +323,17 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
     );
   }
 
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
+
   return (
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
@@ -415,7 +426,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
               </svg>
             </div>
           </div>
-          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
         </div>
       </div>
 
@@ -426,7 +437,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           {grouped.map(([categoryKey, groupItems]) => {
             const solvedInCategory = groupItems.filter((item) => progress[item.id]).length;
             const percent = groupItems.length === 0 ? 0 : Math.round((solvedInCategory / groupItems.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

@@ -17,10 +17,14 @@ export const architectureAscii = `
 │  (Stateless Servers) │
 └──────┬───────────────┘
        │
-┌──────▼──────┐
-│  Trie       │  ← Pre-built, periodically refreshed
-│  (In-Memory)│
-└─────────────┘
+       ├──────────────────┐
+       │                  │
+┌──────▼──────┐    ┌──────▼──────┐
+│  Trie       │    │  Redis      │
+│  (In-Memory)│    │ (Trending   │
+│  refreshed  │    │  Overlay    │
+│  from S3    │    │  ZSET)      │
+└─────────────┘    └─────────────┘
 
 ════════════════════ Offline Data Pipeline ════════════════════
 
@@ -41,13 +45,15 @@ export const architectureAscii = `
                                           │  (Offline)    │
                                           └───────┬───────┘
                                                   │
-                                          ┌───────▼───────┐
-                                          │  Trie Blob    │
-                                          │  (S3 / HDFS)  │  ← Serialized trie
-                                          └───────────────┘
-                                                  │
-                                         (pulled by autocomplete
-                                          servers on refresh)
+                    ┌─────────────────────────────┼──────────────────┐
+                    │                             │                  │
+            ┌───────▼───────┐             ┌───────▼───────┐  ┌─────▼──────┐
+            │  Trie Blob    │             │  Redis        │  │ Aggregated │
+            │  (S3 / HDFS)  │             │ trending:     │  │ Query DB   │
+            └───────────────┘             │ queries ZSET  │  └────────────┘
+                    │                     └───────────────┘
+           (pulled by autocomplete
+            servers on refresh)
 `;
 
 export const flinkStreamingAscii = `

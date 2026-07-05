@@ -25,6 +25,7 @@ export const architectureAscii = `
                      │  push_notif  │
                      │  email_notif │
                      │  sms_notif   │
+                     │  notif_status│
                      └──┬─────┬───┬─┘
                         │     │   │
           ┌─────────────┘     │   └─────────────┐

@@ -4,42 +4,42 @@ export const diagram1 = `
                        └────────┬────────┘
                                 │
                        ┌────────┴────────┐
-                       │  Shield Cache   │  (Regional Mid-Tier Aggregation)
+                       │  Origin Shield  │  (Regional mid-tier cache)
                        └─┬──────┬──────┬─┘
                          │      │      │
          ┌───────────────┘      │      └───────────────┐
          ▼                      ▼                      ▼
 ┌────────────────┐     ┌────────────────┐     ┌────────────────┐
-│  Edge PoP A    │     │  Edge PoP B    │     │  Edge PoP C    │  (Near Users globally)
+│  Edge PoP A    │     │  Edge PoP B    │     │  Edge PoP C    │  (Anycast → nearest PoP)
 └─┬────────────┬─┘     └──────┬─────────┘     └────────┬───────┘
   ▼            ▼              ▼                        ▼
 [User 1]    [User 2]       [User 3]                 [User 4]`;
 
 export const diagram2 = `
- User Request ──► Edge PoP (Cache Check)
+ User Request ──► Edge PoP (Cache-Key lookup)
                     │
-                    ├─► [ Cache HIT ] ───────────────────────► Return Content (Low Latency)
+                    ├─► [ HIT ] ─────────────────────────────► Return (~20 ms TTFB)
                     │
-                    └─► [ Cache MISS ] ──► Regional Shield
-                                             │
-                                             ├─► [ HIT ] ────► Sync to Edge ──► Return
-                                             │
-                                             └─► [ MISS ] ───► Origin Server (DB Fetch)
-                                                                 │
-                                                                 ▼
-                                                             Update Shield ──► Update Edge ──► Return`;
+                    └─► [ MISS ] ──► Origin Shield
+                                       │
+                                       ├─► [ HIT ] ──► fill Edge ──► Return
+                                       │
+                                       └─► [ MISS ] ──► Origin Server
+                                                           │
+                                                           ▼
+                                                    populate Shield → Edge → Return`;
 
 export const diagram3 = `
- User uploads new avatar ──► Origin Server (Saves to DB)
+ User uploads new avatar ──► Origin (persist + versioned URL)
                                │
                                ▼
-                        Publish Purge event
+                        Publish purge by cache-tag / URL
                                │
-     ┌─────────────────────────┼─────────────────────────┐ (Fanout Purge Signal)
+     ┌─────────────────────────┼─────────────────────────┐
      ▼                         ▼                         ▼
 Edge PoP A                Edge PoP B                Edge PoP C
-(Purge key)               (Purge key)               (Purge key)
+(evict stale key)         (evict stale key)         (evict stale key)
      │                         │                         │
      ▼                         ▼                         ▼
 Next request: MISS        Next request: MISS        Next request: MISS
-   [Rebuild]                 [Rebuild]                 [Rebuild]`;
+ → fetch fresh v2         → fetch fresh v2          → fetch fresh v2`;

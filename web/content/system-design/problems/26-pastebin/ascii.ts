@@ -33,9 +33,11 @@ export const architectureAscii = `
                   │                  │ (cache miss)
                   │           ┌──────▼──────┐
                   │           │  MySQL      │  ← Paste metadata (key, expiry, user, lang)
-                  │           │  (Vitess /  │
-                  │           │  RDS)       │
                   └───────────┴──────┬──────┘
+                                     │
+                              ┌──────▼──────┐
+                              │   Kafka     │  ← paste-created (Write Svc publishes)
+                              └──────┬──────┘
                                      │
                               ┌──────▼──────┐
                               │   S3        │  ← Paste content (up to 10 MB each)
@@ -48,9 +50,13 @@ export const architectureAscii = `
            │  ┌──────────────┐   ┌──────────────┐    │
            │  │ Cleanup      │   │ Analytics    │    │
            │  │ Worker       │   │ Worker       │    │
-           │  │ (hourly scan │   │ (Kafka →     │    │
-           │  │  for expired │   │  ClickHouse) │    │
-           │  │  pastes)     │   │              │    │
+           │  │ (hourly scan │   │ (consumes    │    │
+           │  │  for expired │   │  paste-created│   │
+           │  │  pastes)     │   │  → ClickHouse)│   │
            │  └──────────────┘   └──────────────┘    │
-           └─────────────────────────────────────────┘
+           └──────────────────▲────────────────────────┘
+                              │
+                       ┌──────┴──────┐
+                       │    Kafka    │  ← paste-created, paste-deleted
+                       └─────────────┘
 `;

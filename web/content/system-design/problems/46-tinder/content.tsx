@@ -104,23 +104,23 @@ export const content: ProblemContent = {
   "slug": "46-tinder",
   "targetLevel": "senior",
   "preamble": {
-    "prompt": "Design Design Tinder (Matching System).",
+    "prompt": "Design Tinder — a geo-based dating app where 25M DAU swipe through nearby profiles. Right swipe + mutual right swipe = match. 2B swipes/day, deck must load in < 200ms.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Recommendation + geo filtering, Swipe queue pre-computation, Mutual match detection?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "How large is the discovery radius, and do we show exact distance or a range?",
+        "why": "50 km radius in a dense city returns ~10K profiles. Privacy: show '3 km away', never lat/lng."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Must mutual matches be exactly-once, or is eventual consistency OK?",
+        "why": "One-sided matches destroy trust. Needs atomic check-and-set, not async eventual match."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Pre-compute swipe deck or generate on each request?",
+        "why": "On-demand geo query at 100K swipes/sec is expensive. Pre-computed queue in Redis trades freshness for latency."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Do we rank candidates (Elo/Glicko) or show pure geo proximity?",
+        "why": "Elo prevents attractive users from drowning in likes; inactive users decay. Adds scoring pipeline to deck generation."
       }
     ],
     "inScope": [
@@ -136,125 +136,129 @@ export const content: ProblemContent = {
       "Direct messaging (#07)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for tinder in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "25M DAU, 2B swipes/day (~23K avg, 100K peak/sec)",
+      "Swipe deck p99 < 200ms; mutual match must be exactly consistent",
+      "~10K profiles within 50 km in dense cities; 200 profiles per session"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Recommendation + geo filtering?",
-      "answer": "Recommendation + geo filtering: When designing recommendation + geo filtering in tinder, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare recommendation + geo filtering to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you combine geospatial search with preference and swipe-history filters?",
+      "answer": "Redis GEOADD stores user locations; GEORADIUS finds candidates within 50 km. Filter out: already swiped (Bloom filter or SET), blocked users, wrong gender/age preference. Rank survivors by Elo score × recency. Dense city returns ~10K candidates — too many for one query. Geo-hash grid pre-partitions: query only nearby cells. Never expose lat/lng; return distance rounded to km.",
       "level": "senior"
     },
     {
-      "question": "How would you design swipe queue pre-computation?",
-      "answer": "swipe queue pre-computation: When designing swipe queue pre-computation in tinder, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare swipe queue pre-computation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why pre-compute the swipe deck instead of running a geo query on every swipe?",
+      "answer": "Background worker runs when user opens app: geo query → filter → rank → push 200 user_ids to deck:{user_id} Redis LIST. Swipe API LPOPs next profile — O(1), no geo query on critical path. Refresh queue when < 20 remaining. Trade-off: new nearby users appear within minutes, not instantly. At 100K swipes/sec, on-demand geo query would melt Redis.",
       "level": "senior"
     },
     {
-      "question": "How would you design mutual match detection?",
-      "answer": "mutual match detection: When designing mutual match detection in tinder, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare mutual match detection to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you detect mutual matches without race conditions?",
+      "answer": "On right swipe, Redis Lua script atomically: SADD swiped_right:{A} B; check SISMEMBER swiped_right:{B} A. If both exist → INSERT match row + push notification. Lua ensures no race between concurrent swipes. PostgreSQL matches table with UNIQUE(user_id_1, user_id_2). False negative (missed match) is unacceptable — script must be synchronous, not Kafka-async.",
       "level": "senior"
     },
     {
-      "question": "How would you design Elo/Glicko scoring?",
-      "answer": "Elo/Glicko scoring: When designing elo/glicko scoring in tinder, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare elo/glicko scoring to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "What does Elo scoring buy you over sorting purely by distance?",
+      "answer": "Each user has Elo score (start 1500). Right swipe on you: +points based on their score vs yours. Left swipe: small decay. Prevents everyone swiping right on top 1% profiles. Inactive users decay 5 points/week — resurfaces them for fresh eyes. Score stored in Redis, flushed to PostgreSQL hourly. Glicko adds uncertainty for new users (wider range = more exploration).",
+      "level": "staff"
+    },
+    {
+      "question": "How do Super Likes and Boost change the deck and match paths?",
+      "answer": "Super Like: bypasses normal deck ordering — recipient sees a highlighted card and gets a push even if they haven't opened the app. Store in super_likes:{target} SET; deck worker prepends super-likers to front of queue. Boost: temporary Elo multiplier (+200 for 30 min) and wider geo radius. Monetization path must not starve organic deck refresh — cap boosted slots to 2 per 200-card deck. Both flows still use the same Lua match script; Super Like does not auto-match without mutual right swipe.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Redis GEORADIUS on the global users:geo key at 1M concurrent users updating location. Single-key geo index doesn't shard. Fix: partition geo index by geo-hash prefix (e.g., 6-char prefix = ~1 km² cell). Each cell is a separate GEOADD key. Deck worker queries only the user's cell + 8 neighbors.",
       "level": "senior"
     },
     {
       "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For tinder: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "answer": "Expand → dual-write/dual-read → backfill → contract. Add optional fields to swipe API (e.g., super_like flag). Matches table: add nullable column, backfill async. Feature-flag new ranking algorithm; A/B test Elo vs pure geo. Rollback: flip flag within 5 minutes; old deck queues expire naturally in Redis.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core tinder flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (on-demand geo query)",
+      "description": "Each swipe request runs GEORADIUS, filters, returns next profile. PostgreSQL for matches. Works for < 1M users in one city.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Swipe API with inline geo query",
+        "Redis GEO index",
+        "PostgreSQL matches"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Deck load exceeds 200ms p99 at 23K swipes/sec"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Pre-computed deck + Elo",
+      "description": "Background deck worker pre-fills Redis LIST. Lua script for atomic match detection. Elo scoring in deck ranking. Bloom filter for swipe history.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Deck pre-computation workers",
+        "Redis LIST deck queue",
+        "Lua atomic match script",
+        "Elo scoring service"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "100K peak swipes/sec; geo query per swipe unsustainable"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale (25M DAU)",
+      "description": "Geo-hash partitioned index, sharded user store, multi-region with geo-fenced matching (match only within region). Photo CDN for 5 MB profile images.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Geo-hash cell partitioning",
+        "Sharded PostgreSQL by user_id",
+        "Regional geo indexes",
+        "Photo CDN"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Cross-region latency on geo queries; compliance requires data residency"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Swipe deck load p99",
+        "target": "< 200ms",
+        "rationale": "LPOP from pre-computed Redis LIST + fetch profile from cache"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Match detection latency",
+        "target": "< 100ms",
+        "rationale": "Synchronous Lua script; user sees match animation immediately"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Swipe write throughput",
+        "target": "100K swipes/sec peak",
+        "rationale": "2B/day with ~4× peak factor"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Geo accuracy",
+        "target": "Within 1 km",
+        "rationale": "Haversine on geo-hash cell centers; privacy-safe distance display"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Redis Lua script timeout during match spike",
+        "detection": "Match creation p99 exceeds 100ms; Redis slowlog entries on swiped_right keys",
+        "mitigation": "Shard swiped_right SETs by user_id prefix; increase Lua timeout; alert on script failures"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Deck queue empty (user sees no profiles)",
+        "detection": "LPOP returns nil; deck:{user_id} LIST length = 0",
+        "mitigation": "Emergency deck refresh worker; expand geo radius temporarily; surface 'check back later' UI"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Geo index stale after user travels",
+        "detection": "User reports seeing profiles from wrong city",
+        "mitigation": "GEOADD on every app foreground event; TTL stale entries after 24h without update"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Photo storage and CDN: 25M users × 5 MB photos",
+      "Redis memory: deck queues (200 × 8B × 25M DAU) + geo index + swipe history Bloom filters",
+      "Deck pre-computation compute: background workers per active user",
+      "PostgreSQL: 30M matches/day inserts + chat metadata"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Match users within same region only (geo-fenced). Separate Redis geo index per region. Cross-region travel updates GEOADD on the regional index where user currently is."
   }
 } as any,
   title: "Design Tinder (Matching System)",
@@ -265,7 +269,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Narrow to matching and discovery. You&apos;ll want profile storage, swipe actions, mutual match detection, and a recommendation deck — confirm chat and photo moderation are out of scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: mutual match detection is a great place to mention bidirectional indexes or pair hashing.</p>
+          </div>
+          <ul>
           <li><strong>Profile creation</strong>: Photos, bio, age, gender, preferences (age range, distance, gender)</li>
           <li><strong>Discovery (Swiping)</strong>: Show nearby profiles one at a time; user swipes right (like) or left (pass)</li>
           <li><strong>Matching</strong>: When both users swipe right on each other → MATCH → enable chat</li>
@@ -276,6 +285,7 @@ export const content: ProblemContent = {
           <li><strong>Boost</strong>: Temporarily increase visibility (premium)</li>
           <li><strong>Block/Report</strong>: Safety features</li>
         </ul>
+      </>
       ),
     },
     {
@@ -283,7 +293,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Deck load under 200ms and match notification in near real-time. Geospatial filtering is core to the product.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Swipe deck loads in &lt; 200 ms</li>
           <li><strong>Geo-Accuracy</strong>: Distance calculation accurate within 1 km</li>
           <li><strong>Consistency</strong>: Mutual match must be EXACTLY consistent (no one-sided matches)</li>
@@ -291,6 +303,7 @@ export const content: ProblemContent = {
           <li><strong>Privacy</strong>: Location never exposed to other users (only distance shown)</li>
           <li><strong>Freshness</strong>: New users/profile updates reflected in discovery within minutes</li>
         </ul>
+      </>
       ),
     },
     {
@@ -303,14 +316,31 @@ export const content: ProblemContent = {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <p>
+            We store profiles geo-indexed, serve candidate decks from a recommendation service, and detect mutual likes for matches.</p>
+          <p>
+            Geo discovery, preference filtering, and Elo ranking run when the user opens the app or the deck
+            drops below 20 cards. Right swipes execute an atomic Redis Lua script to detect mutual likes before
+            persisting the match row; photos stream from CDN while profile metadata lives in PostgreSQL.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
       title: "Mutual Match — Atomic Lua Script",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Problem: Simultaneous mutual swipe → Double Match
+        <>
+          <p>
+            Concurrent right swipes are the classic lost-update problem: without atomicity, both users can
+            detect a match independently and create duplicate rows. A Redis Lua script runs check-and-set in
+            a single round trip; PostgreSQL stores the canonical match with INSERT IGNORE on the ordered pair.
+          </p>
+          <CodeBlock code={`Problem: Simultaneous mutual swipe → Double Match
 A swipes right on B at T=0.000, B swipes right on A at T=0.001
 Without protection: Both check → both see no prior right-swipe → 
 both record → both detect match → TWO match records.
@@ -326,6 +356,7 @@ Solution: Redis Lua script (atomic, single-threaded):
 Match record written to MySQL idempotently:
   INSERT IGNORE INTO matches (user_id_1, user_id_2) VALUES (min(A,B), max(A,B))
   Always store (smaller_id, larger_id) → prevents duplicate match records.`} />
+        </>
       ),
     },
     {
@@ -333,7 +364,13 @@ Match record written to MySQL idempotently:
       title: "Already-Swiped Tracking — Bloom Filter",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Problem: User has swiped on 50K profiles over 6 months.
+        <>
+          <p>
+            Power users swipe on 50K+ profiles over months — storing every target in a Redis SET costs hundreds
+            of KB per user and terabytes at 200M MAU. Bloom filters trade a 0.1% false positive (user never
+            re-shown a valid candidate) for a 10× memory reduction; Cassandra holds exact history for undo and audit.
+          </p>
+          <CodeBlock code={`Problem: User has swiped on 50K profiles over 6 months.
   swiped:{user_id} SET in Redis = 50K × 16 bytes = 800 KB per user
   200M users × 800 KB = 160 TB just for swipe dedup → TOO EXPENSIVE
 
@@ -353,6 +390,7 @@ Bloom filter approach ⭐:
 
   Cassandra stores exact swipe history for auditing / undo feature.
   Bloom filter is a READ optimization, not the source of truth.`} />
+        </>
       ),
     },
     {
@@ -360,7 +398,13 @@ Bloom filter approach ⭐:
       title: "Profile Boost — Temporary Visibility Increase",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Premium feature: "Boost" places your profile at the top of nearby users' decks
+        <>
+          <p>
+            Boost is a monetization path that must not starve organic discovery: boosted profiles get priority
+            slots in nearby decks without replacing the entire queue. Cap boosted inserts to ~2 per 200-card deck
+            so dense cities with many simultaneous boosts do not collapse into pay-to-win feeds.
+          </p>
+          <CodeBlock code={`Premium feature: "Boost" places your profile at the top of nearby users' decks
 
 Implementation:
   On boost activation:
@@ -377,6 +421,7 @@ Implementation:
   Anti-abuse: Max 1 boost per 12 hours, no stacking.
   Fairness: If too many boosts in one area → dilute effect (each boost gets
   fewer guaranteed views → prevents boost-only decks)`} />
+        </>
       ),
     },
     {
@@ -385,6 +430,7 @@ Implementation:
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show get-deck, swipe, and match notification endpoints.</p>
           <section>
             <>
           <h4>Get Discovery Deck</h4>
@@ -442,6 +488,18 @@ Solution: Update location on app open + every 30 minutes while active
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Scope the core loop: fetch deck → swipe → check mutual match → notify (5 min)</li>
+                <li>Geospatial discovery with Redis GEO (GEOADD, GEORADIUS) within configurable radius (6 min)</li>
+                <li>Precompute and cache each user&apos;s swipe deck in Redis — deck build is async, swipe is sync (5 min)</li>
+                <li>Detect mutual matches with atomic Redis ops or bidirectional index lookup (5 min)</li>
+                <li>Staff only: ranking signals, super-like limits, and anti-spam velocity checks (4 min)</li>
+              </ul>
+            </li>
               <li>Scope the core loop first: fetch deck → swipe → check mutual match — each step has different read/write characteristics.</li>
               <li>Center geospatial discovery on Redis GEO commands (<code>GEOADD</code>, <code>GEORADIUS</code>) with a configurable radius filter before ranking.</li>
               <li>Precompute and cache each user's swipe deck in Redis — regenerating candidates on every swipe request is too slow at scale.</li>

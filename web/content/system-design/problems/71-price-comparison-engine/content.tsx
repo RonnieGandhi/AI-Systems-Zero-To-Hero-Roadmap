@@ -60,21 +60,24 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: price_comparison_engine-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: raw-price-events
+  Partitions: 256
+  Partition key: retailer_id (preserves per-retailer crawl ordering)
+  Retention: 7 days (replay after Flink outage)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "price_comparison_engine-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: price_comparison_engine-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Crawler connectors + affiliate feed processors (idempotent producer)
+  Event: { retailer_id, product_url, price, currency, scraped_at, raw_html_s3_key }
 
-Design a Price Comparison Engine: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. price-pipeline — Flink: dedup (< 5 min), validate (< 50% change), entity resolution → product_id
+  2. alert-checker — batch affected product_ids 60s → SELECT alerts WHERE target_price >= new_price
+  3. anomaly-detector — spike/drop > 50% from rolling median → manual review queue
+  4. history-writer — INSERT into ClickHouse price_history for charts
+
+Sync path: GET /compare reads Redis price cache + PostgreSQL current prices < 50ms
+Async path: 500M daily price updates never block synchronous API
+DLQ: raw-price-events-dlq; alert when Flink lag > 5 min`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -86,157 +89,163 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "71-price-comparison-engine",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Crawl → normalize → match → serve. Tiered refresh rates for hot vs long-tail SKUs. Total cost = price + shipping + tax.",
+    "arch50": "Affiliate APIs for major retailers, scraping for gaps. Flink pipeline dedupes and validates. ClickHouse for price history.",
+    "arch75": "Product entity resolution (UPC + fuzzy title), proxy rotation ethics, alert batching at 50M checks/day."
+  },
   "preamble": {
-    "prompt": "Design Price Comparison Engine.",
+    "prompt": "Design a price comparison engine that aggregates prices from 50+ retailers for 100M products, shows price history, and notifies users when prices drop below a target.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Web scraping pipeline, Price normalization, Product matching (entity resolution)?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Single retailer (Amazon-only) or multi-retailer comparison?",
+        "why": "Multi-retailer needs product matching across different titles and URLs; single-retailer simplifies to crawl + alert."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How fresh must prices be — hourly, daily, or real-time?",
+        "why": "Drives tiered crawl schedule: hot products hourly (~1M SKUs), long tail every 24–48 hours (~89M SKUs)."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Do users care about sticker price or total landed cost?",
+        "why": "Price + shipping + estimated tax changes sort order; showing sticker price alone misleads shoppers."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What triggers a price alert — any drop or only below a user threshold?",
+        "why": "50M alert checks/day against 500M price updates; batch matching in Flink reduces DB round trips."
       }
     ],
     "inScope": [
-      "Web scraping pipeline",
-      "Price normalization",
-      "Product matching (entity resolution)",
-      "Capacity estimation with shown math"
+      "Multi-source price ingestion (APIs, feeds, scraping)",
+      "Product entity resolution across retailers",
+      "Price normalization (currency, shipping, tax)",
+      "Search and comparison API",
+      "Price-drop alert notifications"
     ],
     "outOfScope": [
-      "Full catalog/search infrastructure (#12)",
-      "Payment checkout flow (#24)",
-      "Fraud and abuse ML pipelines"
+      "Checkout and payment processing",
+      "User product reviews and ratings",
+      "Building retailer partnerships or affiliate billing"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for price comparison engine in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "100M products, 50+ retailers, 10K search queries/sec",
+      "500M price data points ingested per day",
+      "Prices may be eventually consistent; staleness shown to users"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Web scraping pipeline?",
-      "answer": "Web scraping pipeline: When designing web scraping pipeline in price comparison engine, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare web scraping pipeline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How would you design the web scraping pipeline?",
+      "answer": "Three ingestion tiers: affiliate APIs (structured, rate-limited ~1 req/sec/key), daily CSV/XML feeds, and headless-browser scraping for gaps. Raw events land in Kafka; Flink validates (positive price, <50% change flags review), normalizes currency, and matches to canonical product_id. Tiered crawl: top 1% hourly (24M/day), top 10% every 6h (40M/day), long tail every 24–48h (~45M/day) ≈ 1,250 crawls/sec across 200 Playwright workers. Alert on crawl failure rate per retailer domain.",
       "level": "senior"
     },
     {
       "question": "How would you design price normalization?",
-      "answer": "price normalization: When designing price normalization in price comparison engine, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare price normalization to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Store raw price, currency, shipping_cost, and estimated_tax separately. Compute total_cost = price + shipping + tax_estimate(user_zip). Convert foreign currencies via daily ECB rate table cached in Redis. Sort comparison results by total_cost, not sticker price. Flag stale prices (>6h for hot, >48h for tail) in API response. At 10K search/sec, normalization is pure CPU — cache exchange rates and tax rules in memory.",
       "level": "senior"
     },
     {
       "question": "How would you design product matching (entity resolution)?",
-      "answer": "product matching (entity resolution): When designing product matching (entity resolution) in price comparison engine, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare product matching (entity resolution) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Primary key: UPC/GTIN when available (exact match across retailers). Fallback: fuzzy title + brand + model number via Elasticsearch more_like_this, human review queue for confidence < 0.85. User 'report wrong match' feeds back to training data. Wrong matches erode trust faster than stale prices — optimize precision over recall. ~5% of SKUs lack barcodes and need fuzzy matching.",
       "level": "senior"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Scraper fleet and proxy budget — crawling every product at the same frequency burns residential proxies on dead listings while hot SKUs go stale. At 10× price updates (5B/day), Flink consumer lag exceeds alert SLA. Fix: enforce tiered refresh, scale Flink partitions, batch alert queries (accumulate 1 min of price changes then one IN-query against alerts table).",
       "level": "senior"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For price comparison engine: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "question": "How do price alerts work at 50M checks per day?",
+      "answer": "Alerts indexed on (product_id, active, target_price) in PostgreSQL. On price update: Flink batches affected product_ids for 60 seconds, runs SELECT user_id FROM alerts WHERE product_id IN (...) AND target_price >= new_price AND active = true. Dedup notifications by (alert_id, trigger_time) via Kafka. Mark alert inactive after trigger. Alternative (per-update query) breaks at 500M updates/day.",
       "level": "staff"
     },
     {
-      "question": "What would you monitor, and what page would you at 2am?",
-      "answer": "Golden signals tied to user impact for price comparison engine: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2× SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.",
+      "question": "How do you detect fake sale prices?",
+      "answer": "Track rolling 90-day median per product per retailer in ClickHouse. If listed 'original' price exceeds 120% of median, flag as potentially manipulated. Show users 'Lowest in 90 days' and 'Average price' alongside current offer. This is the CamelCamelCamel pattern applied across retailers.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core price comparison engine flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Single-retailer MVP",
+      "description": "Crawl one major retailer via affiliate API. PostgreSQL for current prices, simple alert cron. Proves matching and notification flow.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Affiliate API poller",
+        "PostgreSQL products + prices",
+        "Email alert worker",
+        "Basic search (Elasticsearch)"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Product requests multi-retailer comparison"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Multi-retailer ingestion",
+      "description": "Kafka + Flink pipeline for 500M daily price events. Entity resolution service. ClickHouse for price history charts. Tiered crawl scheduler.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Scraper fleet + proxy rotation",
+        "Flink validation pipeline",
+        "ClickHouse price history",
+        "Batch alert matcher"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Search p99 exceeds 200ms at 10K QPS"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Scale and trust",
+      "description": "CDN-cached comparison pages, manipulation detection, coupon integration. Shard PostgreSQL by product_id prefix. Regional crawl nodes per retailer geography.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Read replicas + Redis cache",
+        "Manipulation detection (90-day median)",
+        "Multi-region scraper pools",
+        "Chrome extension price overlay"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Proxy costs unsustainable or retailer blocking increases"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Search p99 latency",
+        "target": "< 200ms",
+        "rationale": "10K queries/sec; users compare prices in real time during shopping"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Price freshness (hot tier)",
+        "target": "< 1 hour",
+        "rationale": "Top 1% products (~1M SKUs) crawled hourly"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Alert delivery latency",
+        "target": "< 15 minutes after price drop",
+        "rationale": "50M alert checks/day; batch window adds ~1 min, notification pipeline < 14 min"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Availability",
+        "target": "99.9%",
+        "rationale": "Serve last-known prices with staleness badge during ingestion outage"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Retailer blocks scraper IP range",
+        "detection": "HTTP 403 rate > 10% per domain; crawl success rate drops",
+        "mitigation": "Rotate residential proxy pool; fall back to affiliate API if available; serve stale prices with timestamp; reduce crawl frequency for that retailer"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Wrong product match spikes user reports",
+        "detection": "Report-wrong-match rate > 3× baseline",
+        "mitigation": "Raise fuzzy-match confidence threshold; route low-confidence matches to human review queue; disable auto-match for affected category"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Flink consumer lag on price events",
+        "detection": "Consumer lag > 5 min; alert delivery SLA breach",
+        "mitigation": "Scale Flink task managers; increase Kafka partitions; temporarily skip long-tail tier crawls to catch up"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Residential proxy bandwidth (~1,250 crawls/sec × page size)",
+      "ClickHouse storage (~2 TB/year price history)",
+      "Headless browser compute (200 Playwright pods)",
+      "Elasticsearch index size for 100M products"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Crawl workers near retailer CDN edges (US-East for Amazon US, EU-West for European retailers). Single authoritative product catalog region; replicate read-only comparison API to edge via CDN. Price history in ClickHouse with cross-region replication for analytics."
   }
 } as any,
   title: "Design a Price Comparison Engine",
@@ -247,7 +256,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer how fresh prices must be and whether product matching across retailers is in scope. Clarify if price alerts and historical charts are required for this round.</p>
+          <ul>
           <li><strong>Aggregate prices</strong>: Collect prices for the same product from multiple retailers/sellers</li>
           <li><strong>Product matching</strong>: Identify the same product across different sites (different names/URLs)</li>
           <li><strong>Price tracking</strong>: Track price history over time; show price trends and charts</li>
@@ -257,6 +268,7 @@ export const content: ProblemContent = {
           <li><strong>Coupon integration</strong>: Show applicable coupons/deals alongside prices</li>
           <li><strong>Retailer ratings</strong>: Show retailer reliability and shipping speed</li>
         </ul>
+        </>
       ),
     },
     {
@@ -264,26 +276,47 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about price freshness and search latency. Call out the ingestion vs serving split early — crawls are slow and bursty; the API must never block on scrape latency.</p>
+          <ul>
           <li><strong>Freshness</strong>: Prices updated at least every 6 hours; popular products every 1 hour</li>
           <li><strong>Scale</strong>: 100M+ products, 50+ retailers, 1B+ price data points</li>
           <li><strong>Search Latency</strong>: &lt; 200 ms for product search with price comparison</li>
           <li><strong>Accuracy</strong>: Prices must reflect actual retailer prices (stale prices erode trust)</li>
           <li><strong>Availability</strong>: 99.9%</li>
         </ul>
+        </>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <CapacityTable rows={capacityRows} />,
+      content: (
+        <>
+          <p>Run this math before you size the crawl fleet. Products tracked, crawl frequency, and retailer count tell you proxy bandwidth; ClickHouse history drives storage for price charts.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
+      ),
     },
     {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: product matching across retailers is the hardest box — same SKU, different titles; entity resolution before price compare.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the ingestion vs serving split first. The system splits into an ingestion path (crawl, validate, match) and a serving path (search, compare, alert).
+            Price updates flow through Kafka so the synchronous API never blocks on crawl latency. PostgreSQL holds
+            current prices; ClickHouse stores history for charts and manipulation detection — I label these two paths explicitly on the whiteboard.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -291,7 +324,9 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. Product matching is the hardest problem — same SKU, different titles across retailers — so I start there.</p>
           <section>
+            <p>Fuzzy matching confidence thresholds and human review queues are worth mentioning before your interviewer asks about wrong-product matches.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -303,7 +338,9 @@ export const content: ProblemContent = {
       title: "Price Ingestion Pipeline",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Three data sources:
+        <>
+          <p>Walk through the three ingestion sources in priority order — affiliate APIs first, feeds second, scraping as a gap-filler with rate-limit and proxy costs.</p>
+          <CodeBlock code={`Three data sources:
 
 1. Affiliate APIs (best quality):
    Amazon Product Advertising API, eBay API, etc.
@@ -331,6 +368,7 @@ Pipeline:
   - Currency is correct
   - Product URL is still valid
   - Price change < 50% from previous (flag for review if larger)`} />
+        </>
       ),
     },
     {
@@ -338,7 +376,9 @@ Pipeline:
       title: "Price Alert System",
       icon: "⇌",
       content: (
-        <CodeBlock code={`User sets alert: "Notify me when AirPods Pro drops below $180"
+        <>
+          <p>Price alerts invert the read path — instead of users polling, we push when a price update crosses a threshold. Mention batching to avoid notification storms.</p>
+          <CodeBlock code={`User sets alert: "Notify me when AirPods Pro drops below $180"
 
 Implementation:
   1. Alerts stored in PostgreSQL:
@@ -357,6 +397,7 @@ Implementation:
     Batch query: SELECT * FROM alerts WHERE product_id IN (updated_products)
                  AND target_price >= current_price AND active = true
     Send notifications in batch -> reduces DB round trips`} />
+        </>
       ),
     },
     {
@@ -405,6 +446,16 @@ Implementation:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Crawl → normalize → match → serve pipeline (8 min)</li>
+                <li>Tiered refresh rates for hot vs long-tail SKUs (9 min)</li>
+                <li>Total cost = price + shipping + tax, not price alone (8 min)</li>
+              </ul>
+            </li>
               <li>Frame as a crawl-and-serve system: 100M+ products with tiered refresh rates — hot products hourly, long tail every 24-48 hours.</li>
               <li>Explain product matching across retailers via UPC/GTIN normalization plus fuzzy title matching for products without barcodes.</li>
               <li>Cover total-cost comparison (price + shipping + estimated tax) — sorting by sticker price alone misleads shoppers.</li>
@@ -423,6 +474,7 @@ Implementation:
       icon: "⇆",
       content: (
         <>
+          <p>Price engines trade crawl freshness against retailer load — polite crawling vs real-time accuracy.</p>
           <h4>Total Cost Comparison (Not Just Price)</h4>
           <CodeBlock code={`Price alone is misleading:
   Amazon: $189.99 + Free shipping + no tax in some states = $189.99

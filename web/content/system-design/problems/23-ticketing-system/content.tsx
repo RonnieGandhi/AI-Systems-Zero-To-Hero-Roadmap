@@ -26,6 +26,32 @@ const generalFaultToleranceRows = [
 
 
 
+const kafkaEventDesign = `Topic: seat-status-changes
+  Partitions: 64 (partition by show_id — all seat deltas for one show ordered)
+  Retention: 24h (real-time map; analytics sinks to warehouse)
+  Producers: Booking Service (hold, release, confirm), Hold Expiry Worker
+  Consumers: Seat Map Service (WebSocket fan-out), availability cache updater, analytics
+
+Topic: booking-events
+  Partitions: 32 (partition by booking_id)
+  Retention: 30 days
+  Producers: Booking Service (confirmed, cancelled)
+  Consumers: Notification Service, waitlist consumer, analytics (ClickHouse)
+
+Topic: payment-events
+  Partitions: 16 (partition by payment_id)
+  Producers: Payment Service (authorized, captured, voided, refunded)
+  Consumers: Booking Service (confirm on capture), reconciliation
+
+Topic: notification-events
+  Partitions: 16 (partition by user_id)
+  Producers: Notification Service
+  Consumers: email/SMS/push workers
+
+Replication factor: 3, min.insync.replicas: 2
+Sync path: hold seats in Redis + PostgreSQL → return hold_id
+Async path: seat map push, analytics, notifications`;
+
 const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
   slug: "23-ticketing-system",
@@ -86,12 +112,12 @@ export const content: ProblemContent = {
   "probes": [
     {
       "question": "How do you model seats and availability?",
-      "answer": "Seat map: venue → sections → rows → seats. Each seat is a row: (event_id, section, row, seat_num, status, lock_holder, lock_expires_at). Status enum: AVAILABLE | HELD | SOLD. Index on (event_id, status) for available seat queries. UI loads static map (JSON/SVG) + polls availability bitmap (1 bit per seat, compressed) or WebSocket delta updates. Don't query 80K rows individually — serve compact availability vector (~10 KB) updated on lock/release events. Source of truth: PostgreSQL or CockroachDB for ACID on seat rows.",
+      "answer": "Seat map: venue → sections → rows → seats. Each seat is a row: (event_id, section, row, seat_num, status, lock_holder, lock_expires_at). Status enum: available | held | booked. Index on (event_id, status) for available seat queries. UI loads static map (JSON/SVG) + polls availability bitmap (1 bit per seat, compressed) or WebSocket delta updates. Don't query 80K rows individually — serve compact availability vector (~10 KB) updated on lock/release events. Source of truth: PostgreSQL for ACID on seat rows.",
       "level": "senior"
     },
     {
       "question": "Seat locking with TTL — exact mechanism?",
-      "answer": "User selects seat → POST /hold {event_id, seat_ids[], session_id}. Server: BEGIN TX → for each seat: UPDATE seats SET status='HELD', lock_holder=session_id, lock_expires_at=now()+10min WHERE event_id=? AND seat_id=? AND status='AVAILABLE' (or lock expired). If all rows updated (count match): COMMIT, return hold_id + expiry. Else: ROLLBACK, return 409 with seats no longer available. Redis mirror: SET hold:{event}:{seat} session_id EX 600 NX — fast reject before DB. DB is authoritative; Redis is optimistic filter. TTL expiry: cron + Redis keyspace notifications → release HELD → AVAILABLE. Payment completes → HELD → SOLD atomically with same CAS pattern.",
+      "answer": "User selects seat → POST /hold {event_id, seat_ids[], session_id}. Server: BEGIN TX → for each seat: UPDATE seats SET status='held', lock_holder=session_id, lock_expires_at=now()+10min WHERE event_id=? AND seat_id=? AND status='available' (or lock expired). If all rows updated (count match): COMMIT, return hold_id + expiry. Else: ROLLBACK, return 409 with seats no longer available. Redis mirror: SET hold:{event}:{seat} session_id EX 600 NX — fast reject before DB. DB is authoritative; Redis is optimistic filter. TTL expiry: cron + Redis keyspace notifications → release held → available. Payment completes → held → booked atomically with same CAS pattern.",
       "level": "senior"
     },
     {
@@ -101,7 +127,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "How do you guarantee zero double-booking?",
-      "answer": "Invariant: each seat has exactly one terminal owner. Enforce via DB unique constraint on (event_id, seat_id) where status IN (HELD, SOLD) — only one active claim. State transitions are CAS: AVAILABLE→HELD only if currently AVAILABLE or expired HELD; HELD→SOLD only if lock_holder matches and not expired. Never skip HELD → SOLD requires valid hold. Idempotent purchase: payment callback keyed by hold_id; second callback is no-op. Test: chaos — kill TX mid-commit; verify no seat stuck HELD forever (TTL reaper). Formal: linearizable seat state per partition key (event_id + seat_id) — single-row transactions guarantee this on any SQL DB.",
+      "answer": "Invariant: each seat has exactly one terminal owner. Enforce via DB unique constraint on (show_id, seat_id) where status IN ('held', 'booked') — only one active claim. State transitions are CAS: available→held only if currently available or expired held; held→booked only if lock_holder matches and not expired. Never skip held — booked requires valid hold. Idempotent purchase: payment callback keyed by hold_id; second callback is no-op. Test: chaos — kill TX mid-commit; verify no seat stuck held forever (TTL reaper). Formal: linearizable seat state per partition key (show_id + seat_id) — single-row transactions guarantee this on any SQL DB.",
       "level": "senior"
     },
     {
@@ -208,7 +234,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about reserved vs general admission seating, hold duration during checkout, and cancellation policy. Virtual waiting rooms for hot on-sales are almost always discussed.</p>
+          <ul>
           <li><strong>Browse events</strong>: Search and browse movies, concerts, sports events by location, date, genre</li>
           <li><strong>View available seats</strong>: Display seat map with real-time availability (available, reserved, booked)</li>
           <li><strong>Select seats</strong>: User selects specific seats (for assigned seating) or quantity (for general admission)</li>
@@ -218,6 +246,7 @@ export const content: ProblemContent = {
           <li><strong>Cancel/Refund</strong>: Cancel booking and process refund based on cancellation policy</li>
           <li><strong>Waiting list</strong>: If show is sold out, join a waiting list</li>
         </ul>
+        </>
       ),
     },
     {
@@ -225,7 +254,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about preventing double-booking on this problem. Strong consistency on seat holds drives your entire concurrency strategy — state that before drawing the seat map.</p>
+          <ul>
           <li><strong>Strong Consistency</strong>: Two users must NOT book the same seat (the #1 constraint)</li>
           <li><strong>High Availability</strong>: 99.99% availability</li>
           <li><strong>Low Latency</strong>: Seat availability loads in &lt; 200 ms</li>
@@ -234,6 +265,7 @@ export const content: ProblemContent = {
           <li><strong>Idempotent</strong>: No double-booking, no double-charging</li>
           <li><strong>Scalability</strong>: 1000+ concurrent events, 10M+ bookings/day during peak</li>
         </ul>
+        </>
       ),
     },
     {
@@ -242,6 +274,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Run this math before you pick a locking strategy. Seats per event and concurrent buyers during on-sale tell you whether Redis atomic holds plus a virtual queue are mandatory.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Scale challenge: 1M users hitting 'Buy' at 10:00:00 AM. 
 Needs Virtual Queue to protect the transactional database.`} />
@@ -254,8 +287,13 @@ Needs Virtual Queue to protect the transactional database.`} />
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state your concurrency strategy for hot on-sales before drawing the seat map.</p>
+          </div>
+          <p>
+            We&apos;ll hold seats with short-lived reservations, confirm on payment, and release on timeout — all through an atomic seat-lock service.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
-          <p>The system uses <strong>Redis</strong> for fast seat locking and <strong>PostgreSQL</strong> as the source of truth for confirmed bookings. A <strong>Virtual Queue</strong> service acts as a buffer for high-traffic spikes.</p>
         </div>
       ),
     },
@@ -265,17 +303,22 @@ Needs Virtual Queue to protect the transactional database.`} />
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Seat inventory locking is the crux — we&apos;ll walk reservation, payment, and release before covering the rest.
+          </p>
           <section>
             <h3>1. Complete Booking Flow: Step-by-Step Sequence</h3>
             <AsciiDiagram diagram={bookingFlowAscii} />
           </section>
 
           <section>
+            <p>Each seat moves through available, held, and booked states — define this lifecycle before discussing concurrency.</p>
             <h3>2. Seat Lifecycle & States</h3>
             <AsciiDiagram diagram={seatStatesAscii} />
           </section>
 
           <section>
+            <p>Centralize auth, rate limiting, and routing before traffic hits your services.</p>
             <h3>3. API Gateway: First Line of Defense</h3>
             <ul>
               <li><strong>Bot detection</strong>: Fingerprint client (TLS fingerprint, JS challenge, device fingerprint). Block known headless browsers (Puppeteer, Selenium)</li>
@@ -286,6 +329,7 @@ Needs Virtual Queue to protect the transactional database.`} />
           </section>
 
           <section>
+            <p>Event browse is read-heavy — index show metadata separately from the transactional seat map.</p>
             <h3>4. Event / Search Service</h3>
             <ul>
               <li><strong>Catalog management</strong>: CRUD for events, venues, shows, pricing tiers</li>
@@ -296,6 +340,7 @@ Needs Virtual Queue to protect the transactional database.`} />
           </section>
 
           <section>
+            <p>Multi-seat holds must be atomic — a Lua script in Redis prevents partial reservations.</p>
             <h3>5. Booking Service: Multi-Seat Atomic Hold (Lua Script)</h3>
             <p>When a user selects multiple seats (e.g., 4 tickets), ALL must be held atomically. If any one fails, none should be held:</p>
             <CodeBlock language="lua" code={`-- Redis Lua script: atomic multi-seat hold
@@ -319,6 +364,7 @@ return {1, 'OK'}  -- SUCCESS: all seats held`} />
           </section>
 
           <section>
+            <p>Checkout promotes Redis holds to durable DB records inside a single transaction.</p>
             <h3>6. Booking Confirmation: Database Transaction</h3>
             <CodeBlock language="sql" code={`BEGIN TRANSACTION;
   -- 1. Verify hold is still valid and belongs to this user
@@ -351,6 +397,7 @@ COMMIT;`} />
           </section>
 
           <section>
+            <p>The virtual queue admission-controls traffic before it reaches the booking service — essential for hot on-sales.</p>
             <h3>7. Virtual Queue Service: Handling 1M Simultaneous Users</h3>
             <p>For hot events, users join a queue implemented in Redis. A worker drains the queue at a rate the DB can handle (e.g., 100 users/sec), issuing a signed <strong>JWT token</strong> for booking.</p>
             <CodeBlock language="python" code={`# Queue drainer worker loop
@@ -375,6 +422,7 @@ while True:
           </section>
 
           <section>
+            <p>Push seat-map updates over WebSocket so users see holds expire in real time.</p>
             <h3>8. Seat Map Service: Real-Time Availability Push</h3>
             <p>Booking Service publishes status changes to Kafka, fanned out to WebSocket servers, streaming updates directly to the client UI:</p>
             <CodeBlock language="json" code={`{
@@ -388,6 +436,7 @@ while True:
           </section>
 
           <section>
+            <p>Idempotency keys prevent duplicate charges on retries.</p>
             <h3>9. Payment Service: Two-Phase Payment with Idempotency</h3>
             <ul>
               <li><strong>Why two-phase?</strong> Hold the funds first (authorize), confirm the charge after booking is persisted (capture). If booking fails, release the authorization: no money moves.</li>
@@ -396,6 +445,7 @@ while True:
           </section>
 
           <section>
+            <p>Workers pull or receive jobs and report completion.</p>
             <h3>10. Hold Expiry Worker: Background Cleanup</h3>
             <CodeBlock language="python" code={`# Runs every 30 seconds
 def cleanup_expired_holds():
@@ -427,6 +477,21 @@ def cleanup_expired_holds():
             'reason': 'hold_expired'
         })`} />
           </section>
+          <section>
+            <p>Channel adapters isolate provider-specific retry logic.</p>
+            <h3>11. Notification Service</h3>
+            <ul>
+              <li>Consumes <code>booking-events</code> and <code>notification-events</code> from Kafka</li>
+              <li>Sends e-ticket QR, booking confirmation, and cancellation emails/SMS/push</li>
+              <li>Idempotent on <code>booking_id</code> — duplicate events do not send twice</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>12. Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -436,6 +501,7 @@ def cleanup_expired_holds():
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Search events, select seats, reserve, and confirm payment endpoints.</p>
           <section>
             <h3>Search Events</h3>
             <CodeBlock language="http" code={`GET /api/v1/events?city=mumbai&category=movie&date=2026-03-13&q=avengers&sort=popularity&page=1&limit=20`} />
@@ -573,6 +639,7 @@ Response: 200 OK
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Seat map with versioned lock state, reservations with TTL, confirmed bookings.</p>
           <section>
             <h3>PostgreSQL: Venues & Sections</h3>
             <CodeBlock language="sql" code={`CREATE TABLE venues (
@@ -729,6 +796,7 @@ Topic: notification-events        (partition key: user_id)`} />
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Thundering herd on on-sale, reservation timeout races, and payment gateway timeouts.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={generalFaultToleranceRows}
@@ -771,6 +839,7 @@ Topic: notification-events        (partition key: user_id)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Waitlist, transfer, and anti-bot measures are production details worth mentioning.</p>
           <section>
             <h3>1. Contiguous Seat Selection Algorithm</h3>
             <p>Finds group seating while prioritizing center placement and lower row numbers:</p>
@@ -885,8 +954,22 @@ def waitlist_score(user, created_at):
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and on-sale spike framing (3 min)</li>
+                <li>Virtual waiting room for admission control (7 min)</li>
+                <li>Redis atomic seat holds with TTL (7 min)</li>
+                <li>Reserved vs general admission scope (4 min)</li>
+                <li>Hold-to-DB reconciliation on checkout (4 min)</li>
+              </ul>
+            </li>
               <li>Open with the on-sale spike scenario — millions of users, finite seats — and frame it as a Contention pattern problem from the start.</li>
               <li>Propose a virtual waiting room that admission-controls traffic before it reaches the booking service; tune drain rate with Back-of-the-Envelope Estimation.</li>
+              <li>Clarify scope: reserved seating (this design) vs general admission (no seat map — inventory counter only). GA on-sales use token-bucket admission without per-seat Redis locks.</li>
+              <li>If Redis hold exists but DB says available (split-brain after failover): DB wins — reject hold, release Redis key, return 409. Never confirm booking without DB CAS success.</li>
               <li>Use Redis atomic holds (<code>SET NX EX</code>) for seat reservations with a TTL, then confirm asynchronously in PostgreSQL — hybrid over pure DB locking.</li>
               <li>Contrast pessimistic (<code>SELECT FOR UPDATE</code>), optimistic (CAS), and Redis holds; explain why pure pessimistic locking collapses under concert demand.</li>
               <li>Make payment confirmation idempotent — the same hold token must not charge twice if the client retries after a timeout.</li>
@@ -904,6 +987,7 @@ def waitlist_score(user, created_at):
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on concurrency control for hot on-sales. Walk through pessimistic vs optimistic locking and state what you&apos;d pick when 1M users hit Buy simultaneously.</p>
           <section>
             <h3>Pessimistic vs. Optimistic Locking vs. Redis Atomic Holds</h3>
             <p><strong>Pessimistic Locking (SELECT FOR UPDATE)</strong>:

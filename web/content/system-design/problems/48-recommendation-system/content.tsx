@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -26,21 +26,23 @@ const faultToleranceRows = [
 
 
 
-const kafkaEventDesign = `Topic: recommendation_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: user-events
+  Partitions: 256
+  Partition key: user_id (keeps per-user interaction history ordered)
+  Retention: 14 days (training data + real-time feature updates)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "recommendation_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: recommendation_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: API services on user actions (watch, like, skip, subscribe)
+  Event: { event_id, user_id, item_id, action, watch_duration_ms, context, timestamp }
 
-Design a Recommendation System (Netflix / TikTok Style): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. feature-updater — Flink updates Redis user:{uid}:profile in real time
+  2. training-etl — Spark batch → S3 Parquet for offline DNN retrain
+  3. embedding-trainer — daily collaborative filtering embedding refresh
+
+Online path: GET /recommendations reads Redis feature store (no Kafka on read path)
+Offline path: user-events → model training → TF Serving canary deploy
+DLQ: user-events-dlq; alert when feature-updater lag > 120s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -87,6 +89,7 @@ export const content: ProblemContent = {
       "Real-time and batch feature pipeline"
     ],
     "outOfScope": [
+      "Short-video FYP and upload/CDN loop (see #45 TikTok)",
       "Full model training pipeline (GPU cluster, hyperparameter tuning)",
       "Content moderation of recommended items",
       "Ad auction / sponsored recommendations"
@@ -231,7 +234,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>This is a retrieval-and-ranking problem, not a &quot;score every item&quot; problem. Ask candidate generation vs ranking scope with your interviewer. You&apos;ll want user-item interactions, offline model training, and real-time serving of ranked lists — confirm cold-start handling and whether explore/exploit (diversity) is in scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: name the two-stage funnel early — ANN recall in ~10ms, reranker on ~500 candidates in ~40ms; never brute-force the catalog.</p>
+          </div>
+          <ul>
           <li><strong>Personalized recommendations</strong>: Show content tailored to each user's taste</li>
           <li><strong>Multiple surfaces</strong>: Home feed, "Because you watched X", "Trending", category pages</li>
           <li><strong>Real-time signals</strong>: Incorporate recent user actions (watch, like, skip) within minutes</li>
@@ -239,6 +247,7 @@ export const content: ProblemContent = {
           <li><strong>Diversity</strong>: Avoid filter bubbles; expose users to varied content</li>
           <li><strong>Explainability</strong>: "Because you watched Stranger Things" or "Trending in your area"</li>
         </ul>
+        </>
       ),
     },
     {
@@ -246,7 +255,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Serving latency under 100ms with millions of candidates filtered down to dozens. Model freshness vs serving cost is the tension.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Recommendations served in &lt; 200 ms</li>
           <li><strong>High Throughput</strong>: Serve 100K+ recommendation requests/sec</li>
           <li><strong>Freshness</strong>: New content surfaced within hours of upload</li>
@@ -254,6 +265,7 @@ export const content: ProblemContent = {
           <li><strong>Offline + Online</strong>: Batch training (daily) + real-time feature updates</li>
           <li><strong>A/B Testable</strong>: Every model change tested via controlled experiments</li>
         </ul>
+      </>
       ),
     },
     {
@@ -261,7 +273,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>User count, item catalog size, and serving QPS tell you whether ANN fits in RAM and how wide the ranker pool must be. You cannot score 100M items per request — size the candidate funnel (recall ~500, rank ~50) and cache pre-computed feeds for active users.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -270,6 +285,15 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>
+            In the interview, name the two-stage funnel before drawing: candidate generation (ANN, ~500 items, &lt;10ms) then ranking (cross-network model, &lt;40ms). Everything else — training, feature backfill, A/B tests — stays async via Kafka.
+          </p>
+          <p>
+            We train user and item embeddings offline, index the catalog in a vector store (FAISS/HNSW), and serve feeds through retrieve-then-rank with Redis caching for active users. The synchronous path never scores the full catalog — it recalls hundreds, ranks dozens, and returns in under 200ms.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: if they push on collaborative filtering alone, say matrix factorization is the offline training step — serving is always ANN + reranker.</p>
+          </div>
           <AsciiDiagram diagram={architectureAscii} />
           <section>
             <h3>Three-Stage Pipeline</h3>
@@ -290,6 +314,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk the request path: recall → rank → filter → respond. Two-tower models are the standard interview pattern.</p>
           <section>
             <h3>Cold Start: New Users and New Items</h3>
             <CodeBlock language="text" code={`New user (no watch history):
@@ -334,6 +359,7 @@ Inference: dot_product(user_emb, item_embs) → HNSW ANN search → top 3K in ~1
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show get-recommendations with user context parameters.</p>
           <section>
             <CodeBlock language="http" code={`GET /api/v1/recommendations?surface=home&count=20&cursor=0
 → 200 OK
@@ -478,8 +504,29 @@ Feature freshness tiers:
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              <strong>#45 TikTok</strong> applies this retrieval→rank funnel to short video with watch-time
+              objectives and a full upload/CDN path. This article stays domain-agnostic (e-commerce CTR) — cross-link
+              when comparing ranking objectives across surfaces.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Frame as ML systems design: retrieval narrows millions of items to hundreds, ranking orders them (5 min)</li>
+                <li>Draw the two-tower funnel — user tower + item tower → ANN recall → cross-network ranker (6 min)</li>
+                <li>Explain feature store role: offline batch features + real-time signals from Kafka (5 min)</li>
+                <li>Cover cold start: popularity fallback for new users, content-based signals for new items (5 min)</li>
+                <li>Staff only: explore/exploit bandits, A/B framework, and diversity constraints in reranking (4 min)</li>
+              </ul>
+            </li>
               <li>Structure the answer as a multi-stage funnel: candidate retrieval (millions → hundreds) → ranking → business-rule re-ranking.</li>
               <li>Generate candidates with two-tower embeddings and ANN search (FAISS/HNSW) — brute-force scoring every catalog item violates the latency budget.</li>
               <li>Pre-compute top-500 candidates in batch (every 30 min); re-score per request with real-time features from Redis (last watched, session history).</li>
@@ -499,6 +546,7 @@ Feature freshness tiers:
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Collaborative vs content-based, batch vs real-time features, and explore/exploit.</p>
           <section>
             <h3>Collaborative vs Content-Based vs Hybrid</h3>
             <ContentTable

@@ -1,10 +1,10 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1 } from "./ascii";
+import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Microservices Patterns: Strangler, Saga, & Outbox";
-export const summary = "Deconstructing monoliths demands specialized microservices patterns: deploy the Strangler Fig for zero-downtime migrations; orchestrate Sagas for multi-service transactions; use the Outbox for atomic event streams.";
+export const summary = "Three patterns for splitting monoliths safely: Strangler Fig routes traffic incrementally; Saga coordinates multi-service workflows with compensations; Outbox publishes events atomically with local DB writes.";
 
 const tablePatterns = [
   {
@@ -60,6 +60,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Microservices aren't a day-one choice — they're how we decompose a monolith once team boundaries and scale demand it. Strangler fig, saga, and outbox are the patterns interviewers expect you to name.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -98,6 +99,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Avoid dual-write failures. Write database state updates and outbox events in a single SQL transaction, using CDC relays to publish events to Kafka.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don't microservice everything because it sounds modern. Strangler fig for migration, saga for cross-service transactions, outbox for reliable events. Warn about distributed tracing and deployment complexity as costs.</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Microservices patterns manage migration, consistency, and delivery across service boundaries. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -130,8 +136,17 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">API gateways route paths incrementally to new microservices during migrations, while Sidecar Proxies route internal service mesh traffic securely:</p>
+          <p className="text-sm">Walk three patterns as parallel paths. <strong>Strangler:</strong> proxy routes traffic; new features go to new service; old monolith shrinks. <strong>Saga:</strong> choreographed or orchestrated steps with compensations on failure. <strong>Outbox:</strong> atomic local write + outbox row; relay publishes to bus — reliable at-least-once.</p>
+          <h3 className="text-sm font-semibold mt-3">Diagram A — Strangler Fig + Saga</h3>
           <AsciiDiagram diagram={diagram1} />
+          <h3 className="text-sm font-semibold mt-3">Diagram B — Transactional Outbox (optional: service mesh for mTLS only)</h3>
+          <p className="text-sm text-muted mb-2">The outbox diagram below is the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability — mention briefly, do not over-index unless the interviewer asks about zero-trust networking.</p>
+          <AsciiDiagram diagram={diagram2} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Warn against distributed monolith — separate repos that must deploy together is microservices theater. Strangler lets you prove value incrementally.</p>
+          </div>
         </div>
       )
     },
@@ -141,8 +156,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Strangler vs big-bang rewrite, saga choreography vs orchestration — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Core Microservices Patterns Matrix</strong>: Designing distributed system boundaries:</li>
+            <li><strong>Pattern overview</strong> — migration, distributed workflow, and reliable events:</li>
           </ul>
           <ContentTable headers={["Design Pattern", "Core Execution Mechanic", "Primary Architectural Role"]} rows={tablePatterns} />
         </div>
@@ -154,6 +170,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Independent deployability trades distributed complexity — we articulate both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -164,6 +181,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Distributed monolith, saga compensation gaps, and outbox relay lag — we volunteer:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The Database Outbox Table Bloat</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of writes/sec), if the background outbox event relay crashes, the local `outbox` table continues accumulating events rapidly, eventually bloating database disks and degrading queries.</p>
@@ -184,6 +202,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Legacy modernization, e-commerce checkout, and event-driven architectures use these patterns:</p>
           <ContentTable headers={["Modernization Scenario", "Pattern Selection", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -194,6 +213,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for strangler when migrating live traffic; saga/outbox when cross-service writes must be reliable:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Microservices Patterns When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -211,10 +231,14 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Microservices patterns connect to distributed transactions, Kafka, and API contract design:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Distributed Transactions: 2PC vs Saga</strong>: Choosing between blocking 2PC or compensation Sagas.</li>
-            <li><strong>Message Queues Fundamentals</strong>: Utilizing message queues inside outbox relay systems.</li>
-            <li><strong>Observability & Distributed Tracing</strong>: Tracking request paths across microservices boundaries.</li>
+            <li><strong>#11 Distributed Transactions: 2PC vs Saga</strong> — full saga orchestration vs choreography; do not re-explain here.</li>
+            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — outbox/CDC projection path; CQRS without ES is the common case.</li>
+            <li><strong>#18 Kafka Architecture</strong> — outbox relay publishes to Kafka topics.</li>
+            <li><strong>#29 Observability &amp; Distributed Tracing</strong> — cross-service request correlation.</li>
+            <li><strong>#22 E-Commerce Platform</strong> (problem) — checkout saga with compensations.</li>
+            <li><strong>#102 CDC Pipeline</strong> (problem) — Debezium outbox relay in production.</li>
           </ul>
         </div>
       )
@@ -227,9 +251,9 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>The Anti-Corruption Layer (Domain Boundary Protection)</h3>
           <p className="text-sm">When strangling a legacy monolith, the new microservice must often query legacy tables to fetch user attributes. However, legacy datastores frequently feature convoluted schemas that violate the clean, modern domain model of the new microservice.</p>
-          <p className="text-sm font-semibold mb-2">**Solution: Anti-Corruption Layer (ACL)**</p>
+          <p className="text-sm font-semibold mb-2">Solution: Anti-Corruption Layer (ACL)</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>Place a dedicated **Anti-Corruption Layer** adapter service or translation middleware between the legacy system and the new microservice.</li>
+            <li>Place a dedicated <strong>Anti-Corruption Layer</strong> adapter between the legacy system and the new microservice.</li>
             <li>When the new microservice requests a profile:
               <CodeBlock language="text" code="New Service Request: GET /users/123 -> returns clean JSON" />
             </li>

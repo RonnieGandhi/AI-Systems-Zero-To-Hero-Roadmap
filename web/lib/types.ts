@@ -1,4 +1,6 @@
-export type SheetKey = "arch25" | "arch50" | "arch75" | "archAll";
+export type HldSheetKey = "arch25" | "arch50" | "arch75" | "archAll";
+export type MacoSheetKey = "maco30" | "maco60" | "macoAll";
+export type SheetKey = HldSheetKey | MacoSheetKey;
 
 export type CategoryKey =
   | "web-services"

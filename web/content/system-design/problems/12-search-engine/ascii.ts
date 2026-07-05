@@ -4,6 +4,10 @@ export const architectureAscii = `
                               └──────┬───────┘
                                      │
                               ┌──────▼───────┐
+                              │ API Gateway  │  ← Rate limit, auth
+                              └──────┬───────┘
+                                     │
+                              ┌──────▼───────┐
                               │ Query Service│  ← Parse, spell-check, understand intent
                               └──────┬───────┘
                                      │
@@ -36,13 +40,26 @@ export const architectureAscii = `
                               ┌─────▼────┐  ┌─────▼────┐  ┌─────▼────┐
                               │ Parser / │  │ PageRank │  │ Index    │
                               │ Extractor│  │ Computer │  │ Builder  │
-                              └──────────┘  └──────────┘  └────┬─────┘
-                                                               │
+                              └────┬─────┘  └──────────┘  └────┬─────┘
+                                   │                           │
+                                   │                    ┌──────▼──────┐
+                                   │                    │   Kafka     │
+                                   │                    │(index-events│
+                                   │                    │  topic)     │
+                                   │                    └──────┬──────┘
+                                   │                           │
                                                         ┌──────▼──────┐
                                                         │  Inverted   │
                                                         │  Index      │
                                                         │  (Sharded)  │
                                                         └─────────────┘
+
+═══════════════ Data Layer ═══════════════
+┌──────────────────────┐  ┌──────────────────────┐
+│ Document Store       │  │ PageRank Store       │
+│ (GFS/S3 + Bigtable)  │  │ (doc_id → score)     │
+│ raw HTML + metadata  │  │ offline MapReduce    │
+└──────────────────────┘  └──────────────────────┘
 `;
 
 export const queryExecutionFlowAscii = `

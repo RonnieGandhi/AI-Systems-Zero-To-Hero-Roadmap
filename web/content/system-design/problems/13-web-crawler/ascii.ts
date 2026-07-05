@@ -14,7 +14,7 @@ export const architectureAscii = `
        │
 ┌──────▼───────┐
 │  Fetcher     │  ← HTTP downloader (with timeout, redirect handling)
-│  (Workers)   │
+│  (Workers)   │  ← robots.txt cache (Redis, per domain)
 └──────┬───────┘
        │
 ┌──────▼───────┐
@@ -36,12 +36,19 @@ export const architectureAscii = `
        ├────────────────────┐
        │                    │
 ┌──────▼───────┐     ┌──────▼───────┐
-│  URL Filter  │     │  Index       │
-│  + Dedup     │     │  Pipeline    │  ← Send to search engine indexer
-│  (Bloom      │     └──────────────┘
-│   Filter)    │
-└──────┬───────┘
-       │
+│  URL Filter  │     │    Kafka     │
+│  + Dedup     │     │ page-crawled │
+│  (Bloom      │     │ discovered-  │
+│   Filter)    │     │ urls         │
+└──────┬───────┘     └──────┬───────┘
+       │                    │
+       │                    ├──────────────┐
+       │                    │              │
+       │             ┌──────▼───────┐ ┌────▼───────┐
+       │             │  Index       │ │  URL       │
+       │             │  Pipeline    │ │  Frontier  │
+       │             │  (→ #12)     │ │  (re-enq)  │
+       │             └──────────────┘ └────────────┘
        │ (new URLs discovered)
        │
 ┌──────▼────────┐

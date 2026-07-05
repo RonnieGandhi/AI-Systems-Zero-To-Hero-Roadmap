@@ -26,29 +26,25 @@ export const architectureAscii = `
 │  matched →       │  │   geospatial    │   │ 3. Rank by ETA +       │
 │  driver_en_route→│  │   index         │   │    rating + acceptance │
 │  arrived →       │  │ • Publish to    │   │ 4. Send request to top │
-│  in_progress →   │  │   Kafka for     │   │    driver (15s timeout)│
-│  completed →     │  │   tracking +    │   │ 5. Decline → next      │
-│  payment_done    │  │   analytics     │   │    candidate           │
+│  in_trip →       │  │   driver-       │   │    driver (15s timeout)│
+│  completed →     │  │   location      │   │ 5. Decline → next      │
+│  payment_done    │  │   topic         │   │    candidate           │
 │                  │  │                 │   │ 6. Accept → create trip│
 │  Compensation:   │  └────────┬────────┘   │                        │
 │  cancel → refund │           │            │ Distributed lock:      │
 │  dispute → review│  ┌────────▼────────┐   │ SET driver:lock:{id}   │
 │                  │  │ Geospatial      │   │ NX EX 30               │
 │                  │  │ Index           │   │ (prevent double-match) │
-└────────┬─────────┘  │                 │   └────────────────────────┘
-         │            │ In-Memory:      │
-         │            │ QuadTree / H3   │          ┌───────────────────┐
-         │            │ (2M drivers x   │          │ Pricing Service   │
-         │            │  64B = 128 MB)  │          │                   │
-         │            │                 │          │ • Surge: demand/  │
-         │            │ Per-city shard  │          │   supply per H3   │
-         │            │                 │          │   cell (every 30s)│
-         │            └─────────────────┘          │ • ETA: OSRM /     │
-         │                                         │   Google Maps     │
-         │                                         │ • Fare: base +    │
-         │                                         │   time + dist     │
-         │                                         │   x surge         │
-         │                                         └───────────────────┘
+└────────┬─────────┘  │                 │   └───────────┬────────────┘
+         │            │ In-Memory:      │               │
+         │            │ QuadTree / H3   │               │ fare quote
+         │            │ (2M drivers ×   │   ┌───────────▼────────────┐
+         │            │  64B = 128 MB)  │   │ Pricing Service        │
+         │            │ Per-city shard  │   │ • Surge: demand/supply │
+         │            └─────────────────┘   │   per H3 cell (30s)    │
+         │                                  │ • Calls Map Service    │
+         │                                  │   for ETA + fare calc  │
+         │                                  └────────────────────────┘
          │
          ├──────────────────────┬───────────────────────┐
          │                      │                       │

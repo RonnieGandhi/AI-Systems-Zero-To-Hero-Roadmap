@@ -164,21 +164,29 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: order_management_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: order-events
+  Partitions: 128
+  Partition key: order_id (preserves per-order state transition ordering)
+  Retention: 30 days (saga replay + compliance)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "order_management_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: order_management_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Order Service after PostgreSQL state change (transactional outbox)
+  Event: { order_id, user_id, status, items[], payment_id, timestamp }
 
-Design an Order Management System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. notification — email/SMS/push on confirmed, shipped, delivered
+  2. shipping — create label, assign carrier on confirmed
+  3. search-indexer — CDC → Elasticsearch for CS dashboard order search
+  4. analytics — ClickHouse order funnel metrics
+  5. recommendation — "bought together" co-purchase mining
+
+Topic: payment-events (success/failure) → Order Service saga compensation
+Topic: shipment-events (carrier webhooks) → Tracking Service
+Topic: return-events (initiated, received, refunded) → Inventory release
+
+Sync path: POST /orders saga (inventory reserve + payment) < 500ms
+Async path: notifications, shipping, search never block order confirmation
+DLQ: order-events-dlq; alert when consumer lag > 60s`;
 
 const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
@@ -192,160 +200,48 @@ export const content: ProblemContent = {
   "slug": "69-order-management-system",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Order state machine, idempotent place order, PostgreSQL source of truth, Redis status cache.",
+    "arch50": "Saga with inventory + payment; shipment webhooks; return/refund flow.",
+    "arch75": "Staff: 10M orders/day, 10K peak place/sec, immutable state_log audit, carrier reconciliation."
   },
   "preamble": {
-    "prompt": "Design Order Management System.",
+    "prompt": "Design an order management system: place orders, track status through fulfillment, handle cancellations and returns, integrate payment and inventory via sagas.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Order state machine, Fulfillment orchestration, Return/refund flow?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "Peak place order rate?", "why": "115/sec avg, 10K peak during sales — idempotency and DB write capacity."},
+      {"question": "Sync or async payment?", "why": "Saga: payment event drives state transition; compensation on failure."},
+      {"question": "Split shipments?", "why": "Multi-warehouse allocation creates multiple shipment_id per order."},
+      {"question": "Return/refund scope?", "why": "Reverse saga releases inventory and triggers refund processing."}
     ],
-    "inScope": [
-      "Order state machine",
-      "Fulfillment orchestration",
-      "Return/refund flow",
-      "Event-driven status updates",
-      "Capacity estimation with shown math"
-    ],
-    "outOfScope": [
-      "Recommendation engine (#48)",
-      "Review/rating system (#70)",
-      "Warehouse management (WMS) internals"
-    ],
-    "assumptions": [
-      "Strong consistency required on money/inventory paths — clarify idempotency early",
-      "External PSP or bank APIs exist; design integration boundaries only",
-      "99.99% availability target for the commit/authorize path"
-    ]
+    "inScope": ["Place/cancel order", "State machine", "Payment saga", "Shipment tracking", "Returns/refunds", "Idempotency"],
+    "outOfScope": ["Inventory service internals (#66)", "Payment gateway", "WMS pick/pack"],
+    "assumptions": ["10M orders/day, 50M status checks/day, 18 TB/year storage, 99.99% durability"]
   },
   "probes": [
-    {
-      "question": "How would you design Order state machine?",
-      "answer": "Order state machine: When designing order state machine in order management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare order state machine to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design fulfillment orchestration?",
-      "answer": "fulfillment orchestration: When designing fulfillment orchestration in order management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare fulfillment orchestration to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design return/refund flow?",
-      "answer": "return/refund flow: When designing return/refund flow in order management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare return/refund flow to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design event-driven status updates?",
-      "answer": "event-driven status updates: When designing event-driven status updates in order management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare event-driven status updates to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Database connection pool exhaustion and lock contention on hot inventory rows — p99 latency spikes cause timeout retries that make it worse. Fix: queue writes, partition ledger, shorten transactions, idempotent retries with dedup.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For order management system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    }
+    {"question": "Order state machine?", "answer": "placed → payment_pending → paid → processing → shipped → delivered | cancelled | returned. Valid transitions enforced in code + immutable order_state_log. Illegal transition returns 409. Redis order_status:{id} cache TTL 300s for polling.", "level": "senior"},
+    {"question": "Idempotent place order?", "answer": "Idempotency-Key on POST /orders → UNIQUE in DB + Redis idempotency:{key} → order_id 24h. Retry returns same 201 body. Prevents double charge on client timeout.", "level": "senior"},
+    {"question": "Payment succeeds but order update fails?", "answer": "Saga: payment service publishes payment-events. Order consumer transitions to paid. If consumer misses, reconciliation job polls payment API for orphan captures. Compensation: refund if order cannot be fulfilled.", "level": "senior"},
+    {"question": "Inventory reserved but payment fails?", "answer": "Compensation step calls inventory release on payment_failed event. Reservation TTL 10 min auto-release backup.", "level": "staff"},
+    {"question": "Carrier webhook missed?", "answer": "Poll carrier API every 30 min for SHIPPED orders. Reconcile tracking_number status into shipments table. Push notification on DELIVERED.", "level": "senior"},
+    {"question": "10K orders/sec peak?", "answer": "Shard orders by user_id or time. Write-behind Kafka order-events for analytics. Sync path only critical INSERT orders + items. Read scale via Redis cache + replicas for GET /orders.", "level": "staff"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core order management system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — Monolith PG", "description": "Single DB, sync payment.", "components": ["PostgreSQL"], "trigger": "Payment-inventory coupling failures"},
+    {"phase": "Phase 2 — Saga + Kafka", "description": "order-events, payment-events, inventory reserve confirm.", "components": ["Kafka", "OMS", "Redis cache"], "trigger": "10M orders/day"},
+    {"phase": "Phase 3 — Multi-shipment + returns", "description": "Shipment service, carrier webhooks, return saga.", "components": ["Shipment service", "Returns", "State log"], "trigger": "Split warehouse fulfillment"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Place order p99", "target": "< 500 ms", "rationale": "Checkout UX includes reserve + create"},
+      {"metric": "Status read p99", "target": "< 50 ms", "rationale": "Redis cache; 50M checks/day"},
+      {"metric": "State consistency", "target": "100% valid transitions", "rationale": "Audit log immutable"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "Duplicate orders", "detection": "Same idempotency key two rows", "mitigation": "UNIQUE constraint; refund duplicate"},
+      {"scenario": "Stuck payment_pending", "detection": "Age > 1 hr", "mitigation": "Reconciliation job; cancel + release"},
+      {"scenario": "Lost shipment update", "detection": "SHIPPED > 7 days no delivery", "mitigation": "Carrier poll job"}
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["PostgreSQL 18 TB/year", "Kafka order events", "Redis status cache"],
+    "multiRegion": "Orders pinned to purchase region for tax/fulfillment; cross-border needs explicit flow."
   }
 } as any,
   title: "Design an Order Management System",
@@ -356,7 +252,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer what order lifecycle states matter and whether split shipments, returns, or carrier tracking are in scope for this round.</p>
+          <ul>
           <li><strong>Place order</strong>: Create order from cart with shipping address, payment method, and delivery preferences</li>
           <li><strong>Order lifecycle</strong>: Track states: placed, payment_confirmed, processing, shipped, out_for_delivery, delivered, returned, cancelled</li>
           <li><strong>Multi-item orders</strong>: Orders with items from multiple sellers/warehouses (split shipments)</li>
@@ -368,6 +266,7 @@ export const content: ProblemContent = {
           <li><strong>Cancellation</strong>: Cancel order before shipment; partial cancellation for multi-item orders</li>
           <li><strong>Order modification</strong>: Change shipping address or delivery date before processing cutoff</li>
         </ul>
+        </>
       ),
     },
     {
@@ -375,7 +274,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about ACID state transitions and saga orchestration across payment and inventory. Mention idempotency on place-order — retries at 10M orders/day are inevitable.</p>
+          <ul>
           <li><strong>Strong Consistency</strong>: Order state transitions must be ACID: no lost orders, no double charges</li>
           <li><strong>Availability</strong>: 99.99%: order placement is revenue-critical</li>
           <li><strong>Low Latency</strong>: Order placement in &lt; 2 seconds (including payment)</li>
@@ -384,19 +285,34 @@ export const content: ProblemContent = {
           <li><strong>Auditability</strong>: Every state change immutably logged</li>
           <li><strong>Durability</strong>: Order data retained for 7+ years (regulatory compliance)</li>
         </ul>
+        </>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <CapacityTable rows={capacityRows} />,
+      content: (
+        <>
+          <p>Run this math before you pick PostgreSQL sharding. Orders per day and status-check ratio tell you write vs read pressure; seven-year retention drives archival strategy.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
+      ),
     },
     {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: say saga with compensating steps, not 2PC — payment, inventory, and shipping cannot share one distributed lock.</p>
+          </div>
+
+          <p>Walk your interviewer through the saga flow first. Orders are the system of record in PostgreSQL; payment, inventory, and shipping coordinate through Kafka sagas with an immutable state log for every transition — I draw each downstream service as an async compensating step, not a 2PC participant.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -404,7 +320,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with the state machine because every saga step maps to a valid transition — invalid jumps are rejected at the API.</p>
+          <p>State transitions are append-only facts. Invalid jumps are rejected at the API — never patched silently in the database.</p>
           <section>
+            <p>Order events fan out to warehouse, email, and analytics — emphasize this is off the synchronous place-order path.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -417,6 +336,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <>
+          <p>The saga pattern is the core interview answer here — walk through each step and its compensating transaction before drawing boxes.</p>
           <p>Order placement uses SAGA (not 2PC). Step 1 creates order, Step 2 reserves inventory, Step 3 charges payment, Step 4 confirms. On failure, compensating transactions rollback in reverse order.</p>
           <CodeBlock code={`Placing an order involves multiple services. Use SAGA pattern (not 2PC):
 
@@ -459,7 +379,9 @@ Why SAGA (not distributed transaction / 2PC)?
       title: "Split Shipments",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Split Shipments — Example:
+        <>
+          <p>Multi-warehouse orders are a common follow-up. Explain how parent order state derives from child shipment states — partial ship and partial cancel must compose cleanly.</p>
+          <CodeBlock code={`Split Shipments — Example:
 
 An order with 3 items sourced from different warehouses is automatically split:
 - Item A — only available at WH-NYC
@@ -475,6 +397,7 @@ Parent order state is derived:
 - If any shipment SHIPPED → order = PARTIALLY_SHIPPED
 - All shipments DELIVERED → order = DELIVERED
 - Partial cancellation cancels one shipment independently.`} />
+        </>
       ),
     },
     {
@@ -482,7 +405,9 @@ Parent order state is derived:
       title: "Idempotent Order Placement",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Problem: User clicks "Place Order" and network times out. User clicks again.
+        <>
+          <p>Network timeouts on checkout are guaranteed at scale — your interviewer wants to hear client-generated idempotency keys, not server-side dedup alone.</p>
+          <CodeBlock code={`Problem: User clicks "Place Order" and network times out. User clicks again.
   Without idempotency: two identical orders created, charged twice.
 
 Solution:
@@ -498,6 +423,7 @@ Solution:
     4. After creation: SET idempotency:{key} {order_id} in Redis (TTL 24h)
     
   Result: exactly one order, regardless of retries.`} />
+        </>
       ),
     },
     {
@@ -555,6 +481,18 @@ Solution:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Order state machine: CREATED → PAYMENT_PENDING → SHIPPED (5 min)</li>
+                <li>Saga orchestration over 2PC: reserve → pay → ship (6 min)</li>
+                <li>Idempotency keys on place-order API (5 min)</li>
+                <li>PostgreSQL ACID writes; Kafka for downstream events (5 min)</li>
+                <li>Warehouse pick lists and email via async consumers (4 min)</li>
+              </ul>
+            </li>
               <li>Lead with the order state machine: CREATED → PAYMENT_PENDING → CONFIRMED → SHIPPED → DELIVERED — each transition is an event, not a silent UPDATE.</li>
               <li>Explain saga orchestration over 2PC: reserve inventory → charge payment → create shipment, with compensating transactions on failure.</li>
               <li>Cover idempotency keys on place-order — at 10M orders/day even 1% retries means 100K potential duplicates without dedup.</li>
@@ -573,6 +511,7 @@ Solution:
       icon: "⇆",
       content: (
         <>
+          <p>Distributed orders trade strong consistency against availability — saga compensations vs two-phase commit.</p>
           <h4>Saga vs 2PC for Distributed Order Placement</h4>
           <CodeBlock code={`2PC (Two-Phase Commit):
   Coordinator asks all services: "Can you commit?"

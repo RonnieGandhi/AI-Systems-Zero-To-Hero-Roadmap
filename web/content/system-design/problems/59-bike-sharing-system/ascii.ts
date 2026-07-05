@@ -33,9 +33,10 @@ export const architectureAscii = `
                     │
              ┌──────▼───────┐
              │    Kafka     │
-             │  (Trip events│
-             │   station    │
-             │   changes)   │
+             │  trip-       │
+             │  completed,  │
+             │  station     │
+             │  status      │
              └──────┬───────┘
                     │
      ┌──────────────┼──────────────┐

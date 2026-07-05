@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Proxy & Reverse Proxy Patterns";
-export const summary = "Proxies coordinate edge traffic: Forward Proxies shield and govern client identities outbound, while Reverse Proxies mask, cache, and secure server fleets inbound.";
+export const summary = "Forward proxies control outbound client traffic; reverse proxies sit in front of your servers to terminate TLS, route paths, and enforce rate limits at the edge.";
 
 const tableDataComparison = [
   {
@@ -31,9 +31,9 @@ const tableUsage = [
     "rationale": "Authenticates user keys, decrypts SSL, routes video queries by URL path, and implements fallback rate limits."
   },
   {
-    "system": "Corporate Firewall",
-    "proxy": "Squid (Forward Proxy)",
-    "rationale": "Audits corporate employees egress internet traffic, blocking access to unauthorized blacklisted domains."
+    "system": "Kubernetes Ingress",
+    "proxy": "NGINX / Envoy (Reverse Proxy)",
+    "rationale": "Terminates TLS at the cluster edge, routes by hostname and path to pod services, and enforces auth middleware."
   }
 ];
 
@@ -60,6 +60,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Proxies sit between clients and your services — handling TLS termination, routing, rate limiting, and auth. We distinguish forward proxies (client-side) from reverse proxies (server-side gateway).</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -83,11 +84,11 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Forward proxy sits with the client; reverse proxy sits with your servers — same intermediary idea, opposite direction:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🛡️ Forward Client Shield</p>
-              <p className="text-xs mt-1">Forward Proxy sits between clients and the open internet, controlling outbound packets and caching resources locally.</p>
+              <p className="text-xs font-bold mt-1">🛡️ Forward Client Shield (rare in HLD)</p>
+              <p className="text-xs mt-1">Sits between clients and the open internet for egress filtering — mention briefly; most interview designs focus on reverse proxies at the server edge.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧱 Reverse Server Shield</p>
@@ -98,6 +99,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Offload security by decrypting SSL handshakes at the edge reverse proxy, routing plain HTTP back to private application nodes.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">In interviews, "API gateway" and "reverse proxy" often overlap. Clarify what the gateway owns: routing, auth, rate limits, request transformation. Don't put business logic in the proxy unless you explain why.</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Proxies terminate TLS, route traffic, and enforce policy at the edge — before requests hit your services. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -130,8 +136,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Forward proxies route outbound queries to the internet; Reverse proxies route inbound queries to private network zones:</p>
+          <p className="text-sm">Walk reverse-proxy flow as interview steps. <strong>Step 1 — Client TLS:</strong> HTTPS terminates at the proxy (nginx, Envoy, API gateway). <strong>Step 2 — Auth/rate limit:</strong> validate JWT, apply WAF rules, throttle abusive clients. <strong>Step 3 — Route:</strong> path-based routing to internal service pools. <strong>Step 4 — Protocol translate:</strong> public REST to internal gRPC if needed. <strong>Step 5 — Observability:</strong> inject trace headers before upstream hop.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Draw one gateway box that terminates TLS and routes /v1/users to the user service — interviewers want to see where auth and rate limiting live, not scattered across every microservice.</p>
+          </div>
         </div>
       )
     },
@@ -141,8 +152,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Forward vs reverse proxy, sidecar vs centralized gateway — we compare roles:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Forward vs Reverse Proxy Comparison</strong>: Evaluating structural positions:</li>
+            <li>Forward proxies govern client egress; reverse proxies protect server ingress — most HLD discussions focus on the latter:</li>
           </ul>
           <ContentTable headers={["Dimension", "Forward Proxy (Client Shield)", "Reverse Proxy (Server Shield)"]} rows={tableDataComparison} />
         </div>
@@ -154,6 +166,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Centralized policy enforcement trades latency and single-point complexity for security — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -164,16 +177,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Proxy as bottleneck, misconfigured timeouts, and SSL termination CPU — we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌩️ Gateway Single Point of Failure (SPOF)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A reverse proxy API gateway coordinates all inbound client network streams. If this node experiences OOM crash or CPU starvation, the entire system falls completely offline.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Deploy the reverse proxy fleet behind active Layer 4 load balancers (e.g. HAProxy/AWS NLB) that distribute connections across multiple active proxy nodes.</p>
+            <span className="text-sm font-bold text-accent">🌩️ Gateway SPOF</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A single reverse proxy or API gateway fronts all inbound traffic — OOM or CPU saturation on that tier drops every client connection.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Run a pool of proxy nodes behind an L4 load balancer (HAProxy, AWS NLB).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🐢 The SSL Decryption Bottleneck</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Decrypting TLS keys requires massive CPU handshakes. A reverse proxy terminating SSL for 100,000 QPS can experience high latency spikes, choking downstream microservice routing.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Deploy dedicated hardware SSL accelerators, or split TLS decryption tasks across localized edge CDN gateway PoPs.</p>
+            <span className="text-sm font-bold text-accent">🐢 TLS Termination CPU</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Decrypting TLS at the gateway is CPU-heavy; at very high QPS the proxy tier can become the latency bottleneck.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Hardware SSL offload, or terminate TLS at CDN edge PoPs closer to users.</p>
           </div>
         </div>
       )
@@ -184,6 +198,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">API gateways and service meshes are where proxy patterns appear in interviews:</p>
           <ContentTable headers={["Production System", "Proxy Topology Type", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -194,6 +209,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Add a reverse proxy when TLS termination, routing, or auth must happen before app logic:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Proxies When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -211,6 +227,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Proxies sit in front of load balancers, CDN origins, and gRPC service meshes:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Load Balancing Algorithms</strong>: Steering proxy connections across node fleets.</li>
             <li><strong>CDN & Edge Delivery</strong>: Edge reverse proxy caches routing customer streams.</li>

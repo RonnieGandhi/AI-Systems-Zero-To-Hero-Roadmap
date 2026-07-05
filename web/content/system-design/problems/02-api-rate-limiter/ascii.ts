@@ -10,7 +10,7 @@ export const architectureAscii = `
                                      │
                               ┌──────▼───────┐
                               │ Rate Limiter │  ← Middleware / Sidecar
-                              │  Middleware  │
+                              │  Middleware  │     (local rules cache)
                               └──────┬───────┘
                                      │
                     ┌────────────────┼────────────────┐

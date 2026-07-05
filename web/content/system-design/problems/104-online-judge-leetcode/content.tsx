@@ -43,7 +43,7 @@ data: {"status": "ACCEPTED", "runtime_ms": 45, "memory_kb": 14200}`;
 const sqlSchema = `CREATE TABLE problems (
     id SERIAL PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
-    difficulty ENUM('EASY', 'MEDIUM', 'HARD'),
+    difficulty VARCHAR(20) CHECK (difficulty IN ('EASY', 'MEDIUM', 'HARD')),
     time_limit_ms INT DEFAULT 2000,
     memory_limit_kb INT DEFAULT 256000
 );
@@ -54,7 +54,7 @@ CREATE TABLE submissions (
     problem_id INT REFERENCES problems(id),
     language VARCHAR(20),
     code_s3_url VARCHAR(255), -- Offloaded to S3!
-    status ENUM('PENDING', 'ACCEPTED', 'WRONG_ANSWER', 'TLE', 'MLE', 'ERROR'),
+    status VARCHAR(20) CHECK (status IN ('PENDING', 'ACCEPTED', 'WRONG_ANSWER', 'TLE', 'MLE', 'ERROR')),
     runtime_ms INT,
     memory_kb INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -80,11 +80,12 @@ export const content: ProblemContent = {
   "slug": "104-online-judge-leetcode",
   "targetLevel": "staff",
   "sheetGuidance": {
+    "arch25": "Untrusted code → Kafka queue → Firecracker sandbox → SSE results. Never execute synchronously on API thread.",
     "arch50": "Focus on the isolation layer and secure execution environment. How are system calls restricted?",
     "arch75": "Staff angles: How do you handle malicious infinite loops vs legitimate slow algorithms? Discuss MicroVMs vs Containers for multi-tenancy."
   },
   "preamble": {
-    "prompt": "Design an Online Judge System (like LeetCode or HackerRank).",
+    "prompt": "Design an Online Judge (LeetCode) for 1M DAU with ~1,600 submissions/sec peak during contests, ~16K problem reads/sec, and strict sandbox isolation for 20+ programming languages.",
     "clarifyingQuestions": [
       {
         "question": "What is the peak load?",
@@ -133,9 +134,14 @@ export const content: ProblemContent = {
       "level": "staff"
     },
     {
-      "question": "How do you handle test cases that are Gigabytes in size?",
-      "answer": "Test cases should not be passed around in message queues or loaded entirely into memory. They are stored in an Object Store (S3). Execution workers download them on startup and cache them locally (using an LRU cache). When executing, test cases are streamed to the sandbox's standard input to maintain a low memory footprint.",
+      "question": "How do you prevent status-polling from melting Redis/PostgreSQL during contests?",
+      "answer": "Push over poll: client opens SSE stream on submit; Result Aggregator forwards Kafka result events to the holding API connection. Redis caches latest status for reconnects. If Redis fails, rate-limit DB fallback to 1 poll/2s per submission. At 100K concurrent users polling every 500ms = 200K reads/sec — unacceptable without push.",
       "level": "staff"
+    },
+    {
+      "question": "What is the first thing that breaks as submission rate grows 10×?",
+      "answer": "Sandbox fleet capacity — 16K subs/sec × 2s execution = 32K concurrent MicroVMs. Fix: pre-warmed sandbox pool, spot-instance worker fleet, contest-mode queue with visible ETA. Alert on Kafka consumer lag > 30s or sandbox startup p99 > 200ms.",
+      "level": "senior"
     }
   ],
   "evolution": [
@@ -222,13 +228,16 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which programming languages must be supported and whether real-time contest spikes or steady practice-mode traffic dominates. Confirm whether result streaming via SSE is required before designing the sandbox fleet.</p>
+          <ul>
           <li><strong>View Problems</strong>: Users can browse and view coding problems, including descriptions, constraints, and public test cases.</li>
           <li><strong>Code Submission</strong>: Users can write and submit code in multiple programming languages (e.g., Python, Java, C++).</li>
           <li><strong>Code Execution</strong>: The system evaluates submitted code against hidden test cases.</li>
           <li><strong>Results Reporting</strong>: Return execution results (Accepted, Wrong Answer, Time Limit Exceeded (TLE), Memory Limit Exceeded (MLE), Runtime Error).</li>
           <li><strong>Leaderboard</strong>: Rank users based on problems solved and competition ratings.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -236,13 +245,16 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will stress-test sandbox isolation — every submission is malicious until proven otherwise — and whether your system survives 100× contest spikes without polling storms melting Redis. Call out Firecracker/gVisor and push-over-poll before discussing leaderboard sharding.</p>
+          <ul>
           <li><strong>High Availability</strong>: The platform must be highly available for browsing and submissions.</li>
           <li><strong>Scalability</strong>: Must handle sudden spikes during contests (e.g., 100x normal load).</li>
           <li><strong>Security & Isolation</strong>: User-submitted code must be executed in a strictly isolated environment to prevent malicious actions (e.g., infinite loops, network access, file system tampering).</li>
           <li><strong>Low Latency Execution</strong>: The overhead of setting up the environment should be minimal so users get feedback quickly (&lt; 2-3 seconds for normal execution).</li>
           <li><strong>Fairness</strong>: Resource allocation (CPU, RAM) must be strictly enforced so execution times are consistent and deterministic.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -251,6 +263,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
+          <p>Size the sandbox fleet for peak contest load, not average — 1,600 submissions/sec × ~2s runtime ≈ 3,200 concurrent isolated environments. Kafka absorbs bursts; workers auto-scale on consumer lag.</p>
           <CapacityTable rows={capacityRows} />
           <h4>Compute Constraints</h4>
           <p>
@@ -266,13 +279,22 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>The architecture is split between a standard web tier for browsing problems and a specialized async execution pipeline for running untrusted code. We can break this down into three distinct layers:</p>
+          <p>
+            An online judge splits cleanly into a read-heavy web tier (problem browsing, leaderboards) and a
+            write-isolated execution pipeline for untrusted code. The API never runs user submissions synchronously —
+            it validates, enqueues to Kafka, and returns 202 while a horizontally scaled sandbox fleet compiles,
+            executes, and streams results back via SSE.
+          </p>
+          <p>
+            Contest spikes can push submission rate 100× above steady state; Kafka absorbs the burst and auto-scaling
+            workers drain the queue. S3 holds massive test-case files and raw source code so the message broker
+            carries only metadata, not multi-megabyte payloads.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
-          <ul>
-            <li><strong>API / Gateway Layer</strong>: Handles SSL termination, rate limiting, and authenticates the user's JWT. It routes read requests to the standard web tier, and pushes code submissions directly to the message broker.</li>
-            <li><strong>Service Layer</strong>: Consists of the <em>Submission Service</em> (validates constraints), the <em>Execution Fleet</em> (spawns secure Firecracker MicroVM sandboxes to run user code), and the <em>Result Aggregator</em> (listens for execution results and streams them back to the user via SSE).</li>
-            <li><strong>Data / Storage Layer</strong>: Relies on <em>Kafka</em> for durable async queueing of submissions, <em>AWS S3</em> for storing massive test case files and raw user code, and <em>PostgreSQL</em> for managing user metadata and problem schemas.</li>
-          </ul>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Lead with the trust boundary: all user code is malicious. Never run submissions synchronously on the API thread — one infinite loop takes down the whole tier. Say Kafka decouple before they ask about contest spikes.</p>
+          </div>
         </div>
       ),
     },
@@ -282,7 +304,13 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            The execution path is the security boundary: every submission is treated as malicious until proven
+            otherwise. Workers pull from Kafka, provision an isolated sandbox, run all test cases in a single
+            container boot, and push incremental status to clients through SSE rather than polling storms.
+          </p>
           <section>
+            <p>The API must never block on code execution — Kafka absorbs contest bursts while a horizontally scaled worker fleet drains the queue at its own pace.</p>
             <h3>1. Submission Queue & Dispatcher (Kafka & Worker Fleet)</h3>
             <p>
               Synchronous execution is impossible at scale; a slow Python script could lock an API thread for 10 seconds. Thus, the API Gateway immediately pushes submission payloads to a <strong>Kafka Topic</strong> partitioned by <code>problem_id</code> or user geography.
@@ -295,6 +323,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Secure sandboxing is the entire security story — cgroups, seccomp, and MicroVM isolation are what separate a production judge from a Docker demo.</p>
             <h3>2. Execution Engine & Secure Sandboxing</h3>
             <AsciiDiagram diagram={executionEngineAscii} />
             <p>
@@ -309,6 +338,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Boot one sandbox per submission and batch all test cases inside — 150 container boots per submit would make contest latency unacceptable.</p>
             <h3>3. Test Case Execution Strategy</h3>
             <p>
               A single problem might have 150 hidden test cases. Booting 150 isolated containers per submission would be disastrously slow.
@@ -321,6 +351,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Polling at contest scale kills Redis and PostgreSQL — SSE push from the result aggregator is how you deliver status without 200K reads per second.</p>
             <h3>4. Result Aggregation & Real-time Delivery</h3>
             <p>
               Once the sandbox completes, the execution worker publishes the result to a Kafka <code>results</code> topic. A dedicated Result Aggregator consumes this and updates the PostgreSQL database.
@@ -338,6 +369,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Submit returns 202 immediately; the client opens an SSE stream for incremental status — show both endpoints so your interviewer sees async ingest and push delivery as one flow.</p>
           <section>
             <h3>Submit Code</h3>
             <CodeBlock language="http" code={submitCodeExample} />
@@ -382,6 +414,40 @@ export const content: ProblemContent = {
               { scenario: "Malicious Code Escape", handling: "Network access is disabled inside the sandbox. seccomp blocks dangerous syscalls. Firecracker microVMs provide a hardware-level isolation barrier." },
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Additional Considerations",
+      icon: "◎",
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Interview Walkthrough</h3>
+            <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>the trust boundary: all user code is malicious (5 min)</li>
+                <li>Decouple ingest from execution: API validates</li>
+                <li>Kafka… (6 min)</li>
+                <li>Capacity math: peak subs/sec × avg execution seconds =… (5 min)</li>
+                <li>One sandbox per submission, batch all test cases inside (5 min)</li>
+                <li>Deliver results via SSE/WebSocket push; polling at… (4 min)</li>
+              </ul>
+            </li>
+              <li>Lead with the trust boundary: all user code is malicious — sandbox before anything else (Firecracker/gVisor, seccomp, no network).</li>
+              <li>Decouple ingest from execution: API validates → Kafka → worker fleet; never block HTTP threads on compile/run.</li>
+              <li>Capacity math: peak subs/sec × avg execution seconds = concurrent sandboxes needed (~3,200 at 1,600/s × 2s).</li>
+              <li>One sandbox per submission, batch all test cases inside — avoid 150 container boots per submit.</li>
+              <li>Deliver results via SSE/WebSocket push; polling at contest scale kills Redis/DB.</li>
+              <li>Store code and large test cases in S3; PostgreSQL holds metadata and status only.</li>
+              <li>Common pitfall: running user code synchronously on the API server — one infinite loop takes down the whole tier.</li>
+            </ul>
+          </section>
         </div>
       ),
     },

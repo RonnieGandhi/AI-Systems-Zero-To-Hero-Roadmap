@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "SQL vs NoSQL Databases";
-export const summary = "Databases dictate system limits: pick Relational (SQL) when you need strict transactional ACID guarantees; select Non-Relational (NoSQL) when you need flexible models or horizontal scale.";
+export const summary = "Pick SQL when transactions and relationships matter; pick NoSQL when you need horizontal write scale or flexible schemas — most real systems use both (polyglot persistence).";
 
 const tableDatabaseStyles = [
   {
@@ -24,6 +24,18 @@ const tableDatabaseStyles = [
     "schema": "Column family groupings",
     "tx": "Row-level atomicity",
     "scaling": "Horizontal masterless ring arrays"
+  },
+  {
+    "style": "Document NoSQL",
+    "schema": "Flexible JSON/BSON documents",
+    "tx": "Single-document atomicity",
+    "scaling": "Horizontal sharding by document key (MongoDB)"
+  },
+  {
+    "style": "Graph NoSQL",
+    "schema": "Nodes and edges with traversals",
+    "tx": "Per-edge or per-subgraph updates",
+    "scaling": "Partition by graph neighborhood (Neo4j, Neptune)"
   }
 ];
 
@@ -48,7 +60,7 @@ const tableUsage = [
 const tableTradeoffs = [
   {
     "benefit": "**Strict ACID Guarantees** (relational consistency checks ensure zero double-spending or orphan references)",
-    "cost": "**Horizontal Scaling Walls** (splitting tables across multiple nodes requires distributed joints and 2PC coordination)"
+    "cost": "**Horizontal Scaling Walls** (splitting tables across multiple nodes requires distributed joins and 2PC coordination)"
   },
   {
     "benefit": "**Scalable Write Concurrency** (wide-column systems bypass locking completely using append-only LSM-trees, scaling linearly)",
@@ -68,14 +80,15 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">The SQL vs NoSQL question comes up in almost every interview where you pick a database. We start from access patterns and consistency needs — one engine rarely fits every workload, and polyglot persistence is normal at scale.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Structured Relational databases (PostgreSQL, MySQL) mapping strict tables vs unstructured/semi-structured Non-Relational stores (Cassandra, DynamoDB, MongoDB).</p>
+              <p className="text-sm mt-1">Relational engines (PostgreSQL, MySQL) enforce schemas and ACID transactions; NoSQL families (Cassandra, DynamoDB, MongoDB, Redis) trade flexible or denormalized models for horizontal write scale — most production systems use both.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Selecting the optimal data persistence paradigm based on transaction safety requirements, scalability limits, and query dynamics.</p>
+              <p className="text-sm mt-1">Help you select the right persistence paradigm based on transaction safety, scalability limits, and query dynamics.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -91,7 +104,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">We start from access patterns and consistency needs — one database rarely fits every workload:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">💍 Relational Normalization</p>
@@ -106,6 +119,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Never select 'one DB for everything'. Deploy PostgreSQL for financials, Redis for sessions, and Cassandra for telemetry history.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Saying "we'll use MongoDB because it scales" without naming the access pattern is a red flag. Lead with the query: "Most reads are get-user-by-id, writes are append-only events" — then pick the store. Mentioning PostgreSQL plus Redis plus something else shows maturity.</p>
+          </div>
         </div>
       )
     },
@@ -115,6 +132,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Database selection is an access-pattern decision, not a popularity contest. We frame it around three lenses before naming an engine:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -122,7 +140,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Database locks during peak traffic, relational JOIN melts under high scales, schema migrations downtime, and data corruption.</p>
+              <p className="text-xs mt-1">Table locks under peak load, JOIN-heavy queries that degrade at scale, painful schema migrations, and corruption from the wrong consistency model.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
@@ -138,7 +156,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Modern distributed platforms deploy a **Polyglot Persistence** pattern, routing different business models to the optimal database engines:</p>
+          <p className="text-sm">Walk polyglot persistence as interview steps. <strong>Step 1 — List hot queries:</strong> write each read/write path before drawing schemas. <strong>Step 2 — Match workloads:</strong> route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, search to Elasticsearch. <strong>Step 3 — Draw CDC fan-out:</strong> show how change streams keep search indexes eventually consistent without synchronous joins. <strong>Step 4 — State consistency:</strong> name which stores are strong vs eventual for each entity.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -149,10 +167,16 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">We compare engine families by schema model, transaction bounds, and scaling paradigm — one row per talking point:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Storage Paradigm Classifications</strong>: Structuring persistence bounds:</li>
+            <li><strong>Storage engine families</strong> span relational, key-value, wide-column, document, and graph — pick by access pattern, not label:</li>
           </ul>
           <ContentTable headers={["Storage Style", "Schema Model", "Transaction Bound", "Scaling Paradigm"]} rows={tableDatabaseStyles} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Lead with "most reads are get-by-id, writes are append-only events" — then pick the store. Saying MongoDB because it scales, without naming the access pattern, is an immediate credibility hit.</p>
+          </div>
         </div>
       )
     },
@@ -162,6 +186,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">ACID and horizontal write scale pull in opposite directions. We articulate both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -172,10 +197,11 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These failure modes appear when we pick the wrong engine for the access pattern — we name them early:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐌 The Relational Join Collapse</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing queries with multiple nested tables `JOIN` statements scales quadratically. As tables hit millions of rows, joins trigger disk table scans, locking the database engine.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Implement strict indexing, pre-denormalize hot read columns, or offload heavy joint lookups to a caching layer.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Implement strict indexing, pre-denormalize hot read columns, or offload heavy join lookups to a caching layer.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -192,6 +218,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Real systems mix engines deliberately. These examples show the rationale interviewers want to hear:</p>
           <ContentTable headers={["Production System", "Selected Engine", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -202,6 +229,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Start from query shape and consistency needs — then pick SQL, NoSQL, or both:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Database Selection When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -219,6 +247,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Database choice connects to indexing, sharding, and hash-ring routing — follow these when pushed deeper:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Database Indexing & Query Optimization</strong>: Optimizing point lookup speeds in SQL.</li>
             <li><strong>Sharding & Database Partitioning</strong>: Spreading SQL databases horizontally.</li>

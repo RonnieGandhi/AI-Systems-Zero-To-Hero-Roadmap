@@ -5,11 +5,12 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Alerts / day", calculation: "10,000,000 ÷ 86400 ≈ 116/s", value: "10,000,000" },
-  { metric: "Alerts / sec", calculation: "From Alerts / day ÷ 86400 (+ peak factor in value)", value: "~115 avg (peak 10,000 during cascading failures)" },
+  { metric: "Alerts / day (normal)", calculation: "Given (steady-state operations)", value: "10,000" },
+  { metric: "Alerts / sec (avg)", calculation: "10,000 ÷ 86400", value: "~0.12" },
+  { metric: "Alerts / sec (cascade peak)", calculation: "100K alerts/min ÷ 60, before grouping", value: "~1,667 (ungrouped); effective pages << 1/sec after dedup" },
   { metric: "Active On-Call Schedules", calculation: "Derived", value: "50,000 teams" },
-  { metric: "Notifications / day", calculation: "5,000,000 ÷ 86400 ≈ 58/s", value: "5,000,000 (alerts × channels)" },
-  { metric: "Escalations / day", calculation: "500,000 ÷ 86400", value: "500,000" },
+  { metric: "Notifications / day", calculation: "10K alerts × ~2.5 channels avg", value: "~25,000" },
+  { metric: "Escalations / day", calculation: "~5% of alerts reach L1+", value: "~500" },
 ];
 
 const timerComparisonHeaders = ["Approach", "Precision", "Durability", "DB Load", "Complexity"];
@@ -236,21 +237,23 @@ Architectural Path to Five Nines:
 
 
 
-const kafkaEventDesign = `Topic: oncall_escalation_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: alert-events
+  Partitions: 32
+  Partition key: service_name (groups related alerts for correlation)
+  Retention: 7 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "oncall_escalation_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: oncall_escalation_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Alert Ingestion Service after PostgreSQL persist
+  Event: { alert_id, dedup_key, severity, service, labels, status: "triggered", source, timestamp }
 
-Design an On-Call Escalation System (like PagerDuty / OpsGenie): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. alert-grouper — merge duplicates within 5-min window by alert_name + labels
+  2. alert-router — lookup on-call schedule, route to escalation engine
+  3. analytics — sink to ClickHouse (MTTA, MTTR, alert volume)
+
+Sync path: webhook → normalize → dedup (Redis SETNX) → PostgreSQL → publish → 202
+Async path: grouper → router → escalation timers (Redis ZSET) → notification router
+DLQ: alert-events-dlq after 3 retries; alert when consumer lag > 30s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -262,24 +265,29 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "37-oncall-escalation-system",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Alert ingestion → dedup/group → route to on-call schedule → multi-channel notify → ACK timeout → escalate. Mirror Datadog/Alertmanager notification separation.",
+    "arch50": "Add schedule overrides, maintenance silences, incident correlation, and durable notification queue.",
+    "arch75": "Staff: 100K alerts/min during cascading outage, dedup state machine, and never page on monitoring-system-down."
+  },
   "preamble": {
-    "prompt": "Design On-Call Escalation System (like PagerDuty / OpsGenie).",
+    "prompt": "Design an on-call escalation system like PagerDuty. Ingest alerts from monitoring systems, route to the right on-call engineer via schedules and escalation policies, notify across channels, and escalate if unacknowledged.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Escalation policy state machine, Schedule management, Acknowledgment timeout?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Alert volume — normal vs cascading outage peak?",
+        "why": "100K alerts/min during site-wide incident drives grouping/dedup — can't page per alert."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "ACK timeout and escalation chain depth?",
+        "why": "5 min primary → 5 min secondary → manager is standard; drives state machine timers."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Notification channels and delivery guarantees?",
+        "why": "SMS/voice/push have different latency; need durable queue if Slack API fails."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Schedule complexity — weekly rotation, overrides, follow-the-sun?",
+        "why": "Timezone/DST edge cases break naive cron schedules."
       }
     ],
     "inScope": [
@@ -295,125 +303,127 @@ export const content: ProblemContent = {
       "Log search and trace analysis (#41, #33)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for oncall escalation system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "10K alerts/day normal; 100K alerts/min during cascading outage",
+      "99.999% availability for paging path — if alerting is down, incidents go unnoticed",
+      "Alert delivery to device within 30 seconds",
+      "Dedup window 5 min per incident+severity"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Escalation policy state machine?",
-      "answer": "Escalation policy state machine: route by service + severity. Escalation chain if unacked. Fair rotation; severity maps to response SLA.",
+      "question": "How does the escalation policy state machine work?",
+      "answer": "Alert arrives with service, severity, labels. Match escalation policy (service=checkout → policy P1). States: TRIGGERED → NOTIFIED_PRIMARY → (ACK within 5min?) → ACKNOWLEDGED | ESCALATED_SECONDARY → ... → RESOLVED. Each transition persisted with timestamp for incident timeline. Unacked at T+5min: notify next person in chain via all channels. Severity maps to SLA: P1 = phone call + SMS, P3 = Slack only. Idempotent: same alert fingerprint within 5 min → update existing incident, don't re-page.",
       "level": "senior"
     },
     {
-      "question": "How would you design schedule management?",
-      "answer": "schedule management: When designing schedule management in oncall escalation system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare schedule management to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do on-call schedules handle rotations and overrides?",
+      "answer": "Schedule = layers of rotations (primary weekly, secondary daily). Store as PostgreSQL: schedule_id, user_id, start_at, end_at, layer. Query 'who is on-call now?' = SELECT user WHERE now() BETWEEN start AND end ORDER BY layer. Overrides: vacation entry replaces rotation for date range. DST: store UTC, display local; use timezone-aware library (never manual offset). Follow-the-sun: three 8-hour layers across regions. Cache current on-call in Redis (TTL 60s) — hot path on every alert.",
       "level": "senior"
     },
     {
-      "question": "How would you design acknowledgment timeout?",
-      "answer": "acknowledgment timeout: circuit opens after error rate threshold — fail fast, probe half-open. Bulkhead thread pools isolate dependencies. Retries with jitter on idempotent ops only. Timeout budget per hop (100ms × 3 hops = 300ms client budget). Shed load before retry storm collapses upstream.",
+      "question": "ACK timeout — what if engineer's phone is on silent?",
+      "answer": "Multi-channel waterfall: push → SMS at T+30s → voice call at T+2min if unacked. Each channel has delivery webhook (Twilio callback). Escalation timer starts at first successful delivery, not alert creation. Engineer ACKs via app, SMS reply, or phone keypress. If primary unacked at T+5min: escalate to secondary without resolving primary incident. Snooze: ACK with 1-hour snooze suppresses re-notify unless condition worsens.",
       "level": "senior"
     },
     {
-      "question": "How would you design multi-channel alert?",
-      "answer": "multi-channel alert: define SLI (p99 latency, availability) → SLO (99.9%) → error budget. Alert on burn rate (14.4× = page in 1h). Golden signals: latency, traffic, errors, saturation. First response: rollback/canary halt, then investigate. Structured logs with trace_id; cap metric cardinality.",
+      "question": "How do you prevent 100 pages for one cascading outage?",
+      "answer": "Grouping: alerts with same cluster+alertname within 30s window → one incident. Dedup state: incident is FIRING or RESOLVED — only notify on FIRING transition, not every evaluation cycle. Suppression: maintenance window mutes matching alerts. Dependency-aware: if load balancer is down, suppress alerts from all backends behind it. Rate limit: max 1 page per engineer per 5 min unless P1 critical.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
+      "question": "Why separate alert evaluation from notification delivery?",
+      "answer": "HI/Datadog pattern: evaluator determines condition breached; Notification Service handles delivery, grouping, dedup, silencing. If Slack API is down during incident, alerts queue in Kafka — retry with backoff — never drop. Evaluator can be polling (Prometheus every 1 min); notifier must be durable. Monitoring the monitor: external heartbeat checks paging path; never use same system to alert on itself.",
+      "level": "staff"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For oncall escalation system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
+      "question": "What breaks first at 10× alert volume?",
+      "answer": "Notification provider rate limits (Twilio SMS, FCM push) and dedup store write QPS. Ungrouped alerts create notification storm. Fix: aggressive grouping before notify; queue notifications with backpressure; pre-provision higher Twilio throughput; circuit breaker per channel with failover.",
+      "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core oncall escalation system flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Basic paging",
+      "description": "Webhook ingest → lookup static on-call → send Slack + email. Manual ACK in UI. No dedup — works for one team.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Webhook API",
+        "Static schedule",
+        "Slack integration",
+        "PostgreSQL incidents"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Cascading outage pages every engineer 50 times"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Escalation + multi-channel",
+      "description": "Escalation policies with timers. SMS/voice via Twilio. Dedup/grouping service. Schedule rotations with overrides. Kafka notification queue.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Escalation state machine",
+        "Twilio SMS/voice",
+        "Dedup/grouping",
+        "Rotation schedules",
+        "Kafka notify queue"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "99.999% availability requirement; need multi-region failover"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Enterprise on-call platform",
+      "description": "100K alerts/min ingestion with correlation. Maintenance silences. Follow-the-sun schedules. External heartbeat for paging path health. Multi-region active-passive.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Alert correlation",
+        "Silence API",
+        "Global schedules",
+        "External heartbeat",
+        "Multi-region DR"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Acquisition integrates 50 teams with different escalation policies"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Alert ingest to first notification",
+        "target": "< 30 sec p99",
+        "rationale": "On-call engineer must know quickly — includes queue + provider delivery"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Paging path availability",
+        "target": "99.999%",
+        "rationale": "If paging is down during outage, complete blind spot"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Dedup correctness",
+        "target": "100%",
+        "rationale": "Duplicate pages erode trust; missed pages are worse"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Schedule lookup p99",
+        "target": "< 10ms",
+        "rationale": "Every alert hits schedule resolution — cache in Redis"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Twilio outage — SMS/voice fail",
+        "detection": "Delivery webhook failure rate > 50%",
+        "mitigation": "Failover to push + email; queue retries; status page; manual bridge line"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Cascading alert storm — 100K alerts/min",
+        "detection": "Ingest rate 1000× baseline; notification queue depth growing",
+        "mitigation": "Enable aggressive grouping; widen dedup window; suppress dependent alerts"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Wrong person paged — schedule bug",
+        "detection": "ACK from unexpected user; DST transition correlation",
+        "mitigation": "Fix schedule data; manual re-route; add DST integration tests"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Twilio SMS/voice: $0.01–0.05 per notification × on-call volume",
+      "Kafka notification queue retention during outages",
+      "Voice calls for P1: 10× SMS cost"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Active-passive: secondary region standby for paging path. Schedule data replicated; notification queue mirrored. Failover when primary region health check fails — accept 60s DNS TTL for webhook endpoints."
   }
 } as any,
   title: "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
@@ -424,7 +434,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Open with the incident lifecycle: alert ingestion, on-call routing, escalation policies, and acknowledgment. Confirm integrations (PagerDuty-style) and whether scheduling and override are in scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: mention alert fatigue and dedup — firing 500 pages for one root cause is a design failure.</p>
+          </div>
+          <ul>
           <li><strong>Alert ingestion</strong>: Accept incoming alarm webhooks from Prometheus, Datadog, CloudWatch, and custom monitoring backends.</li>
           <li><strong>On-call rotations</strong>: Define calendar schedules (weekly, daily, custom) with primary and secondary engineers.</li>
           <li><strong>Escalation chains</strong>: Automatically escalate alerts if the primary engineer fails to acknowledge within N minutes.</li>
@@ -434,6 +449,7 @@ export const content: ProblemContent = {
           <li><strong>Maintenance silencing</strong>: Allow scheduling maintenance windows to suppress active alerts during scheduled down times.</li>
           <li><strong>Incident timeline</strong>: Log complete histories from initial trigger to final resolution, tracking team MTTR.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -441,7 +457,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Notification delivery in under a minute and no missed pages are the core SLOs. Your interviewer cares about reliability of the paging path itself — meta-observability matters.</p>
+          <ul>
           <li><strong>Five Nines Availability</strong>: Deliver 99.999% availability. If the alerting engine fails, system health goes unnoticed.</li>
           <li><strong>Low Propagation Latency</strong>: Route alerts from initial ingestion to device notification in under 30 seconds.</li>
           <li><strong>Durable Notification</strong>: Ensure notifications reach the on-call person, falling back through channels if delivery fails.</li>
@@ -449,6 +467,7 @@ export const content: ProblemContent = {
           <li><strong>Alert deduplication</strong>: At-least-once delivery with dedup window (5 min) per incident+level: prevents redundant pages without claiming transport exactly-once</li>
           <li><strong>Immutable Audit Logs</strong>: Record an unalterable log tracking alert timing, responders paged, and ACK response actions.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -457,13 +476,13 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Alert volume is lower than metrics pipelines but escalation fan-out multiplies notifications — size for burst during outages.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Scale Derivations:
-- Average Alerts Ingestion: 10,000,000 / 86,400 sec = ~115 alerts/sec.
-- Peak Load Ingestion: 10,000 alerts/sec during cascading core failures.
-- Daily Notification Dispatch Volume:
-  - 5,000,000 notifications/day.
-  - Requires deep SMS/Voice API connection concurrency with providers (Twilio, MessageBird) to avoid throttle queues.`} />
+- Normal operations: 10,000 alerts/day ≈ 0.12 alerts/sec average.
+- Cascading outage peak: 100K alerts/min (≈1,667/sec) before grouping; post-dedup effective pages are far lower.
+- Daily notification volume (normal): ~25K notifications/day across push, SMS, and voice.
+- Storm mode still requires deep SMS/voice API concurrency with providers (Twilio, MessageBird) to avoid throttle queues.`} />
         </div>
       ),
     },
@@ -474,11 +493,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Alarms from Prometheus or Datadog land on the <strong>Alert Ingestion Service</strong> (normalized, validated, and de-duplicated). 
-            Events flow through <strong>Kafka</strong> topics to <strong>Alert Routers</strong> and <strong>Escalation Engines</strong>. The stateful <strong>Escalation Engine</strong> 
-            tracks incident lifecycles, and a Redis Sorted Set manages timers. Non-ACK events route through <strong>Notification Routers</strong> 
-            across multiple delivery channels.
-          </p>
+            We ingest alerts, match on-call schedules and escalation rules, then fan out via SMS/push/phone with ack tracking and automatic escalation on timeout.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -489,6 +504,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with alert ingestion and dedup, then escalation policy evaluation — that&apos;s where interview depth usually goes.</p>
           <section>
             <h3>1. Stateful Escalation Policy State Machine</h3>
             <p>
@@ -529,6 +545,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show alert trigger, ack, and escalation override APIs — concrete contracts help interviewers see you&apos;ve operated on-call.</p>
           <section>
             <h3>1. Ingest Alert</h3>
             <CodeBlock language="http" code={ingestApiCode} />
@@ -640,8 +657,41 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Maintenance Silences & Scheduled Suppression</h3>
+            <p>
+              Planned deploys should not page on-call. A silence rule matches alert labels (service, cluster, alertname)
+              and suppresses notifications for a window — while still recording FIRING events for audit. Silences
+              stack with dedup: an alert in silence increments the incident counter but never triggers a page.
+              Override path: P0 critical alerts can bypass silences with explicit policy flag (use sparingly).
+            </p>
+            <CodeBlock language="text" code={`POST /api/v1/silences
+{
+  "matchers": [{"label": "service", "value": "payment-service"}],
+  "starts_at": "2026-03-14T22:00:00Z",
+  "ends_at": "2026-03-14T23:00:00Z",
+  "created_by": "alice@company.com",
+  "comment": "Scheduled DB migration"
+}
+→ 201 Created { "silence_id": "sil-881" }
+
+During silence: alerts still ingested → grouped → stored; notification router skips dispatch.`} />
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Walk the core loop: alert ingested → dedup → match on-call schedule → notify → ACK timeout → escalate (5 min)</li>
+                <li>Model on-call schedules as time-bounded rotations with override and handoff semantics (6 min)</li>
+                <li>Design an escalation ladder: push → SMS → phone call with per-step timeouts (5 min)</li>
+                <li>Deduplicate alerts by fingerprint (service + error type) to fight alert fatigue (5 min)</li>
+                <li>Back timeouts with a durable timer engine — Redis ZSET or a workflow scheduler (4 min)</li>
+              </ul>
+            </li>
               <li>Clarify the core loop: alert ingested → match on-call schedule → notify primary → start escalation timer if unacknowledged.</li>
               <li>Model on-call schedules as time-bounded rotations with override support for temporary swaps and holiday coverage.</li>
               <li>Design an escalation ladder: push notification → SMS → phone call (IVR press-1-to-ack) with configurable per-step timeouts.</li>
@@ -661,6 +711,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Push vs pull notification, escalation timing, and multi-team routing conflicts.</p>
           <section>
             <h3>1. Timer Engine Implementations</h3>
             <ContentTable

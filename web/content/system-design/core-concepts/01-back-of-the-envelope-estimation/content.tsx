@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Back-of-the-Envelope Estimation";
-export const summary = "Evaluators do not expect exact numbers; they want proof that you can connect dynamic system scale to physical hardware constraints quickly.";
+export const summary = "Interviewers don't expect exact numbers — they want quick math that ties user scale to QPS, storage, and bandwidth so your design choices rest on real constraints.";
 
 const tableHardwareLimits = [
   {
@@ -91,6 +91,14 @@ const tableTradeoffs = [
   {
     "benefit": "**Quantitative Grounding** (proves your whiteboard architecture is feasible and sizing matches real physical limits)",
     "cost": "**Estimation Delays** (spending too long on simple arithmetic distracts from the core high-level design details)"
+  },
+  {
+    "benefit": "**Early Bottleneck Detection** (QPS and bandwidth math surfaces CDN, cache, or shard needs before you over-build)",
+    "cost": "**False Precision** (rounding errors compound — state assumptions explicitly and sanity-check against hardware anchors)"
+  },
+  {
+    "benefit": "**Interview Signal** (numbers justify why you added Redis or rejected a single-server design)",
+    "cost": "**Scope Creep** (deep-diving storage math on a 45-minute problem can crowd out API and consistency discussion)"
   }
 ];
 
@@ -106,18 +114,19 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Before you draw boxes on the whiteboard, spend two minutes on napkin math. Interviewers want to see that your cache, CDN, and shard decisions rest on real constraints — not vibes.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Systematic heuristic calculations to approximate system requirements (QPS, database size, memory volumes, network bandwidth).</p>
+              <p className="text-sm mt-1">Quick arithmetic you run on the whiteboard to approximate QPS, storage, memory, and bandwidth from a few assumptions (DAU, actions per user, payload size).</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Grounding high-level design choices (such as adding caches, CDNs, or shards) in concrete scale constraints.</p>
+              <p className="text-sm mt-1">Ground your design choices — caches, CDNs, shards — in numbers that prove the architecture can handle the stated scale.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Sizing cache storage fleets, database capacity planning, and network links sizing.</p>
+              <p className="text-sm mt-1">Sizing cache clusters, planning database capacity, and estimating whether origin bandwidth can serve traffic without a CDN.</p>
             </div>
           </div>
         </div>
@@ -129,20 +138,24 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">We keep three anchors in our back pocket — they cover most interview math without reaching for a calculator:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⏱️ The 86,400 Anchor</p>
-              <p className="text-xs mt-1">Burn 86,400 seconds/day into memory. 100M requests per day = ~1,157 average QPS. Always state your average and peak load (usually 3x-10x avg).</p>
+              <p className="text-xs mt-1">There are 86,400 seconds in a day. Divide daily volume by that to get average QPS — then multiply by 3–10× for peak load and state both numbers.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🗄️ Storage Durability (3x)</p>
-              <p className="text-xs mt-1">Never estimate bare storage. Always multiply raw data volume by a 3x replication factor to account for durability replication overhead.</p>
+              <p className="text-xs font-bold mt-1">🗄️ Storage Durability (3×)</p>
+              <p className="text-xs mt-1">Raw data size is not your storage bill. Multiply by a 3× replication factor (or whatever RF your design uses) before comparing against disk limits.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📈 Headroom Safety Buffer</p>
-              <p className="text-xs mt-1">Always add a 30-50% headroom buffer to sizing estimates to safely withstand unexpected scaling spikes in production.</p>
+              <p className="text-xs mt-1">Add 30–50% headroom on top of peak estimates so a traffic spike does not immediately exhaust capacity.</p>
             </div>
+          </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Candidates often skip math entirely or spend ten minutes on precision. State your assumptions out loud, round aggressively, and move on once the order of magnitude is clear — the interviewer will redirect you if they want more detail.</p>
           </div>
         </div>
       )
@@ -153,18 +166,19 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">When the interviewer drops a scale number — 100M DAU, 1B messages per day — this is where we prove the design is not hand-waving. We frame the discussion around three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">Evaluators ask: 'How many database instances do we need?' or 'How large should the Redis cluster be?'</p>
+              <p className="text-xs mt-1">When the interviewer asks how many DB instances or how large the Redis cluster should be.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
-              <p className="text-xs mt-1">Whiteboard designs detached from physical reality, over-provisioning hardware budgets, and sudden scaling failures.</p>
+              <p className="text-xs mt-1">Designs that look plausible on a diagram but cannot survive real traffic, plus over-provisioned hardware and surprise scaling failures.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">Engineering precision, balanced infrastructure budget allocations, and quantitative architecture justifications.</p>
+              <p className="text-xs mt-1">Decisions backed by numbers, balanced infrastructure spend, and clear justification when you add a cache, CDN, or shard.</p>
             </div>
           </div>
         </div>
@@ -176,8 +190,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Estimation flows from high-level user assumptions (DAU) down to microsecond QPS metrics and yearly durable storage requirements:</p>
+          <p className="text-sm">Walk the diagram left to right as interview steps you narrate out loud. <strong>Step 1 — Gather inputs:</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 — Average QPS:</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 — Peak QPS:</strong> multiply by your peak factor (3–10×) and say both average and peak. <strong>Step 4 — Size the app tier:</strong> divide peak QPS by ~1,000 QPS per server. <strong>Step 5 — Storage and bandwidth:</strong> multiply peak QPS × bytes per request; convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 — Add headroom:</strong> layer 30–50% buffer and call out the first component that breaks.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">If your storage estimate is 500 GB but you propose 50 Redis nodes, pause and sanity-check. Interviewers respect candidates who catch their own order-of-magnitude errors and revise out loud.</p>
+          </div>
         </div>
       )
     },
@@ -187,8 +206,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These anchor numbers are our whiteboard cheat sheet — we keep a few memorized so we never stall mid-interview:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>The Core Numerical Anchors</strong>: Approximate approximations to maintain high calculations velocity:</li>
+            <li><strong>The Core Numerical Anchors</strong>: Round numbers to keep whiteboard math fast:</li>
           </ul>
           <ContentTable headers={["Metric", "Approximation Value", "System Design Use Case"]} rows={tableAnchors} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
@@ -204,6 +224,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Napkin math buys credibility, but it has a cost. We name the trade-off openly so the interviewer knows we are not cargo-culting formulas:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -214,22 +235,23 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Interviewers love failure-mode probes on estimation. We volunteer these before they have to dig:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">👾 Naive 8x Bit/Byte Confusion Pitfall</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Confusing network bandwidth bits (Gbps) with file storage bytes (GB) results in an instant 8x calculation error, causing massive network link under-provisioning.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Always convert network egress to bytes (divided by 8) to compare with storage I/O limits directly.</p>
+            <span className="text-sm font-bold text-accent">👾 Bit vs Byte Confusion</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Network bandwidth is measured in bits per second (Gbps) while storage is in bytes (GB). Mixing the two gives an 8× error and under-provisions links.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Convert egress to bytes (divide by 8) before comparing against storage I/O or server throughput limits.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🛑 The Average-Load Delusion</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Designing systems solely to handle average QPS guarantees a total system crash during peak hours (e.g. game release or morning feeds check).</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Always calculate Peak QPS using a multiplier (3x to 10x avg QPS) and design your queues to absorb this jitter.</p>
+            <span className="text-sm font-bold text-accent">🛑 Designing for Average Load Only</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sizing for average QPS ignores peak hours — product launches, morning feed checks, or game releases can run 3–10× above average and take the system down.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Always compute peak QPS with a multiplier and size queues and autoscaling to absorb that burst.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🧩 Premature Sharding from Estimation Panic</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Candidates see a large DAU number and immediately propose 64 database shards before doing the math. A 10M-user social app with 5 writes/user/day is only ~580 avg write QPS — a single PostgreSQL primary with read replicas handles this comfortably.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Always compute QPS and storage first. Shard only when a single node&apos;s write throughput, disk I/O, or RAM ceiling is provably exceeded — not because the user count sounds big.</p>
+            <span className="text-sm font-bold text-accent">🧩 Sharding Before Doing the Math</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A large DAU number tempts candidates to propose dozens of shards immediately. A 10M-user app with 5 writes/user/day is only ~580 average write QPS — a single PostgreSQL primary with read replicas often handles that.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Compute QPS and storage first. Shard when a single node&apos;s write throughput, disk I/O, or RAM ceiling is provably exceeded — not because the user count sounds big.</p>
           </div>
         </div>
       )
@@ -240,6 +262,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These are the whiteboard moments where a two-minute calculation changes the architecture — not just the slide deck:</p>
           <ContentTable headers={["Whiteboard Problem", "Estimation Driving Decision"]} rows={tableUsage} />
         </div>
       )
@@ -250,6 +273,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">You will know it is time to pull out the envelope when the prompt sounds like one of these:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Estimation When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -267,10 +291,11 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Estimation touches almost every other building block — when we add a cache, CDN, or shard, we link back to the numbers that justified it:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Caching Patterns & Invalidation</strong>: Sizing cache layers dynamically.</li>
-            <li><strong>Storage Types: Block, File, Object</strong>: Storage cost optimizations.</li>
-            <li><strong>Sharding & Database Partitioning</strong>: Dynamic shard splits allocations.</li>
+            <li><strong>Caching Patterns & Invalidation</strong> — sizing cache layers from read QPS and working-set size.</li>
+            <li><strong>Storage Types: Block, File, Object</strong> — picking the right tier when storage cost dominates the estimate.</li>
+            <li><strong>Sharding & Database Partitioning</strong> — when single-node limits from your math force horizontal split.</li>
           </ul>
         </div>
       )
@@ -284,7 +309,7 @@ export const content: ConceptContent = {
           <h3>Worked Example: Twitter Timeline Bandwidth (30s Speed Run)</h3>
           <p className="text-sm">Assumptions: 300M DAU, each user loads timeline 30x/day, returning 20 tweets per query. Average tweet JSON size = 2 KB.</p>
           <CodeBlock language="text" code={"Daily Reads = 300M * 30 = 9 Billion Reads/day\nAverage Read QPS = 9B / 86,400 = ~104,166 QPS\nPeak QPS (5x multiplier) = ~520,833 QPS\nEgress Bandwidth = 520,833 QPS * 20 tweets * 2 KB = 20.8 GB/s (or ~166 Gbps)"} />
-          <p className="text-sm">**Design Conclusion**: A 20.8 GB/s network egress cannot possibly be served by standard primary database nodes directly. It forces the immediate introduction of a **geographically distributed CDN Edge** and precomputed Redis timelines to shield internal services.</p>
+          <p className="text-sm"><strong>Design conclusion:</strong> ~20 GB/s egress cannot be served from database nodes directly. You need a geographically distributed CDN edge and precomputed Redis timelines to shield internal services.</p>
         </div>
       )
     }

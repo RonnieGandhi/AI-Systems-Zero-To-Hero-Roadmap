@@ -44,27 +44,28 @@ export const content: ProblemContent = {
   "slug": "29-distributed-lock-manager",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Correctness-first primitive — explain lease-based locks, why TTL alone is insufficient (Martin Kleppmann critique), and fencing tokens on the storage layer.",
+    "arch50": "Compare Redlock vs etcd/ZooKeeper ephemeral nodes. Cover clock drift, GC pause exceeding TTL, and fair lock queues.",
+    "arch75": "Staff: when Redis locks are acceptable (cache coherency) vs when you need consensus (financial writes). Multi-holder prevention with monotonic fencing."
   },
   "preamble": {
-    "prompt": "Design Distributed Lock Manager.",
+    "prompt": "Design a distributed lock manager that provides mutual exclusion across processes in a cluster. Support lease-based locks with TTL, fencing tokens, and high availability without permanent deadlocks.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Redlock algorithm, Fencing tokens, Lease-based locks?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "What correctness level — best-effort coherency or linearizable exclusion?",
+        "why": "Redis Redlock is contested for financial paths; etcd/ZooKeeper required when stale holder can corrupt durable state."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Expected lock acquire QPS and hold duration?",
+        "why": "10K acquires/sec with 50ms holds drives connection pooling; long holds need heartbeat renewal."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Does the protected resource support fencing tokens?",
+        "why": "Without storage-layer token check, expired lease holder can still write — fencing is mandatory for correctness."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Fairness required or best-effort?",
+        "why": "FIFO wait queues prevent starvation but add coordination overhead vs try-lock with backoff."
       }
     ],
     "inScope": [
@@ -89,118 +90,116 @@ export const content: ProblemContent = {
   },
   "probes": [
     {
-      "question": "How would you design Redlock algorithm?",
-      "answer": "Redlock algorithm: acquire lock on N independent Redis masters with TTL; quorum = N/2+1. Contested — Martin Kleppmann critique: without fencing token, delayed holder can corrupt data. Prefer etcd/ZooKeeper for correctness-critical locks.",
+      "question": "Explain Redlock and why it's controversial.",
+      "answer": "Redlock: acquire lock on N independent Redis masters with TTL; quorum = N/2+1 must succeed within validity window (TTL minus clock drift buffer). Release on all nodes. Problem (Kleppmann): process can pause (GC), lock expires, another process acquires, paused process wakes and writes without knowing it lost the lock. Redlock has no fencing token — stale holder corrupts data. Acceptable for: cache stampede prevention, cron dedup where duplicate run is harmless. Not acceptable for: ledger writes, inventory decrement without CAS.",
       "level": "senior"
     },
     {
-      "question": "How would you design fencing tokens?",
-      "answer": "fencing tokens: monotonic token issued with lock grant. Client passes token to storage layer; storage rejects writes with token ≤ last seen. Prevents stale lock holder from writing after TTL expiry. Essential with lease-based locks.",
+      "question": "How do fencing tokens prevent stale lock holder writes?",
+      "answer": "Lock service issues monotonically increasing token with each grant (etcd revision or dedicated counter). Client passes token to storage: UPDATE account SET balance=100 WHERE id=? AND fencing_token < 42. Storage tracks max_token_seen; rejects writes with token ≤ max. Stale holder's token is lower → write dropped even if it thinks it holds the lock. Must be enforced at the resource being protected, not just the lock service.",
       "level": "senior"
     },
     {
-      "question": "How would you design lease-based locks?",
-      "answer": "lease-based locks: lock has TTL; holder must heartbeat to extend. If holder dies, lock auto-releases after TTL. Risk: GC pause exceeds TTL → split brain. Keep TTL > 3× p99 pause; use fencing token on resource access.",
+      "question": "How do lease-based locks work and what goes wrong with clock drift?",
+      "answer": "Lock has TTL (e.g., 30s). Holder heartbeats every TTL/3 to extend. If holder dies, lock auto-releases. Risks: (1) GC pause > TTL → holder thinks it has lock, another acquires → split brain without fencing. (2) Clock skew between nodes → validity window miscalculation in Redlock. Mitigation: TTL > 3× p99 GC pause; fencing token on resource; use etcd lease tied to session (wall clock less relevant). Never use wall-clock expiry alone for correctness-critical sections.",
       "level": "senior"
     },
     {
-      "question": "How would you design ZooKeeper vs etcd for coordination?",
-      "answer": "ZooKeeper vs etcd for coordination: both provide ephemeral nodes + watches for lock recipes. etcd: gRPC, Raft, K8s native. ZooKeeper: znodes, mature Java ecosystem. Use for lock/coordination, not high-throughput data. Session timeout = lock TTL semantics.",
+      "question": "ZooKeeper vs etcd for distributed locks?",
+      "answer": "Both use consensus (ZAB/Raft) for linearizable writes. Lock recipe: create ephemeral sequential node; lowest sequence holds lock; watchers notify next waiter on release. etcd: gRPC API, K8s native, lease objects with keepalive. ZooKeeper: mature Java ecosystem, session timeout = implicit lease. Neither is high-throughput — use for coordination (locks, leader election), not data plane. Session disconnect → ephemeral node deleted → lock released. Prefer over Redis when correctness matters and QPS < 10K.",
       "level": "staff"
     },
     {
-      "question": "How would you design lock contention & fairness?",
-      "answer": "lock contention & fairness: exponential backoff + jitter on acquire failure. Fair queue (FIFO waiters) prevents starvation. Short critical sections — lock metadata not business logic. Metrics: lock wait time p99, hold time, contention rate.",
+      "question": "How do you handle lock contention fairly?",
+      "answer": "Try-lock with exponential backoff + full jitter on failure (prevents thundering herd). Fair queue: FIFO waiters via sequential znodes (ZK) or Redis LIST BLPOP queue. Keep critical sections short — lock protects metadata, not business logic. Metrics: lock_wait_p99, hold_duration_p99, contention_rate. Alert if hold > 5s (indicates bug or missing release). Read-write lock: multiple readers OR one writer — useful for config reload.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "What breaks first at 10× lock traffic?",
+      "answer": "Coordination backend write QPS — etcd/ZooKeeper linearizable writes cap ~10K/sec per cluster. Lock acquire storms during deploy (all workers restart → simultaneous acquire). Fix: shard lock namespaces across etcd clusters; use local try-lock first; increase backoff; ensure single-writer patterns where possible (Kafka partition consumer).",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core distributed lock manager flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Redis SETNX locks",
+      "description": "Single Redis instance. SET lock:{name} holder_id NX EX 30. Release with Lua compare-and-del. Works for cron dedup and cache coherency at low scale.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Redis SETNX",
+        "TTL auto-release",
+        "Lua unlock script"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Stale holder corrupts data after GC pause — need fencing or consensus"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — etcd/ZooKeeper with fencing",
+      "description": "Lease-based locks via etcd concurrency API. Monotonic fencing tokens passed to PostgreSQL/DynamoDB writes. Fair FIFO queue for hot locks. Heartbeat renewal every TTL/3.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "etcd leases",
+        "Fencing tokens",
+        "FIFO wait queue",
+        "Lock metrics"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "10K+ acquires/sec exceeds single etcd cluster; need sharding"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Sharded lock service",
+      "description": "Lock namespaces hashed to etcd clusters. Lock service abstraction (Java Redisson / Go concurrency). Circuit breaker when backend slow. Prefer single-writer Kafka partitions to eliminate locks where possible.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Sharded etcd",
+        "Lock service SDK",
+        "Single-writer migration",
+        "Chaos testing"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Operational toil from lock-related incidents; migrate hot paths to partition ownership"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Lock acquire p99",
+        "target": "< 5ms",
+        "rationale": "Locks on critical path — every ms adds to transaction latency"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Lock service availability",
+        "target": "99.99%",
+        "rationale": "SPOF — if lock service down, all guarded operations block"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "False exclusion rate",
+        "target": "< 0.01%",
+        "rationale": "Legitimate acquires rejected due to bugs or TTL misconfig"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Orphaned lock duration",
+        "target": "< TTL (30s default)",
+        "rationale": "Crashed holder must not block others past lease expiry"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "GC pause causes double writer",
+        "detection": "Data corruption alert; two processes logged as holding same lock",
+        "mitigation": "Enable fencing tokens immediately; reduce TTL; audit critical sections; migrate to etcd"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Lock service partition — split brain",
+        "detection": "etcd quorum lost; elevated lock acquire failures",
+        "mitigation": "Fail closed (reject acquires) rather than fail open; wait for quorum restore; never run with minority partition granting locks"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Hot lock — 10K waiters thundering herd",
+        "detection": "lock_wait_p99 > 1s; coordination CPU spike",
+        "mitigation": "FIFO queue; increase jitter; redesign to single-writer or partition ownership"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "etcd/ZooKeeper cluster: 3–5 nodes minimum for quorum",
+      "Watch notifications: O(waiters) per release on hot locks",
+      "Client heartbeat traffic: holders × (TTL/3) renewals/sec"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Locks are inherently single-region — cross-region latency breaks lease timing. Use per-region lock namespaces; accept that global exclusion requires single consensus cluster or CRDT/idempotent design instead."
   }
 } as any,
   title: "Design a Distributed Lock Manager",
@@ -211,7 +210,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about lock acquire/release semantics, TTL-based auto-release, and fencing tokens. Redlock vs ZooKeeper/etcd is the classic backend debate.</p>
+          <ul>
           <li><strong>Acquire lock</strong>: A process acquires a named lock with a timeout (lease duration)</li>
           <li><strong>Release lock</strong>: The lock holder explicitly releases the lock</li>
           <li><strong>Auto-release</strong>: Lock automatically released after TTL expires (prevents deadlocks from crashed holders)</li>
@@ -221,6 +222,7 @@ export const content: ProblemContent = {
           <li><strong>Try-lock</strong>: Non-blocking attempt to acquire; return immediately if unavailable</li>
           <li><strong>Lock metadata</strong>: See who holds the lock, when it was acquired, when it expires</li>
         </ul>
+        </>
       ),
     },
     {
@@ -228,7 +230,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about correctness under network partition on this problem. Fencing tokens prevent stale lock holders from writing — mention them before diving into Redis SET NX.</p>
+          <ul>
           <li><strong>Correctness</strong>: The lock MUST provide mutual exclusion: this is the primary requirement</li>
           <li><strong>High Availability</strong>: Lock service must be highly available (SPOF means entire system blocks)</li>
           <li><strong>Low Latency</strong>: Lock acquisition in &lt; 5 ms p99</li>
@@ -236,6 +240,7 @@ export const content: ProblemContent = {
           <li><strong>Deadlock Prevention</strong>: Auto-release via TTL prevents permanent deadlocks</li>
           <li><strong>Fairness</strong>: Optional: FIFO ordering for lock waiters</li>
         </ul>
+        </>
       ),
     },
     {
@@ -245,6 +250,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Distributed locks are lightweight: the challenge is <strong>correctness</strong>, not scale.</p>
+          <p>Lock contention rate and hold duration tell you whether Redis or etcd fits. Often light math for this problem.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -255,6 +261,13 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask when optimistic concurrency (version column) beats a distributed lock — locks are not always the right tool.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by acquire path. A client requests a named lock; the lock service atomically sets a key with TTL (Redis SET NX EX or an etcd lease).
+            On success, it returns a monotonically increasing fencing token. Before writing to the protected resource, the client presents the token — stale holders are rejected even if their lock has not yet expired.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
           <section>
             <h3>Approach 1: Single Redis Node (Fastest but Weakest)</h3>
@@ -308,6 +321,9 @@ _, err := client.Put(ctx, "/locks/resource", "owner-id", clientv3.WithLease(leas
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Lock acquisition, TTL safety, and fencing tokens are the three concepts to nail.
+          </p>
           <section>
             <h3>Redlock vs ZooKeeper vs etcd: When to Use Which</h3>
             <p><strong>Redis SET NX</strong>: single-node, &lt;1ms, but no fencing token and async replication can lose locks on failover. Use for non-critical coordination only.</p>
@@ -315,6 +331,7 @@ _, err := client.Put(ctx, "/locks/resource", "owner-id", clientv3.WithLease(leas
             <p><strong>ZooKeeper / etcd</strong>: consensus-backed; ephemeral znodes / leases auto-release on session expiry. Built-in monotonic fencing (zxid / revision). Use for leader election, config locks, and anything protecting shared mutable state.</p>
           </section>
           <section>
+            <p>Fencing tokens are what make locks actually safe — without them, stale holders can still write.</p>
             <h3>Fencing Tokens (Critical for Correctness)</h3>
             <CodeBlock language="text" code={`Without fencing:
   Client A acquires lock → GC pause → TTL expires
@@ -327,6 +344,7 @@ With fencing:
   Client A's stale write (token=33) rejected if B already wrote with token=34`} />
           </section>
           <section>
+            <p>Correctness under partition is what interviewers probe on lock problems.</p>
             <h3>Lock Granularity &amp; Hold Time</h3>
             <ul>
               <li><strong>Coarse lock</strong> (whole table): simple but kills throughput</li>
@@ -343,6 +361,7 @@ With fencing:
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Acquire, renew, and release lock endpoints with fencing token in response.</p>
           <section>
             <h3>Acquire Lock</h3>
             <CodeBlock language="text" code={`acquire(lock_name: string, owner_id: string, ttl_ms: int)
@@ -376,6 +395,7 @@ info(lock_name) → {held, owner, acquired_at, expires_at}`} />
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Lock keys in Redis with TTL; fencing token counter per resource.</p>
           <section>
             <h3>Redis Lock Entry</h3>
             <CodeBlock language="text" code={`Key:    lock:{resource_name}
@@ -450,6 +470,7 @@ Solution: Fencing Tokens
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Redlock debate, lease renewal, and lock ordering to prevent deadlocks.</p>
           <section>
             <h3>Lock Renewal / Heartbeat Pattern</h3>
             <CodeBlock language="text" code={`Lock acquired with TTL = 30s
@@ -482,8 +503,31 @@ If holder crashes → thread stops → lock expires naturally
           </section>
 
           <section>
+            <h3>When NOT to Use Distributed Locks</h3>
+            <p>
+              Locks add latency, failure modes, and operational toil. Prefer alternatives when contention is low or
+              ownership is naturally partitionable: <strong>idempotent consumers</strong> with dedup keys,
+              <strong>optimistic concurrency</strong> (version column / CAS), <strong>leader election</strong> for
+              singleton cron, or <strong>partition ownership</strong> (Kafka partition = single writer). Use locks only
+              when multiple workers must exclude each other on the same mutable resource and fencing tokens are feasible.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and lock use cases (3 min)</li>
+                <li>Redis SET NX EX vs Redlock vs ZooKeeper (8 min)</li>
+                <li>Lease TTL and heartbeat renewal (5 min)</li>
+                <li>Fencing tokens for stale holder prevention (5 min)</li>
+                <li>Optimistic concurrency as lock alternative (4 min)</li>
+              </ul>
+            </li>
               <li>Start with use cases: inventory decrement, leader election, cron singleton — not every coordination need requires a lock.</li>
               <li>Compare Redis Redlock vs ZooKeeper/etcd ephemeral sequential nodes — trade speed for fencing-token safety.</li>
               <li>Explain lease TTL + heartbeat renewal so crashed holders auto-release without manual intervention.</li>
@@ -501,6 +545,7 @@ If holder crashes → thread stops → lock expires naturally
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on lock implementation correctness. Walk through Redlock vs etcd vs ZooKeeper and state what you&apos;d pick for inventory decrement.</p>
           <section>
             <h3>Comparison Summary</h3>
             <ContentTable

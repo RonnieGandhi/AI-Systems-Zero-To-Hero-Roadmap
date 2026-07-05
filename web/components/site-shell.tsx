@@ -15,6 +15,7 @@ import { SectionSwitcher, type SwitcherItem } from "@/components/section-switche
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CircularProgressTracker } from "@/components/circular-progress-tracker";
 import { SearchModal } from "@/components/search-modal";
+import { StudyPathBanner } from "@/components/study-path-banner";
 
 const HLD_SHEETS: readonly SwitcherItem[] = [
   {
@@ -88,9 +89,13 @@ function getSelectedHldSheet(pathname: string): (typeof HLD_SHEETS)[number] {
 }
 
 function isSystemDesignPath(pathname: string): boolean {
-  return ["/system-design", "/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts"].some((prefix) =>
+  return ["/system-design/problems", "/system-design/sheets", "/tags", "/system-design/core-concepts"].some((prefix) =>
     pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
+}
+
+function isPrepPlanPath(pathname: string): boolean {
+  return pathname === "/prep-plan" || pathname.startsWith("/prep-plan/");
 }
 
 function getSelectedMachineCodingSheet(pathname: string): (typeof MACO_SHEETS)[number] {
@@ -117,8 +122,19 @@ export function SiteShell({
   isHomePage = false,
 }: SiteShellProps) {
   const pathname = usePathname();
+  const currentPath = pathname ?? "";
+  const isArticlePage = currentPath.includes("/problems/") || currentPath.includes("/core-concepts/") || currentPath.includes("/design-patterns/");
+
   const [mounted, setMounted] = useState(false);
   const [isMac, setIsMac] = useState(true);
+  const [isGettingStartedOpen, setIsGettingStartedOpen] = useState(!isArticlePage);
+  const [isInterviewRoundsOpen, setIsInterviewRoundsOpen] = useState(!isArticlePage);
+  
+  useEffect(() => {
+    setIsGettingStartedOpen(!isArticlePage);
+    setIsInterviewRoundsOpen(!isArticlePage);
+  }, [isArticlePage]);
+
   const [user, setUser] = useState<{ name: string; email: string; picture: string; username?: string } | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSigninOpen, setIsSigninOpen] = useState(false);
@@ -273,8 +289,9 @@ export function SiteShell({
     setIsProfileOpen(false);
   };
 
-  const currentPath = pathname ?? "";
-  const systemActive = isSystemDesignPath(currentPath);
+  const prepPlanActive = isPrepPlanPath(currentPath);
+  const guideActive = currentPath === "/guide" || currentPath.startsWith("/guide/");
+  const systemActive = isSystemDesignPath(currentPath) || (currentPath === "/system-design");
   const machineCodingActive = currentPath === "/machine-coding" || currentPath.startsWith("/machine-coding/");
 
   useEffect(() => {
@@ -326,33 +343,71 @@ export function SiteShell({
         }
       }}
     >
-      {/* Global Rounds Nav */}
-      <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
-        <h3 className="text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] mb-6 pb-4 text-center border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]">
-          Interview Rounds
-        </h3>
-        <Link
-          prefetch={false}
-          href="/system-design/problems/01-url-shortener"
-          className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${systemActive
-            ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
-            }`}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
-          System Design (HLD)
-        </Link>
-        <Link
-          prefetch={false}
-          href="/machine-coding/problems/01-parking-lot"
-          className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${machineCodingActive
-            ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
-            }`}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
-          Machine Coding (LLD)
-        </Link>
+        <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
+          <h3 
+            onClick={() => setIsGettingStartedOpen(!isGettingStartedOpen)}
+            className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isGettingStartedOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
+          >
+            Getting Started
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isGettingStartedOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </h3>
+          <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isGettingStartedOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
+            <Link
+              prefetch={false}
+              href="/prep-plan"
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${prepPlanActive
+                ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M9 14l2 2 4-4" /></svg>
+              Prep Plan
+            </Link>
+            <Link
+              prefetch={false}
+              href="/guide"
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${guideActive
+                ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+                }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+              Study Guide
+            </Link>
+          </div>
+        </div>
+
+        <div className="pt-4 px-4 pb-4 border-b border-[var(--line)] flex flex-col shrink-0">
+          <h3 
+            onClick={() => setIsInterviewRoundsOpen(!isInterviewRoundsOpen)}
+            className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isInterviewRoundsOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
+          >
+            Interview Rounds
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isInterviewRoundsOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </h3>
+          <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isInterviewRoundsOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
+          <Link
+            prefetch={false}
+            href="/system-design/sheets/arch25"
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${systemActive && !prepPlanActive
+              ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+            System Design (HLD)
+          </Link>
+          <Link
+            prefetch={false}
+            href="/machine-coding/sheets/maco30"
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${machineCodingActive
+              ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
+            Machine Coding (LLD)
+          </Link>
 
         <div className="px-3 py-2 mt-1 rounded-lg text-sm font-medium text-[var(--text-muted)] cursor-not-allowed flex items-center justify-between border border-transparent">
           <div className="flex items-center gap-2">
@@ -361,7 +416,8 @@ export function SiteShell({
           </div>
           <span className="text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
         </div>
-      </div>
+          </div>
+        </div>
 
       {/* Contextual Sheet List (if on a sheet page without a specific problem list) */}
       {isSystemDesignListPage && !sidebar && (
@@ -467,7 +523,7 @@ export function SiteShell({
                 <div className="p-2 flex flex-col gap-1">
                   <Link
                     prefetch={false}
-                    href="/system-design/problems/01-url-shortener"
+                    href="/system-design/sheets/arch25"
                     onClick={() => setIsNavDropdownOpen(false)}
                     className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
                   >
@@ -478,7 +534,7 @@ export function SiteShell({
                   </Link>
                   <Link
                     prefetch={false}
-                    href="/machine-coding/problems/01-parking-lot"
+                    href="/machine-coding/sheets/maco30"
                     onClick={() => setIsNavDropdownOpen(false)}
                     className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)] hover:text-[var(--primary)]"
                   >
@@ -703,6 +759,7 @@ export function SiteShell({
           </aside>
         )}
         <main className="main-content flex flex-col">
+          <StudyPathBanner />
           {shouldShowSystemDesignSwitcher ? (
             <div className="w-full flex justify-center pb-6">
               <SectionSwitcher

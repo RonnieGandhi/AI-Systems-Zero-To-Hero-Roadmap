@@ -238,21 +238,23 @@ Detection approaches:
 
 
 
-const kafkaEventDesign = `Topic: top_k_rankings-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: ranking-events
+  Partitions: 64
+  Partition key: item_id (keeps all events for one item ordered on one partition)
+  Retention: 7 days (batch reconciliation replays from Cassandra)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "top_k_rankings-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: top_k_rankings-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: idempotent producer (enable.idempotence=true)
+  Event: { event_id, event_type: "purchase"|"download", item_id, category, value, timestamp, metadata }
 
-Design Top K Rankings System (App Store / Amazon Bestsellers): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. flink-aggregator  — min-heap top-K per partition + Count-Min Sketch → flush to Redis every 60s
+  2. event-archiver    — batch INSERT into Cassandra ranking_events (hourly partitions)
+  3. fraud-detector    — velocity / per-IP caps before counting toward rankings
+
+Sync path (Purchase/Download API): validate → publish ranking-events → return 202
+Async path: Flink aggregation, Redis board update, Spark hourly reconciliation
+DLQ: ranking-events-dlq after 3 retries; alert when Flink consumer lag > 5 min`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -267,27 +269,28 @@ export const content: ProblemContent = {
   "slug": "14-top-k-rankings",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Start with event ingestion at 12K/sec (60K peak). Show min-heap per Kafka partition keeping exact top-K in O(log K) per event.",
+    "arch50": "Add Count-Min Sketch for 5M items, Flink tumbling windows for daily/weekly boards, Redis ZSET cache for reads.",
+    "arch75": "Staff: multi-dimensional boards (1000 category × period combos), Spark hourly reconciliation, and time-decay scoring for trending."
   },
   "preamble": {
-    "prompt": "Design Design Top K Rankings System (App Store / Amazon Bestsellers).",
+    "prompt": "Design a top-K rankings system like the App Store or Amazon Bestsellers. Track 1B purchase/download events per day across 5M items and serve top-10/50/100 lists by category and time window within minutes.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Min-heap per partition, Map-reduce merge, Approximate algorithms?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Must rankings be exact, or is approximate within 1% acceptable?",
+        "why": "Exact needs per-item counters; approximate unlocks Count-Min Sketch and fits trending boards where #9 vs #10 doesn't matter."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Which time windows — real-time, hourly, daily, weekly, all-time?",
+        "why": "Each window is a separate aggregation pipeline. All-time needs different storage than a 1-hour tumbling window."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Do we need historical rankings — what was #1 last Tuesday?",
+        "why": "Requires Cassandra snapshots per window; adds storage but is common for App Store charts."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "How many independent ranking lists exist (categories × regions × metrics)?",
+        "why": "1000 boards × 100 entries = 20 MB cached — manageable. 100K boards changes the merge strategy."
       }
     ],
     "inScope": [
@@ -303,125 +306,124 @@ export const content: ProblemContent = {
       "Org structure, staffing, and hiring plan"
     ],
     "assumptions": [
-      "Index staleness of minutes is acceptable unless real-time is stated",
-      "Clarify query QPS vs index update rate early",
-      "Managed search/stream stack (Elasticsearch, Kafka) is fine to propose"
+      "1B events/day (~12K/sec, 60K peak), 5M items, rankings stale up to 5 minutes",
+      "1000 ranking lists (categories × time periods); top-K reads must be < 50ms",
+      "Approximate counts within 1% are acceptable for trending; exact for final daily board"
     ]
   },
   "probes": [
     {
       "question": "How would you design Min-heap per partition?",
-      "answer": "Min-heap per partition: When designing min-heap per partition in top k rankings, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare min-heap per partition to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Each Kafka partition (keyed by item_id) maintains a min-heap of size K. On event: increment item count; if heap.size < K, push; elif count > heap.peek(), pop min and push. O(log K) per event — at K=100 that's cheap even at 60K events/sec. Periodically flush heap to Redis ZSET. Simpler than sorting all 5M items on every read.",
       "level": "senior"
     },
     {
       "question": "How would you design map-reduce merge?",
-      "answer": "map-reduce merge: When designing map-reduce merge in top k rankings, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare map-reduce merge to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Each Flink partition produces local top-K heap. A merge stage combines P partial heaps: iterate all entries, maintain global min-heap of size K. Map phase: 64 partitions × top-100. Reduce: one global top-100 in O(P × K × log K). Run every 60 seconds for near-real-time; Spark batch hourly for exact reconciliation against raw events.",
       "level": "senior"
     },
     {
       "question": "How would you design approximate algorithms?",
-      "answer": "approximate algorithms: When designing approximate algorithms in top k rankings, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare approximate algorithms to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Count-Min Sketch tracks all 5M items in ~MB of memory with 1% overcount. Pair with min-heap: on each event, CMS increment → check if estimate qualifies for heap update. Trade-off: items near the K boundary may swap ranks. Acceptable for trending; Spark batch corrects drift hourly. At 1B events/day, exact per-item counters in Redis would need 5M keys × 8B = 40 MB per window — feasible but CMS scales to 100M items.",
       "level": "senior"
     },
     {
       "question": "How would you design time-decay scoring?",
-      "answer": "time-decay scoring: compare current window count to historical baseline (z-score or EWMA). Velocity = delta rate, not absolute count (prevents perennial topics dominating). Decay older windows exponentially. Per-shard counters in Redis; merge globally every N seconds. Bot filter before ranking.",
+      "answer": "Raw download count favors perennial bestsellers. Score = current_window_count × decay_factor(age). Velocity = delta rate over last hour vs prior hour (z-score). Per-shard counters in Redis with sliding windows; merge globally every 60s. Bot filter: cap downloads per IP/hour before counting. Alert when velocity z-score exceeds 3 on an unknown item (potential manipulation).",
       "level": "staff"
     },
     {
       "question": "How would you design multi-level aggregation?",
-      "answer": "multi-level aggregation: When designing multi-level aggregation in top k rankings, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare multi-level aggregation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Hierarchy: item → category → global. Each level maintains its own top-K heap. 1000 categories × 4 time periods × 3 metrics = 12K boards, each 100 entries × 200B = 20 MB in Redis. Category board updates from partition heaps; global board merges category top-10s (not all 5M items). Read path: single Redis ZREVRANGE — no computation at query time.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "The Flink job processing 600K events/sec — single-operator heap updates become CPU-bound. Partition count was sized for 60K/sec; at 10× you need 10× Kafka partitions and Flink parallelism. Second bottleneck: Redis hot key on a viral item's counter. Shard counters by item_id hash prefix and merge in the flush step.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core top k rankings flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (Redis ZSET per category)",
+      "description": "Ingest events synchronously, INCR per item in Redis ZSET, ZREVRANGE for top-K. Works for one category and daily window.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Event API",
+        "Redis ZSET per category",
+        "Cron job to snapshot daily board"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "5M items × 4 windows exceeds Redis memory; INCR hot keys on viral app"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Stream processing (Flink + heaps)",
+      "description": "Kafka ingest at 12K/sec. Flink maintains min-heap per partition, flushes to Redis every 60s. Count-Min Sketch for approximate tracking across all items.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka (ranking-events, 64 partitions)",
+        "Flink (heap per partition + CMS)",
+        "Redis (cached top-K boards)",
+        "Spark hourly reconciliation"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Need sub-5-minute freshness across 1000 category boards"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Multi-dimensional scale",
+      "description": "Time-decay scoring, historical snapshots in Cassandra, bot detection on download velocity. Multi-region read replicas for global App Store charts.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Cassandra (historical rankings)",
+        "Velocity-based trending detection",
+        "Multi-level aggregation (category → global)",
+        "Bot filter (per-IP rate cap)"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Historical query 'what was #1 last Tuesday?' required; manipulation detected on launch day"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Top-K read p99 latency",
+        "target": "< 50ms",
+        "rationale": "Pre-computed Redis ZREVRANGE; no sorting at query time"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Ranking freshness",
+        "target": "< 5 minutes",
+        "rationale": "Flink flushes heap to Redis every 60s; Spark reconciles hourly"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Event ingest throughput",
+        "target": "60K events/sec peak",
+        "rationale": "1B events/day with 5× peak factor; Kafka partition count sized accordingly"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "CMS drift vs exact count",
+        "target": "< 1% error at K boundary",
+        "rationale": "Hourly Spark reconciliation corrects Count-Min Sketch overcount"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Viral app launch inflates download counts",
+        "detection": "Velocity z-score > 3 on single item; per-IP download rate exceeds 100/hour",
+        "mitigation": "Bot filter caps per-IP; manual review queue for items jumping 1000+ ranks in one hour"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Flink consumer lag exceeds 5 minutes",
+        "detection": "Kafka consumer lag alert; Redis board timestamp stale",
+        "mitigation": "Scale Flink task managers; increase partition count; serve previous board with staleness header"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Count-Min Sketch rank swap at K boundary",
+        "detection": "Spark reconciliation finds item ranked #99 in approximate but #105 in exact",
+        "mitigation": "Hourly batch corrects Redis; acceptable for trending UI; exact board uses batch result"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Kafka retention: 100 GB/day event storage at 1B × 100B",
+      "Flink compute: scales with partition count and event rate",
+      "Redis memory: 20 MB for 1000 boards — cheap; CMS adds ~10 MB",
+      "Spark batch: hourly reconciliation job over 1B daily events"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Rankings are eventually consistent globally. Compute in primary region; replicate Redis boards to read replicas. Historical snapshots in Cassandra with regional partitioning for data residency."
   }
 } as any,
   title: "Design Top K Rankings System (App Store / Amazon Bestsellers)",
@@ -432,7 +434,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which metrics you rank by, which time windows matter, and whether approximate counts are acceptable. Historical snapshots and multi-dimensional boards are common follow-ups.</p>
+          <ul>
           <li>Compute and display top K items (K = 10, 50, 100) ranked by a metric (sales, downloads, ratings, revenue)</li>
           <li>Support multiple ranking dimensions: overall, by category, by time period (daily, weekly, monthly, all-time)</li>
           <li>Near real-time updates: rankings reflect recent activity within minutes</li>
@@ -440,6 +444,7 @@ export const content: ProblemContent = {
           <li>Handle large scale: millions of items, billions of events (purchases, downloads)</li>
           <li>Expose ranked lists via API for clients</li>
         </ul>
+        </>
       ),
     },
     {
@@ -447,7 +452,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about read latency on precomputed boards and event ingestion throughput. Frame this as a streaming problem early — you cannot store every item count in memory at billion-event scale.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Return top K list in &lt; 50 ms</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Scalability</strong>: Process billions of ranking events per day</li>
@@ -455,6 +462,7 @@ export const content: ProblemContent = {
           <li><strong>Freshness</strong>: Rankings updated every 1-5 minutes</li>
           <li><strong>Read-Heavy</strong>: Millions of users viewing rankings, few writing events</li>
         </ul>
+        </>
       ),
     },
     {
@@ -462,7 +470,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you choose exact vs approximate counting. Events per second and unique item cardinality tell you whether a min-heap alone is enough or you need a Count-Min Sketch.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -470,7 +481,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask whether rankings must be exact or approximate — that single answer changes your entire aggregation layer.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by write vs read path. Events enter through Kafka and get aggregated in Flink using min-heaps and optional Count-Min Sketches.
+            We flush precomputed top-K boards to Redis sorted sets so reads never sort at query time. An hourly Spark job reconciles approximate counts against raw events and writes historical snapshots to Cassandra.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -479,7 +499,22 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. The aggregation layer is the pivot — cover ingestion, stream processing, and serving in that order.
+          </p>
           <section>
+            <p>Events enter the pipeline here — keep this path async so reads stay fast.</p>
+            <h3>Event Ingestion (Purchase / Download Services)</h3>
+            <ul>
+              <li>Validate event (verified purchase, dedup by device_id per 24h for downloads)</li>
+              <li>Publish to Kafka <code>ranking-events</code> with <code>item_id</code> as partition key</li>
+              <li>Return 202 Accepted immediately — ranking update is async</li>
+              <li><strong>Fraud filter</strong>: velocity cap per IP/account applied in Flink before heap update</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>This is where aggregation happens — exact vs approximate is the key decision.</p>
             <h3>Stream Processing (Apache Flink): The Core Engine</h3>
             <p><strong>Approach 1: Exact Count (for small-medium scale)</strong></p>
             <CodeBlock language="text" code={flinkExact} />
@@ -511,6 +546,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Sliding vs tumbling windows change how &quot;trending now&quot; feels to users — pick one and defend it.</p>
             <h3>Time-Windowed Rankings</h3>
             <CodeBlock language="text" code={timeWindows} />
             <p><strong>Exponential Decay for "Trending"</strong>:</p>
@@ -519,6 +555,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>Pre-computed rankings live here so reads never sort at query time.</p>
             <h3>Redis (Ranking Cache)</h3>
             <ul>
               <li><strong>Sorted Set</strong> per ranking list:</li>
@@ -532,6 +569,18 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <p>The read API serves pre-computed boards — no computation on the hot path.</p>
+            <h3>Ranking Service (Read API)</h3>
+            <ul>
+              <li>Stateless service serving pre-computed boards from Redis</li>
+              <li><code>ZREVRANGE ranking:{'{'}category{'}'}:{'{'}period{'}'} 0 K-1</code> → top-K list in &lt; 5ms</li>
+              <li><code>ZREVRANK</code> for single-item rank lookup across multiple boards</li>
+              <li>Historical queries served from Cassandra snapshots (written by Spark batch)</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>Hourly reconciliation corrects drift from the real-time layer.</p>
             <h3>Batch Pipeline (Spark): Reconciliation</h3>
             <ul>
               <li>Hourly/daily Spark job reads raw events from Cassandra/S3</li>
@@ -541,6 +590,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -554,6 +604,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch the read endpoints first — top-K list fetch and single-item rank lookup are the two the interviewer will ask you to whiteboard.</p>
           <section>
             <h3>Get Top K</h3>
             <CodeBlock language="http" code={getTopKApi} />
@@ -580,6 +631,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model separates hot boards in Redis from cold history in Cassandra — live reads never touch the event log.</p>
           <section>
             <h3>Kafka Topic: <code>ranking-events</code></h3>
             <CodeBlock language="json" code={kafkaEvent} />
@@ -612,6 +664,7 @@ Type:   Sorted Set
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Flink lag, Count-Min Sketch drift, and fraud-inflated counts need explicit handling.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftTableRows}
@@ -639,6 +692,7 @@ Type:   Sorted Set
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Multi-dimensional boards, time-decay scoring, and fraud detection are strong senior topics.</p>
           <section>
             <h3>Lambda Architecture (Real-time + Batch)</h3>
             <CodeBlock language="text" code={lambdaArch} />
@@ -659,8 +713,39 @@ Type:   Sorted Set
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Windowed aggregation patterns connect to <strong>#16 Distributed Stream Processing</strong> (Flink) and
+              <strong> #43 Trending Topics</strong> (velocity scoring). CMS/sketch material is in concept <strong>#26 Bloom Filter</strong>.
+            </p>
+          </section>
+
+          <section>
+            <h3>Min-heap example at 60K events/sec</h3>
+            <p>
+              At 60K events/sec with K=100, maintain a min-heap of size 100 over Count-Min Sketch estimates.
+              Each event: increment sketch (~200 ns), compare estimate against heap min (~50 ns) — total ~12M
+              heap ops/sec spread across 16 Flink subtasks (~750K each). Periodic full heap rebuild every 10s
+              from sketch snapshot catches items that entered the top-K late. Memory: 100 entries × 64 bytes = 6.4 KB
+              per window per partition — trivial compared to storing all item counts.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and exact vs approximate scope (3 min)</li>
+                <li>Count-Min Sketch plus min-heap aggregation (7 min)</li>
+                <li>Kafka ingest and Flink windowing (7 min)</li>
+                <li>Redis ZSET serving path (5 min)</li>
+                <li>Hourly batch reconciliation sketch (3 min)</li>
+              </ul>
+            </li>
               <li>Frame as a streaming problem: you cannot store all item counts — bounded memory requires approximate algorithms.</li>
               <li>Present Count-Min Sketch for frequency estimation in O(1) space per update, then maintain a min-heap of size K for the current top items.</li>
               <li>Compare exact solutions (hash map + heap) vs approximate — exact works for small cardinality, sketch scales to billions of events.</li>
@@ -679,6 +764,7 @@ Type:   Sorted Set
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on exact vs approximate counting and window type. Walk through each trade-off and state what you&apos;d pick for an App Store-style chart.</p>
           <section>
             <h3>Exact vs Approximate Counting: When Approximate Is Good Enough</h3>
             <CodeBlock language="text" code={exactVsApprox} />

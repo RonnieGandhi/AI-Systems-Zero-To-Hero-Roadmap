@@ -189,6 +189,11 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
+        <>
+          <p>Start by clarifying task-queue semantics with your interviewer: messages are deleted after ACK, not retained like a log. You&apos;ll want enqueue/dequeue with at-least-once delivery, visibility timeout, and a DLQ for poison messages — then confirm whether priority, delay, and rich routing are in scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask whether they mean RabbitMQ/SQS-style task queues or Kafka-style logs — that choice changes half your design.</p>
+          </div>
         <ul>
           <li><strong>Enqueue messages</strong>: Producers publish messages to named queues via exchanges/routers.</li>
           <li><strong>Dequeue & process</strong>: Workers receive messages, process them, and send an ACK; the message is <strong>deleted permanently</strong> after ACK.</li>
@@ -203,6 +208,7 @@ export const content: ProblemContent = {
           <li><strong>Request-Reply (RPC)</strong>: Support synchronous-over-async communication using correlation IDs and temporary reply queues.</li>
           <li><strong>Strict FIFO ordering</strong>: Optional strict ordering within a message group (using group IDs) with automatic deduplication.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -210,6 +216,8 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
+        <>
+          <p>Your interviewer will probe durability and what happens when workers crash mid-processing. Call out HA early — if the queue blocks, every downstream pipeline stops.</p>
         <ul>
           <li><strong>Durability</strong>: Messages must survive broker node crashes (persisted to disk WAL and replicated across a quorum).</li>
           <li><strong>High Availability</strong>: 99.99% availability: queue blocks or downtime disrupts entire application processing pipelines.</li>
@@ -219,6 +227,7 @@ export const content: ProblemContent = {
           <li><strong>Message Deduplication</strong>: Near-exactly-once within a deduplication window (at-least-once transport + dedup IDs on consumers).</li>
           <li><strong>Backpressure Flow Control</strong>: Credit-based flow control to prevent workers from being overwhelmed (push model) and broker protection limits.</li>
         </ul>
+        </>
       ),
     },
     {
@@ -227,6 +236,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Task-queue storage is transient — size in-flight backlog and network bandwidth, not years of retained logs. Peak msg/sec and average message size tell you how many broker nodes you need.</p>
           <ContentTable
             headers={["Metric", "Value"]}
             rows={[
@@ -257,9 +267,14 @@ never scaling to petabytes of historical logs.`} />
       content: (
         <div className="stack-md">
           <p>
-            The HLD comprises four major layers: Producers, the Exchange/Router Layer, the Queue Store (Broker Cluster), 
-            and the Worker Pool. Unlike a log, the Broker actively tracks the state of each message.
+            Walk the diagram as a task pipeline, not an event log. This article covers <strong>task queues</strong> (RabbitMQ/SQS): messages are deleted after ACK and routing is rich (exchanges, priorities). <strong>#32 Kafka Broker</strong> is the durable log model — replay, partition-ordered streams, and consumer offsets. Pick this article for job workers; pick Kafka for event sourcing and stream processing.
           </p>
+          <p>
+            We route producer traffic through exchanges into named queues; workers pull or receive pushed messages, process them, and ACK to delete. Unlike a log, the broker tracks per-message lease state across four layers: producers, exchange/router, queue store, and worker pool.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: when they ask about exactly-once, say at-least-once + idempotency keys covers 95% of cases — reserve transactions for billing.</p>
+          </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -270,7 +285,12 @@ never scaling to petabytes of historical logs.`} />
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we unpack each layer. Start with routing, then queue internals and visibility timeout — that&apos;s where most interview depth lands.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: a poison message blocking one partition is a classic incident — mention DLQ + skip offset as the ops playbook.</p>
+          </div>
           <section>
+            <p>I&apos;d open here: producers never send directly to a queue in the RabbitMQ model.</p>
             <h3>1. Exchange / Router: Message Routing (RabbitMQ model) ⭐</h3>
             <p>
               Producers never send messages directly to a queue. Instead, they publish messages to an <strong>Exchange</strong>, which 
@@ -304,6 +324,7 @@ never scaling to petabytes of historical logs.`} />
           </section>
 
           <section>
+            <p>Once routing is clear, walk through what the broker tracks for every in-flight message.</p>
             <h3>2. Queue Lifecycle & Internals ⭐</h3>
             <p>
               Unlike Kafka's append-only model, a worker queue manages individual state for each message. The broker maintains 
@@ -348,6 +369,7 @@ never scaling to petabytes of historical logs.`} />
           </section>
 
           <section>
+            <p>This is the mechanism interviewers probe hardest — explain the lease step by step.</p>
             <h3>4. Visibility Timeout: The Core Mechanism ⭐</h3>
             <p>
               This mechanism is the core protocol that achieves at-least-once delivery without heavy distributed transactions.
@@ -421,6 +443,7 @@ Always set the visibility timeout to 2-3x the expected message processing time.
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch producer and consumer APIs to show you understand the ACK/lease contract. Below are both SQS-style pull and RabbitMQ-style push patterns.</p>
           <section>
             <h3>Producer API (SQS-style / HTTP REST)</h3>
             <CodeBlock language="javascript" code={`// Publish message
@@ -700,6 +723,18 @@ Fix: Keep the prefetch_count small (e.g. 10). This ensures fair work distributio
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Clarify task queue vs log broker, then draw produce → exchange → queue → worker ACK (5 min)</li>
+                <li>Explain at-least-once delivery via visibility timeout and when workers must be idempotent (6 min)</li>
+                <li>Cover DLQ routing for poison messages and priority queues for slow vs fast jobs (5 min)</li>
+                <li>Sketch backpressure: consumer lag metrics, scale workers, and broker flow control (5 min)</li>
+                <li>Staff only: ISR, offset commit timing, and cooperative rebalance during deploys (4 min)</li>
+              </ul>
+            </li>
               <li>Frame as a decoupling problem: producers enqueue work, workers pull at their own pace — the queue absorbs traffic spikes.</li>
               <li>Explain at-least-once delivery: message stays invisible during processing (visibility timeout), returns to queue if not acked in time.</li>
               <li>Design the ack flow: worker processes {'\u2192'} deletes or acks message {'\u2192'} on failure, message reappears after visibility timeout expires.</li>
@@ -718,6 +753,7 @@ Fix: Keep the prefetch_count small (e.g. 10). This ensures fair work distributio
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Close with an explicit broker comparison. Your interviewer may ask why you didn&apos;t pick Kafka — have this table ready.</p>
           <section>
             <h3>1. RabbitMQ vs SQS vs Kafka ⭐</h3>
             <p>

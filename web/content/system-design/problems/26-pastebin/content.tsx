@@ -107,21 +107,28 @@ Effective cache hit rates:
 
 
 
-const kafkaEventDesign = `Topic: pastebin-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: paste-created
+  Partitions: 16 (partition by paste_key)
+  Retention: 7 days
+  Producers: Write Service (after S3 + MySQL commit)
+  Consumers: Analytics Worker (ClickHouse), optional content-moderation scanner
+  Note: NOT on sync create path — fire-and-forget after 201 returned
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "pastebin-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: pastebin-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: paste-deleted
+  Partitions: 8
+  Producers: Delete Service, Cleanup Worker (expiry)
+  Consumers: Analytics Worker, CDN cache invalidation
 
-Design Pastebin: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: paste-viewed (optional, high volume)
+  Partitions: 32 (partition by paste_key)
+  Producers: Read Service (sampled 1% or batched)
+  Consumers: view-count batch updater
+
+Replication factor: 3, min.insync.replicas: 2
+DLQ: paste-created-dlq
+
+Sync path: KGS pop key → S3 PUT + MySQL insert → return 201 with URL
+Async path: analytics, view counts, moderation scan`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -134,157 +141,183 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "26-pastebin",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "MySQL metadata + S3 blobs split. Nail KGS vs random keys (random suffices at this scale), cache math, and expiry worker. Show read path: CDN → Redis → MySQL → S3.",
+    "arch50": "Add private/burn-after-reading semantics, abuse prevention, and async analytics off the create path.",
+    "arch75": "Staff: S3 lifecycle vs worker cleanup coordination, multi-region read replicas, and GDPR delete propagation."
+  },
   "preamble": {
-    "prompt": "Design Design Pastebin.",
+    "prompt": "Design a Pastebin-like service where users paste text/code and get a shareable URL",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Simpler variant of URL Shortener, Blob storage, Access control. Good warm-up.?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Should the same content always map to the same URL, or does every paste get a unique key?",
+        "why": "Deduplication saves storage but changes privacy semantics. Pastebin typically assigns a fresh key per paste even if content is identical."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "What expiration options do we support, and what happens to expired pastes?",
+        "why": "TTL drives cleanup workers, Redis TTL alignment, CDN cache headers, and S3 lifecycle policies."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Are private and burn-after-reading pastes in scope?",
+        "why": "Private pastes skip CDN caching. Burn-after-reading needs a Redis lock and immediate delete after first serve."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What scale are we designing for?",
+        "why": "The capacity table assumes 1M pastes/day, ~12 writes/sec, ~300 peak reads/sec, and 10 GB/day storage. Scale assumptions drive every component choice."
       }
     ],
     "inScope": [
-      "Simpler variant of URL Shortener",
-      "Blob storage",
-      "Access control. Good warm-up.",
-      "Capacity estimation with shown math"
+      "Create, read, and delete paste APIs",
+      "Key generation service (8-char Base62, collision-free)",
+      "MySQL metadata + S3 content storage split",
+      "CDN and Redis layered read caching",
+      "Configurable expiration with background cleanup",
+      "Private/unlisted pastes and rate limiting",
+      "Async analytics via Kafka (off critical path)"
     ],
     "outOfScope": [
       "Client desktop/mobile app implementation",
-      "End-user file preview rendering for every format",
-      "Building raw block storage hardware"
+      "Real-time collaborative editing",
+      "Full content moderation ML pipeline (mention async scan only)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for pastebin in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "1M new pastes/day, 5M reads/day (~12 writes/sec, ~300 peak reads/sec)",
+      "Average paste size 10 KB; max 10 MB per paste",
+      "99.99% availability for reads; paste loads in under 100 ms",
+      "Managed cloud services (RDS, S3, Redis, Kafka) are acceptable"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Simpler variant of URL Shortener?",
-      "answer": "Simpler variant of URL Shortener: When designing simpler variant of url shortener in pastebin, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare simpler variant of url shortener to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why not store paste content in MySQL?",
+      "answer": "Pastes can be up to 10 MB. At 1M pastes/day that is 10 GB/day of blob data bloating InnoDB pages, slowing backups, and making index scans expensive. MySQL holds only ~500 bytes of metadata per paste (key, expiry, user_id, s3_path). Content lives in S3 with 11-nines durability and CDN-friendly URLs. Compress with zstd before upload for 3–10× savings on text.",
       "level": "senior"
     },
     {
-      "question": "How would you design blob storage?",
-      "answer": "blob storage: immutable objects by key; multipart for large files. Pre-signed URLs for direct upload. Erasure coding for durability.",
+      "question": "How does the Key Generation Service avoid collisions without checking on every write?",
+      "answer": "Pre-generate the full 8-char Base62 key space (62^8 ≈ 218 trillion, far more than needed). Maintain unused_keys and used_keys tables. On create, atomically pop one key from the pool. No runtime collision check, no sequential IDs that leak volume. Each app server caches a batch of 1000 keys locally so a KGS outage does not block writes. At ~12 writes/sec the pool refills trivially.",
       "level": "senior"
     },
     {
-      "question": "How would you design access control. Good warm-up.?",
-      "answer": "access control. Good warm-up.: When designing access control. good warm-up. in pastebin, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare access control. good warm-up. to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Walk through the read path and where each cache layer helps.",
+      "answer": "Client → CDN (edge hit ~40% for anonymous public pastes) → Read Service → Redis (hit ~85% of CDN misses) → MySQL metadata → S3 content. Populate Redis with TTL = min(paste_expiry_remaining, 3600s). Private and burn-after-reading pastes bypass CDN entirely. Net result: under 10% of requests reach MySQL/S3. At 300 peak reads/sec that is ~30 origin hits/sec, well within capacity.",
       "level": "senior"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "How do you expire pastes reliably across MySQL, S3, and Redis?",
+      "answer": "Background cleanup worker runs hourly: query pastes WHERE expires_at < NOW(), delete S3 object, delete MySQL row, invalidate Redis key. S3 lifecycle policy (6-month max) is a safety net for orphaned objects. Trade-off: paste may remain visible up to 1 hour past expiry. Redis TTL aligned to expiry prevents serving stale content on cache hits. Burn-after-reading deletes synchronously on first read with a Redis lock so only one reader succeeds.",
       "level": "senior"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For pastebin: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "question": "Where does Kafka fit, and what stays synchronous?",
+      "answer": "Kafka is off the critical path. Create flow: validate → pop key from KGS → write S3 + MySQL in one transaction → return 201 with URL. Kafka events (paste-created) fan out async to analytics (ClickHouse), view-count batch updates, and optional content moderation scans. If the consumer lags, users still get their URL. Page on consumer lag only if moderation backlog delays public indexing, not on create latency.",
       "level": "staff"
     },
     {
-      "question": "What would you monitor, and what page would you at 2am?",
-      "answer": "Golden signals tied to user impact for pastebin: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2× SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.",
+      "question": "What breaks first if traffic grows 10×?",
+      "answer": "At 10× reads (~3000/sec peak), S3 GET costs and MySQL connection pool on cache misses become the bottleneck before writes (~120/sec) do. Mitigations in order: (1) raise CDN cache TTL on popular never-expiring pastes, (2) scale Redis cluster horizontally, (3) add MySQL read replicas for metadata lookups. Writes at 120/sec are still modest; KGS and S3 PUT throughput are not the constraint yet.",
+      "level": "senior"
+    },
+    {
+      "question": "What would you monitor, and what pages you at 2am?",
+      "answer": "Golden signals: read p99 latency, create p99 latency, 5xx rate, CDN hit ratio, Redis hit ratio, KGS pool depth, cleanup worker backlog (expired-but-not-deleted count). Page when: read p99 > 200ms for 5 min, 5xx > 0.1%, or KGS unused_keys < 10K (write path at risk). First action: check CDN/Redis health before digging into MySQL. Cleanup backlog > 100K rows means expiry lag is user-visible.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core pastebin flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP monolith (single region)",
+      "description": "One service handles create and read. MySQL stores metadata, S3 stores content. No CDN or Redis yet. KGS can be a table in the same DB. Good enough for early traffic and interview baseline.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Monolith app (write + read)",
+        "MySQL (metadata + key pool)",
+        "S3 (paste content)",
+        "Hourly cleanup cron"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Read p99 exceeds 100 ms or MySQL CPU sustained above 70% at ~300 reads/sec"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — CDN + Redis (growth to 1M pastes/day)",
+      "description": "Split write and read services. Add Redis cache-aside on reads and CDN for public paste pages. KGS becomes its own service with local key batches. Kafka handles view counts and analytics async.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "CDN (CloudFront) for public reads",
+        "Redis Cluster (cache-aside)",
+        "Dedicated Write / Read services",
+        "KGS with local key cache",
+        "Kafka → analytics worker"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "Origin hit rate exceeds 50% of reads; Redis memory pressure on hot pastes"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Multi-region (global latency + DR)",
+      "description": "GeoDNS routes to nearest region. S3 cross-region replication for content. MySQL read replicas per region; writes still funnel to primary or use region-local writes with async replication for metadata. CDN becomes the primary global read layer.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Multi-region deployment (active-passive writes)",
+        "S3 cross-region replication",
+        "GeoDNS + regional API gateways",
+        "Per-region Redis + CDN PoPs",
+        "Formal DR runbook (RPO < 1 min, RTO < 15 min)"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Non-US users see > 200 ms TTFB; regional outage risk or data residency requirement"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Read paste p99 latency",
+        "target": "< 100 ms",
+        "rationale": "NFR states paste loads under 100 ms; CDN + Redis should serve 90%+ of reads without origin round-trip"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Create paste p99 latency",
+        "target": "< 300 ms",
+        "rationale": "Includes KGS pop + S3 PUT + MySQL insert; no Kafka on sync path"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Read availability",
+        "target": "99.99%",
+        "rationale": "Reads are 5× writes (5M/day); downtime blocks the core use case"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Data durability (committed pastes)",
+        "target": "11 nines (S3) for content; MySQL synced replica for metadata",
+        "rationale": "Paste must survive until expiry; S3 durability + checksum in metadata on read"
+      },
+      {
+        "metric": "Cleanup lag (expired pastes still visible)",
+        "target": "< 1 hour past expires_at",
+        "rationale": "Hourly worker cadence; alert if backlog exceeds 100K rows (~10 GB stale storage/day)"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Viral paste drives 10× read spike (~3000/sec)",
+        "detection": "CDN origin miss rate spikes; Redis hot-key QPS alert on paste:{key}",
+        "mitigation": "Extend CDN TTL on that paste; pin in Redis with longer TTL; rate-limit per-IP on origin fallback"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "KGS key pool exhausted",
+        "detection": "unused_keys count < 10K; elevated 503 on POST /pastes",
+        "mitigation": "Emergency key batch generation job; serve from local app-server cache (1000 keys each); page on-call"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "S3 unavailable in primary region",
+        "detection": "S3 5xx on PUT/GET; elevated create failures",
+        "mitigation": "Serve reads from Redis cache where possible; queue creates with retry; failover to S3 replica region"
+      },
+      {
+        "scenario": "Cleanup worker stalled",
+        "detection": "expired-but-not-deleted count growing; storage growth exceeds 10 GB/day baseline",
+        "mitigation": "Scale worker concurrency; run catch-up batch; verify S3 lifecycle policy as backstop"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "S3 storage: 10 GB/day new content, 3.6 TB/year cumulative before TTL cleanup",
+      "CDN egress: dominates at scale since 40%+ of 5M daily reads served from edge",
+      "S3 GET requests: ~9% of 5M reads/day (~450K/day) miss both CDN and Redis",
+      "Redis memory: hot paste cache; ~10 KB avg × active hot set"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Start single-region with cross-AZ MySQL and S3. Add CDN PoPs globally before multi-region compute. Move to active-passive multi-region when TTFB SLO fails for distant users; writes stay on primary region to avoid key-pool conflicts. S3 cross-region replication handles content DR without dual-write complexity."
   }
 } as any,
   title: "Design Pastebin",
@@ -295,7 +328,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about paste creation, raw text viewing, and expiration defaults. This problem is simpler than a URL shortener — confirm scope before over-engineering.</p>
+          <ul>
           <li><strong>Create paste</strong>: Submit text content, get a unique short URL</li>
           <li><strong>Read paste</strong>: Anyone with the URL can view the paste</li>
           <li><strong>Expiration</strong>: Configurable duration (10 min, 1 hour, 1 day, 1 week, never)</li>
@@ -305,6 +340,7 @@ export const content: ProblemContent = {
           <li><strong>Raw view</strong>: Plain text view without formatting</li>
           <li><strong>Paste size limit</strong>: Max 10 MB per paste</li>
         </ul>
+        </>
       ),
     },
     {
@@ -312,7 +348,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about read latency for popular pastes on this problem. The 5:1 read ratio justifies a cache layer in front of object storage — same pattern as #01 URL shortener at lower scale.</p>
+          <ul>
           <li><strong>High Availability</strong>: 99.99%: reads are critical</li>
           <li><strong>Low Latency</strong>: Paste loads in &lt; 100 ms</li>
           <li><strong>Read-Heavy</strong>: Read:Write ratio ~ 5:1</li>
@@ -320,6 +358,7 @@ export const content: ProblemContent = {
           <li><strong>Durability</strong>: Pastes must not be lost before their expiry</li>
           <li><strong>Unique URLs</strong>: No collisions on paste identifiers</li>
         </ul>
+        </>
       ),
     },
     {
@@ -327,7 +366,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Pastes per day and average paste size tell you storage and cache needs. Often small enough to skip heavy math.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -335,7 +377,16 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: this is a read-heavy key-value problem — MySQL metadata plus S3 blobs plus Redis cache is enough for most interviews.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by traffic type. On create, we generate a short key, store metadata in MySQL, and write content to S3.
+            On read — where most traffic lands — we go CDN to Redis to MySQL/S3 on cache miss. TTL-based expiration cleans up old pastes without a sweep job.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -344,35 +395,50 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Key generation, storage, and read path are straightforward — keep the design lean.
+          </p>
           <section>
             <h3>CDN (CloudFront / Fastly)</h3>
             <p>Paste reads are globally distributed and content is immutable once created. Cache rendered paste pages at edge with cache key = paste URL path. TTL = min(expiry_remaining, 24h) for expiring pastes, 7 days for never-expiring.</p>
           </section>
           <section>
+            <p>Centralize auth, rate limiting, and routing before traffic hits your services.</p>
             <h3>API Gateway</h3>
             <p>Rate limiting (token bucket per IP): anonymous 10 pastes/hour, authenticated 100/hour. CAPTCHA for anonymous writes. SSL termination at gateway.</p>
           </section>
           <section>
+            <p>At Pastebin scale, random keys suffice — KGS is overkill compared to problem #01.</p>
             <h3>Key Generation Service (KGS)</h3>
             <p>Pre-generate all possible 8-character Base62 keys (62^8 ~ 218 trillion). Store in key pool DB with <code>unused_keys</code> and <code>used_keys</code> tables. On paste creation: atomically pop a key. No collision checking, very fast, non-sequential.</p>
           </section>
           <section>
+            <p>Keep the write path durable and idempotent.</p>
             <h3>Write Service</h3>
             <p>Receive paste content + expiration + language. Get unique key from KGS. Store content in S3: <code>s3://pastes/{"{key_prefix}"}/{"{key}"}</code>. Store metadata in MySQL. Return URL.</p>
           </section>
           <section>
+            <p>This is the latency-critical path — optimize it first.</p>
             <h3>Read Service</h3>
             <p>Check Redis cache → if hit, return. If miss → check MySQL for metadata. If valid → fetch content from S3. Populate Redis cache (TTL = min(paste expiry, 1 hour)). Return with syntax highlighting.</p>
           </section>
           <section>
+            <p>Large pastes go to S3; small metadata stays in MySQL for fast key lookups.</p>
             <h3>Content Storage: S3 vs Database</h3>
             <p>Paste content can be up to 10 MB: too large for relational DB rows. S3 is optimized for object storage with 11-nines durability. DB stores only metadata (small, indexed, queryable). Compress with zstd before storing (3-10× savings).</p>
           </section>
           <section>
+            <p>Workers pull or receive jobs and report completion.</p>
             <h3>Cleanup Worker</h3>
-            <p>Runs every hour. Queries expired pastes, deletes content from S3, deletes metadata from MySQL, invalidates Redis cache.</p>
+            <p>Runs every hour. Queries expired pastes, deletes content from S3, deletes metadata from MySQL, invalidates Redis cache. Publishes <code>paste-deleted</code> to Kafka for analytics.</p>
           </section>
           <section>
+            <p>Analytics runs on a separate SLA from the hot path.</p>
+            <h3>Analytics Worker</h3>
+            <p>Consumes <code>paste-created</code> and <code>paste-viewed</code> from Kafka → batch inserts into ClickHouse. View counts updated asynchronously (not on read hot path).</p>
+          </section>
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -386,6 +452,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Create paste and get paste are the two endpoints. Show expiration handling.</p>
           <section>
             <h3>Create Paste</h3>
             <CodeBlock language="http" code={createPasteExample} />
@@ -412,6 +479,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Paste metadata in DB, content in blob store or inline for small pastes.</p>
           <section>
             <h3>MySQL: Paste Metadata</h3>
             <CodeBlock language="sql" code={pasteSchema} />
@@ -430,8 +498,19 @@ TTL: min(paste_expiry_remaining, 3600)`} />
           </section>
           <section>
             <h3>KGS: Key Pool</h3>
+            <p>
+              At ~12 writes/sec, a Key Generation Service is optional — cryptographically random 8-char Base62 keys
+              with a Bloom-filter pre-check and MySQL UNIQUE constraint suffice. KGS is included here because it mirrors
+              <strong> #01 URL Shortener</strong> and eliminates collision retries at higher write rates.
+            </p>
             <CodeBlock language="sql" code={`CREATE TABLE unused_keys (key_value CHAR(8) PRIMARY KEY);
 CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
+          </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={`Topic: paste-created   (partition: paste_key — Write Service publishes after commit)
+Topic: paste-deleted   (partition: paste_key — Cleanup / Delete Service)
+Topic: paste-viewed    (optional — sampled view analytics)`} />
           </section>
         </div>
       ),
@@ -460,6 +539,16 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Hot paste overload and expiration cleanup at scale.</p>
+          <p>Syntax highlighting, password protection, and abuse prevention are nice-to-haves.</p>
+          <section>
+            <h3>Related problems</h3>
+            <p>
+              Key generation and read-heavy caching overlap with <strong>#01 URL Shortener</strong>. Object storage
+              patterns match <strong>#25 Dropbox/Google Drive</strong> at a simpler scale.
+            </p>
+          </section>
+
           <section>
             <h3>Abuse Prevention</h3>
             <p>Rate limiting, CAPTCHA, content scanning (ML-based malware/phishing detection), size limits (10 MB per paste, 512 KB for anonymous).</p>
@@ -476,6 +565,18 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and read-heavy ratio (3 min)</li>
+                <li>MySQL metadata plus S3 blob split (6 min)</li>
+                <li>Key generation at this scale (5 min)</li>
+                <li>Four-layer read path: CDN, Redis, MySQL, S3 (7 min)</li>
+                <li>TTL expiration without sweep jobs (4 min)</li>
+              </ul>
+            </li>
               <li>Similar to URL shortener but emphasize content-addressable keys vs random IDs — clarify whether same content maps to same URL.</li>
               <li>Explain read-heavy ratio (views &gt;&gt; creates) and layer Caching Patterns on hot pastes at CDN + Redis.</li>
               <li>Cover expiration TTL and garbage collection of expired content from Blob Storage and metadata store.</li>
@@ -493,6 +594,7 @@ CREATE TABLE used_keys (key_value CHAR(8) PRIMARY KEY, used_at TIMESTAMP);`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on storage backend and key generation. Walk through SQL vs S3 for content and state what you&apos;d pick at Pastebin scale.</p>
           <section>
             <h3>Storage Architecture: MySQL + S3 vs Pure NoSQL</h3>
             <CodeBlock language="text" code={tradeoffs} />

@@ -5,13 +5,13 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Images uploaded / day", calculation: "100M ÷ 86400", value: "100M" },
-  { metric: "Images / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~1,200" },
+  { metric: "Images uploaded / day", calculation: "Given", value: "100M" },
+  { metric: "Uploads / sec", calculation: "100M ÷ 86400", value: "~1,200" },
   { metric: "Avg original image size", calculation: "Given", value: "3 MB" },
-  { metric: "Upload storage / day", calculation: "300 TB ÷ 86400", value: "300 TB" },
+  { metric: "Upload storage / day", calculation: "100M × 3 MB", value: "300 TB" },
   { metric: "Variants per image", calculation: "Given", value: "5" },
-  { metric: "Variant storage / day", calculation: "450 TB ÷ 86400", value: "450 TB" },
-  { metric: "On-demand transforms / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
+  { metric: "Variant storage / day", calculation: "300 TB × ~1.5 (5 variants × ~30% of original)", value: "~450 TB" },
+  { metric: "On-demand transforms / sec", calculation: "Given (read-path cache misses)", value: "50K" },
   { metric: "CDN bandwidth", calculation: "Given", value: "~500 Gbps" },
 ];
 
@@ -51,21 +51,23 @@ const imagesSchema = `CREATE TABLE images (
 
 
 
-const kafkaEventDesign = `Topic: image_processing_pipeline-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: image-processing
+  Partitions: 128 (scale worker pool horizontally)
+  Partition key: image_id (preserves per-image processing order)
+  Retention: 7 days (replay failed jobs)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "image_processing_pipeline-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: image_processing_pipeline-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: S3 upload-complete event (idempotent producer)
+  Event: { image_id, s3_key, user_id, content_type, upload_timestamp }
 
-Design an Image Processing Pipeline: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. image-workers — validate → format convert → resize variants → moderation → S3 /processed
+  2. metadata-writer — UPDATE images SET status=ready, variants[] in MySQL
+  3. cdn-warmer — pre-warm CDN edge cache for thumb/sm/md/lg variants
+
+Sync path: presigned PUT ACK < 200ms; return image_id immediately
+Async path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
+DLQ: image-processing-dlq after 3 retries; alert when consumer lag > 120s`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -79,160 +81,47 @@ export const content: ProblemContent = {
   "slug": "62-image-processing-pipeline",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Presigned S3 upload, Kafka workers, 5 pre-gen variants, CDN redirect on read.",
+    "arch50": "On-demand ?w=&h=&format= with CDN cache keys; async NSFW moderation gate.",
+    "arch75": "Staff: 100M images/day, 50K transforms/sec, 750 TB/day storage, hot-key coalescing."
   },
   "preamble": {
-    "prompt": "Design Image Processing Pipeline.",
+    "prompt": "Design an image processing pipeline like Pinterest's backend: upload originals, generate variants, serve through CDN, support on-demand resize/format/crop.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Multi-step pipeline, Worker pools, Retry logic?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "Upload throughput vs on-demand transform QPS?", "why": "1,200 uploads/sec vs 50K transforms/sec are different scaling problems."},
+      {"question": "Pre-generate variants or only on-demand?", "why": "5 variants × 100M uploads = 450 TB/day before any custom sizes."},
+      {"question": "Is NSFW moderation required?", "why": "Public CDN URLs stay gated until ML/human approval."},
+      {"question": "Smart crop for thumbnails?", "why": "Face detection metadata powers crop=smart on read path."}
     ],
-    "inScope": [
-      "Multi-step pipeline",
-      "Worker pools",
-      "Retry logic",
-      "Output storage",
-      "Webhook callbacks",
-      "Capacity estimation with shown math"
-    ],
-    "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for image processing pipeline in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
+    "inScope": ["Presigned upload", "Async variant generation", "On-demand transforms", "CDN", "NSFW moderation", "Webhooks"],
+    "outOfScope": ["Feed ranking (#65)", "Social graph", "In-app filters"],
+    "assumptions": ["100M images/day, 3 MB avg, 50K on-demand transforms/sec, 500 Gbps CDN"]
   },
   "probes": [
-    {
-      "question": "How would you design Multi-step pipeline?",
-      "answer": "Multi-step pipeline: When designing multi-step pipeline in image processing pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare multi-step pipeline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design worker pools?",
-      "answer": "worker pools: When designing worker pools in image processing pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare worker pools to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design retry logic?",
-      "answer": "retry logic: circuit opens after error rate threshold — fail fast, probe half-open. Bulkhead thread pools isolate dependencies. Retries with jitter on idempotent ops only. Timeout budget per hop (100ms × 3 hops = 300ms client budget). Shed load before retry storm collapses upstream.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design output storage?",
-      "answer": "output storage: When designing output storage in image processing pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare output storage to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design webhook callbacks?",
-      "answer": "webhook callbacks: When designing webhook callbacks in image processing pipeline, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare webhook callbacks to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
-    }
+    {"question": "Why presigned S3 upload?", "answer": "3 MB × 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior"},
+    {"question": "Walk through the async pipeline.", "answer": "Worker: fetch original → strip EXIF → write 5 variants (thumb through large, WebP) → S3 variants/ prefix → UPDATE processing_status=completed → CDN purge → webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior"},
+    {"question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp → CDN cache key is full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior"},
+    {"question": "Storage per day?", "answer": "Originals: 100M × 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each × 5. Unbounded unique transform URLs are a cost trap — normalize to preset ladder on miss.", "level": "staff"},
+    {"question": "NSFW without blocking upload?", "answer": "CDN serves placeholder until moderation_status=approved. ML nsfw_score: >0.9 auto-reject, 0.5–0.9 review queue. User sees upload success immediately.", "level": "staff"},
+    {"question": "Viral image cache stampede?", "answer": "Thousands of cache misses on same image_id — coalesce: one worker generates transform, others await Redis lock. Single flyer per hot key.", "level": "senior"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core image processing pipeline flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — Sync API resize", "description": "Upload through API, inline ImageMagick.", "components": ["API proxy", "ImageMagick"], "trigger": "Cannot sustain 1,200/sec"},
+    {"phase": "Phase 2 — Async + CDN", "description": "Presigned upload, Kafka, 5 variants, CloudFront.", "components": ["S3", "Kafka workers", "CDN"], "trigger": "100M images/day"},
+    {"phase": "Phase 3 — On-demand + ML mod", "description": "Transform pool on miss, smart crop, moderation.", "components": ["Transform workers", "ML moderation"], "trigger": "50K transforms/sec"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Upload ACK", "target": "< 200 ms", "rationale": "Presigned URL generation only"},
+      {"metric": "Variants ready p99", "target": "< 30 s", "rationale": "Feed needs medium variant"},
+      {"metric": "CDN hit ratio", "target": "> 95%", "rationale": "500 Gbps edge vs origin"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "Worker lag", "detection": "pending > 5 min", "mitigation": "Scale pool; temporary placeholder thumb"},
+      {"scenario": "Transform dimension abuse", "detection": "Miss rate spike", "mitigation": "Enforce allowlist; rate limit"}
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["S3 ~750 TB/day", "CDN 500 Gbps", "Transform workers"],
+    "multiRegion": "Regional upload and processing; global CDN."
   }
 } as any,
   title: "Design an Image Processing Pipeline",
@@ -243,7 +132,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer whether on-the-fly URL transforms (resize on cache miss) are in scope or only pre-generated variants on upload. That split determines whether you need a transform worker pool alongside the async upload pipeline — most interviewers want both.</p>
+          <ul>
           <li><strong>Image upload</strong>: Accept JPEG, PNG, WebP, HEIC, RAW, TIFF, GIF</li>
           <li><strong>Format conversion</strong>: Convert to WebP, AVIF with JPEG fallback</li>
           <li><strong>Resizing</strong>: Multiple sizes for responsive serving</li>
@@ -253,6 +144,7 @@ export const content: ProblemContent = {
           <li><strong>Metadata extraction</strong>: EXIF, dominant colors, quality score</li>
           <li><strong>CDN delivery</strong>: Serve via CDN with on-the-fly transformations</li>
         </ul>
+        </>
       ),
     },
     {
@@ -260,14 +152,17 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>Throughput</strong>: Process 50K+ images/sec</li>
+        <>
+          <p>Emphasize the read/write asymmetry: uploads are bursty and async-tolerant, but CDN cache misses on transforms need sub-200ms responses. Original durability (11 nines) is non-negotiable — losing a source image is worse than slow variant generation.</p>
+          <ul>
+          <li><strong>Throughput</strong>: ~1,200 uploads/sec; 50K on-demand transforms/sec on cache miss</li>
           <li><strong>Latency</strong>: Pre-processed variants ready in &lt; 30s; on-demand in &lt; 200ms</li>
           <li><strong>Durability</strong>: Original images NEVER lost (11 nines)</li>
           <li><strong>Quality</strong>: SSIM &gt; 0.95</li>
           <li><strong>Security</strong>: Strip sensitive EXIF (GPS) before serving public images</li>
           <li><strong>Idempotent</strong>: Re-processing same image produces identical output</li>
         </ul>
+        </>
       ),
     },
     {
@@ -275,7 +170,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Size your worker pool from upload rate × variants per image × processing time — not from peak read QPS. The table below separates ingest volume from transform-on-miss load; both drive different scaling knobs.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -283,7 +181,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: say presigned S3 upload before drawing workers — never route 3 MB image bytes through API servers at 1,200/sec.</p>
+          </div>
+
+          <p>Draw the upload path and read path separately. Uploads land in object storage and fan out to async workers; reads hit immutable CDN URLs first, with transform workers only on cache miss. In the interview, say this out loud before drawing boxes — it prevents the common mistake of putting FFmpeg on the synchronous upload response.</p>
+          <p>Uploads go straight to object storage; workers generate variants asynchronously while the read path serves immutable CDN URLs, with transform workers only on cache miss.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -292,6 +198,8 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>We cover the async worker queue first because that is where throughput lives, then the hybrid pre-process vs on-demand strategy that keeps CDN hit rates high without pre-generating every possible size.</p>
+          <p>Writes are async and idempotent; reads are CDN-first. Moderation and smart crop are post-upload concerns that never block the presigned PUT.</p>
           <section>
             <h3>Async Processing Queue: Kafka + Worker Pool</h3>
             <p>S3 upload completion event → Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
@@ -404,6 +312,18 @@ Bucket: image-processed (CDN-served)
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Presigned S3 upload + Kafka async pipeline (5 min)</li>
+                <li>Worker path: validate → libvips resize → 5 WebP variants (6 min)</li>
+                <li>CDN redirect on read; on-demand transform on cache miss (5 min)</li>
+                <li>ML moderation parallel step — never block resize path (5 min)</li>
+                <li>Security: strip EXIF GPS; reject decompression bombs (4 min)</li>
+              </ul>
+            </li>
               <li>Frame upload as fire-and-forget: store original to S3, publish a Kafka event, return immediately — processing is async.</li>
               <li>Walk through the worker pipeline: validate header dimensions → decode with libvips (streaming, low memory) → generate WebP/JPEG variants → upload to CDN origin.</li>
               <li>Explain responsive serving via URL convention (<code>/images/{'{'}id{'}'}/w_{'{'}width{'}'}.webp</code>) with long-lived CDN cache headers.</li>
@@ -430,6 +350,7 @@ Bucket: image-processed (CDN-served)
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Image pipelines trade memory, CPU, and storage cost — libvips vs ImageMagick and pre-gen vs on-demand are the usual pivots.</p>
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
             <p><strong>libvips ?</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>

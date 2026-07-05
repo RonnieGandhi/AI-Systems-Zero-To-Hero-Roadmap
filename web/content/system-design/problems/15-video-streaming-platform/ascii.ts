@@ -71,8 +71,8 @@ export const architectureAscii = `
   │  tags, status│   │ + filters     │    │              │
   └──────────────┘   └───────────────┘    └──────────────┘
                                        
-  ┌──────────────┐
-  │ Recommend.   │
+  ┌──────────────┐     (consumes view-events +
+  │ Recommend.   │◄──── listen-history batch)
   │ Service (ML) │
   │ collab filter│
   │ + content    │

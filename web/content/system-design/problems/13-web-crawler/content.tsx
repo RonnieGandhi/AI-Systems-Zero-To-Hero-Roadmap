@@ -12,9 +12,9 @@ const capacityRows = [
   { metric: "Pages to crawl", calculation: "Given (assumption documented in value)", value: "15B (entire web, roughly)" },
   { metric: "Target crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
   { metric: "Pages / sec", calculation: "Given", value: "~11,500" },
-  { metric: "Avg page size", calculation: "Given (typical workload assumption)", value: "100 KB" },
-  { metric: "Download / day", calculation: "1B × 100 KB", value: "100 TB" },
-  { metric: "Download bandwidth", calculation: "Given", value: "~10 Gbps" },
+  { metric: "Avg page size", calculation: "Given (typical workload assumption)", value: "50 KB" },
+  { metric: "Download / day", calculation: "1B × 50 KB", value: "~50 TB" },
+  { metric: "Download bandwidth", calculation: "50 TB ÷ 86400", value: "~5 Gbps sustained" },
   { metric: "URL frontier size", calculation: "10B URLs × 100 bytes", value: "1 TB" },
   { metric: "Content storage / month", calculation: "Given (assumption documented in value)", value: "3 PB" },
   { metric: "Crawl workers", calculation: "Given", value: "~1000 machines (each handles ~12 pages/sec)" },
@@ -31,21 +31,28 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: web_crawler-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topics:
+  page-crawled      — successful fetch + content hash (→ Content Store + Index Pipeline)
+  discovered-urls   — new URLs extracted by parser (→ URL Frontier, keyed by domain)
+  crawl-failures    — HTTP errors, timeouts (→ retry / deprioritize)
+
+discovered-urls:
+  Partitions: 256
+  Partition key: domain (routes URLs to the worker owning that domain's politeness queue)
+  Retention: 3 days
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "web_crawler-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: web_crawler-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: crawler fetch workers (idempotent producer)
+  page-crawled event: { event_id, url, domain, content_hash, status_code, crawled_at, simhash }
+  discovered-urls event: { event_id, url, domain, priority, depth, referrer_url }
 
-Design a Web Crawler (Googlebot): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. frontier-ingest   — normalize URL → Bloom filter check → enqueue in URL Frontier
+  2. index-pipeline    — write raw HTML to S3 → trigger search engine indexer (#12)
+  3. simhash-dedup     — near-duplicate detection before storage
+
+Crawl workers publish asynchronously — fetch loop never blocks on downstream indexing
+DLQ: discovered-urls-dlq after 3 retries; alert when frontier-ingest lag > 5 min`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -69,7 +76,7 @@ export const content: ProblemContent = {
     "clarifyingQuestions": [
       {
         "question": "What's the crawl rate target and how many domains?",
-        "why": "1B pages/month across 100M domains = strict per-domain politeness. 1B pages from 10K domains = different bottleneck."
+        "why": "1B pages/day across 100M domains needs ~11.5K pages/sec with strict per-domain politeness. 1B pages/day from 10K domains = different bottleneck."
       },
       {
         "question": "Freshness priority or breadth-first discovery?",
@@ -99,7 +106,7 @@ export const content: ProblemContent = {
       "Image/video binary crawling"
     ],
     "assumptions": [
-      "Crawl 1B pages/month (~400 pages/sec sustained)",
+      "Crawl 1B pages/day (~11.5K pages/sec sustained, ~50K peak)",
       "100M unique domains, avg 10 pages/domain",
       "Default politeness: 1 request/sec/domain, 10 concurrent per domain max",
       "Average page size 50 KB, 90% HTML text"
@@ -113,7 +120,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "Politeness — how do you avoid getting blocked?",
-      "answer": "Per-domain token bucket rate limiter: default 1 req/sec, configurable per robots.txt Crawl-delay. Domain lock: only one worker fetches from domain X at a time (distributed lock in Redis with 30s TTL). Respect HTTP 429/503: exponential backoff, reduce rate to 0.1 req/sec for 1 hour. User-Agent: identify bot with contact URL. Concurrent connection limit: max 2 TCP connections per domain (matching browser behavior). Monitor: track 403/429 rate per domain — auto-reduce rate if >5% errors. Never crawl during target's peak hours for small domains (optional scheduling). Key insight: 100M domains × 1 req/sec = 100M req/sec theoretical max — but each domain crawled sequentially, actual throughput = active_domains × rate ≈ 400/sec with frontier scheduling.",
+      "answer": "Per-domain token bucket rate limiter: default 1 req/sec, configurable per robots.txt Crawl-delay. Domain lock: only one worker fetches from domain X at a time (distributed lock in Redis with 30s TTL). Respect HTTP 429/503: exponential backoff, reduce rate to 0.1 req/sec for 1 hour. User-Agent: identify bot with contact URL. Concurrent connection limit: max 2 TCP connections per domain (matching browser behavior). Monitor: track 403/429 rate per domain — auto-reduce rate if >5% errors. Never crawl during target's peak hours for small domains (optional scheduling). Key insight: 100M domains × 1 req/sec = 100M req/sec theoretical max — but each domain crawled sequentially; at 1B pages/day you need ~11.5K concurrent active domains at 1 req/sec each, scheduled by the frontier.",
       "level": "senior"
     },
     {
@@ -128,7 +135,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "DNS caching — why and how?",
-      "answer": "DNS lookup adds 20-100ms per fetch if uncached. At 400 fetches/sec across 100M domains, uncached DNS would overwhelm resolvers. DNS cache: LRU in-process (100K entries, ~10 MB) + shared Redis cache (10M entries, TTL = min(record TTL, 1 hour)). Cache hit rate: 95%+ after warm-up (same domains crawled repeatedly for freshness). Pre-warm: on new domain discovery, async DNS resolve before URL enters fetch queue. Use multiple upstream resolvers (Google 8.8.8.8, Cloudflare 1.1.1.1) with round-robin. Handle NXDOMAIN: cache negative results (TTL 1 hour) — prevents re-querying dead domains. DNS failure: retry 3× with backoff, then mark domain as 'dns_failed' for 24h.",
+      "answer": "DNS lookup adds 20-100ms per fetch if uncached. At ~11.5K fetches/sec across 100M domains, uncached DNS would overwhelm resolvers. DNS cache: LRU in-process (100K entries, ~10 MB) + shared Redis cache (10M entries, TTL = min(record TTL, 1 hour)). Cache hit rate: 95%+ after warm-up (same domains crawled repeatedly for freshness). Pre-warm: on new domain discovery, async DNS resolve before URL enters fetch queue. Use multiple upstream resolvers (Google 8.8.8.8, Cloudflare 1.1.1.1) with round-robin. Handle NXDOMAIN: cache negative results (TTL 1 hour) — prevents re-querying dead domains. DNS failure: retry 3× with backoff, then mark domain as 'dns_failed' for 24h.",
       "level": "senior"
     },
     {
@@ -160,7 +167,7 @@ export const content: ProblemContent = {
         "SimHash dedup",
         "Kafka"
       ],
-      "trigger": "1B pages/month target; 100M domains; need freshness scheduling"
+      "trigger": "1B pages/day target; 100M domains; need dedicated freshness scheduler"
     },
     {
       "phase": "Phase 3 — Priority crawl at scale",
@@ -179,8 +186,8 @@ export const content: ProblemContent = {
     "slos": [
       {
         "metric": "Crawl throughput",
-        "target": "400 pages/sec sustained",
-        "rationale": "1B pages/month budget"
+        "target": "~11.5K pages/sec sustained",
+        "rationale": "1B pages/day budget (matches capacity table)"
       },
       {
         "metric": "Politeness violation rate",
@@ -216,7 +223,7 @@ export const content: ProblemContent = {
       }
     ],
     "costDrivers": [
-      "Egress bandwidth: 400 pages/sec × 50 KB = 20 MB/sec = 50 TB/month",
+      "Egress bandwidth: 11.5K pages/sec × 100 KB = ~1.15 GB/sec ≈ 100 TB/day",
       "Worker fleet: 100 nodes × 4 CPU (mostly I/O wait) — not CPU-bound",
       "Frontier storage: 10B URLs × 200 bytes = 2 TB Redis/Cassandra",
       "SimHash + seen-URL store: 1B entries × 100 bytes ≈ 100 GB Cassandra"
@@ -232,7 +239,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer about seed URLs, politeness requirements, and deduplication scope. Distributed crawl vs single-machine and JavaScript rendering are the usual scope pivots.</p>
+          <ul>
           <li>Crawl the web starting from a set of seed URLs</li>
           <li>Discover new URLs by extracting links from crawled pages</li>
           <li>Download and store web page content for indexing</li>
@@ -242,6 +251,7 @@ export const content: ProblemContent = {
           <li>Prioritize important/popular pages for crawling first</li>
           <li>Handle different content types (HTML, PDF, images, etc.)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -249,7 +259,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about politeness and throughput on this problem. Per-domain rate limiting shapes the entire frontier design — say that early so your two-tier queue architecture does not look arbitrary.</p>
+          <ul>
           <li><strong>High Throughput</strong>: Crawl 1 billion pages per day</li>
           <li><strong>Politeness</strong>: Don't overload any single web server (rate limit per domain)</li>
           <li><strong>Robustness</strong>: Handle spider traps, infinite loops, malformed HTML, server errors</li>
@@ -258,6 +270,7 @@ export const content: ProblemContent = {
           <li><strong>Extensible</strong>: Easy to add new modules (content extraction, language detection, etc.)</li>
           <li><strong>Fault Tolerant</strong>: A single node failure should not lose crawl progress</li>
         </ul>
+        </>
       ),
     },
     {
@@ -265,7 +278,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+        <p>Run this math before you size the worker fleet. Pages per day and average page size tell you bandwidth and storage; the frontier size drives whether an in-memory queue is even possible.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -273,7 +289,17 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask about politeness defaults early — naive parallel crawling gets you blocked and is an instant red flag.</p>
+          </div>
+          <p>
+            Walk your interviewer through the diagram by data flow. We maintain a URL frontier that schedules what to fetch next while enforcing per-domain rate limits.
+            Fetcher workers download pages, deduplicate content, and store raw HTML in object storage. The parser extracts links back into the frontier and publishes crawl events to Kafka for the downstream indexer.
+            DNS caching and robots.txt checks sit on the hot fetch path so politeness does not add latency at scale.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -282,7 +308,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Next we walk through each box on the diagram. Start with the frontier — it is the hardest component — then the fetch path, dedup layers, and index handoff.
+          </p>
           <section>
+            <p>The frontier is not a simple queue — it balances priority scheduling against per-domain politeness.</p>
             <h3>URL Frontier: The Most Complex Component</h3>
             <p>The URL frontier is NOT a simple queue. It has two sub-systems:</p>
             <p><strong>1. Priority Queue (Front Queue)</strong>: Determines WHICH URLs to crawl first. Priority based on PageRank, change frequency, domain authority, and freshness requirement. Implementation: Multiple priority queues (P0, P1, P2, ..., PN).</p>
@@ -290,6 +320,7 @@ export const content: ProblemContent = {
             <AsciiDiagram diagram={frontierQueuesAscii} />
           </section>
           <section>
+            <p>Each fetch must respect robots.txt, connection limits, and timeouts before content ever reaches storage.</p>
             <h3>Fetcher (HTTP Downloader)</h3>
             <ul>
               <li><strong>Connection pooling</strong>: Reuse HTTP connections to the same host</li>
@@ -300,6 +331,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Near-duplicate detection saves index storage — exact URL dedup alone is not enough at web scale.</p>
             <h3>Content Deduplication</h3>
             <p><strong>Problem</strong>: Many pages have identical or near-identical content (mirrors, syndication, plagiarism).</p>
             <ul>
@@ -309,6 +341,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>URL normalization prevents crawling the same page seven different ways — apply it before the seen-URL check.</p>
             <h3>URL Deduplication (Seen URLs)</h3>
             <ul>
               <li><strong>Solution</strong>: Bloom filter with 100 billion entries (~120 GB for 1% false positive rate)</li>
@@ -317,6 +350,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Uncached DNS lookups become a bottleneck at 11K pages/sec — batch prefetch and cache aggressively.</p>
             <h3>DNS Resolver</h3>
             <ul>
               <li>DNS lookups are slow (50-200ms) and become a bottleneck at scale</li>
@@ -326,6 +360,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Link extraction feeds the frontier — this is how BFS discovery actually happens.</p>
             <h3>Parser / Link Extractor</h3>
             <ul>
               <li>Parse HTML using robust parser (handles malformed HTML)</li>
@@ -334,6 +369,17 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>We decouple crawl throughput from index build latency — Kafka absorbs backpressure when the indexer falls behind.</p>
+            <h3>Index Pipeline Handoff</h3>
+            <ul>
+              <li>After Content Store write, publish <code>page-crawled</code> to Kafka</li>
+              <li>Downstream search engine indexer (#12) consumes events and updates the inverted index</li>
+              <li>Decouples crawl throughput from index build latency — backpressure absorbed by Kafka retention</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -347,6 +393,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>These are mostly internal ops APIs — sketch seed submission and status endpoints so the interviewer sees how operators interact with the crawl fleet.</p>
           <section>
             <h3>Add Seed URLs</h3>
             <CodeBlock language="http" code={"POST /api/v1/crawler/seeds\n{\n  \"urls\": [\"https://example.com\", \"https://news.ycombinator.com\"],\n  \"priority\": \"high\"\n}"} />
@@ -373,6 +420,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Your data model mirrors the crawl lifecycle: frontier entries for scheduling, a Bloom filter for fast dedup, and blob storage for raw page content.</p>
           <section>
             <h3>URL Frontier Entry</h3>
             <CodeBlock language="text" code={"{\n  url:              \"https://example.com/page/123\",\n  normalized_url:   \"https://example.com/page/123\",\n  domain:           \"example.com\",\n  priority:         2,\n  discovered_at:    \"2026-03-13T10:00:00Z\",\n  last_crawled_at:  \"2026-03-12T08:00:00Z\",\n  recrawl_interval: 86400,         // seconds\n  retries:          0,\n  depth:            3,              // hops from seed URL\n  referrer_url:     \"https://example.com/\"\n}"} />
@@ -389,6 +437,12 @@ export const content: ProblemContent = {
             <h3>Bloom Filter: Seen URLs</h3>
             <CodeBlock language="text" code={"Type:       Distributed Bloom Filter (Redis-backed or custom)\nCapacity:   100 billion URLs\nFPR:        1%\nSize:       ~120 GB (10 bits per element × 100B)\nHash functions: 7"} />
           </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={`Topic: page-crawled      (url, content_hash, simhash → Index Pipeline)
+Topic: discovered-urls   (new URLs → URL Frontier, keyed by domain)
+Topic: crawl-failures    (errors → retry scheduler)`} />
+          </section>
         </div>
       ),
     },
@@ -398,6 +452,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Poison URLs, DNS failures, and duplicate content detection are operational risks.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -417,6 +472,17 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>JavaScript rendering, sitemap parsing, and crawl budget allocation are senior follow-ups.</p>
+          <section>
+            <h3>Freshness scheduler</h3>
+            <p>
+              Discovery (BFS) and freshness (re-crawl) use separate frontiers. The freshness scheduler maintains a
+              per-URL <code>next_crawl_at</code> timestamp derived from PageRank, sitemap <code>changefreq</code>, and
+              observed change rate. A dedicated worker pool drains the freshness queue — it never competes with BFS for
+              politeness slots on the same domain. When the index pipeline (#12) signals backpressure, the scheduler
+              pauses low-priority recrawls first while keeping news-tier URLs on their 15-minute cadence.
+            </p>
+          </section>
           <section>
             <h3>Recrawl Strategy</h3>
             <ul>
@@ -454,8 +520,28 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Crawl output feeds the indexing pipeline in <strong>#12 Search Engine</strong>. Politeness and frontier
+              scheduling patterns overlap with <strong>#71 Price Comparison Engine</strong> (tiered crawl) and
+              <strong> #14 Top-K Rankings</strong> (velocity scoring for priority URLs).
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>FR/NFR and politeness scope (3 min)</li>
+                <li>Two-tier URL frontier design (8 min)</li>
+                <li>Per-domain rate limiting and robots.txt (7 min)</li>
+                <li>Bloom filter dedup and crawl throughput math (7 min)</li>
+              </ul>
+            </li>
               <li>Start with the URL frontier as the central scheduler — it decides what to crawl next while enforcing politeness constraints.</li>
               <li>Explain the two-tier frontier: priority queues (importance) feeding per-domain back queues (rate limiting) — this is the pattern interviewers probe.</li>
               <li>Use a Bloom filter for visited-URL deduplication to keep the frontier memory-efficient at billions of URLs.</li>
@@ -475,6 +561,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Your interviewer will push on frontier design and coordination. Walk through priority vs politeness queues, then state what you&apos;d pick for a billion-pages-per-day crawler.</p>
           <section>
             <h3>URL Frontier: Priority + Politeness Architecture</h3>
             <p>The URL Frontier acts as the central scheduler and is built as a two-tier system: **Front Queues (Priority)** and **Back Queues (Politeness)**. Together they balance finding the most important pages early while respecting domain rate limits.</p>

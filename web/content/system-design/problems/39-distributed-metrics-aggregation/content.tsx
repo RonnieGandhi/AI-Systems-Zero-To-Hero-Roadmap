@@ -24,21 +24,23 @@ GET /api/v1/query_range?query=rate(http_requests_total[5m])&start=1710316400&end
 
 
 
-const kafkaEventDesign = `Topic: distributed_metrics_aggregation-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: metrics-samples (regional buffer — Phase 2 scale-out)
+  Partitions: 256
+  Partition key: hash(metric_name + sorted labels) → routes to same ingester shard
+  Retention: 6 hours (spike buffer only; durable store is S3 blocks)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "distributed_metrics_aggregation-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: distributed_metrics_aggregation-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Regional aggregator after cardinality validation
+  Sample: { metric_name, labels, value, timestamp, type: counter|gauge|histogram }
 
-Design a Distributed Metrics Aggregation System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. ingester-writers — consume and forward to Cortex/Mimir ingesters (RF=3)
+  2. cardinality-monitor — detect label explosion, emit alerts
+  3. rollup-preagg — 10s pre-aggregation before ingester (reduces write volume)
+
+Primary path (diagram): Agent → Distributor → Ingester → S3 (no Kafka at steady state)
+Kafka role: absorbs 10× ingest spikes when TSDB write path is saturated
+DLQ: metrics-samples-dlq; alert when consumer lag > 30s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -51,24 +53,29 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "39-distributed-metrics-aggregation",
   "targetLevel": "senior",
+  "sheetGuidance": {
+    "arch25": "Agents push metrics → Kafka → time-series DB. Cover StatsD protocol, pre-aggregation at edge, rollup tiers (1s→1m→1h→1d), and cardinality limits.",
+    "arch50": "Add histogram/summary for percentiles, downsampling jobs, and query path for Grafana-style dashboards.",
+    "arch75": "Staff: T-Digest vs HdrHistogram for p99 at 10M points/sec, series explosion enforcement, and HA ingestion during outage."
+  },
   "preamble": {
-    "prompt": "Design Distributed Metrics Aggregation System.",
+    "prompt": "Design a distributed metrics aggregation system like Datadog or Prometheus at scale. Host agents collect CPU, latency, and custom counters, pre-aggregate locally, and push to a central store supporting rollups and percentile queries.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: StatsD-style push model, Pre-aggregation at agents, Rollup storage?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Ingestion rate — metrics/sec and unique series count?",
+        "why": "10M points/sec with billions of series drives cardinality enforcement and TSDB choice."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Push (StatsD) or pull (Prometheus scrape)?",
+        "why": "Push scales to ephemeral containers; pull simplifies agent logic but needs service discovery."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Retention tiers and downsampling policy?",
+        "why": "Raw 30 days → 1m rollup 1 year → 1h rollup 5 years — storage math."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Percentile accuracy requirements?",
+        "why": "True percentiles need histograms; averages of percentiles are wrong."
       }
     ],
     "inScope": [
@@ -84,125 +91,126 @@ export const content: ProblemContent = {
       "On-call paging and escalation policy (#37)"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for distributed metrics aggregation in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "10M data points/sec ingestion, 500K hosts",
+      "StatsD push from agents every 10 sec (batched)",
+      "30-day raw retention, 2-year downsampled",
+      "Cardinality cap 100K series per metric name"
     ]
   },
   "probes": [
     {
-      "question": "How would you design StatsD-style push model?",
-      "answer": "StatsD-style push model: priority queues (OTP > marketing). Dedup by (user, template, window) to prevent spam. Template render async; provider webhooks for delivery status. Push via FCM/APNs; SMS via Twilio with rate limits. Best-effort for marketing; at-least-once for transactional with idempotent send_id.",
+      "question": "How does the StatsD-style push model work?",
+      "answer": "Agent on each host collects metrics (cpu.usage, http.latency). Every 10s, batch and UDP/TCP push to local collector or regional aggregator: cpu.usage:75|g|#host=server-1,region=us-east. Types: counter (c), gauge (g), timer/histogram (ms). Collector validates labels, enforces cardinality cap, publishes to Kafka. Why push: ephemeral K8s pods don't have stable scrape targets. Buffer locally if collector unreachable — accept small loss over backpressure collapse (HI: lose data vs run behind).",
       "level": "senior"
     },
     {
-      "question": "How would you design pre-aggregation at agents?",
-      "answer": "pre-aggregation at agents: When designing pre-aggregation at agents in distributed metrics aggregation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare pre-aggregation at agents to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why pre-aggregate at agents?",
+      "answer": "Without edge aggregation: 500K hosts × 100 metrics × every 1s = 50M points/sec to central — expensive. Agent aggregates: compute min/max/avg/count over 10s window locally, send one summary per metric per window → 5M points/sec (10× reduction). Histogram buckets computed at agent for latency percentiles. Trade-off: lose sub-10s resolution but preserve dashboard-grade accuracy. Aligns with HI Datadog agent pattern.",
       "level": "senior"
     },
     {
-      "question": "How would you design rollup storage?",
-      "answer": "rollup storage: When designing rollup storage in distributed metrics aggregation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare rollup storage to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does rollup storage work?",
+      "answer": "Time-series DB stores raw at 10s resolution (30 days). Background downsampler: 10s → 1m (avg, min, max, sum) → 1h → 1d. Each tier separate table or retention policy (Prometheus recording rules, ClickHouse TTL). Query router picks tier by time range: last 6h = raw; last 30d = 1m; last year = 1h. Storage: raw 50 TB/month → downsampled 500 GB/month. Never query raw for 90-day range — scans billions of points.",
       "level": "senior"
     },
     {
-      "question": "How would you design percentile computation?",
-      "answer": "percentile computation: When designing percentile computation in distributed metrics aggregation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare percentile computation to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you compute percentiles across distributed agents?",
+      "answer": "Wrong: average of per-host p99 ≠ global p99. Right: agents emit histogram buckets (le=0.1, le=0.5, le=1.0 ...) or HdrHistogram. Central store merges buckets (Prometheus histogram_quantile, or T-Digest merge). For 10M points/sec: T-Digest at aggregator per (metric, labels, window) — ~1% error, fixed memory. Query p99: merge digests across hosts for time range. Recording rule pre-computes p99 every 1m for hot metrics.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
+      "question": "How do you prevent cardinality explosion?",
+      "answer": "HI sneakiest problem: http_requests{host, region, endpoint, status, user_id} → millions of series. Ingestion service: label allowlist per metric, Redis counter of unique series hashes, drop new series over cap. Alert when dropped_metrics counter rises. Never index unbounded labels (user_id, request_id). Reject high-cardinality at agent config validation.",
+      "level": "staff"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For distributed metrics aggregation: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
+      "question": "What breaks first at 10× metric volume?",
+      "answer": "Kafka consumer lag to TSDB and series cardinality memory spike. Hot metric with new label value every request. Fix: stricter cardinality enforcement; increase Kafka partitions; scale TSDB shards; drop low-priority metrics during overload (HI: better to lose some data than run persistently behind).",
+      "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core distributed metrics aggregation flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — StatsD + single TSDB",
+      "description": "Host agents → StatsD collector → Prometheus/VictoriaMetrics. No pre-aggregation. Works to 100K points/sec.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "StatsD agents",
+        "Prometheus",
+        "Basic dashboards"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "500K hosts exceed scrape/push capacity; cardinality incident"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Kafka buffer + pre-aggregation",
+      "description": "Regional aggregators with 10s pre-agg. Kafka buffers spikes. ClickHouse or Cortex for storage. Rollup jobs. Cardinality enforcement at ingest.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Regional aggregators",
+        "Kafka",
+        "ClickHouse/Cortex",
+        "Rollup jobs",
+        "Cardinality caps"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "10M points/sec; need percentiles and 2-year retention"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Hyperscale observability backend",
+      "description": "T-Digest percentiles. Tiered storage hot/warm/cold. Multi-region ingestion. Self-monitoring with external heartbeat. Recording rules for alert queries.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "T-Digest merge",
+        "Tiered storage",
+        "Multi-region ingest",
+        "Recording rules",
+        "External monitoring"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Storage cost linear with series count unsustainable"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Ingestion availability",
+        "target": "99.99%",
+        "rationale": "Metrics drive alerting — gaps create blind spots"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Ingestion lag",
+        "target": "< 15 sec p99",
+        "rationale": "Agent batch interval + Kafka + TSDB write"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Dashboard query p99",
+        "target": "< 500ms",
+        "rationale": "Uses rollups for long ranges"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Cardinality drop rate",
+        "target": "< 0.1% of points",
+        "rationale": "Sustained drops mean misconfigured labels"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Cardinality explosion from new deploy",
+        "detection": "series_count metric 10× baseline; ingestion latency spike",
+        "mitigation": "Enforce cap; identify offending label; rollback deploy; drop user_id label"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Kafka backlog during TSDB outage",
+        "detection": "Consumer lag hours; disk filling",
+        "mitigation": "Scale consumers; shed low-priority metrics; HI trade-off: drop old backlog vs never catch up"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Rollup job stuck — queries scan raw",
+        "detection": "30-day query latency 30× normal",
+        "mitigation": "Emergency rollup; route long-range queries to downsampled tier only"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "TSDB storage: raw + rollup tiers",
+      "Series index memory: O(unique series)",
+      "Kafka: 10M points/sec × 100 bytes"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Regional aggregators write to regional Kafka/TSDB. Global queries federate across regions. Cardinality policies synced from central config store."
   }
 } as any,
   title: "Design a Distributed Metrics Aggregation System",
@@ -213,7 +221,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Frame metrics as time-series: services emit counters/gauges/histograms, you aggregate by label sets, and users query ranges. Confirm cardinality limits and alerting scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: high-cardinality labels (user_id on every request) will melt your TSDB — say that proactively.</p>
+          </div>
+          <ul>
           <li><strong>Ingest metrics</strong>: Receive time-series metrics from thousands of hosts</li>
           <li><strong>Aggregate</strong>: Sum, avg, p50/p95/p99, min, max across dimensions</li>
           <li><strong>Downsample</strong>: Auto-downsample old data (1s → 1m → 1h → 1d)</li>
@@ -221,6 +234,7 @@ export const content: ProblemContent = {
           <li><strong>Alerting integration</strong>: Feed metrics to alerting rules</li>
           <li><strong>Dashboarding</strong>: Low-latency queries for Grafana-style dashboards</li>
         </ul>
+      </>
       ),
     },
     {
@@ -228,7 +242,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Sub-second scrape intervals at millions of series — cardinality explosion is the enemy. Your interviewer will probe label discipline and downsampling. State a hard label budget (e.g., max 30 labels per series, no unbounded user_id) before sizing storage.</p>
+          <ul>
           <li><strong>High Throughput</strong>: 10M+ data points/sec ingested</li>
           <li><strong>Low Latency Queries</strong>: Dashboard queries in &lt; 500 ms</li>
           <li><strong>Long Retention</strong>: Raw data 30 days, downsampled data 2 years</li>
@@ -236,6 +252,7 @@ export const content: ProblemContent = {
           <li><strong>High Availability</strong>: 99.99%: metrics drive alerting</li>
           <li><strong>Cardinality Handling</strong>: Support high-cardinality labels without explosion</li>
         </ul>
+      </>
       ),
     },
     {
@@ -243,7 +260,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Active time series count drives memory — run cardinality math before picking Prometheus vs centralized TSDB.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -251,7 +271,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            Metrics flow from agents (pull scrape or push remote write) through Kafka ingesters into a time-series database with rollup tiers (1s → 1m → 1h → 1d). Cardinality limits at the edge are non-negotiable — high-cardinality labels like user_id on every request will melt the TSDB before raw ingest volume does.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: distinguish this from #40 (dashboard product) — here you&apos;re building the metrics platform underneath.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -260,6 +288,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with the data model (metric name + labels + timestamp + value), then ingestion and compaction.</p>
           <section>
             <h3>Push vs Pull Ingestion</h3>
             <ContentTable
@@ -306,7 +335,11 @@ Solutions:
   4. Monitoring: Dashboard showing top 10 metrics by cardinality`} />
           </section>
           <section>
-            <h3>Event Bus Design (Kafka)</h3>
+            <h3>Kafka Buffer (Phase 2 — Spike Absorption)</h3>
+            <p>
+              The primary ingest path is push-based: agents → distributor → ingesters → S3 blocks.
+              Kafka <code>metrics-samples</code> is an optional regional buffer when TSDB write path is saturated.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -319,6 +352,7 @@ Solutions:
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show remote write and query endpoints — concrete label examples help.</p>
           <section>
             <h3>Write Metrics (Prometheus Remote Write)</h3>
             <CodeBlock language="http" code={writeApi} />
@@ -414,8 +448,30 @@ Tenant-aware sharding + query isolation + usage tracking + cost estimation`} />
           </section>
 
           <section>
+            <h3>Histogram vs Summary Semantics</h3>
+            <p>
+              <strong>Histograms</strong> expose bucket counts (<code>le=0.1</code>) that merge correctly across hosts —
+              use for SLO percentiles. <strong>Summaries</strong> pre-compute quantiles per client; averaging them is
+              wrong. Emit exemplars (trace_id on histogram samples) so <strong>#40 Real-Time Dashboard</strong> can
+              jump from a latency spike to the slow trace.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Start with the data model: time-series = metric name +… (5 min)</li>
+                <li>pull-based scraping (Prometheus) vs push-based agents… (6 min)</li>
+                <li>Route samples through ingesters with a Write-Ahead Log… (5 min)</li>
+                <li>Enforce per-tenant label limits (max 30 labels,… (5 min)</li>
+                <li>For percentiles, use pre-defined histogram buckets or… (4 min)</li>
+              </ul>
+            </li>
               <li>Start with the data model: time-series = metric name + label set + (timestamp, value) — label cardinality is the primary scaling enemy.</li>
               <li>Describe pull-based scraping (Prometheus) vs push-based agents (StatsD/Telegraf) and when each fits operational constraints.</li>
               <li>Route samples through ingesters with a Write-Ahead Log so crash recovery replays uncommitted batches without data loss.</li>
@@ -435,6 +491,7 @@ Tenant-aware sharding + query isolation + usage tracking + cost estimation`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Pull vs push, histogram vs summary, and federation vs single global TSDB.</p>
           <section>
             <h3>VictoriaMetrics vs Prometheus vs InfluxDB vs Mimir</h3>
             <ContentTable

@@ -45,5 +45,7 @@ export const architectureAscii = `
 │                                                                  │
 │  Challenge: Class imbalance (CTR ~1%, 99% negative)              │
 │  Solution: Negative downsampling + weight correction             │
+│                                                                  │
+│  Kafka topics: ad-impressions, click-events, prediction-logs     │
 └──────────────────────────────────────────────────────────────────┘
 `;

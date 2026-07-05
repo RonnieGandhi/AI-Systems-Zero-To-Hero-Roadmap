@@ -9,10 +9,11 @@ const capacityRows = [
   { metric: "Searches / day", calculation: "500M DAU × 10", value: "5B" },
   { metric: "Autocomplete requests / search", calculation: "Given", value: "6 (avg 6 keystrokes before selecting)" },
   { metric: "Autocomplete requests / day", calculation: "5B searches × 6", value: "30B" },
-  { metric: "Autocomplete requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~350K" },
-  { metric: "Unique query terms", calculation: "Given", value: "1B" },
+  { metric: "Autocomplete requests / sec (avg)", calculation: "30B ÷ 86400", value: "~350K" },
+  { metric: "Autocomplete requests / sec (peak)", calculation: "350K × 5× peak factor", value: "~1.7M" },
+  { metric: "Unique query terms", calculation: "Given", value: "100M" },
   { metric: "Avg query length", calculation: "Given", value: "20 characters" },
-  { metric: "Trie storage (with counts)", calculation: "Given", value: "~50 GB" },
+  { metric: "Trie storage (top-K pruned)", calculation: "Given — sharded across prefix shards", value: "~50 GB per shard tier (aggregate ~300 GB)" },
 ];
 
 const ftRows = [
@@ -23,7 +24,22 @@ const ftRows = [
   { concern: "Data pipeline lag", solution: "Trending topics appear with slight delay; fallback to existing trie data" },
 ];
 
+const kafkaEventDesign = `Topic: search-events
+  Partitions: 64
+  Partition key: normalized_query (keeps per-query ordering for frequency aggregation)
+  Retention: 7 days (raw logs for batch trie rebuild)
+  Replication factor: 3, min.insync.replicas: 2
 
+Producer: search-log collector (sampled 1-in-10 at API gateway)
+  Event: { event_id, query, user_id_hash, timestamp, country, language, result_count }
+
+Consumer groups:
+  1. flink-aggregator  — sliding window (1h, slide 5min) → Aggregated Query DB
+  2. trending-detector — velocity vs 24h baseline → Redis trending:queries ZSET
+  3. trie-builder      — hourly batch job reads aggregates → rebuilds trie blob → S3
+
+Serving path: Autocomplete Service loads trie from S3; merges trie top-10 ∪ trending overlay
+DLQ: search-events-dlq after 3 retries; alert when Flink consumer lag > 30 min`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -47,7 +63,7 @@ export const content: ProblemContent = {
     "clarifyingQuestions": [
       {
         "question": "What's the query volume and corpus size?",
-        "why": "10K QPS with 10M terms is trie-in-memory; 100K QPS with 1B terms needs sharded prefix index."
+        "why": "350K avg QPS with 100M terms is sharded trie-in-memory; 1B terms needs prefix sharding + blue-green rebuild."
       },
       {
         "question": "Static corpus or dynamic (updates from user queries)?",
@@ -76,7 +92,7 @@ export const content: ProblemContent = {
       "Frontend UI implementation"
     ],
     "assumptions": [
-      "100K autocomplete QPS peak, 10K avg",
+      "~350K autocomplete QPS avg, ~1.7M peak (30B requests/day at 6 keystrokes/search)",
       "Corpus: 100M unique terms/phrases, avg 20 chars",
       "Top-K = 10 suggestions per prefix",
       "Index updates: 1M new query events/day for frequency refresh"
@@ -95,7 +111,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "Prefix sharding — how do you split the trie across machines?",
-      "answer": "Shard by first 2-3 characters of prefix (256-4096 shards). 'ap' shard owns all prefixes starting with 'ap'. Each shard is a self-contained trie served by 2-3 replicas. Router: consistent hash on prefix → shard. 'apple' and 'application' live on same shard. Load imbalance: 's' and 't' shards are hot (more English words) — use 3-char sharding for high-frequency first chars or replicate hot shards 5×. Query path: client → API gateway → prefix router → shard lookup → return top-K. 100K QPS / 4096 shards ≈ 25 QPS/shard — trivial. Cross-shard only needed for fuzzy fallback (Levenshtein across shards) — avoid in hot path.",
+      "answer": "Shard by first 2-3 characters of prefix (256-4096 shards). 'ap' shard owns all prefixes starting with 'ap'. Each shard is a self-contained trie served by 2-3 replicas. Router: consistent hash on prefix → shard. 'apple' and 'application' live on same shard. Load imbalance: 's' and 't' shards are hot (more English words) — use 3-char sharding for high-frequency first chars or replicate hot shards 5×. Query path: client → API gateway → prefix router → shard lookup → return top-K. 350K QPS / 4096 shards ≈ 85 QPS/shard — still trivial per shard. Cross-shard only needed for fuzzy fallback (Levenshtein across shards) — avoid in hot path.",
       "level": "senior"
     },
     {
@@ -190,7 +206,7 @@ export const content: ProblemContent = {
     ],
     "costDrivers": [
       "Trie shard fleet: 4096 shards × 3 replicas × 8 GB RAM ≈ 100 TB aggregate RAM (pruned trie)",
-      "Kafka query log ingestion: 100K QPS × 50 bytes = 5 MB/sec — modest",
+      "Kafka query log ingestion: 350K QPS × 50 bytes = 17.5 MB/sec — modest",
       "Batch rebuild compute: nightly Spark job, 500 executor-hours for 100M terms",
       "Personalization Redis: 300M users × 20 recent searches × 30 bytes ≈ 180 GB"
     ],
@@ -205,7 +221,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Ask your interviewer about prefix matching, ranking, and latency targets. Confirm whether personalization and fuzzy matching are in scope.</p>
+          <ul>
           <li>As the user types, suggest top 5-10 matching search queries in real-time</li>
           <li>Suggestions ranked by popularity (search frequency)</li>
           <li>Support prefix matching (typing "sys" {'\u2192'} "system design", "system architecture")</li>
@@ -213,6 +231,7 @@ export const content: ProblemContent = {
           <li>Handle multi-language queries</li>
           <li>Personalized suggestions (based on user's search history: optional)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -220,7 +239,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Sub-50ms suggestions at scale are the bar. Your interviewer cares about index size, hot-prefix sharding, and whether personalization is in scope for this round.</p>
+          <ul>
           <li><strong>Ultra-Low Latency</strong>: Suggestions must appear within 50-100 ms</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Scalability</strong>: Handle 100K+ autocomplete requests/sec</li>
@@ -228,6 +249,7 @@ export const content: ProblemContent = {
           <li><strong>Consistency</strong>: Eventual consistency acceptable (slightly stale suggestions OK)</li>
           <li><strong>Fault Tolerant</strong>: System degrades gracefully (show slightly stale suggestions)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -235,7 +257,23 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Query volume and dictionary size tell you whether a trie fits in memory and how many shards you need.</p>
+          <CapacityTable rows={capacityRows} />
+          <section>
+            <h3>Latency budget (p99 &lt; 50 ms)</h3>
+            <ContentTable
+              headers={["Stage", "Budget", "Notes"]}
+              rows={[
+                { stage: "API gateway + prefix router", budget: "5 ms", notes: "Auth, rate limit, consistent-hash to shard" },
+                { stage: "Trie lookup + top-K return", budget: "15 ms", notes: "O(prefix length); precomputed top-10 at each node" },
+                { stage: "Personalization overlay (optional)", budget: "10 ms", notes: "Redis recent-search boost; skip on timeout" },
+                { stage: "Network + serialization", budget: "10 ms", notes: "Same-region only; cross-region adds 50+ ms" },
+                { stage: "Headroom", budget: "10 ms", notes: "GC pauses, shard hot-spot retry" },
+              ]}
+            />
+          </section>
+        </>
       ),
     },
     {
@@ -243,7 +281,22 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state the latency budget before picking Elasticsearch — sub-50ms forces an in-memory trie with precomputed top-K per node.</p>
+          </div>
+          <p>
+            Walk two paths: the online read path (keystroke → prefix router → in-memory trie shard → top-10 by
+            popularity) and the offline update path (search logs → Kafka → Flink aggregation → trie rebuild → S3 blob
+            deploy). They are deliberately decoupled — slightly stale suggestions are acceptable; slow lookups are not.
+          </p>
+          <p>
+            Each trie node caches its top-K completions so lookup is O(prefix length), not a subtree scan. Shards partition
+            by prefix range to spread hot keys like <code>co</code> or <code>th</code>. A trending overlay in Redis covers
+            the gap between hourly trie rebuilds and breaking-news velocity.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -252,6 +305,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Index structure and ranking are the two decisions that matter most here. Start with the trie and top-K
+            precomputation, then walk the offline pipeline that keeps popularity scores fresh without blocking reads.
+          </p>
           <section>
             <h3>Trie Data Structure: The Core Algorithm</h3>
             <p><strong>Standard Trie</strong>:</p>
@@ -269,6 +326,7 @@ export const content: ProblemContent = {
             <p><strong>Optimization 3: Trie Serialization</strong>: Serialize trie as a flat byte array for compact storage and fast loading. Use memory-mapped files for instant startup.</p>
           </section>
           <section>
+            <p>We&apos;ll walk through Offline Data Pipeline next on the diagram.</p>
             <h3>Offline Data Pipeline</h3>
             <ul>
               <li><strong>Search Logs</strong>: Every search query logged with timestamp, user_id (anonymized), location</li>
@@ -278,6 +336,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>We&apos;ll walk through Autocomplete Service next on the diagram.</p>
             <h3>Autocomplete Service</h3>
             <ul>
               <li>Stateless: Each server loads the trie blob into memory on startup</li>
@@ -287,6 +346,7 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>Edge caching is what makes global delivery feasible.</p>
             <h3>CDN Caching</h3>
             <ul>
               <li>Popular prefixes ("how to", "what is", "why") are cached at CDN edge</li>
@@ -296,12 +356,30 @@ export const content: ProblemContent = {
             </ul>
           </section>
           <section>
+            <p>We&apos;ll walk through Client-Side Optimizations next on the diagram.</p>
             <h3>Client-Side Optimizations</h3>
             <ul>
               <li><strong>Debouncing</strong>: Only send request after 100-200 ms of no typing (reduces 70% of requests)</li>
               <li><strong>Local cache</strong>: Cache previous responses. "syst" {'\u2192'} "syste" {'\u2192'} reuse results from "syst" client-side</li>
               <li><strong>Prefetch</strong>: After showing suggestions for "sys", prefetch "syst", "sysa", etc. in background</li>
             </ul>
+          </section>
+
+          <section>
+            <p>Pre-computed rankings live here so reads never sort at query time.</p>
+            <h3>Trending Overlay (Flink + Redis)</h3>
+            <ul>
+              <li>Hourly trie rebuild is too slow for breaking news — maintain a small trending overlay updated every 5 minutes</li>
+              <li>Flink consumes <code>search-events</code>, compares 1-hour window count vs 24h baseline</li>
+              <li>High-velocity queries written to <code>trending:queries</code> Redis ZSET (TTL 1 hour)</li>
+              <li>At query time: merge <code>main_trie.search(prefix)</code> ∪ trending results, boost trending scores</li>
+            </ul>
+          </section>
+
+          <section>
+            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -312,6 +390,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>A single GET with query prefix and limit is enough for the core API. Show the response shape.</p>
           <section>
             <h3>Autocomplete</h3>
             <CodeBlock language="http" code={"GET /api/v1/autocomplete?q=system+des&limit=10&lang=en\nResponse: 200 OK\n{\n  \"suggestions\": [\n    {\"query\": \"system design\", \"score\": 20000},\n    {\"query\": \"system design interview\", \"score\": 15000},\n    {\"query\": \"system design primer\", \"score\": 8000},\n    {\"query\": \"system design patterns\", \"score\": 5000},\n    {\"query\": \"system design basics\", \"score\": 3000}\n  ]\n}"} />
@@ -334,6 +413,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>Trie nodes or inverted index entries keyed by prefix — match storage to your update frequency.</p>
           <section>
             <h3>In-Memory Trie Node</h3>
             <CodeBlock language="java" code={"class TrieNode {\n    Map<Character, TrieNode> children;   // or array[26] for ASCII lowercase\n    boolean isEnd;                        // marks a complete query\n    List<Pair<String, Long>> topK;       // pre-cached top-K suggestions with scores\n}"} />
@@ -363,6 +443,7 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
+          <p>Index rebuild lag, cache stampede on trending queries, and stale popularity scores.</p>
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={ftRows}
@@ -386,6 +467,7 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>Personalization, typo tolerance, and trending query injection are stretch topics.</p>
           <section>
             <h3>Handling Trending / Breaking News</h3>
             <ul>
@@ -438,8 +520,28 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Related problems</h3>
+            <p>
+              Autocomplete suggestions feed the query box in <strong>#12 Search Engine</strong> — this article covers
+              only prefix top-K, not full result ranking. Frequency estimation overlaps <strong>#14 Top-K Rankings</strong>.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Latency budget + trie vs DB (3 min)</li>
+                <li>Trie structure with top-K per node (6 min)</li>
+                <li>Prefix sharding + hot-key replicas (6 min)</li>
+                <li>Offline pipeline: logs → Flink → rebuild (5 min)</li>
+                <li>CDN edge cache for common prefixes (5 min)</li>
+              </ul>
+            </li>
               <li>State latency target first (&lt;100ms p99) — this forces an in-memory trie over database prefix queries.</li>
               <li>Describe the trie structure: each node stores top-K suggestions for its prefix, ranked by popularity or click-through rate.</li>
               <li>Shard tries by first character or prefix range across servers; replicate hot shards for read scaling.</li>
@@ -458,6 +560,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Trie vs Elasticsearch vs prefix compression — pick based on dictionary size and update rate.</p>
           <section>
             <h3>Flink Streaming Aggregation for Trending Detection</h3>
             <p><strong>Problem:</strong> Hourly trie rebuild is too slow for breaking news. "earthquake in Tokyo" happens at 2:15 PM {'\u2192'} must appear in suggestions by 2:20 PM.</p>

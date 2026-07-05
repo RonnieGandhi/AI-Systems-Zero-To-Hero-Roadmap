@@ -94,23 +94,23 @@ export const content: ProblemContent = {
   "slug": "47-quora",
   "targetLevel": "senior",
   "preamble": {
-    "prompt": "Design Design Quora (Q&A Platform).",
+    "prompt": "Design Quora — a Q&A platform where users ask questions, write answers, upvote, and follow topics. 100M DAU, read-heavy (30K feed views/sec, 10K search/sec), with quality answer ranking as the core differentiator.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Question deduplication, Answer ranking, Topic graph?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Should we deduplicate similar questions at post time?",
+        "why": "500K questions/day with semantic overlap fragments knowledge. Dedup uses embedding similarity but adds latency to ask flow."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How do we rank answers — raw upvotes, Wilson score, or author expertise?",
+        "why": "Raw upvotes favors controversial answers. Wilson score handles low sample size. Expertise weighting surfaces domain authorities."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Is SEO/crawlability a first-class requirement?",
+        "why": "Quora's value is indexed Q&A pages. CDN cache TTL and SSR affect Google ranking directly."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Feed: pull on load or push fan-out for followed topics?",
+        "why": "Read-heavy (1M reads/min vs 10K writes/min). Hybrid push/pull for prolific authors vs topic follows."
       }
     ],
     "inScope": [
@@ -127,125 +127,124 @@ export const content: ProblemContent = {
       "Direct messaging (#07)"
     ],
     "assumptions": [
-      "Index staleness of minutes is acceptable unless real-time is stated",
-      "Clarify query QPS vs index update rate early",
-      "Managed search/stream stack (Elasticsearch, Kafka) is fine to propose"
+      "100M DAU, 500K questions/day, 2M answers/day, 50M votes/day",
+      "Feed and search p99 < 500ms; Elasticsearch index lag < 30s",
+      "Read-heavy: 30K feed views/sec vs ~350 answer writes/sec"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Question deduplication?",
-      "answer": "Question deduplication: chunk files (4MB) with content hash — dedup identical blocks across users. Delta sync: rsync-style rolling hash for changed chunks only. Conflict: last-writer-wins vs version vectors for multi-device edit. Metadata in SQL; blobs in object store. Notify changes via long-poll or WebSocket.",
+      "question": "How do you catch duplicate questions before fragmenting the knowledge base?",
+      "answer": "On ask: embed question title + body (sentence transformer). ANN search against existing question embeddings (Faiss/Milvus). If similarity > 0.85, suggest existing questions before creating new. Async dedup merge for already-created duplicates. Trade-off: 200ms embedding latency on ask vs fragmented knowledge base. 500K questions/day × 2KB = ~1 GB/day new content.",
       "level": "senior"
     },
     {
-      "question": "How would you design answer ranking?",
-      "answer": "answer ranking: When designing answer ranking in quora, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare answer ranking to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why Wilson score instead of raw upvotes for answer ranking?",
+      "answer": "Wilson score interval handles low vote counts better than raw upvotes. Redis sorted set answer_order:{question_id} scored by wilson_score. On vote: update Redis immediately, async flush to PostgreSQL. Re-rank factors: wilson_score × author_expertise(topic) × recency_decay. Controversial answers (high up AND down) get penalized. Target: best answer visible without scrolling on page load.",
       "level": "senior"
     },
     {
-      "question": "How would you design topic graph?",
-      "answer": "topic graph: When designing topic graph in quora, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare topic graph to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does the topic graph power feeds and expertise?",
+      "answer": "Bipartite graph: users ↔ topics ↔ questions. Store in PostgreSQL (topic_follows, question_topics) with graph queries for 'related topics'. Feed generation: union of followed topics' recent questions + followed users' answers. Topic expertise: count quality answers per topic per user. Neo4j optional for 'people also follow' but PostgreSQL recursive CTEs suffice at 100M DAU.",
       "level": "senior"
     },
     {
-      "question": "How would you design expertise scoring?",
-      "answer": "expertise scoring: When designing expertise scoring in quora, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare expertise scoring to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you score author expertise without gaming?",
+      "answer": "Per-user, per-topic score based on: answer upvotes in topic, accepted answers, credentials (self-reported + verified). expertise:{user_id}:{topic} in Redis. Boost answer ranking by expertise multiplier (1.0–3.0). Decay inactive experts. Prevents drive-by answers from outranking domain authorities. Computed offline via Spark daily, cached in Redis for online ranking.",
       "level": "staff"
     },
     {
-      "question": "How would you design knowledge base search?",
-      "answer": "knowledge base search: When designing knowledge base search in quora, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare knowledge base search to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "MySQL FULLTEXT vs Elasticsearch for Quora-scale search?",
+      "answer": "PostgreSQL/MySQL FULLTEXT works for &lt;10M documents with simple BM25-like ranking but struggles at 100M+ questions with hybrid signals (answer quality, views). Elasticsearch (or OpenSearch) gives BM25 + custom scoring, analyzers for 50+ languages, and 10K QPS on read replicas. CDC from PostgreSQL keeps index lag &lt; 30s. Use DB FULLTEXT only in MVP; migrate when search p99 exceeds 200ms or ranking needs multi-signal fusion.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Elasticsearch at 100K search queries/sec. Index size grows with 5 TB answers; query latency inflects. Fix: shard ES by topic, add dedicated search replicas, cache top-1000 queries in Redis. Second bottleneck: feed generation for users following 500+ topics — pre-compute feed:{user_id} via nightly Spark job + incremental Kafka updates.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core quora flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (PostgreSQL + basic search)",
+      "description": "Questions/answers in PostgreSQL with FULLTEXT index. Feed = query followed topics on load. Answer ranking by upvote count. Works at < 1M DAU.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "PostgreSQL (questions, answers, votes)",
+        "MySQL FULLTEXT search",
+        "Pull-based feed"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Feed load exceeds 500ms; controversial answers dominate ranking"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Search + ranking (ES + Wilson score)",
+      "description": "Elasticsearch for search. Wilson score ranking in Redis sorted sets. CDC pipeline for index freshness. Hybrid feed: pre-computed for prolific follows, pull for rest.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Elasticsearch (BM25 + hybrid scoring)",
+        "Redis (answer_order, feed cache)",
+        "Debezium CDC",
+        "Wilson score ranking"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "10K search/sec; SEO requires sub-second page loads"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Knowledge graph scale (100M DAU)",
+      "description": "Question dedup via embeddings, expertise scoring, topic graph recommendations. CDN for SEO pages. Sharded PostgreSQL by question_id.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Embedding-based question dedup",
+        "Expertise scoring (Spark offline)",
+        "CDN for crawlable Q&A pages",
+        "Sharded PostgreSQL"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Duplicate questions fragment search results; expertise needed for quality ranking"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Feed load p99 latency",
+        "target": "< 500ms",
+        "rationale": "Pre-computed feed:{user_id} in Redis; fallback pull from followed topics"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Search query p99 latency",
+        "target": "< 300ms",
+        "rationale": "Elasticsearch with 3 replicas at 10K queries/sec"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Search index freshness",
+        "target": "< 30 seconds",
+        "rationale": "Debezium CDC from PostgreSQL to Elasticsearch"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Answer post p99 latency",
+        "target": "< 1 second",
+        "rationale": "Write to PostgreSQL + async ES index + Redis score init"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Elasticsearch cluster yellow/red",
+        "detection": "Search p99 exceeds 500ms; cluster health API returns yellow",
+        "mitigation": "Serve cached top queries from Redis; degrade to PostgreSQL FULLTEXT for critical pages; rebuild replica"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Vote manipulation on new answer",
+        "detection": "Answer gets 1000 upvotes in 10 min from accounts < 7 days old",
+        "mitigation": "Rate limit votes; only count votes from established accounts; quarantine suspicious answer from ranking"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "CDN serving stale SEO content",
+        "detection": "Google crawl shows outdated answer; CDN cache age > 5 min after edit",
+        "mitigation": "Instant CDN purge on content update via API; reduce TTL for high-traffic pages"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Elasticsearch: 5 TB index storage + 10K queries/sec compute",
+      "CDN: SEO traffic is mostly read — cache hit ratio drives cost",
+      "Embedding compute for question dedup: 500K questions/day",
+      "Spark jobs for expertise scoring and feed pre-computation"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "SEO content served from CDN globally. Write primary in US; ES replicas in EU for search latency. Read-heavy architecture makes multi-region reads straightforward."
   }
 } as any,
   title: "Design Quora (Q&A Platform)",
@@ -256,7 +255,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Focus Q&A core with your interviewer: ask question, post answer, vote, and feed of interesting content. Confirm search, moderation, and notifications scope — but anchor on Wilson-score ranking and SEO crawlability as the differentiators from a generic forum.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: mention Wilson score for answer ranking — it separates this from a naive upvote sort.</p>
+          </div>
+          <ul>
           <li><strong>Ask questions</strong>: Users post questions (with topics/tags)</li>
           <li><strong>Answer questions</strong>: Users write answers; multiple answers per question</li>
           <li><strong>Upvote/Downvote</strong>: Vote on answers (and questions) to surface quality</li>
@@ -268,6 +272,7 @@ export const content: ProblemContent = {
           <li><strong>Editing</strong>: Collaborative editing with revision history</li>
           <li><strong>Content moderation</strong>: Detect spam, hate speech, low-quality content</li>
         </ul>
+      </>
       ),
     },
     {
@@ -275,7 +280,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Feed and search under a few hundred ms. Write volume is moderate; read and ranking dominate. Your interviewer will probe SEO (SSR/crawlability) and answer quality ranking — Wilson score beats naive upvote sort when sample sizes differ.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Feed and search in &lt; 500 ms</li>
           <li><strong>SEO Friendly</strong>: Questions/answers are the core value: must be crawlable and indexable</li>
           <li><strong>Scalability</strong>: 300M+ MAU, 500M+ questions</li>
@@ -283,6 +290,7 @@ export const content: ProblemContent = {
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Write Volume</strong>: Moderate (10K answers/min) but read-heavy (1M reads/min)</li>
         </ul>
+      </>
       ),
     },
     {
@@ -295,7 +303,17 @@ export const content: ProblemContent = {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <p>
+            Quora is a read-heavy Q&A product with three hot paths: write content (questions/answers), rank quality (Wilson score, not raw upvotes), and serve personalized feeds plus SEO-crawlable pages. Walk your interviewer through question → answer → vote → ranked feed, with Elasticsearch for search and Redis for hot feeds.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: SEO means server-rendered Q&A pages — don&apos;t put canonical content behind client-only React rendering.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -375,6 +393,7 @@ Storage: question_embeddings table in Milvus (768-dim vectors, 500M entries)
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show post-question, post-answer, and feed endpoints.</p>
           <section>
             <>
           <h4>Ask Question</h4>
@@ -434,6 +453,18 @@ Solution: Atomic increment
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Anchor on Q&A core entities: questions, answers,… (5 min)</li>
+                <li>Rank answers with Wilson score, not raw upvote count (6 min)</li>
+                <li>Mandate server-side rendering (Next.js) for SEO (5 min)</li>
+                <li>Shard MySQL with Vitess by question_id; cache hot… (5 min)</li>
+                <li>Build feeds with hybrid push/pull: pull recent… (4 min)</li>
+              </ul>
+            </li>
               <li>Anchor on Q&A core entities: questions, answers, topics, votes — clarify read-heavy (browse/search) vs write-light (post/vote) ratio.</li>
               <li>Rank answers with Wilson score, not raw upvote count — a 1-upvote/0-downvote answer must not beat a 500-upvote/50-downvote expert answer.</li>
               <li>Mandate server-side rendering (Next.js) for SEO — Google crawlers need full HTML; CSR SPAs lose 50%+ organic traffic.</li>

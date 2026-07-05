@@ -15,7 +15,7 @@ export const architectureAscii = `
 │  │  detection)  │         │  product)    │           │  moderate)   │  │
 │  └──────┬───────┘         └──────┬───────┘           └───────┬──────┘  │
 │         │                        │                           │         │
-│  ┌──────▼────────────────────────▼───────────────────────────▼──────┐  |
+│  ┌──────▼────────────────────────▼───────────────────────────▼──────┐  │
 │  │                    PostgreSQL                                    │  │
 │  │ reviews (UNIQUE product_id ┼ user_id)                            │  │
 │  │ product_ratings (pre-computed aggregates)                        │  │

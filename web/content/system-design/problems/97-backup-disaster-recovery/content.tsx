@@ -160,25 +160,18 @@ export const content: ProblemContent = {
   seniorDepth: {
   "slug": "97-backup-disaster-recovery",
   "targetLevel": "staff",
+  "sheetGuidance": {
+    "arch25": "Define RPO/RTO per tier. Full weekly + hourly incremental. 3-2-1 backup rule.",
+    "arch50": "500 TB production data, 25 TB/day incremental, ~5 PB backup storage with dedup.",
+    "arch75": "Cross-region replication, automated failover, quarterly DR drills, 15-min RTO."
+  },
   "preamble": {
-    "prompt": "Design Backup and Disaster Recovery System.",
+    "prompt": "Design a backup and disaster recovery system for 500 TB of production data with hourly incremental backups (25 TB/day change rate), 15-minute RTO, and ~5 PB total backup storage across hot/warm/cold tiers.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: RPO/RTO definitions, Incremental backups, Cross-region replication?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      { "question": "RPO/RTO per service tier — payments vs analytics?", "why": "Payments: RPO 0, RTO 5 min. Analytics: RPO 1 hour, RTO 4 hours. Drives cost." },
+      { "question": "Backup to same region or cross-region by default?", "why": "Regional failure destroys same-region backups; cross-region adds egress cost." },
+      { "question": "Restore testing frequency — automated or manual DR drills?", "why": "Untested backups are Schrödinger's backups; quarterly drills catch silent corruption." },
+      { "question": "Deduplication and compression for 5 PB storage?", "why": "500 TB full × weekly + 25 TB/day incremental without dedup exceeds 10 PB quickly." }
     ],
     "inScope": [
       "RPO/RTO definitions",
@@ -199,119 +192,32 @@ export const content: ProblemContent = {
     ]
   },
   "probes": [
-    {
-      "question": "How would you design RPO/RTO definitions?",
-      "answer": "RPO/RTO definitions: define RPO/RTO per tier. Incremental backups + cross-region replication. Runbook: detect → promote replica → DNS cutover. DR drills quarterly.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design incremental backups?",
-      "answer": "incremental backups: define RPO/RTO per tier. Incremental backups + cross-region replication. Runbook: detect → promote replica → DNS cutover. DR drills quarterly.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design cross-region replication?",
-      "answer": "cross-region replication: shard by tenant_id or hash(key); virtual nodes for even spread. RF=3, W=2 R=2 for strong quorum reads. Active-passive multi-region first; active-active needs conflict strategy. Automate failover with health checks + DNS/connection drain. State RPO/RTO explicitly in the design review.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design failover orchestration?",
-      "answer": "failover orchestration: define RPO/RTO per tier. Incremental backups + cross-region replication. Runbook: detect → promote replica → DNS cutover. DR drills quarterly.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design DR drills?",
-      "answer": "DR drills: When designing dr drills in backup disaster recovery, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare dr drills to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    }
+    { "question": "How would you design RPO/RTO definitions?", "answer": "Invariant: each service tier has explicit recovery targets. Tier 1 (payments): RPO 0 (sync replication), RTO 5 min. Tier 2 (user data): RPO 1 hour (hourly incremental), RTO 15 min. Tier 3 (analytics): RPO 24 hours, RTO 4 hours. Document in service catalog. 500 TB production data across tiers. DR runbook per tier with automated steps.", "level": "senior" },
+    { "question": "How would you design incremental backups?", "answer": "Invariant: no more than 1 hour of data loss for Tier 2. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5×. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
+    { "question": "How would you design cross-region replication?", "answer": "Invariant: regional disaster doesn't lose data. Async replication to secondary region (RPO ~minutes for Tier 1 with sync, ~1 hour for Tier 2). 3-2-1 rule: 3 copies, 2 media types, 1 offsite. Cross-region backup storage in separate cloud region. Restore throughput: 556 GB/sec needed for 15-min RTO on 500 TB.", "level": "senior" },
+    { "question": "How would you design failover orchestration?", "answer": "Invariant: failover completes within RTO without manual steps for Tier 1. Automated: health check failure → promote read replica → update DNS (Route 53 failover) → notify on-call. Runbook for Tier 2/3 with manual approval gate. Chaos engineering validates quarterly. DNS TTL 60s for fast cutover. Test failover monthly in staging.", "level": "staff" },
+    { "question": "How would you design DR drills?", "answer": "Invariant: backups are verified restorable, not just created. Quarterly full restore drill: pick random backup → restore to isolated environment → run smoke tests → measure actual RTO. Monthly incremental restore test. Document gaps between expected and actual RTO. Game day: simulate regional failure with traffic shift. Alert if drill RTO exceeds SLO.", "level": "staff" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Backup window exceeds interval — 25 TB/day incremental becomes 250 TB/day; hourly backup takes > 1 hour, missing RPO. Fix: parallelize backup streams, incremental forever (no full after initial), snapshot-based backup (EBS/PD snapshots). Alert on backup duration > 80% of interval.", "level": "senior" }
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core backup disaster recovery flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    { "phase": "Phase 1 — Basic backups", "description": "Nightly full backup to S3. Manual restore. No defined RPO/RTO.", "components": ["Nightly cron backup", "S3 storage", "Manual restore runbook"], "trigger": "Compliance audit requires defined RPO/RTO" },
+    { "phase": "Phase 2 — Tiered DR", "description": "Hourly incremental, tiered RPO/RTO, cross-region replication. Automated failover for Tier 1.", "components": ["Incremental backup pipeline", "Cross-region replication", "Automated failover", "Dedup storage"], "trigger": "Backup storage exceeds 5 PB or restore test fails" },
+    { "phase": "Phase 3 — DR maturity", "description": "Quarterly DR drills, chaos engineering, 15-min RTO. 5 PB managed storage with lifecycle policies.", "components": ["DR drill automation", "Chaos engineering", "Lifecycle tiering (hot/warm/cold)", "Restore throughput optimization"], "trigger": "Regulatory requirement for proven recoverability" }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "Backup success rate", "target": "100% per scheduled run", "rationale": "Failed backup = unknown RPO for affected data" },
+      { "metric": "RTO (Tier 1 services)", "target": "< 5 minutes", "rationale": "Automated failover with DNS cutover" },
+      { "metric": "RPO (Tier 2 services)", "target": "< 1 hour", "rationale": "Hourly incremental backup cadence" },
+      { "metric": "DR drill success rate", "target": "100% quarterly", "rationale": "Untested backups are liability" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "Backup corruption discovered during drill", "detection": "Quarterly restore test fails checksum verification", "mitigation": "Fall back to previous backup generation; investigate corruption source; re-backup from live data immediately" },
+      { "scenario": "Regional failure requires full DR activation", "detection": "All health checks fail in primary region", "mitigation": "Execute automated failover runbook; promote cross-region replica; DNS cutover; validate data integrity before traffic" },
+      { "scenario": "Backup storage cost exceeds budget", "detection": "Storage growth rate > projection; 5 PB approaching 8 PB", "mitigation": "Enforce retention policy (delete beyond 7yr cold); increase dedup ratio; move warm tier to cheaper storage class" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Backup storage (~5 PB with dedup and retention)", "Cross-region replication bandwidth", "Restore infrastructure (556 GB/sec for 15-min RTO)", "DR drill compute (quarterly full restore tests)"],
+    "multiRegion": "Backups replicated to secondary region by default (3-2-1 rule). Primary region failure: promote secondary. Backup storage in 3 regions for Tier 1. Restore always from nearest region copy."
   }
 } as any,
   title: "Design a Backup and Disaster Recovery System",
@@ -322,7 +228,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer to define RPO and RTO — every backup tier flows from those two numbers. Confirm which data classes are critical (databases, object storage, config) and whether automated failover is in scope.</p>
+          <ul>
           <li><strong>Full backups</strong>: Complete copy of all data (databases, object storage, config)</li>
           <li><strong>Incremental backups</strong>: Only changes since last backup</li>
           <li><strong>Point-in-time recovery (PITR)</strong>: Restore to any second within retention window</li>
@@ -333,6 +241,7 @@ export const content: ProblemContent = {
           <li><strong>RPO and RTO enforcement</strong></li>
           <li><strong>Disaster recovery runbook</strong>: Automated failover to DR region</li>
         </ul>
+        </>
       ),
     },
     {
@@ -340,7 +249,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>RPO and RTO are not bullet points — they are the contract your interviewer will stress-test. A 1-minute RPO rules out daily full backups alone; a 15-minute RTO pushes you past backup-and-restore toward pilot light or warm standby.</p>
+          <ul>
           <li><strong>RPO</strong>: &lt; 1 minute for critical data</li>
           <li><strong>RTO</strong>: &lt; 15 minutes for critical services</li>
           <li><strong>Durability</strong>: 11 nines for backup data</li>
@@ -348,6 +259,7 @@ export const content: ProblemContent = {
           <li><strong>Encryption</strong>: All backups encrypted; key management via KMS</li>
           <li><strong>Compliance</strong>: Retention policies per regulation (GDPR)</li>
         </ul>
+        </>
       ),
     },
     {
@@ -355,7 +267,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Backup storage cost often exceeds production — run incremental vs full math and factor in cross-region replication (3× egress). Retention tiers (hot → cold → glacier) are how you keep 11-nines durability without bankrupting the ops budget.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -364,7 +279,14 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <p>Walk the diagram top-down: production workloads emit change data, backup agents capture full and incremental snapshots, and object storage in a separate region holds the durable copies. The restore orchestrator replays WAL segments for point-in-time recovery when RPO demands sub-hour precision.</p>
+          <p>DR strategy tiers map directly to cost — backup-and-restore is cheapest but RTO measured in hours; warm standby costs 10× more but hits a 15-minute RTO. I place the tier table right after the diagram so RPO/RTO trade-offs are visible before diving into PITR mechanics.</p>
+          <p>Cross-region replication is non-negotiable for Tier 1 data — a regional disaster that destroys same-region backups defeats the purpose of having backups at all.</p>
           <AsciiDiagram diagram={architectureAscii} />
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Ask for RPO and RTO per service tier before drawing anything — payments at RPO 0 need sync replication; analytics at RPO 1 hour can use hourly incrementals.</p>
+          </div>
           <section>
             <h3>DR Strategy Tiers</h3>
             <ContentTable headers={["Strategy", "RPO", "RTO", "Cost", "Description"]} rows={[
@@ -383,17 +305,21 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>PITR is the deep-dive topic interviewers love — base backup plus continuous WAL replay gives second-level precision. Pair it with backup consistency (crash-consistent vs application-quiesced) so you can defend restore correctness under concurrent writes.</p>
           <section>
+            <p>PITR is the deep-dive topic interviewers love — base backup plus continuous WAL replay gives second-level precision without storing every intermediate state.</p>
             <h3>PITR (Point-in-Time Recovery) for PostgreSQL</h3>
             <p>Base backup via pg_basebackup. Continuous WAL archiving to S3. Restore: restore latest base backup before target time, replay WAL segments up to target time. Result: exact database state at time T (second-level precision).</p>
           </section>
 
           <section>
+            <p>Backup consistency determines whether your restore is trustworthy — crash-consistent snapshots are fast but may need WAL replay; application-quiesced backups are slower but cleaner.</p>
             <h3>Backup Consistency</h3>
             <p>Database-native: pg_dump --serializable. Filesystem: LVM snapshot ? backup from frozen snapshot. Cloud: EBS snapshot (crash-consistent). Application-level: quiesce writes ? snapshot ? resume.</p>
           </section>
 
           <section>
+            <p>S3 layout matters for restore speed and lifecycle tiering — hot backups for recent restores, warm for monthly, cold for compliance retention up to 7 years.</p>
             <h3>Backup Layout (S3)</h3>
             <CodeBlock language="text" code={`s3://backups/
 +-- postgresql/
@@ -417,6 +343,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Backup control-plane APIs are operator-facing, not user-facing — trigger, status, restore, and manual failover. Emphasize that restore is a multi-hour operation you rehearse quarterly, not a button you click during lunch.</p>
           <section>
             <CodeBlock language="http" code={`POST /api/backups/trigger        → Trigger manual backup {source, type}
 GET  /api/backups                → List backups with status
@@ -489,6 +416,16 @@ GET  /api/dr/status              → DR region health, replication lag`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>RPO/RTO per tier (8 min)</li>
+                <li>Full weekly + hourly incremental (9 min)</li>
+                <li>3-2-1 backup rule (8 min)</li>
+              </ul>
+            </li>
               <li>Start by defining RPO (max acceptable data loss) and RTO (max acceptable downtime) — every architectural choice flows from these two numbers.</li>
               <li>3-2-1 backup rule: 3 copies, 2 media types, 1 offsite — immutable/object-lock backups protect against ransomware that encrypts live systems.</li>
               <li>Incremental backups + WAL/binlog archiving for databases — full snapshots weekly, incrementals daily, continuous log shipping for point-in-time recovery.</li>

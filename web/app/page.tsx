@@ -145,8 +145,11 @@ export default function HomePage() {
                 Track progress, build intuition, ship confidence.
               </p>
               <div className="home-hero-actions mt-12 lg:mt-16 justify-center w-full flex flex-row flex-wrap gap-4">
-                <Link prefetch={false} href="/system-design/sheets/arch25" className="home-cta home-cta-primary">
-                  Start with Arch 25
+                <Link prefetch={false} href="/prep-plan" className="home-cta home-cta-primary">
+                  Build my prep plan
+                </Link>
+                <Link prefetch={false} href="/system-design/sheets/arch25" className="home-cta home-cta-secondary">
+                  Arch 25 Sheet
                 </Link>
                 <Link prefetch={false} href="/machine-coding/sheets/maco30" className="home-cta home-cta-secondary">
                   Machine Coding
@@ -197,6 +200,23 @@ export default function HomePage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <Link prefetch={false} href="/prep-plan" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                  <div className="p-5 sm:p-6 flex flex-col h-full">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-8 h-8 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_90%)] text-[var(--primary)] flex items-center justify-center">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M9 14l2 2 4-4" /></svg>
+                      </div>
+                      <h3 className="text-xl font-bold group-hover:text-[var(--primary)] transition-colors">Prep Plan</h3>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mb-4 flex-grow font-medium leading-relaxed">
+                      Curated learning paths for HLD and LLD — foundations → Arch sheets → specialization tracks. Track progress by timeline.
+                    </p>
+                    <div className="text-sm font-bold text-[var(--primary)] flex items-center gap-1 mt-auto">
+                      Open prep plan <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                    </div>
+                  </div>
+                </Link>
+
                 <Link prefetch={false} href="/system-design/sheets/arch25" className="group block bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                   <div className="p-5 sm:p-6 flex flex-col h-full">
                     <div className="flex items-center gap-3 mb-3">

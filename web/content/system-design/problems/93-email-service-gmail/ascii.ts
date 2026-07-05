@@ -26,6 +26,13 @@ export const architectureAscii = `
 │                          └──────────┬───────────┘                      │
 │                                     │                                  │
 │                          ┌──────────▼───────────────┐                  │
+│                          │  Inbound Queue (Kafka)   │                  │
+│                          │  Topic: incoming-emails  │                  │
+│                          │  (partition by recipient │                  │
+│                          │   domain for fair load)  │                  │
+│                          └──────────┬───────────────┘                  │
+│                                     │                                  │
+│                          ┌──────────▼───────────────┐                  │
 │                          │  Spam & Phishing         │                  │
 │                          │  Filter                  │                  │
 │                          │                          │                  │
@@ -72,7 +79,8 @@ export const architectureAscii = `
 │                         └──────────┬──────────────┘                    │
 │                                    │                                   │
 │                         ┌──────────▼──────────────┐                    │
-│                         │  Outbound Queue (Kafka) │                    │
+│                         │  Outbound Queue (Kafka) │
+                         │  Topic: outgoing-emails │                    │
 │                         └──────────┬──────────────┘                    │
 │                                    │                                   │
 │                         ┌──────────▼──────────────┐                    │

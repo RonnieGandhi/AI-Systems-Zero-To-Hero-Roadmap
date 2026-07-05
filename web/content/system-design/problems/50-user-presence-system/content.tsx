@@ -46,34 +46,37 @@ export const content: ProblemContent = {
   "slug": "50-user-presence-system",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "Draw heartbeat → Redis TTL → friend fan-out. Quantify 6.7M heartbeats/sec and naive 1B pushes/sec fan-out. Show coalescing that cuts to ~15 pushes per change.",
+    "arch50": "Add WebSocket connection registry, multi-device presence, last-seen Cassandra persistence, and privacy controls.",
+    "arch75": "Staff: celebrity with 10M followers going online, cross-region WebSocket routing, and gossip vs centralized presence trade-off."
   },
   "preamble": {
-    "prompt": "Design User Presence System.",
+    "prompt": "Design a user presence system like WhatsApp or Slack. Show online/offline status, last seen, typing indicators, and propagate changes to friends within 5 seconds.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Heartbeat mechanism, WebSocket state, Presence fan-out to friends?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "How many concurrent online users and friends per user?",
+        "why": "200M online × 500 friends = naive fan-out of 100B pushes per status change. Coalescing is mandatory."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Heartbeat interval and offline detection latency?",
+        "why": "30s heartbeat with 60s TTL means up to 90s before a disconnect shows as offline. Trade-off vs bandwidth."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Multi-device — online if any device is active?",
+        "why": "Requires per-device keys and an aggregation rule: online if ANY device key exists in Redis."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Privacy — can users hide last seen or online status?",
+        "why": "Fan-out must respect block lists and privacy settings before pushing updates."
       }
     ],
     "inScope": [
-      "Heartbeat mechanism",
-      "WebSocket state",
-      "Presence fan-out to friends",
-      "Coalescing updates",
-      "Capacity estimation with shown math"
+      "Heartbeat mechanism with Redis TTL",
+      "WebSocket connection registry",
+      "Presence fan-out to friends (optimized)",
+      "Coalescing and batching updates",
+      "Last-seen persistence",
+      "Multi-device presence"
     ],
     "outOfScope": [
       "Voice/video calling (WebRTC)",
@@ -81,125 +84,124 @@ export const content: ProblemContent = {
       "Content moderation ML pipeline"
     ],
     "assumptions": [
-      "Millions of DAU with heavy fan-out — clarify celebrity/hot-key cases early",
-      "Eventual consistency acceptable for non-critical side effects (counts, notifications)",
-      "WebSocket or push infrastructure available at the edge"
+      "200M concurrent online users, 500 friends avg, 30s heartbeat interval",
+      "6.7M heartbeats/sec, ~2M status changes/sec",
+      "5-second propagation latency acceptable; eventual consistency OK"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Heartbeat mechanism?",
-      "answer": "Heartbeat mechanism: bid fan-out <100ms; second-price auction. Pre-filter inventory; cache bidder rules. Log every bid for billing audit.",
+      "question": "How does the heartbeat mechanism work?",
+      "answer": "Client sends heartbeat every 30s over WebSocket. Server runs SETEX presence:{uid} 'online' 60. Key expires after 60s without heartbeat → user appears offline. Tolerates one missed heartbeat (network blip). Multi-device: separate key per device (presence:{uid}:mobile, :desktop). User is online if ANY device key exists. Heartbeat cost: 200M users / 30s = 6.7M Redis writes/sec, sharded across Redis cluster.",
       "level": "senior"
     },
     {
-      "question": "How would you design WebSocket state?",
-      "answer": "WebSocket state: shard gateways by user_id hash; sticky sessions or shared pub/sub for cross-node delivery. Heartbeat 30s, offline TTL 2.5× interval. Per-conversation sequence numbers for ordering + gap fetch. Offline: persist to inbox queue, push on reconnect. Group fan-out: write once to Kafka, N delivery workers.",
+      "question": "Naive fan-out is 1B pushes/sec — how do you optimize?",
+      "answer": "Naive: 2M status changes/sec × 500 friends = 1B pushes/sec. Optimized pipeline: (1) only notify friends who are currently online (~100 of 500), (2) only friends with an open chat window get real-time push (~15), (3) batch updates every 5 seconds instead of per-change, (4) pull on chat open + push while open. This is WhatsApp's actual approach. Result: ~15 pushes per change instead of 500, a 33× reduction.",
       "level": "senior"
     },
     {
-      "question": "How would you design presence fan-out to friends?",
-      "answer": "presence fan-out to friends: heartbeat 30s; offline after 2.5× TTL. Redis HSET + pub/sub for friend updates. Respect last-seen privacy setting.",
+      "question": "How do you route WebSocket pushes across server nodes?",
+      "answer": "Connection registry in Redis: ws_location:{uid} → {server_id, device}. To push to user B: look up B's server, publish to Redis Pub/Sub channel for that server. Gateway node receives and forwards on B's WebSocket. Multi-device: push to all registered servers. Sticky sessions or consistent hashing routes users to the same gateway pod. Registry TTL matches heartbeat (60s) so stale entries expire.",
       "level": "senior"
     },
     {
-      "question": "How would you design coalescing updates?",
-      "answer": "coalescing updates: When designing coalescing updates in user presence system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare coalescing updates to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "What is coalescing and why does it matter?",
+      "answer": "A user toggling online/offline rapidly (flaky network) generates many changes. Coalescing: buffer status changes for 5 seconds, emit only the final state. If user goes online→offline→online within 5s, friends see one 'online' update. Reduces fan-out volume and prevents UI flicker. Implemented as a debounce timer per user in the presence service. Trade-off: adds up to 5s latency, which fits the 5-second propagation SLO.",
       "level": "staff"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "question": "How is last-seen persisted and served?",
+      "answer": "On going offline (TTL expiry or explicit disconnect), persist to Cassandra: last_seen(user_id, last_active, device). Read path: check Redis first → if key exists, return 'online'. If absent, query Cassandra → return 'Last seen at {time}'. Privacy: if user hides last-seen, return only 'offline' without timestamp. Write is async (not on heartbeat path) to keep heartbeat latency low.",
       "level": "senior"
     },
     {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For user presence system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
+      "question": "What breaks when a celebrity with 10M followers goes online?",
+      "answer": "Even optimized fan-out (online friends with open chat only) could mean 100K+ pushes. Mitigations: (1) celebrities don't fan-out presence to all followers — only mutual contacts and open chats, (2) rate-limit presence changes for high-follower accounts, (3) followers pull celebrity status on profile view instead of push. Monitor fan-out queue depth per user; alert if any user exceeds 10K pending pushes.",
       "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core user presence system flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Single Redis + WebSocket monolith",
+      "description": "Single Redis for presence keys, one WebSocket gateway, naive fan-out to all friends. Works for < 1M concurrent users.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Redis SETEX heartbeats",
+        "WebSocket gateway",
+        "Naive friend fan-out"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Fan-out queue backlog; gateway CPU > 80% at 10M concurrent users"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Optimized fan-out + connection registry",
+      "description": "Coalescing (5s debounce), online-only + open-chat filtering, Redis Pub/Sub for cross-node routing. Cassandra for last-seen. Multi-device keys.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Coalescing debounce",
+        "Connection registry",
+        "Redis Pub/Sub routing",
+        "Cassandra last_seen"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "200M concurrent users; 6.7M heartbeats/sec saturates single Redis cluster"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Sharded presence at global scale",
+      "description": "Redis Cluster sharded by user_id. Regional WebSocket gateways. Celebrity presence pull-only. Gossip protocol option for cross-region (see problem #28). Privacy-aware fan-out with block list checks.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Redis Cluster (20+ shards)",
+        "Regional gateways",
+        "Celebrity pull-only mode",
+        "Privacy filter pipeline"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Cross-region latency > 5s for presence propagation; GDPR last-seen privacy requirements"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Presence propagation latency",
+        "target": "< 5 seconds",
+        "rationale": "Users expect friend's status to update within a few seconds of going online/offline"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Heartbeat processing p99",
+        "target": "< 10ms",
+        "rationale": "6.7M heartbeats/sec — each must be a fast Redis SETEX"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Batch presence query p99",
+        "target": "< 50ms for 50 users",
+        "rationale": "Chat list renders presence for many contacts on every open"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Platform availability",
+        "target": "99.99%",
+        "rationale": "Presence is ambient — outage is noticed immediately across all chat surfaces"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Redis cluster failover causes mass offline flapping",
+        "detection": "Millions of users show offline simultaneously; Redis failover event correlates",
+        "mitigation": "Grace period: don't mark offline until 2 consecutive heartbeat misses post-failover; clients auto-reconnect WebSocket; warm standby Redis replica"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Fan-out storm from celebrity going online",
+        "detection": "Push queue depth > 100K for single user_id; gateway publish rate spikes",
+        "mitigation": "Rate-limit fan-out for accounts > 100K followers; switch to pull-only mode; drain queue with backpressure"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "WebSocket gateway pod crash drops 50K connections",
+        "detection": "Connection count drops on one pod; client reconnect storm on remaining pods",
+        "mitigation": "Clients reconnect with exponential backoff; registry TTL expires stale entries in 60s; auto-scale gateway pods"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "Redis writes: 6.7M heartbeats/sec is the dominant cost — shard across 20+ nodes",
+      "WebSocket gateway compute: 200M persistent connections need significant pod count",
+      "Cassandra last_seen: write-on-disconnect only, modest compared to heartbeat volume",
+      "Pub/Sub bandwidth: scales with active fan-out pushes, not total users"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Presence is regional — users care about friends in their timezone. Per-region Redis + gateways. Cross-region friends accept 5-10s extra latency or use pull-on-open. Connection registry is per-region; no global registry needed."
   }
 } as any,
   title: "Design a User Presence System",
@@ -210,7 +212,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Clarify online/offline/away semantics and who can see presence. You&apos;ll want heartbeat updates, friend presence subscription, and privacy controls.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: users close the app without logging out — TTL expiry is how you detect offline.</p>
+          </div>
+          <ul>
           <li><strong>Show online status</strong>: Green dot for active users</li>
           <li><strong>Show last seen</strong>: "Last seen 5 minutes ago"</li>
           <li><strong>Real-time updates</strong>: Status propagates to friends within 5 seconds</li>
@@ -219,6 +226,7 @@ export const content: ProblemContent = {
           <li><strong>Multi-device</strong>: Online on any device → online</li>
           <li><strong>Idle detection</strong>: Mark "Away" after 5 min inactivity</li>
         </ul>
+      </>
       ),
     },
     {
@@ -226,13 +234,16 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Presence updates visible within a few seconds; heartbeats must be cheap at millions of concurrent users.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Status propagated in &lt; 5 seconds</li>
           <li><strong>Scale</strong>: 200M+ concurrent users; ~500 friends each</li>
           <li><strong>Bandwidth Efficient</strong>: Don't flood network</li>
           <li><strong>Eventual Consistency</strong>: 5-second lag acceptable</li>
           <li><strong>Availability</strong>: 99.99%</li>
         </ul>
+      </>
       ),
     },
     {
@@ -240,7 +251,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Concurrent users and friend-list fan-out size Redis memory and WebSocket connection count.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -248,7 +262,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <>
+          <p>
+            Presence is heartbeat-driven: clients ping every 30s, Redis stores user:{'{id}'} → status with TTL, and status changes fan out to subscribed friends over WebSocket. Without coalescing, one celebrity going online could trigger a billion pushes — batch and cap fan-out before drawing the diagram.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: distinguish online vs away vs offline — TTL expiry handles apps killed without logout.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </>
       ),
     },
     {
@@ -257,6 +279,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk heartbeat → state change → friend notification. TTL-based offline detection avoids explicit goodbye messages.</p>
+          <p>
+            Presence is a write-heavy, fan-out-sensitive system. The sections below cover heartbeat TTL,
+            coalesced friend notifications, and how WebSocket routing scales past 200M concurrent users.
+          </p>
           <section>
             <h3>Heartbeat + TTL</h3>
             <p>Client sends heartbeat every 30s. Server sets <code>SETEX presence:{'\u007b'}uid{'\u007d'} "online" 60</code>. No heartbeat for 60s → key expires → user appears offline. Tolerates brief disconnects. Multi-device: presence key per device, online if ANY device key exists.</p>
@@ -282,6 +309,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show heartbeat and subscribe-to-presence endpoints.</p>
           <section>
             <h3>Batch Presence Query</h3>
             <CodeBlock language="http" code={batchQueryExample} />
@@ -351,8 +379,29 @@ presence_subs:{uid}      → SET of subscriber user_ids`} />
           </section>
 
           <section>
+            <h3>Multi-Region Presence Scope</h3>
+            <p>
+              Presence is usually homed in the user&apos;s region for sub-5s fan-out. Cross-region gossip (syncing
+              online state globally) adds complexity and is out of scope unless the product requires worldwide
+              real-time status — mention as a staff trade-off only.
+            </p>
+          </section>
+
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Draw heartbeat → Redis TTL → friend fan-out as the core presence loop (5 min)</li>
+                <li>Quantify 6.7M heartbeats/sec and why naive fan-out is 1B pushes per status change (6 min)</li>
+                <li>Show coalescing: batch friend updates and cap to ~15 pushes per presence change (5 min)</li>
+                <li>Separate online/away/offline states and TTL-based expiry when apps close without logout (5 min)</li>
+                <li>Staff only: privacy controls, presence subscriptions, and cross-region consistency (4 min)</li>
+              </ul>
+            </li>
               <li>Model presence as heartbeat + TTL: client sends ping every 30s, Redis SETEX marks user online with 60s expiry — no DB writes needed.</li>
               <li>Route status changes through WebSocket gateways subscribed to Redis Pub/Sub channels keyed by user ID or conversation.</li>
               <li>On disconnect, let TTL expire naturally rather than synchronous cleanup — stale-online for 30s is acceptable UX.</li>
@@ -372,6 +421,7 @@ presence_subs:{uid}      → SET of subscriber user_ids`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Heartbeat interval vs accuracy, gossip vs centralized store, and privacy (invisible mode).</p>
           <section>
             <h3>Redis + TTL vs Custom Gossip vs XMPP vs Firebase</h3>
             <p><strong>Redis + TTL ⭐</strong>: &lt;1ms latency, 200M+ with cluster, low complexity. Best for most apps. Custom gossip protocol needed only at WhatsApp (2B users) scale. XMPP for small-medium IM. Firebase Presence for prototypes.</p>

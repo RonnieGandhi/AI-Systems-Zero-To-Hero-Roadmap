@@ -41,7 +41,7 @@ export const architectureAscii = `
     │Search   │                │                     │
     │(menus,  │       ┌────────▼─────────────────────▼─────────────┐
     │cuisine, │       │            Kafka (Event Bus)               │
-    │location)│       │  order-events, dasher-location, dispatch-  │
+    │location)│       │  order-events, dasher-locations, dispatch- │
     └─────────┘       │  events, tracking-events, payment-events   │
                       └────────────┬──────────┬──────────┬─────────┘
                                    │          │          │

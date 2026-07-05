@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Bid requests / sec (outbound)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100M" },
   { metric: "Bid response time SLA", calculation: "Given", value: "< 50ms" },
   { metric: "Win notifications / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5M" },
-  { metric: "Impressions / day", calculation: "5M wins/sec × 86400", value: "432B" },
+  { metric: "Impressions / day (peak illustrative)", calculation: "5M wins/sec peak × 3,600 × 8 active hours", value: "~144B" },
   { metric: "Auction log size / day", calculation: "864B auctions × ~1 KB", value: "~864 TB/day" },
 ];
 
@@ -25,21 +25,24 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: realtime_bidding_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topic: auction-logs
+  Partitions: 512 (partition by auction_id)
+  Retention: 7 days (~864 TB/day at 10M auctions/sec — tiered to S3 after 24h)
+  Producers: Ad Request Handler after auction completes (< 50ms path)
+  Payload: bid requests sent, DSP responses, winner, clearing price (2nd-price)
+  Consumers: billing settlement, fraud detection, ML bid-shading retraining
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "realtime_bidding_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: realtime_bidding_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Topic: impression-events
+  Partitions: 256 (partition by user_id)
+  Events: ad_served, viewable_impression (MRC standard)
+  Consumers: frequency-cap updater (Redis), attribution pipeline
 
-Design a Real-Time Bidding System (Ad Tech): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Topic: win-notifications
+  Partitions: 128 (partition by dsp_id)
+  Consumers: DSP billing adapters, budget decrement workers
+
+Auction path: fan-out to DSPs (50ms timeout) → collect bids → return creative to publisher
+  Logging to Kafka is async fire-and-forget; auction response never waits on broker ACK`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -52,30 +55,20 @@ export const content: ProblemContent = {
   "slug": "90-realtime-bidding-system",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "50ms hard deadline. Fan-out to 5-20 DSPs in parallel. No-bid is valid response.",
+    "arch50": "10M auctions/sec, 100M bid requests outbound. OpenRTB protocol. Budget in Redis.",
+    "arch75": "First-price auction, frequency capping, budget pacing, 864 TB/day auction logs."
   },
   "preamble": {
-    "prompt": "Design Real-Time Bidding System (Ad Tech).",
+    "prompt": "Design a real-time bidding (RTB) ad exchange processing 10M auctions/sec with a 50ms bid deadline, fanning out to 5-20 DSPs per auction and logging 864 TB/day of auction data.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: 100ms bid deadline, Bid request/response protocol (OpenRTB), Budget pacing?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      { "question": "Hard 50ms deadline or best-effort with timeout?", "why": "Page load blocks on ad slot; every ms of latency costs revenue. 50ms is industry standard." },
+      { "question": "First-price or second-price auction?", "why": "Industry shifted to first-price (pay your bid); second-price simpler but gameable." },
+      { "question": "How do DSPs connect — HTTP OpenRTB or dedicated connections?", "why": "100M bid requests/sec outbound; connection pooling and pre-warming critical." },
+      { "question": "Budget pacing — spend evenly across day or burst?", "why": "A $10K daily budget at 10M auctions/sec needs per-millisecond spend tracking." }
     ],
     "inScope": [
-      "100ms bid deadline",
+      "50ms server-side bid deadline (industry standard; page render adds client time)",
       "Bid request/response protocol (OpenRTB)",
       "Budget pacing",
       "Frequency capping",
@@ -93,119 +86,32 @@ export const content: ProblemContent = {
     ]
   },
   "probes": [
-    {
-      "question": "How would you design 100ms bid deadline?",
-      "answer": "100ms bid deadline: When designing 100ms bid deadline in realtime bidding system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare 100ms bid deadline to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design bid request/response protocol (OpenRTB)?",
-      "answer": "bid request/response protocol (OpenRTB): bid fan-out <100ms; second-price auction. Pre-filter inventory; cache bidder rules. Log every bid for billing audit.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design budget pacing?",
-      "answer": "budget pacing: When designing budget pacing in realtime bidding system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare budget pacing to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design frequency capping?",
-      "answer": "frequency capping: When designing frequency capping in realtime bidding system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare frequency capping to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design auction types (first-price vs second-price)?",
-      "answer": "auction types (first-price vs second-price): When designing auction types (first-price vs second-price) in realtime bidding system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare auction types (first-price vs second-price) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    }
+    { "question": "How do you budget the 50ms server-side auction deadline end-to-end?", "answer": "Invariant: ad renders before user scrolls past. Hard 50ms server-side timeout (industry standard); ~50ms additional client render is out of band. Timeline: enrich user context (5ms) → parallel fan-out to DSPs (30ms) → collect bids + run auction (10ms) → return winner (5ms). DSPs that don't respond in 30ms get no-bid. Pre-warmed HTTP/2 connections to top DSPs. Alert on auction timeout rate > 5%. At 10M auctions/sec, 1ms added latency = lost impressions.", "level": "senior" },
+    { "question": "How would you design bid request/response protocol (OpenRTB)?", "answer": "Invariant: standardized bid request every DSP understands. OpenRTB 2.6 JSON over HTTP POST. Bid request includes: impression, user segments, device, geo. Fan-out to 5-20 DSPs in parallel via async I/O. 100M bid requests/sec outbound. Response: bid price + creative URL + ad markup. Log every auction to Kafka for billing (864 TB/day). Pre-filter inventory by DSP targeting rules to reduce fan-out.", "level": "senior" },
+    { "question": "How would you design budget pacing?", "answer": "Invariant: advertiser budget lasts the full day, not exhausted in first hour. Redis counter per campaign: spent_today / daily_budget. Pacing multiplier: if ahead of schedule, reduce bid probability; if behind, increase. Spend rate = daily_budget / 86400 per second. At 10M auctions/sec, check budget in < 1ms from local Redis cache. Alternative (no pacing) exhausts $10K budget in minutes.", "level": "senior" },
+    { "question": "How would you design frequency capping?", "answer": "Invariant: user doesn't see same ad more than N times per day. Redis HyperLogLog or counter: freq:{user_id}:{campaign_id} with 24h TTL. Check before including campaign in bid request enrichment (5ms budget). Cap at 3 impressions/day typical. 10M auctions/sec × user lookup = needs local cache with 99% hit rate. Alternative (no cap) annoys users and wastes budget.", "level": "staff" },
+    { "question": "How would you design auction types (first-price vs second-price)?", "answer": "Invariant: highest bidder wins and pays fair price. First-price: winner pays their bid (industry standard since 2019). Second-price: winner pays second-highest bid + $0.01 (simpler but DSPs bid strategically). Auction engine: sort bids desc, pick highest above floor price. 5M wins/sec. Clear price to SSP for billing. Log winner + price to Kafka.", "level": "staff" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "DSP connection pool exhaustion — 100M bid requests/sec becomes 1B; HTTP connection setup adds 20ms, blowing the 50ms deadline. Fix: persistent HTTP/2 connections (1 per DSP per region), connection pool pre-warming, circuit breaker per slow DSP. Alert on connection setup latency > 5ms.", "level": "senior" }
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core realtime bidding system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    { "phase": "Phase 1 — Direct deals", "description": "Fixed-price ad slots, no auction. Simple ad server serves pre-configured creatives.", "components": ["Ad server", "Creative CDN", "Basic impression tracking"], "trigger": "Publisher wants programmatic (auction-based) revenue" },
+    { "phase": "Phase 2 — RTB exchange", "description": "OpenRTB fan-out to DSPs, 50ms auction, first-price. Budget pacing in Redis. 10M auctions/sec.", "components": ["Auction engine", "DSP connector pool", "Budget pacing (Redis)", "Kafka auction log"], "trigger": "Auction timeout rate > 5% or revenue per impression below direct deals" },
+    { "phase": "Phase 3 — Programmatic at scale", "description": "Frequency capping, user segmentation, ML bid floor optimization. 864 TB/day log analytics.", "components": ["Frequency cap service", "User segment enrichment", "ML floor price optimizer", "ClickHouse auction analytics"], "trigger": "Log volume exceeds Kafka retention or DSP complains about invalid traffic" }
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      { "metric": "Auction latency p99", "target": "< 50ms end-to-end", "rationale": "10M auctions/sec; page load blocks on ad slot fill" },
+      { "metric": "Fill rate", "target": "> 90%", "rationale": "Unfilled ad slots = lost revenue for publisher" },
+      { "metric": "DSP response rate", "target": "> 80% respond within 30ms", "rationale": "100M bid requests/sec; no-bid is acceptable but low response rate means bad targeting" },
+      { "metric": "Auction log durability", "target": "100% logged to Kafka", "rationale": "864 TB/day; billing and fraud detection depend on complete logs" }
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      { "scenario": "Slow DSP degrades auction latency for all", "detection": "Auction p99 > 50ms; one DSP consistently near 30ms timeout", "mitigation": "Circuit breaker per DSP; reduce timeout to 20ms for slow DSP; exclude from fan-out until recovery" },
+      { "scenario": "Budget pacing bug causes overspend", "detection": "Campaign spend exceeds daily budget; advertiser complaint", "mitigation": "Hard budget cap in Redis (atomic decrement); pause campaign immediately; reconcile from auction logs" },
+      { "scenario": "Kafka auction log consumer lag", "detection": "Consumer lag > 1 hour; billing pipeline delayed", "mitigation": "Scale Kafka consumers; increase partitions; sample logs for non-billing analytics temporarily" }
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Kafka auction log storage (864 TB/day)", "DSP connection infrastructure (100M req/sec outbound)", "Redis cluster for budget/frequency (hot path)", "User segment enrichment compute"],
+    "multiRegion": "Auction engine per region (latency to DSPs and users). Budget counters in regional Redis with cross-region sync for global campaigns. Auction logs regional Kafka, aggregated globally for billing."
   }
 } as any,
   title: "Design a Real-Time Bidding System (Ad Tech)",
@@ -216,8 +122,10 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li>Real-time auction in &lt; 100ms when user loads a webpage with ad slots</li>
+        <>
+          <p>Start by confirming the 50ms server-side auction deadline and OpenRTB fan-out scope. Ask about first-price vs second-price, budget enforcement, and frequency capping requirements.</p>
+          <ul>
+          <li>Real-time auction within 50ms server-side when user loads a webpage with ad slots (OpenRTB fan-out + auction)</li>
           <li>Send bid requests to multiple DSPs simultaneously</li>
           <li>Each DSP evaluates the user and returns a bid price + ad creative</li>
           <li>Select the highest bidder, render their ad, record the impression</li>
@@ -228,6 +136,7 @@ export const content: ProblemContent = {
           <li>Click and conversion tracking with attribution</li>
           <li>Fraud detection: filter bot traffic, invalid clicks, ad stacking</li>
         </ul>
+        </>
       ),
     },
     {
@@ -235,14 +144,17 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>Ultra-Low Latency</strong>: End-to-end auction in &lt; 100ms</li>
+        <>
+          <p>Your interviewer will care most about the 50ms p99 auction deadline and 10M+ auctions/sec throughput. Every millisecond is budgeted — Kafka logging and billing must stay off the response path.</p>
+          <ul>
+          <li><strong>Ultra-Low Latency</strong>: Server-side auction path in &lt; 50ms p99; total page-to-ad-render budget ~100ms including client render</li>
           <li><strong>Massive Throughput</strong>: 10M+ auctions/sec globally</li>
           <li><strong>High Availability</strong>: 99.99%</li>
           <li><strong>Consistency</strong>: Budget enforcement must prevent overspend (~5% tolerance)</li>
           <li><strong>Geographic Distribution</strong>: Edge servers in every major market</li>
           <li><strong>Auditability</strong>: Full trail for every auction</li>
         </ul>
+        </>
       ),
     },
     {
@@ -250,7 +162,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you size edge clusters. Auctions per second and DSP fan-out count tell you parallel HTTP/2 connection pools; hard 30ms DSP timeout drives no-bid rate planning.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -258,7 +173,18 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: state the 50ms hard deadline first — budget Redis lookup, DSP fan-out, auction, and markup before the user scrolls past the slot.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the synchronous auction path first. When a publisher page loads an ad slot, the SSP edge enriches the user context, fans out an OpenRTB bid request to 5–20 DSPs in parallel,
+            runs a first-price auction within a hard 50ms deadline, and returns the winning creative — all before the user scrolls past the slot.
+            Auction outcomes stream asynchronously to Kafka for billing and fraud; the response path never waits on log durability — I draw the 50ms deadline as a hard cutoff on the diagram.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -267,25 +193,28 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with the auction engine because first-price vs second-price is the first fork your interviewer will ask about.</p>
           <section>
+            <p>First-price is industry standard since 2019 — mention bid shading as the DSP-side challenge.</p>
             <h3>Auction Engine</h3>
             <p><strong>Second-Price</strong>: Bids $3.10, $2.50, $1.80 -&gt; Winner=$3.10 bidder pays $2.51 (2nd+$0.01). Incentive: bid true value.</p>
             <p><strong>First-Price</strong> (industry standard since 2019): Winner pays their bid. Challenge: bid shading.</p>
           </section>
           <section>
+            <p>Walk through the millisecond budget line by line — DSP timeout at 30ms is the largest slice and drives no-bid behavior.</p>
             <h3>Latency Budget Breakdown</h3>
-            <CodeBlock language="text" code={`Total budget: 100ms (page load to ad rendered)
-  Ad request to SSP edge:     5ms
-  User data lookup (Redis):   2ms
-  Bid request to DSPs:        5ms (parallel HTTP/2)
-  DSP processing + response: 30ms (DSP timeout: 50ms)
-  Auction logic:              1ms
-  Win notification (async):   0ms
-  Ad markup to publisher:     5ms
-  Ad render in browser:       ~50ms (client-side)
-  Server-side total: ~48ms -> within 100ms budget`} />
+            <CodeBlock language="text" code={`Total server-side budget: 50ms p99 (hard DSP timeout)
+  Ad request to SSP edge:       5ms
+  User data lookup (Redis):     2ms
+  Bid request to DSPs:          5ms (parallel HTTP/2, pre-warmed)
+  DSP processing + response:   30ms (timeout — no-bid if exceeded)
+  Auction logic + winner pick:  1ms
+  Ad markup to publisher:       5ms
+  Win notification + Kafka log: async (not on critical path)
+  Client ad render:            ~50ms additional (browser)`} />
           </section>
           <section>
+            <p>Budget enforcement at 10M auctions/sec needs a hot-path Redis slice with async reconciliation — overspend tolerance is a product decision.</p>
             <h3>Budget Enforcement at Scale</h3>
             <CodeBlock language="text" code={`Tier 1 (hot path, Redis):
   Each edge server gets a "budget slice" from central budget
@@ -428,8 +357,18 @@ ORDER BY (publisher_id, timestamp);`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>State the hard constraint first: 100ms total auction deadline with ~50ms for the DSP bidder — every millisecond must be budgeted and pre-computed.</li>
-              <li>Walk through OpenRTB flow: SSP sends bid request → parallel fan-out to N DSPs → collect responses → run auction → return ad in &lt; 100ms total.</li>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>50ms hard deadline — budget every hop (8 min)</li>
+                <li>Fan-out to 5–20 DSPs in parallel (9 min)</li>
+                <li>No-bid is a valid response — do not wait forever (8 min)</li>
+              </ul>
+            </li>
+              <li>State the hard constraint first: 50ms server-side auction p99 — every millisecond on the critical path must be budgeted (Redis lookup, fan-out, auction, markup).</li>
+              <li>Walk through OpenRTB flow: SSP sends bid request → parallel fan-out to N DSPs (30ms timeout each) → collect responses → run first-price auction → return ad markup within 50ms server-side.</li>
               <li>Redis hot path: user segments, frequency caps, and budget checks in sub-ms — no database calls during the auction window.</li>
               <li>Budget slicing across edge servers: divide daily budget locally every 30s to avoid coordination races without per-bid network calls.</li>
               <li>Apply Circuit Breaker on consistently timing-out DSPs — skip them and reallocate the timeout budget to responsive bidders.</li>
@@ -446,6 +385,7 @@ ORDER BY (publisher_id, timestamp);`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Ad auctions trade revenue maximization against latency — first-price vs second-price and bid-shading ML.</p>
           <section>
             <h3>Second-Price Auction — How the Winner Is Selected</h3>
             <CodeBlock language="text" code={`Bid request goes to 5 DSPs. Responses:

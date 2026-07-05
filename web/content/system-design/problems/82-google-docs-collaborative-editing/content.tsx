@@ -1,4 +1,4 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -38,27 +38,28 @@ export const content: ProblemContent = {
   "slug": "82-google-docs-collaborative-editing",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "One collaboration server per active document. WebSocket for ops; OT or CRDT for merge. Local keystroke instant, remote op < 200ms.",
+    "arch50": "Op log in Cassandra, periodic snapshots to PostgreSQL. Cursor sync on separate presence channel. Client_seq dedup for exactly-once apply.",
+    "arch75": "Staff: 20M concurrent WebSocket connections, 500K ops/sec global, hot doc with 200 editors, offline merge on reconnect."
   },
   "preamble": {
-    "prompt": "Design Design Google Docs (Real-Time Collaborative Editing).",
+    "prompt": "Design Google Docs — real-time collaborative document editing where multiple users type simultaneously, see each other's cursors, and converge to the same document state. 50M DAU, 500K operations/sec globally.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: OT (Operational Transformation) vs CRDT, Cursor position sync, Version vectors?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "OT or CRDT — and does offline editing matter?",
+        "why": "OT needs central server ordering; CRDT merges peer-to-peer on reconnect. Google Docs used OT; Figma/Yjs use CRDT."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How many simultaneous editors per document is typical vs max?",
+        "why": "2–5 typical, 200 max. Above 200, switch to view-only mode or batch presence updates."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Must undo/redo work across collaborative edits?",
+        "why": "Per-user undo stack is isolated from others' ops. Requires operational transform on the undo stack too."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What's the document size limit and how does it affect op log storage?",
+        "why": "50 KB text + 500 KB embeds average. 500 TB version history with delta compression over 30 days."
       }
     ],
     "inScope": [
@@ -75,125 +76,124 @@ export const content: ProblemContent = {
       "Building raw block storage hardware"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for google docs collaborative editing in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "50M DAU, 10M concurrently active docs, 500K ops/sec global",
+      "Local keystroke reflected instantly; remote changes visible within 100–200ms",
+      "20M concurrent WebSocket connections"
     ]
   },
   "probes": [
     {
       "question": "How would you design OT (Operational Transformation) vs CRDT?",
-      "answer": "OT (Operational Transformation) vs CRDT: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "answer": "OT: central collaboration server assigns canonical op order, transforms concurrent ops against each other. Needs server; harder offline. CRDT: each op has unique ID (Lamport clock); merge is commutative — works offline, higher metadata per character. Google Docs used OT originally; new systems (Figma, Yjs) prefer CRDT for offline. Choose CRDT if offline editing is a requirement.",
       "level": "senior"
     },
     {
       "question": "How would you design cursor position sync?",
-      "answer": "cursor position sync: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "answer": "Cursors are ephemeral — not persisted to op log. Separate presence channel on WebSocket: {type: 'cursor', pos, selection}. Throttle to 10 updates/sec per user. Use CRDT-style position identifiers (not raw byte offsets) so cursors stay valid after concurrent inserts. Batched presence broadcast: server aggregates cursor updates every 100ms before fan-out to other editors.",
       "level": "senior"
     },
     {
       "question": "How would you design version vectors?",
-      "answer": "version vectors: OT transforms concurrent ops against each other — needs central server ordering. CRDTs merge without coordination — better for offline, higher metadata cost. Cursor sync via presence channel + version vector per doc. Operational log for undo/redo. WebSocket for sub-100ms feel.",
+      "answer": "Per-document version vector tracks logical clock per replica/client. On op apply: increment own counter, compare against vector to detect concurrent edits. Server uses vector to determine transform order in OT, or causal ordering in CRDT. Stored in collaboration server memory; persisted in snapshot metadata. Enables 'who edited since version N' for incremental sync.",
       "level": "senior"
     },
     {
       "question": "How would you design WebSocket session management?",
-      "answer": "WebSocket session management: server-side session in Redis with sliding TTL. Session ID in HttpOnly Secure cookie. Invalidate all sessions on password change. Concurrent session limit optional. vs JWT: easier revocation, harder to scale globally.",
+      "answer": "WebSocket gateway routes by doc_id to assigned collaboration server (consistent hash). 20M concurrent connections across gateway pool (~100K per instance = 200 instances). Session state in Redis: {doc_id, server_id, client_seq}. On disconnect: exponential backoff reconnect to same server via sticky routing. ZooKeeper assigns one collaboration server per active doc.",
       "level": "staff"
     },
     {
       "question": "How would you design conflict-free merges?",
-      "answer": "conflict-free merges: When designing conflict-free merges in google docs collaborative editing, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare conflict-free merges to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "answer": "Invariant: all clients converge to identical document state. OT path: server receives ops, assigns server_seq, transforms against pending ops, broadcasts transformed op. CRDT path: ops carry unique IDs; apply is idempotent — duplicate delivery is harmless. Client_seq + server_seq dedup prevents double-apply. Offline buffer in IndexedDB merges on reconnect via CRDT compose. Alert when convergence check fails on snapshot comparison.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "Hot document with 200 concurrent editors — collaboration server CPU saturated transforming ops. Each keystroke generates an op; 200 editors × 5 keys/sec = 1000 ops/sec on one server. Fix: batch presence updates, op batching (merge adjacent inserts), view-only mode above 200 editors. For 10× global ops (5M/sec), shard collaboration servers and add more gateway instances.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core google docs collaborative editing flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (single server per doc)",
+      "description": "One collaboration server holds doc state in memory. WebSocket for op relay. PostgreSQL snapshot on save. Works for 2–5 editors per doc.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Collaboration Server (in-memory doc)",
+        "WebSocket gateway",
+        "PostgreSQL snapshots"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Doc with 50 editors causes op transform latency > 200ms"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Op log + CRDT (production scale)",
+      "description": "Cassandra op log (RF=3) for durability. Periodic snapshots with delta compression. CRDT merge for offline support. Cursor on separate presence channel.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Cassandra op log",
+        "CRDT merge engine",
+        "Snapshot service (delta compression)",
+        "ZooKeeper server assignment"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "500K ops/sec global; need durability beyond in-memory state"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale (20M WebSocket connections)",
+      "description": "WebSocket gateway pool with consistent-hash routing. Hot doc protection (view-only above 200 editors). 500 TB version history with compaction. Multi-region with doc-home-region routing.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "200+ WebSocket gateway instances",
+        "Hot doc op batching",
+        "Version history compaction",
+        "Regional collaboration servers"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Company-wide doc edited by 200 people simultaneously; 20M concurrent connections"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Local keystroke latency",
+        "target": "< 50ms (client-side apply)",
+        "rationale": "Optimistic local apply before server ACK; user must never feel lag on own typing"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Remote op delivery p99",
+        "target": "< 200ms",
+        "rationale": "WebSocket round-trip + server transform + broadcast to other editors"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Collaboration server availability",
+        "target": "99.99%",
+        "rationale": "Failover via ZooKeeper; new server loads snapshot + replays op log"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Op log durability",
+        "target": "RF=3 Cassandra, zero committed op loss",
+        "rationale": "500K ops/sec global; async snapshot every 30s for recovery"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Collaboration server crash mid-edit",
+        "detection": "WebSocket disconnect for all editors on doc; server heartbeat missing in ZooKeeper",
+        "mitigation": "ZooKeeper assigns new server; loads latest snapshot + replays op log; clients reconnect with exponential backoff"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Hot document with 200+ editors",
+        "detection": "Op transform p99 exceeds 200ms; server CPU at 100%",
+        "mitigation": "Enable op batching; throttle presence updates; switch excess editors to view-only mode"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Convergence failure after offline merge",
+        "detection": "Automated snapshot comparison finds doc state mismatch between clients",
+        "mitigation": "Force server-authoritative state; replay op log; alert engineering — indicates CRDT bug"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "WebSocket gateway compute: 200 instances for 20M connections",
+      "Cassandra op log: 500K ops/sec × ~100B per op = 50 MB/s write throughput",
+      "Version history storage: 500 TB with delta compression over 30 days",
+      "Collaboration server memory: one in-memory doc per active document (10M concurrent)"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Document has a home region (creator's region). Collaboration server runs in home region; global users connect via nearest WebSocket gateway with relay to home. Cross-region adds ~50ms — acceptable for async editing, not for sub-100ms cursor sync."
   }
 } as any,
   title: "Design Google Docs (Real-Time Collaborative Editing)",
@@ -204,7 +204,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by asking your interviewer which conflict-resolution approach is expected — OT or CRDT. Confirm offline editing, presence cursors, and version history scope for this round.</p>
+          <ul>
           <li>Multiple users can simultaneously edit the same document in real time</li>
           <li>Each user sees a live cursor and selections of other collaborators</li>
           <li>Changes appear on all clients within ~100ms of being made</li>
@@ -216,6 +218,7 @@ export const content: ProblemContent = {
           <li>Document sharing via link with configurable access levels</li>
           <li>Export to PDF, DOCX, plain text</li>
         </ul>
+        </>
       ),
     },
     {
@@ -223,7 +226,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about convergence guarantees and sub-200 ms remote edit latency. Call out OT vs CRDT early — it drives whether you need a central ordering server.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Local keystroke reflected instantly; remote changes visible within 100–200ms</li>
           <li><strong>Consistency</strong>: All clients must eventually converge to the same document state (strong eventual consistency)</li>
           <li><strong>Availability</strong>: 99.99%: editing must work even if some servers are down</li>
@@ -233,6 +238,7 @@ export const content: ProblemContent = {
           <li><strong>Offline Support</strong>: Edits queued locally and synced on reconnect</li>
           <li><strong>Security</strong>: Encryption in transit (TLS) and at rest, RBAC, audit logs</li>
         </ul>
+        </>
       ),
     },
     {
@@ -240,7 +246,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you assign document servers. Concurrent editors per document and operations per second tell you WebSocket fan-out; snapshot frequency drives storage growth.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -249,6 +258,15 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask OT vs CRDT before drawing — it is the architectural fork that determines your entire conflict-resolution story.</p>
+          </div>
+
+          <p>
+            Walk your interviewer through the per-document server model first. Collaborative editing assigns one server per active document to own operation ordering. Clients send ops over
+            WebSocket; the server transforms or merges concurrent edits, persists snapshots, and broadcasts the canonical
+            state to all connected peers — I draw the document server as the single ordering authority for OT-based designs.
+          </p>
           <AsciiDiagram diagram={architectureAscii} />
 
           <section>
@@ -296,11 +314,14 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with OT vs CRDT because your interviewer will ask which you pick and why — it determines the entire server architecture.</p>
           <section>
+            <p>This is the core fork for collaborative editing — state your choice for rich text and defend offline support implications.</p>
             <h3>OT vs CRDT: Merge Semantics</h3>
             <p><strong>OT</strong> transforms concurrent ops against a canonical server order: requires central server, harder offline. <strong>CRDT</strong> ops carry unique IDs (lamport/vector clocks); merge is commutative: natural offline support. New systems (Figma, Yjs) prefer CRDT; Google Docs originally used OT.</p>
           </section>
           <section>
+            <p>Per-document server memory and eviction policy matter at scale — explain snapshot-before-evict before your interviewer asks about cold starts.</p>
             <h3>Collaboration Server Memory Model</h3>
             <CodeBlock language="text" code={`In-memory: document tree + op log tail (last N ops for fast catch-up)
 On cold start: PostgreSQL snapshot + replay Cassandra ops since snapshot_index
@@ -504,6 +525,17 @@ Solution:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>One collaboration server per active document (6 min)</li>
+                <li>WebSocket for ops; OT or CRDT for merge (7 min)</li>
+                <li>Local keystroke instant; remote op &lt; 200ms (6 min)</li>
+                <li>Version history via operation log compaction (6 min)</li>
+              </ul>
+            </li>
               <li>Lead with the OT vs CRDT decision — it is the defining architectural fork; state your recommendation and why (CRDT for new systems).</li>
               <li>Explain how concurrent edits converge: OT transforms ops against each other on a central server, CRDT merges ops commutatively without coordination.</li>
               <li>Use WebSocket for real-time op delivery; batch cursor/presence updates to avoid 40K msgs/sec from 200 users moving cursors.</li>
@@ -523,6 +555,7 @@ Solution:
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Collaborative editing trades convergence guarantees against offline support — OT vs CRDT is the defining trade-off.</p>
           <section>
             <h3>OT vs CRDT: The Core Collaborative Editing Decision</h3>
             <CodeBlock language="text" code={`Operational Transformation (OT) — Google Docs:

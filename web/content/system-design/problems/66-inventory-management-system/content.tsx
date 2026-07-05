@@ -139,21 +139,26 @@ const ftRows = [
 
 
 
-const kafkaEventDesign = `Topic: inventory_management_system-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: stock-changes
+  Partitions: 128
+  Partition key: sku_id (preserves per-SKU mutation ordering)
+  Retention: 7 days (channel sync replay)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "inventory_management_system-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: inventory_management_system-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: Inventory Service after PostgreSQL commit (transactional outbox)
+  Event: { event_id, sku_id, warehouse_id, delta, new_qty, reason, timestamp }
 
-Design an Inventory Management System: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. channel-sync — push stock to Amazon/eBay/Shopify within seconds
+  2. analytics — ClickHouse inventory movement reporting
+  3. low-stock-alerts — sku below reorder point → procurement notification
+
+Topic: reservation-events (reserved, confirmed, released) → Order Service saga
+Topic: low-stock-alerts → notify procurement team
+
+Sync path: GET /stock reads Redis cache-aside; reserve uses PostgreSQL + Redis DECR
+Async path: channel sync and analytics never block stock check < 10ms
+DLQ: stock-changes-dlq; alert when consumer lag > 30s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -166,160 +171,48 @@ export const content: ProblemContent = {
   "slug": "66-inventory-management-system",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch75": "Staff level: multi-region, cost at scale, migration path, and production metrics."
+    "arch25": "available vs reserved vs sellable; reserve TTL; PostgreSQL truth + Redis cache.",
+    "arch50": "Flash sale Redis DECR path at 500K ops/sec; reconciliation job.",
+    "arch75": "Staff: 200K stock checks/sec read path, oversell prevention, idempotent reserve/confirm saga."
   },
   "preamble": {
-    "prompt": "Design Inventory Management System.",
+    "prompt": "Design inventory management for e-commerce: track stock per SKU per warehouse, support reservations during checkout, prevent overselling, and handle flash-sale spikes.",
     "clarifyingQuestions": [
-      {
-        "question": "Which of these is highest priority: Reserved vs available stock, Warehouse distribution, Eventual consistency?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
-      },
-      {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
-      },
-      {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
-      },
-      {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
-      }
+      {"question": "Read vs write QPS?", "why": "200K stock checks/sec vs 10K reservations/sec — cache the read path."},
+      {"question": "Flash sale peak?", "why": "500K ops/sec on hot SKU needs Redis atomic path, not PostgreSQL row locks."},
+      {"question": "Reservation TTL?", "why": "10-min checkout hold with expiry releases stock automatically."},
+      {"question": "Oversell tolerance?", "why": "Zero — CHECK constraints and atomic DECR."}
     ],
-    "inScope": [
-      "Reserved vs available stock",
-      "Warehouse distribution",
-      "Eventual consistency",
-      "Oversell protection",
-      "Capacity estimation with shown math"
-    ],
-    "outOfScope": [
-      "Recommendation engine (#48)",
-      "Review/rating system (#70)",
-      "Warehouse management (WMS) internals"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for inventory management system in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
+    "inScope": ["Stock check API", "Reserve / confirm / release", "Warehouse-level inventory", "Flash sale mode", "Audit log", "Low-stock alerts"],
+    "outOfScope": ["WMS pick/pack", "Supplier procurement", "Cart (#67)"],
+    "assumptions": ["500M SKU-warehouse rows, 200K checks/sec, 500K flash ops/sec peak, zero oversell"]
   },
   "probes": [
-    {
-      "question": "How would you design Reserved vs available stock?",
-      "answer": "Reserved vs available stock: When designing reserved vs available stock in inventory management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare reserved vs available stock to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design warehouse distribution?",
-      "answer": "warehouse distribution: SKU × warehouse qty; reserve on order, deduct on ship. Optimistic concurrency or Redis DECR with floor at zero.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design eventual consistency?",
-      "answer": "eventual consistency: When designing eventual consistency in inventory management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare eventual consistency to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design oversell protection?",
-      "answer": "oversell protection: When designing oversell protection in inventory management system, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare oversell protection to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you roll out a schema or API change without downtime?",
-      "answer": "Expand → dual-write/dual-read → backfill → contract. For inventory management system: version APIs (v1/v2 parallel), feature-flag new paths, maintain backward compatibility for in-flight clients. Database: add nullable column first, backfill async, then enforce NOT NULL in phase 2. Rollback plan: flip flag off within 5 minutes.",
-      "level": "staff"
-    }
+    {"question": "available vs reserved vs sellable?", "answer": "available = physical on shelf. reserved = held for active checkout reservations. sellable = available - reserved. Stock check returns sellable from Redis cache stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior"},
+    {"question": "Two-phase reserve pattern?", "answer": "Reserve: PostgreSQL transaction increments reserved, idempotency key prevents duplicate. Redis cache decremented. TTL 600s. Confirm: move reserved to permanent decrement on order placed. Release/expiry: cron every 1 min returns reserved to available. CHECK reserved <= available.", "level": "senior"},
+    {"question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot handle it. Pre-load flash_stock:{sale}:{sku} in Redis. Lua DECR atomic; remaining < 0 undo. Async batch sync to PostgreSQL post-sale. Normal catalog stays on PG + Redis cache.", "level": "senior"},
+    {"question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL is truth. Reconciliation every 5 min: read PG sellable, fix Redis if >0.1% drift. Alert on flash SKU mismatch after sale ends.", "level": "staff"},
+    {"question": "Idempotent reserve?", "answer": "Idempotency-Key header → Redis idempotency:{key} stores response 24h. Retry returns same reservation_id without double-reserve.", "level": "senior"},
+    {"question": "200K stock checks/sec?", "answer": "Redis MGET on stock keys — sub-ms. PostgreSQL only on cache miss (<5%). 500M rows × 200B = 100 GB fits sharded PG or regional warehouses.", "level": "senior"}
   ],
   "evolution": [
-    {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core inventory management system flows. Optimize for shipping speed and correctness over scale.",
-      "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
-      ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
-    },
-    {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
-      "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
-      ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
-    },
-    {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
-      "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
-      ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
-    }
+    {"phase": "Phase 1 — PostgreSQL only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown"},
+    {"phase": "Phase 2 — Redis cache + reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec"},
+    {"phase": "Phase 3 — Flash Redis path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events"}
   ],
   "operational": {
     "slos": [
-      {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
-      },
-      {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
-      },
-      {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
-      },
-      {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
-      }
+      {"metric": "Stock check p99", "target": "< 10 ms", "rationale": "Product page load"},
+      {"metric": "Reserve p99", "target": "< 50 ms", "rationale": "Checkout path"},
+      {"metric": "Oversell rate", "target": "0", "rationale": "Legal and CX disaster"}
     ],
     "incidents": [
-      {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
-      },
-      {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
-      },
-      {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
-      }
+      {"scenario": "Reservation leak", "detection": "sellable trending to 0 with no sales", "mitigation": "Expiry cron; manual release"},
+      {"scenario": "Flash oversell", "detection": "PG < 0 after sync", "mitigation": "Halt sale; honor orders to count; refund rest"},
+      {"scenario": "Redis failover", "detection": "Cache miss storm", "mitigation": "Rebuild from PG; rate limit checks"}
     ],
-    "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
-    ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "costDrivers": ["Redis cluster for flash", "PostgreSQL 100 GB + IOPS", "Kafka stock events"],
+    "multiRegion": "Inventory regional per warehouse; no cross-region reserve without transfer workflow."
   }
 } as any,
   title: "Design an Inventory Management System",
@@ -330,7 +223,9 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Start by confirming what inventory guarantees the business needs. Ask whether you must prevent overselling at all costs, how multi-warehouse allocation works, and whether flash-sale spikes are in scope for this round.</p>
+          <ul>
           <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
           <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
           <li><strong>Stock decrement</strong>: Atomically reduce stock on confirmed purchase; prevent overselling</li>
@@ -342,6 +237,7 @@ export const content: ProblemContent = {
           <li><strong>Multi-channel sync</strong>: Sync available stock across website, mobile app, marketplace (Amazon, eBay), and physical stores</li>
           <li><strong>Audit trail</strong>: Immutable log of every stock change with reason, actor, and timestamp</li>
         </ul>
+        </>
       ),
     },
     {
@@ -349,7 +245,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Your interviewer will care most about consistency and overselling prevention here. Call out the two-phase reserve/confirm pattern early — it separates fast checkout from durable ledger writes.</p>
+          <ul>
           <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate: overselling is unacceptable</li>
           <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
           <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
@@ -358,19 +256,34 @@ export const content: ProblemContent = {
           <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
           <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
         </ul>
+        </>
       ),
     },
     {
       type: "capacity-estimations",
       title: "Capacity Estimations",
       icon: "⊞",
-      content: <CapacityTable rows={capacityRows} />,
+      content: (
+        <>
+          <p>Run this math before you commit to a storage split. SKU count and warehouse fan-out tell you how much PostgreSQL you need; flash-sale QPS justifies a Redis fast path on top.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
+      ),
     },
     {
       type: "high-level-design",
       title: "Architecture Diagram",
       icon: "⬡",
-      content: <AsciiDiagram diagram={architectureAscii} />,
+      content: (
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: lead with reserve-then-confirm two-phase checkout — overselling is the failure mode they will probe hardest.</p>
+          </div>
+
+          <p>Walk your interviewer through the read vs write split first. Product pages hit a cached sellable count; checkout moves stock through reserve and confirm phases in PostgreSQL while flash events bypass the database with Redis atomic counters. I draw this as two lanes — browse traffic never contends with checkout locks.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
+      ),
     },
     {
       type: "component-deep-dive",
@@ -378,7 +291,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we walk through each box on the diagram. I start with the two-phase reservation flow because it is the correctness backbone — every checkout depends on it.</p>
+          <p>Normal catalog traffic uses cached PostgreSQL sellable counts; flash traffic swaps to Redis atomic decrements and reconciles to the ledger after the event.</p>
           <section>
+            <p>Stock mutations fan out asynchronously so the reservation API stays under 50 ms — your interviewer will ask what happens if Kafka lags.</p>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -390,7 +306,9 @@ export const content: ProblemContent = {
       title: "Flash Sale Concurrency — Redis Counter",
       icon: "⇌",
       content: (
-        <CodeBlock code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
+        <>
+          <p>When the interviewer pushes on spike traffic, this is the section to open. PostgreSQL row locks collapse under concurrent buys — we offload atomic decrements to Redis and reconcile later.</p>
+          <CodeBlock code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
   PostgreSQL: SELECT ... FOR UPDATE → row-level lock → 500K waiting → timeout/crash
 
 Solution: Use Redis as the fast path for stock decrements.
@@ -414,6 +332,7 @@ Why this works:
   Redis DECR is atomic (single-threaded) → no race conditions
   500K DECR operations/sec → Redis handles easily (100K ops/sec per shard)
   After Redis confirms → async write to PostgreSQL (no lock contention)`} />
+        </>
       ),
     },
     {
@@ -421,7 +340,9 @@ Why this works:
       title: "Multi-Warehouse Stock Allocation",
       icon: "⇌",
       content: (
-        <CodeBlock code={`User orders SKU-123. It's available in 3 warehouses:
+        <>
+          <p>Multi-warehouse allocation is a common follow-up. Clarify whether you optimize for shipping cost, delivery speed, or load balance — Amazon&apos;s hybrid scoring is a strong staff-level answer.</p>
+          <CodeBlock code={`User orders SKU-123. It's available in 3 warehouses:
   WH-NYC: 50 units (200 miles from user)
   WH-CHI: 30 units (700 miles)  
   WH-LAX: 100 units (2500 miles)
@@ -450,6 +371,7 @@ Split shipment:
   → Split into 2 shipments: {SKU-A, SKU-C} from WH-NYC, {SKU-B} from WH-LAX
   → Minimize number of shipments while respecting stock constraints
   → NP-hard problem at scale → greedy heuristic: maximize items per shipment`} />
+        </>
       ),
     },
     {
@@ -507,6 +429,18 @@ Split shipment:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Reserve → confirm → release lifecycle (5 min)</li>
+                <li>PostgreSQL source of truth with SELECT FOR UPDATE (6 min)</li>
+                <li>Hot-SKU path: Redis atomic counters for flash sales (5 min)</li>
+                <li>Multi-channel sync via Kafka stock-change events (5 min)</li>
+                <li>Safety buffer: channel pause when stock drops below 5 (4 min)</li>
+              </ul>
+            </li>
               <li>Start with the reserve → confirm → release lifecycle — inventory must never go negative and checkout must be atomic.</li>
               <li>Explain PostgreSQL as source of truth with <code>SELECT ... FOR UPDATE</code> and CHECK constraints on available/reserved columns.</li>
               <li>Cover the hot-SKU path: Redis fronts flash-sale writes with Lua atomic decrement, PostgreSQL updated asynchronously for durability.</li>
@@ -525,6 +459,7 @@ Split shipment:
       icon: "⇆",
       content: (
         <>
+          <p>Inventory correctness trades optimistic concurrency against checkout latency — PostgreSQL locks vs Redis atomic counters.</p>
           <h4>PostgreSQL vs DynamoDB for Inventory</h4>
           <CodeBlock code={`PostgreSQL ⭐:
   ✓ ACID transactions: critical for reserve → confirm atomicity

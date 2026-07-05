@@ -42,13 +42,22 @@ export const architectureAscii = `
 │  │(Ledger DB│  │ Payout   │          │
 │  │ Immutable│  │ System   │          │
 │  └──────────┘  └──────────┘          │
-└──────────────────────────────────────┘
-
-┌──────────────┐  ┌──────────────┐
-│    Kafka     │  │  Webhook     │
-│ (Payment     │  │  Delivery    │
-│  Events)     │  │  Service     │
-└──────────────┘  └──────────────┘
+└──────────────┬───────────────────────┘
+               │
+        ┌──────▼───────┐
+        │    Kafka     │  ← payment-events, settlement-events
+        └──────┬───────┘
+               │
+    ┌──────────┼──────────┐
+    │          │          │
+┌───▼────┐ ┌───▼────┐ ┌───▼──────────┐
+│Webhook │ │Ledger  │ │Reconciliation│
+│Delivery│ │consumer│ │ / Analytics  │
+│Service │ │        │ │  consumer    │
+└───┬────┘ └────────┘ └──────────────┘
+    │ POST signed events to merchant callback URLs
+    ▼
+ Merchant servers
 `;
 
 export const stateMachineAscii = `

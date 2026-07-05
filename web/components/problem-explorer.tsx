@@ -16,7 +16,7 @@ type ExplorerProps = {
   initialCompanyFilter?: string;
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, boolean | number>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -349,6 +349,17 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
     );
   }
 
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
+
   return (
     <section className="stack-lg">
       <header className="sheet-hero stack-sm">
@@ -445,7 +456,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
               </svg>
             </div>
           </div>
-          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
         </div>
       </div>
 
@@ -456,7 +467,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
           {grouped.map(([categoryKey, items]) => {
             const solvedInCategory = items.filter((problem) => progress[problem.id]).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

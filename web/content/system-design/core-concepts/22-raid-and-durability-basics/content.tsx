@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "RAID & Durability Basics";
-export const summary = "RAID structures physical hardware redundancy across multi-disk arrays, ensuring server-level disk fault-tolerance and predictable IOPS throughput profiles.";
+export const summary = "RAID groups multiple disks into one logical volume for fault tolerance and higher throughput — but it is not a substitute for off-site backups.";
 
 const tableRaidLevels = [
   {
@@ -56,6 +56,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">RAID protects a single machine's disks from hardware failure — not from fires or accidental deletes. In cloud interviews we mention it when discussing bare-metal DB hosts or explaining why S3 uses erasure coding instead.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -63,7 +64,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Protecting physical hosts against hardware hard drive failures and increasing disk read/write throughput concurrency.</p>
+              <p className="text-sm mt-1">Protect physical hosts against hardware hard drive failures and increase disk read/write throughput concurrency.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -79,7 +80,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">RAID protects a <strong>single machine&apos;s disks</strong> from hardware failure — not from fires, ransomware, or accidental deletes. In cloud interviews, EBS already replicates under the hood; mention RAID when discussing bare-metal DB hosts or explaining why S3 durability is erasure-coded across racks, not mirrored RAID 1.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📊 Striping (Performance)</p>
@@ -94,6 +95,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">RAID 5 writes logical mathematical XOR blocks across drives. If one drive fails, the controller recomputes missing bytes on-the-fly.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don't propose RAID for a cloud-native design — EBS already replicates. RAID matters for on-prem DB servers or when explaining durability layers. Know RAID 0 (striping, no redundancy), RAID 1 (mirror), RAID 5/6 (parity) at a high level.</p>
+          </div>
         </div>
       )
     },
@@ -103,6 +108,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">RAID trades disks for redundancy — interviewers use it to discuss durability before distributed replication. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -126,7 +132,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">RAID levels utilize striping to scale bandwidth, mirroring to secure replication, and parities to optimize cost efficiency:</p>
+          <p className="text-sm">Walk RAID levels as interview comparison steps. <strong>Step 1 — RAID 0:</strong> striping only — fast, zero redundancy. <strong>Step 2 — RAID 1:</strong> mirror — 2× capacity cost, survives one disk. <strong>Step 3 — RAID 5:</strong> parity striping — survives one disk, rebuild penalty. <strong>Step 4 — RAID 10:</strong> mirror + stripe — common DB choice, survives disk failure with lower rebuild risk. <strong>Step 5 — Distributed step:</strong> note RAID protects one machine; cross-node replication protects the rack.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -137,10 +143,17 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Capacity overhead, read/write performance, and fault tolerance vary by level — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Core RAID Level Configurations Matrix</strong>: Evaluating hardware arrays:</li>
+            <li><strong>RAID level comparison</strong> — fault tolerance, I/O profile, and typical use:</li>
           </ul>
           <ContentTable headers={["RAID Level", "Fault Tolerance Limit", "Read / Write Performance Impact", "Primary Use Case"]} rows={tableRaidLevels} />
+          <p className="text-sm mt-3"><strong>Erasure coding (cloud-scale durability):</strong> RAID parity protects one disk in one server. Object stores (S3, GCS) split each object into <em>k</em> data fragments + <em>m</em> parity fragments (e.g., 8+3 Reed-Solomon) distributed across separate racks and AZs. You can lose any 3 fragments and still reconstruct — ~1.375× storage overhead vs RAID 1&apos;s 2×. Glacier and cold tiers rely on erasure coding, not RAID mirrors. In interviews: RAID for on-prem DB hosts; erasure coding for distributed blob durability (ties to concept <strong>#21 Storage Types</strong> and problem <strong>#87 S3</strong>).</p>
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say "RAID is not backup" — it protects disk failure, not accidental delete or ransomware. Interviewers nod when you distinguish redundancy from backup.</p>
+          </div>
         </div>
       )
     },
@@ -150,6 +163,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Local redundancy is simpler than distributed replication but does not survive node loss — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -160,16 +174,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Rebuild storms, URE during rebuild, and RAID-not-backup confusion — we volunteer:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌩️ RAID is NOT a Backup System (Fatal delusion)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Assuming RAID 1/5 redundancy guards against data loss. If a user deletes a folder or malware encrypts the filesystem, the RAID controller mirrors the deletion/corruption instantly across all drives, destroying data.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Implement automated, isolated **Multi-region Daily Backups** stored in distinct object storage pools featuring version retention locks.</p>
+            <span className="text-sm font-bold text-accent">RAID is not a backup</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> RAID mirrors or parity protect against disk failure, not user error. A deleted folder or ransomware infection replicates across all drives immediately.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Keep isolated, versioned backups in separate object storage with retention locks — independent of the RAID array.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🐢 The RAID 5 Write Parity Penalty (Write amplification)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Every write query inside a RAID 5 array requires reading the old data block, reading the old parity block, recalculating the new XOR parity, and writing both blocks to disks. This four-I/O overhead chokes high-write databases.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Banish RAID 5 from transactional write-heavy databases. Deploy **RAID 10** (striped mirrors) which provides concurrent performance without computational parity penalties.</p>
+            <span className="text-sm font-bold text-accent">RAID 5 write penalty</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Each RAID 5 write reads old data and parity, recomputes parity, then writes both blocks — four I/O operations per logical write. Write-heavy databases suffer.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Avoid RAID 5 for transactional write workloads. Prefer RAID 10 (striped mirrors) for concurrent read/write performance without parity recompute cost.</p>
           </div>
         </div>
       )
@@ -180,6 +195,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Database servers and NAS appliances cite RAID levels in HLD discussions:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Transactional Database Servers (RAID 10)</strong>: Enterprise database clusters combine mirroring safety and striped performance to maximize disk transaction speeds.</li>
             <li><strong>Glacier Cold Object Storage (Erasure Coding)</strong>: Modern cloud stores bypass physical RAID limits entirely by using distributed Erasure Coding, splitting user data into N data chunks + M parity fragments distributed across separate datacenter regions.</li>
@@ -193,12 +209,18 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Mention RAID when discussing single-node durability before jumping to distributed replicas:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think RAID & Disk Durability When:</span>
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think RAID &amp; Disk Durability When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing physical database host infrastructure requiring stable server-level disk resilience.</li>
               <li>Your disk write/read requirements outgrow the performance limitations of a single SSD drive.</li>
-              <li>You want to prove how deep systems knowledge (like RAID write penalties or XOR parities) affects cloud EBS volumes selections.</li>
+              <li>You want to explain RAID 5 write penalties or XOR parity when justifying RAID 10 for OLTP workloads.</li>
+            </ul>
+            <span className="text-sm font-bold text-accent block mt-3 mb-2">🚫 Skip deep RAID detail when:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>The design is fully managed cloud (RDS, DynamoDB, S3) — say &quot;provider handles disk replication&quot; and pivot to erasure coding or cross-AZ replication instead.</li>
+              <li>The problem is application-level durability (WAL, Kafka ISR) — RAID is below that abstraction.</li>
             </ul>
           </div>
         </div>
@@ -210,10 +232,12 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">RAID connects to WAL durability, block storage, and replication failover:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Streaming WAL events to local RAID 1/10 partitions.</li>
-            <li><strong>Storage Types: Block, File, Object</strong>: Storage abstractions mapping down to physical disks arrays.</li>
-            <li><strong>Distributed File Systems: GFS & HDFS</strong>: Managing block durability over multiple nodes decentralized.</li>
+            <li><strong>#21 Storage Types: Block, File, Object</strong> — block volumes sit atop RAID arrays on bare metal.</li>
+            <li><strong>#23 Write-Ahead Log (WAL)</strong> — WAL segments benefit from RAID 10 low-latency mirrored writes.</li>
+            <li><strong>#24 Distributed File Systems (GFS/HDFS)</strong> — rack-level replication replaces RAID at cluster scale.</li>
+            <li><strong>#87 Blob Storage (S3)</strong> (problem) — erasure coding across AZs instead of host-level RAID.</li>
           </ul>
         </div>
       )

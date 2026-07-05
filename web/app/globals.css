@@ -61,10 +61,23 @@ a {
   text-decoration: none;
 }
 
+button,
+[role="button"],
+[type="button"],
+[type="submit"],
+[type="reset"] {
+  cursor: pointer;
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"],
+button[disabled] {
+  cursor: not-allowed;
+}
+
 h1,
 h2,
 h3 {
-  margin: 0;
   line-height: 1.1;
 }
 
@@ -76,10 +89,6 @@ h1 {
 h2 {
   /* font-size: clamp(1.35rem, 3.4vw, 2rem); */
   letter-spacing: -0.02em;
-}
-
-p {
-  margin: 0;
 }
 
 .page-wrap {
@@ -974,7 +983,7 @@ body {
 }
 
 .stack-lg>*+* {
-  margin-top: 1rem;
+  margin-top: 1.2rem;
 }
 
 .sheet-hero {
@@ -2658,7 +2667,8 @@ h6 {
 }
 
 .code-block-lang {
-  color: #ff8a65; /* A bright, legible accent color for dark backgrounds */
+  color: #ff8a65;
+  /* A bright, legible accent color for dark backgrounds */
 }
 
 .code-block-copy-btn {
@@ -3220,6 +3230,7 @@ h6 {
 .content-meta-header-author:hover {
   color: var(--accent-2);
 }
+
 .content-meta-header-read {
   font-weight: 500;
   color: var(--accent-2);
@@ -4311,4 +4322,36 @@ h6 {
 
 .ring-3 {
   --ring-r: 475px;
+}
+
+/* Semicolon-separated clauses → nested bullets (tables + list items) */
+.problem-content-layout .semicolon-clause-list,
+.problem-content-layout .minute-cut-list {
+  margin: 0.35rem 0 0.15rem 0;
+  padding-left: 1.15rem;
+  list-style-type: disc;
+}
+
+ul.semicolon-clause-list li::before,
+ul.minute-cut-list li::before,
+.problem-content-layout ul.semicolon-clause-list li::before,
+.prose-section-body ul.semicolon-clause-list li::before,
+[class*="problem-section-"] ul.semicolon-clause-list li::before {
+  content: "" !important;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.problem-content-layout td .semicolon-clause-list {
+  margin: 0;
+  padding-left: 1rem;
+}
+
+.problem-content-layout td .semicolon-clause-list li {
+  margin-bottom: 0.2rem;
+}
+
+.problem-content-layout .minute-cut-list li {
+  margin-bottom: 0.15rem;
 }

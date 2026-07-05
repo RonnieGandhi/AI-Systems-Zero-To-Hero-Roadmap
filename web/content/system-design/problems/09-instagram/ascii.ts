@@ -46,17 +46,17 @@ export const architectureAscii = `
 │         │    │ Pipeline     │   │             │   │            │
 │ Normal  │    │              │   │ • Push      │   │ Flink →    │
 │ user:   │    │ • Resize 4   │   │   (APNs/    │   │ ClickHouse │
-│ push to │    │   sizes      │   │   FCM)      │   │            │
-│ follower│    │ • Blurhash   │   │ • "X liked  │   │ Engagement │
-│ feeds   │    │ • EXIF strip │   │   your      │   │ metrics,   │
-│         │    │ • Content    │   │   photo"    │   │ creator    │
-│ Celeb:  │    │   moderation │   │ • "X        │   │ analytics  │
-│ skip    │    │   (NSFW ML)  │   │   started   │   │            │
-│ (pull   │    │ • Video:     │   │   following │   │            │
-│  on     │    │   transcode  │   │   you"      │   │            │
-│  read)  │    │   HLS multi- │   │ • Batch:    │   │            │
-│         │    │   bitrate    │   │   "and 42   │   │            │
-│         │    │ • CDN warm   │   │   others"   │   │            │
+│ < 50K:  │    │   sizes      │   │   FCM)      │   │            │
+│ push to │    │ • Blurhash   │   │ • "X liked  │   │ Engagement │
+│ follower│    │ • EXIF strip │   │   your      │   │ metrics,   │
+│ feeds   │    │ • Content    │   │   photo"    │   │ creator    │
+│         │    │   moderation │   │ • "X        │   │ analytics  │
+│ Celeb:  │    │   (NSFW ML)  │   │   started   │   │            │
+│ ≥ 50K:  │    │ • Video:     │   │   following │   │            │
+│ skip    │    │   transcode  │   │   you"      │   │            │
+│ (pull   │    │   HLS multi- │   │ • Batch:    │   │            │
+│  on     │    │   bitrate    │   │   "and 42   │   │            │
+│  read)  │    │ • CDN warm   │   │   others"   │   │            │
 └────┬────┘    └──────┬───────┘   └─────────────┘   └────────────┘
      │                │
 ┌────▼────────────────▼───────────────────────────────────────────┐

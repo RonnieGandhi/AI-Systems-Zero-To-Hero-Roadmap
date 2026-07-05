@@ -50,21 +50,23 @@ CREATE TABLE story_viewers (
 
 
 
-const kafkaEventDesign = `Topic: ephemeral_stories-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topics:
+  story-uploaded — partition key: author_id (media processing pipeline)
+  story-viewed — partition key: viewer_id (view tracking, tray state)
+  Partitions: 64 each; Retention: 48 hours; RF=3
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "ephemeral_stories-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: ephemeral_stories-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer events:
+  story-uploaded: { story_id, author_id, s3_key, audience, posted_at, expires_at }
+  story-viewed: { viewer_id, author_id, story_id, timestamp }
 
-Design Ephemeral Stories (Instagram Stories): async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. media-processor — resize, thumbnail, moderation → S3 + CDN warm-up
+  2. tray-fanout — SADD active_stories, invalidate tray:{follower} cache
+  3. view-tracker — update story_viewed:{viewer}:{author} in Redis + Cassandra
+
+Sync path: upload → S3 → Cassandra metadata (status=processing) → publish story-uploaded
+Async path: media processing + tray fan-out; 24h TTL auto-expiry via Cassandra + S3 lifecycle
+DLQ: story-uploaded-dlq; alert when media processor lag > 2 min`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -77,23 +79,23 @@ export const content: ProblemContent = {
   "slug": "49-ephemeral-stories",
   "targetLevel": "senior",
   "preamble": {
-    "prompt": "Design Design Ephemeral Stories (Instagram Stories).",
+    "prompt": "Design Instagram Stories — ephemeral photo/video posts that auto-delete after 24 hours. 500M DAU post 500M stories/day; users view a story tray of followed accounts with unviewed ring indicators.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: 24-hour TTL, Viewer list tracking, Story ring ordering?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Must deletion happen at exactly 24 hours, or is within a few minutes acceptable?",
+        "why": "Exact timing needs TTL at write time. A few minutes of slack allows batch cleanup jobs."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "Does the poster see who viewed their story?",
+        "why": "Viewer list is 10B writes/day (~115K/sec) — a separate high-volume write path from the view itself."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "How is the story tray ordered — pure recency or close-friends-first?",
+        "why": "Close friends boost + interaction score + unviewed ring state drives a ranking function, not just timestamp sort."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "Do Highlights (pinned stories) opt out of deletion?",
+        "why": "Highlights copy media to permanent storage before the 24h TTL fires on the original."
       }
     ],
     "inScope": [
@@ -110,125 +112,124 @@ export const content: ProblemContent = {
       "Ad insertion and monetization"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for ephemeral stories in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "500M stories/day, 10B views/day, ~1 PB steady-state storage (24h window)",
+      "Story tray loads in < 300ms; TTL enforced at 24h ± few minutes",
+      "200K peak concurrent story views/sec"
     ]
   },
   "probes": [
     {
-      "question": "How would you design 24-hour TTL?",
-      "answer": "24-hour TTL: When designing 24-hour ttl in ephemeral stories, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare 24-hour ttl to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you enforce 24-hour expiry without a nightly cron?",
+      "answer": "Triple TTL: Cassandra TTL=86400 on story rows (automatic compaction deletes). S3 lifecycle policy expires /stories/ prefix after 24h. Redis EXPIRE on story metadata keys. Set expires_at at write time — no cron sweeper needed. Highlights: copy to permanent bucket before TTL fires. Steady-state storage: 500M stories × 2 MB = 1 PB rotating daily.",
       "level": "senior"
     },
     {
-      "question": "How would you design viewer list tracking?",
-      "answer": "viewer list tracking: When designing viewer list tracking in ephemeral stories, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare viewer list tracking to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do you track viewers without blocking the view path?",
+      "answer": "10B views/day = ~115K writes/sec. Kafka buffers view events; consumer batch-writes to Cassandra (story_id, viewer_id) with TTL matching story. Redis SET viewed:{user_id}:{poster_id} for fast 'has user seen this poster's stories?' check. Poster fetches viewer list from Cassandra — not real-time, eventual within seconds. Dedup: PRIMARY KEY (story_id, viewer_id) prevents double-count.",
       "level": "senior"
     },
     {
-      "question": "How would you design story ring ordering?",
-      "answer": "story ring ordering: When designing story ring ordering in ephemeral stories, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare story ring ordering to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "What signals order the story tray rings?",
+      "answer": "Tray score = has_unviewed × interaction_score × recency − fatigue + close_friend_boost. Interaction score computed offline (Spark daily). Redis caches tray:{user_id} sorted list with 5-min TTL. Unviewed ring: any unviewed story from poster → colored ring. Close friends list stored per user; boost factor 2×. Fatigue: penalize posters user skipped 3+ times this week.",
       "level": "senior"
     },
     {
-      "question": "How would you design CDN pre-warming?",
-      "answer": "CDN pre-warming: When designing cdn pre-warming in ephemeral stories, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare cdn pre-warming to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does CDN pre-warming avoid origin meltdown on celebrity stories?",
+      "answer": "On story publish: push media URL to CDN pre-warm queue. Worker fetches from S3 origin to edge PoPs in user's region before first viewer arrives. Celebrity account (10M followers): fan-out pre-warm to top 20 PoPs. Without pre-warm, 200K concurrent views/sec on one story hits origin. Monitor cache miss ratio; alert when > 5% for stories < 1h old.",
       "level": "staff"
     },
     {
-      "question": "How would you design soft delete?",
-      "answer": "soft delete: When designing soft delete in ephemeral stories, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare soft delete to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do close-friends stories differ in privacy and distribution?",
+      "answer": "Close-friends list stored per user; story.visibility='close_friends' filters tray fan-out to that SET only. CDN URLs can carry signed tokens scoped to allowed viewer IDs. Soft delete sets is_deleted=true; tray cache invalidated via Kafka. Highlights bypass 24h TTL by copying to permanent bucket before expiry.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "The narrowest component in your critical path — usually the synchronous datastore or unsharded service tier. Throughput scales linearly only until p99 latency inflects; retries then amplify load. Fix: measure queue depth and p99 per hop, add caching or async where strong consistency isn't required, and shard the first resource hitting 70% sustained utilization.",
+      "answer": "CDN origin for a celebrity story — 10M followers open tray simultaneously, all cache-miss on a freshly posted 2 MB video. Origin bandwidth spikes to 20 TB in minutes. Fix: CDN pre-warm on publish for accounts > 100K followers; origin shield; limit concurrent origin fetches per story.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core ephemeral stories flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — MVP (S3 + cron cleanup)",
+      "description": "Upload to S3, metadata in PostgreSQL, cron job deletes stories older than 24h. Tray sorted by recency. No viewer list.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "Upload API + S3",
+        "PostgreSQL story metadata",
+        "Cron TTL cleanup"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "500M stories/day makes cron cleanup unreliable; tray load exceeds 300ms"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Native TTL + viewer tracking",
+      "description": "Cassandra with TTL=86400. Kafka-buffered viewer writes. Redis tray cache with interaction scoring. S3 lifecycle for media.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Cassandra (stories, viewers)",
+        "Kafka (view-events)",
+        "Redis (tray cache, viewed SETs)",
+        "S3 lifecycle policies"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "10B views/day; viewer list write volume requires async pipeline"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale (1 PB/day rotation)",
+      "description": "CDN pre-warming for high-follower accounts, close-friends ranking, Highlights permanent copy, soft delete with cache invalidation.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "CDN pre-warm pipeline",
+        "Close-friends boost ranking",
+        "Highlights permanent storage",
+        "Multi-region CDN"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Celebrity story crashes CDN origin; close-friends feature launches"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Story tray load p99",
+        "target": "< 300ms",
+        "rationale": "Redis cached tray list + CDN-signed media URLs"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "TTL enforcement accuracy",
+        "target": "24h ± 5 minutes",
+        "rationale": "Cassandra TTL + S3 lifecycle; no application sweeper"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Story view start latency",
+        "target": "< 1 second",
+        "rationale": "CDN edge cache; pre-warm for high-follower accounts"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "View tracking write throughput",
+        "target": "200K views/sec peak",
+        "rationale": "Kafka-buffered async writes to Cassandra"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "Celebrity story CDN origin overload",
+        "detection": "Origin bandwidth spike; cache miss ratio > 20% on story < 1h old",
+        "mitigation": "Emergency CDN pre-warm; origin shield; rate-limit concurrent fetches"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Cassandra TTL compaction lag",
+        "detection": "Storage exceeds 1 PB steady-state; deleted stories still queryable",
+        "mitigation": "Force major compaction; verify TTL on all tables; alert on disk usage trend"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "Tray shows expired story",
+        "detection": "User reports viewing blank story; Redis tray cache stale after TTL",
+        "mitigation": "Kafka story-expired event invalidates tray:{user_id} cache; reduce tray TTL to 2 min"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "CDN egress: 10B views/day × 2 MB = 20 PB/day served (cache hit ratio critical)",
+      "S3 storage: 1 PB steady-state rotating daily",
+      "Cassandra: viewer list writes at 115K/sec average",
+      "Kafka: view-event buffering before Cassandra batch write"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "CDN is global by default. Cassandra and S3 in regional clusters; story publish routes to user's home region. Tray cache per region in Redis."
   }
 } as any,
   title: "Design Ephemeral Stories (Instagram Stories)",
@@ -239,7 +240,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Confirm 24-hour TTL and viewer list requirements. You&apos;ll want upload, feed of friends&apos; stories, view tracking, and automatic expiry — ask about highlights (permanent saves).</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: ask if viewer lists must be real-time or can lag — that adds significant write load.</p>
+          </div>
+          <ul>
           <li><strong>Post stories</strong>: Upload photo/video stories that auto-delete after 24 hours</li>
           <li><strong>View stories</strong>: See stories from followed users in a tray/carousel</li>
           <li><strong>Story ring</strong>: Colored ring indicator for unviewed stories</li>
@@ -249,6 +255,7 @@ export const content: ProblemContent = {
           <li><strong>Highlights</strong>: Pin stories to profile (opt out of deletion)</li>
           <li><strong>Story ordering</strong>: Closest friends first, then by recency</li>
         </ul>
+      </>
       ),
     },
     {
@@ -256,13 +263,16 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Upload and feed load under a few hundred ms. Storage must reclaim expired media automatically — size CDN egress for story views separately from write volume; TTL deletion is a cost driver at billions of daily views.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Story tray loads in &lt; 300 ms</li>
           <li><strong>Auto-Deletion</strong>: Stories MUST disappear after exactly 24 hours</li>
           <li><strong>High Throughput</strong>: 500M+ stories/day, 10B+ views/day</li>
           <li><strong>Availability</strong>: 99.99%</li>
           <li><strong>Consistency</strong>: View tracking must be accurate</li>
         </ul>
+      </>
       ),
     },
     {
@@ -270,7 +280,10 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>DAU × stories per day × media size drives object storage and CDN egress.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
@@ -278,7 +291,15 @@ export const content: ProblemContent = {
       title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            Stories are ephemeral media with a hard 24-hour TTL. We upload to object storage, index metadata with expiry timestamps, serve friend trays from a timeline cache, and rely on storage-level TTL (S3 lifecycle + Cassandra TTL) so sweeper jobs are a safety net, not the primary deletion path.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: viewer lists are optional scope — real-time per-viewer writes explode load; batch or approximate if they allow lag.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -287,6 +308,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Walk upload → CDN → friend feed → expiry. TTL enforcement can be lazy (on read) or active (background job).</p>
           <section>
             <h3>24-Hour Auto-Deletion</h3>
             <p>Triple TTL approach: <strong>Cassandra</strong> TTL 86400 on story rows → automatic deletion. <strong>S3</strong> lifecycle policy on /stories/ prefix → expire after 24h. <strong>Redis</strong> EXPIRE on all story keys. Zero application-level cleanup needed. Highlights: copy to permanent table/bucket before original expires.</p>
@@ -313,6 +335,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show upload, get-stories-feed, and mark-viewed endpoints.</p>
           <section>
             <h3>Post Story</h3>
             <CodeBlock language="http" code={postStoryExample} />
@@ -388,6 +411,18 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Emphasize the 24-hour TTL constraint (5 min)</li>
+                <li>Separate media (CDN/S3 for photos and video) from… (6 min)</li>
+                <li>Build the story tray with a hybrid model: push… (5 min)</li>
+                <li>Track views with deduplicated counters (5 min)</li>
+                <li>Enforce Close Friends privacy at fetch time by… (4 min)</li>
+              </ul>
+            </li>
               <li>Emphasize the 24-hour TTL constraint — stories are ephemeral by design; Cassandra native TTL with TWCS compaction avoids tombstone bloat.</li>
               <li>Separate media (CDN/S3 for photos and video) from metadata (Cassandra for story records, view counts, and expiry timestamps).</li>
               <li>Build the story tray with a hybrid model: push new-story signals for normal users (&lt;10K followers), pull on tray load for celebrities.</li>
@@ -407,6 +442,7 @@ story_views:{story_id}      → Integer (TTL: 24h)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Lazy vs active expiry, precomputed friend feeds vs on-read assembly, and CDN cache TTL.</p>
           <section>
             <h3>Cassandra TTL vs Application-Level Deletion</h3>
             <p><strong>Cassandra TTL ⭐</strong>: Zero application code. Tombstone issue mitigated by Time-Window Compaction Strategy (TWCS): each SSTable covers 1 hour window. When entire window expires, drop whole SSTable. Perfect for TTL-heavy workloads.</p>

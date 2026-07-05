@@ -97,21 +97,22 @@ Key: geocode:{address_hash} -> JSON { lat, lng, formatted_address }`;
 
 
 
-const kafkaEventDesign = `Topic: map_rendering_navigation-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `Topics:
+  traffic-telemetry — partition key: device_id (GPS pings from navigation clients)
+  incident-reports — partition key: road_segment_id
+  Partitions: 128; Retention: 24 hours; RF=3
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "map_rendering_navigation-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: map_rendering_navigation-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer events:
+  traffic-telemetry: { device_id, lat, lng, speed_mps, heading, timestamp }
+  incident-reports: { segment_id, type, severity, reporter_id, timestamp }
 
-Design a Map Rendering and Navigation System like Google Maps: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. traffic-flink — HMM map-match → aggregate speed per segment → Redis traffic:{segment_id}
+  2. tile-regenerator — trigger traffic overlay tile regen every 60s
+  3. routing-updater — push congestion weights to Contraction Hierarchies index
+
+Read path: Routing Service reads Redis segment speeds for real-time edge weights
+DLQ: traffic-telemetry-dlq; alert when Flink lag > 90s`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -124,162 +125,163 @@ export const content: ProblemContent = {
   "slug": "54-map-rendering-navigation",
   "targetLevel": "senior",
   "sheetGuidance": {
-    "arch50": "Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.",
-    "arch75": "Staff angles: partition behavior, cost drivers, and MVP → production evolution with clear triggers."
+    "arch25": "Start with the tile pyramid and why CDN cache hits matter at 2M tile requests/sec. Cover vector MVT vs raster and basic route planning.",
+    "arch50": "Add contraction hierarchies vs CRP for live traffic, HMM map matching on 10M GPS points/sec, and turn-by-turn reroute logic.",
+    "arch75": "Staff: 500 TB tile cache tiering, 20 GB/s CDN egress math, Flink traffic aggregation windows, and offline region packaging."
   },
   "preamble": {
-    "prompt": "Design Map Rendering and Navigation System like Google Maps.",
+    "prompt": "Design a map rendering and navigation system like Google Maps. Users pan and zoom interactive maps, search places, get driving directions with live traffic, and receive turn-by-turn guidance while driving.",
     "clarifyingQuestions": [
       {
-        "question": "Which of these is highest priority: Tile pyramid (zoom levels), Vector vs raster tiles, Dijkstra/A* with contraction hierarchies?",
-        "why": "Forces scope negotiation — senior candidates trim before drawing boxes."
+        "question": "Vector tiles or pre-rendered raster tiles?",
+        "why": "Vector MVT at ~10 KB per tile vs 20–50 KB raster changes CDN bandwidth math at 2M requests/sec."
       },
       {
-        "question": "What scale should we design for — DAU, QPS, data volume?",
-        "why": "Drives every capacity decision; shows structured thinking."
+        "question": "How fresh must traffic data be for routing?",
+        "why": "Sub-minute traffic needs Flink aggregation and CRP/ALT routing, not static contraction hierarchies alone."
       },
       {
-        "question": "What are the read vs write patterns on the critical path?",
-        "why": "Determines caching, DB choice, and replication topology."
+        "question": "Is offline navigation in scope?",
+        "why": "Offline shifts storage to device and requires downloadable vector region packs instead of CDN-only serving."
       },
       {
-        "question": "What consistency and durability guarantees are required?",
-        "why": "Separates strong-consistency paths from eventual ones — a senior differentiator."
+        "question": "What's the peak concurrent navigation session count?",
+        "why": "50M active sessions means reroute and ETA push load is separate from tile read QPS."
       }
     ],
     "inScope": [
-      "Tile pyramid (zoom levels)",
-      "Vector vs raster tiles",
-      "Dijkstra/A* with contraction hierarchies",
-      "Offline maps",
-      "Turn-by-turn state machine",
-      "Capacity estimation with shown math"
+      "Vector tile pyramid and CDN delivery",
+      "Geocoding and place search",
+      "Route planning with live traffic weights",
+      "Turn-by-turn navigation and rerouting",
+      "GPS telemetry ingestion and map matching",
+      "Traffic aggregation for edge speed updates"
     ],
     "outOfScope": [
-      "Ride dispatch and matching (#19)",
-      "Map tile data collection / OpenStreetMap ingestion",
-      "Offline maps storage on device"
+      "Ride dispatch and driver matching (#19)",
+      "Raw map data collection / OSM ingestion pipelines",
+      "Street View imagery capture"
     ],
     "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for map rendering navigation in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      "300M DAU, 2M tile requests/sec, 100K route calculations/sec",
+      "Traffic telemetry refreshes every 30–60 seconds",
+      "99.99% availability — navigation failure while driving is unsafe"
     ]
   },
   "probes": [
     {
-      "question": "How would you design Tile pyramid (zoom levels)?",
-      "answer": "Tile pyramid (zoom levels): When designing tile pyramid (zoom levels) in map rendering navigation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare tile pyramid (zoom levels) to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "Why use vector tiles instead of raster at 2M requests/sec?",
+      "answer": "Raster tiles are pre-rendered PNGs at ~20–50 KB each. At 2M requests/sec that's 40–100 GB/s egress before CDN caching. Vector MVT tiles carry raw geometry at ~5–15 KB and the client GPU renders them, so theme changes and rotation don't need a server re-render. CDN cache hit ratio above 95% brings effective origin load to ~100 GB/s, still dominated by bandwidth cost. Raster only wins for satellite imagery layers where vectors can't represent pixels.",
       "level": "senior"
     },
     {
-      "question": "How would you design vector vs raster tiles?",
-      "answer": "vector vs raster tiles: When designing vector vs raster tiles in map rendering navigation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare vector vs raster tiles to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How do contraction hierarchies make continental routing sub-millisecond?",
+      "answer": "The road graph has ~2B nodes and ~5B edges — naive Dijkstra is minutes. CH preprocessing removes unimportant nodes and adds shortcut edges. Bidirectional search goes UP the hierarchy from origin and destination, touching only ~100 nodes. Query time drops to sub-ms. Trade-off: CH rebuild takes hours when the base graph changes, so it's poor for minute-by-minute traffic updates. Pair CH with a traffic overlay layer or use CRP/ALT when live weights matter.",
       "level": "senior"
     },
     {
-      "question": "How would you design Dijkstra/A* with contraction hierarchies?",
-      "answer": "Dijkstra/A* with contraction hierarchies: When designing dijkstra/a* with contraction hierarchies in map rendering navigation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare dijkstra/a* with contraction hierarchies to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "How does HMM map matching fix GPS snapping on freeway overpasses?",
+      "answer": "Raw GPS drifts ±10m. A naive closest-segment snap might put a car doing 100 km/h on a parallel service road under the freeway. HMM treats candidate segments as hidden states and transition probabilities favor physically plausible paths. Flink consumes 10M GPS points/sec, emits segment-speed aggregates in 60-second windows, and writes traffic:{segment_id} to Redis with 120s TTL. Wrong snapping corrupts traffic speeds for entire corridors.",
       "level": "senior"
     },
     {
-      "question": "How would you design offline maps?",
-      "answer": "offline maps: When designing offline maps in map rendering navigation, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare offline maps to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.",
+      "question": "When does the client reroute locally vs calling the server?",
+      "answer": "Initial route is server-side with full traffic graph access. During navigation the client tracks position against the polyline. Deviation > 50m triggers immediate local reroute using cached road tiles so the driver isn't waiting on a round trip. Server reroute runs async with fresher traffic and pushes an updated polyline over the session WebSocket. This keeps perceived latency under 200ms even when the routing API p99 is 800ms.",
       "level": "staff"
     },
     {
-      "question": "How would you design turn-by-turn state machine?",
-      "answer": "turn-by-turn state machine: vector tile pyramid; A* on road graph with live traffic weights. Cache routes by cell pair + time bucket.",
-      "level": "staff"
+      "question": "What breaks first when rush-hour traffic doubles GPS ingest?",
+      "answer": "Kafka partition hot spots. Partitioning by device_id keeps ordering per vehicle but a dense metro cell can land thousands of devices on few partitions. Flink backpressure raises end-to-end traffic freshness from 60s to 3+ minutes, and ETAs drift. Fix: secondary partition key by H3 cell at resolution 7, scale Flink task managers per metro, and alert on consumer lag per region before routing SLO burns.",
+      "level": "senior"
     },
     {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Location update ingestion — write QPS to geo-index exceeds single-cell capacity; matching latency degrades. Fix: partition by H3 cell, batch location pings, scale matching service independently from ingestion.",
-      "level": "senior"
+      "question": "How do you tier the 500 TB tile cache?",
+      "answer": "Zoom 0–10 tiles are global and tiny — keep on CDN edge permanently. Zoom 11–15 are city-level hot paths — cache in regional POPs with 24h TTL. Zoom 16–18 street level is long-tail — origin fetch on miss, cache 1h. Pre-warm tiles along active navigation corridors when a session starts. Storage cost: ~500 TB on SSD edge vs recomputing MVT from PostGIS on every miss at 2M RPS is impossible.",
+      "level": "staff"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1: MVP (0 to 100K users)",
-      "description": "Monolith or minimal services proving core map rendering navigation flows. Optimize for shipping speed and correctness over scale.",
+      "phase": "Phase 1 — Single-region tiles + basic routing",
+      "description": "PostGIS road graph, pre-rendered MVT tiles on S3 behind CloudFront, Dijkstra routing with static edge weights. Geocode cached in Redis.",
       "components": [
-        "Single region",
-        "Primary DB + Redis cache",
-        "Synchronous core path",
-        "Basic monitoring"
+        "PostGIS road_segments + road_nodes",
+        "S3 + CDN tile serving",
+        "Monolith Routing Service",
+        "Redis geocode cache"
       ],
-      "trigger": "p99 latency exceeds SLO or DB CPU sustained above 70%"
+      "trigger": "Route p99 exceeds 1s on 50km trips; CDN miss ratio spikes above 10% during commute hours"
     },
     {
-      "phase": "Phase 2: Growth (100K to 10M users)",
-      "description": "Split read/write paths, introduce async processing for non-critical work, add caching layers and horizontal scaling.",
+      "phase": "Phase 2 — Live traffic + CH preprocessing",
+      "description": "Kafka ingests 10M GPS points/sec. Flink aggregates segment speeds. Contraction hierarchies for sub-ms queries. CRP partitions for traffic overlay updates without full CH rebuild.",
       "components": [
-        "Read replicas or CQRS",
-        "Message queue for async work",
-        "CDN / edge caching",
-        "Service-level SLOs"
+        "Kafka + Flink traffic pipeline",
+        "Redis traffic:{segment_id}",
+        "CH preprocessed graph (300 GB in-memory per region)",
+        "Navigation session service with WebSocket ETA push"
       ],
-      "trigger": "Hot keys, fan-out bottlenecks, or ops toil from manual scaling"
+      "trigger": "50M concurrent navigation sessions; traffic stale > 2 min visible in ETA complaints"
     },
     {
-      "phase": "Phase 3: Scale (10M+ users)",
-      "description": "Shard data plane, multi-region active-active or active-passive, formal DR runbooks, cost optimization.",
+      "phase": "Phase 3 — Global scale with regional graphs",
+      "description": "Shard road graph by country/region. Multi-region CDN with geo-DNS. Offline region packs for top 500 cities. Incident reports from users feed back into traffic graph within 90s.",
       "components": [
-        "Database sharding / partitioning",
-        "Multi-region replication",
-        "Auto-scaling + chaos testing",
-        "Dedicated platform/SRE ownership"
+        "Regional routing clusters (graph loaded per metro)",
+        "Multi-CDN failover",
+        "Offline vector pack generator",
+        "User incident Kafka topic → traffic edge closure"
       ],
-      "trigger": "Regional failure domain risk, compliance data residency, or linear cost growth unsustainable"
+      "trigger": "Cross-continental routing latency; data residency requirements for EU road telemetry"
     }
   ],
   "operational": {
     "slos": [
       {
-        "metric": "Core user-facing availability",
-        "target": "99.95%",
-        "rationale": "Budget for planned maintenance + unplanned failures without user-visible outage."
+        "metric": "Tile load p99 latency",
+        "target": "< 200 ms",
+        "rationale": "Pan/zoom must feel instant; CDN cache hit path is ~20ms, miss path budget is 180ms"
       },
       {
-        "metric": "p99 latency (critical path)",
-        "target": "Problem-specific — state target early and tie to capacity math",
-        "rationale": "Interview credibility comes from connecting SLO to architecture choices."
+        "metric": "Route calculation p99",
+        "target": "< 1 s",
+        "rationale": "Users accept a spinner on directions; CH query is ms, traffic overlay + polyline encoding fills the rest"
       },
       {
-        "metric": "Error rate (5xx)",
-        "target": "< 0.1%",
-        "rationale": "Distinguishes transient blips from systemic failure requiring rollback."
+        "metric": "Navigation availability",
+        "target": "99.99%",
+        "rationale": "Active drivers lose guidance on outage — safety and liability concern"
       },
       {
-        "metric": "Data durability",
-        "target": "99.999999999% (11 nines) for committed writes",
-        "rationale": "Define which operations require fsync/quorum vs async replication."
+        "metric": "Traffic data freshness",
+        "target": "< 60 s end-to-end",
+        "rationale": "Stale traffic makes ETAs wrong by 10+ minutes in congestion events"
       }
     ],
     "incidents": [
       {
-        "scenario": "Primary database unavailable",
-        "detection": "Health check failures, connection pool exhaustion alerts, elevated 5xx",
-        "mitigation": "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists"
+        "scenario": "CDN origin overload during map app update",
+        "detection": "Tile 5xx rate > 0.5%; CDN miss ratio jumps from 5% to 40%",
+        "mitigation": "Enable stale-while-revalidate; throttle zoom-18 fetches; pre-warm top 100 metro bounding boxes"
       },
       {
-        "scenario": "Traffic spike (10× normal)",
-        "detection": "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
-        "mitigation": "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations"
+        "scenario": "Flink lag corrupts traffic speeds",
+        "detection": "Consumer lag > 120s on traffic-aggregation job; ETA error rate alert",
+        "mitigation": "Fall back to historical speed profiles per segment; scale Flink parallelism; drain hot partitions"
       },
       {
-        "scenario": "Bad deploy causing elevated errors",
-        "detection": "Canary metric regression, error budget burn, deployment correlation",
-        "mitigation": "Automated rollback within 5 minutes; feature flag kill switch; maintain N-1 compatibility"
+        "scenario": "CH graph corruption after bad road data import",
+        "detection": "Routes through pedestrian-only paths; spike in user reroute events",
+        "mitigation": "Rollback to previous graph snapshot; disable affected region; serve last-known-good routes"
       }
     ],
     "costDrivers": [
-      "Egress bandwidth and CDN (often dominates media/data-heavy systems)",
-      "Database storage + IOPS at scale (plan compaction, TTL, tiering)",
-      "Compute for async pipelines (right-size workers, spot instances for batch)",
-      "Managed service premiums vs operational headcount trade-off"
+      "CDN egress: 2M tile req/sec × 10 KB × (1 - cache_hit) ≈ 20 GB/s at 95% hit rate",
+      "Kafka ingest: 10M GPS updates/sec × 100 B = 1 GB/s ingress storage",
+      "Tile cache storage: ~500 TB SSD at edge POPs globally",
+      "In-memory road graphs: ~300 GB RAM per major metro routing cluster"
     ],
-    "multiRegion": "Start single-region with cross-AZ redundancy. Add read replicas in secondary region for DR. Move to active-active only when latency SLO or data residency requires it — accept conflict resolution complexity explicitly."
+    "multiRegion": "Tiles and static road data replicate globally via CDN — immutable content, easy. Live traffic is region-local: GPS from Tokyo feeds Tokyo segment speeds only. Cross-region routing stitches regional graphs at border cells. Active-active traffic ingest per region; no cross-region GPS replication needed."
   }
 } as any,
   title: "Design a Map Rendering and Navigation System like Google Maps",
@@ -290,7 +292,12 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
+        <>
+          <p>Narrow scope: tile serving, routing, or both. You&apos;ll want map tile CDN, turn-by-turn routing, and ETA — confirm real-time traffic integration scope.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <p className="text-sm text-muted">In the room: don&apos;t design the whole of Google Maps — pick tiles, routing, or traffic and go deep.</p>
+          </div>
+          <ul>
           <li><strong>Map rendering</strong>: Display interactive, zoomable, pannable maps with satellite, terrain, and traffic layers.</li>
           <li><strong>Geocoding</strong>: Convert human-readable addresses to geospatial coordinates and vice versa (reverse geocoding).</li>
           <li><strong>Route planning</strong>: Calculate optimal routes between origin and destination across multiple modes (driving, walking, cycling, transit).</li>
@@ -302,6 +309,7 @@ export const content: ProblemContent = {
           <li><strong>Street View</strong>: Provide 360° panoramic street-level imagery.</li>
           <li><strong>User contributions</strong>: Support real-time incident reports (accidents, speed traps, road closures).</li>
         </ul>
+      </>
       ),
     },
     {
@@ -309,7 +317,9 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
+        <>
+          <p>Tile load under 100ms and route calculation under a few seconds for metro areas.</p>
+          <ul>
           <li><strong>Low Latency</strong>: Interactive map tiles must render in &lt; 200 ms. Route planning queries must return in &lt; 1 second.</li>
           <li><strong>High Availability</strong>: 99.99% availability (navigation failure while driving is highly disruptive and unsafe).</li>
           <li><strong>Scalability</strong>: Support 1B+ MAU, 300M DAU, and 50M+ concurrent active navigation sessions.</li>
@@ -318,6 +328,7 @@ export const content: ProblemContent = {
           <li><strong>Bandwidth Efficiency</strong>: Minimize cellular data transfer (mandatory use of compact Vector protobuf tiles instead of raw Raster images).</li>
           <li><strong>Global Coverage</strong>: Scale to every country, supporting regional rules, traffic signs, and localized address formats.</li>
         </ul>
+      </>
       ),
     },
     {
@@ -326,6 +337,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Tile pyramid storage and routing graph size for your coverage area drive CDN and server memory. At 2M tile requests/sec, CDN hit ratio is the headline metric — a 1% miss rate can overwhelm origin. Run zoom-level math before sizing SSD edge caches.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={tileIoEstCode} />
         </div>
@@ -338,9 +350,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The architecture divides the system into three main engines: <strong>Tile Service</strong> (renders visual map partitions), 
-            <strong>Routing & Navigation Engine</strong> (computes shortest/optimal paths), and <strong>Traffic Service</strong> (collects GPS telemetry 
-            and computes edge weights).
+            Map serving splits into three paths: tile pyramids behind CDN (2M+ RPS at pan/zoom), routing on a preprocessed road graph (Contraction Hierarchies for sub-second queries), and optional live traffic overlay from a Kafka → Flink → Redis pipeline. Pick one path to go deep — interviewers rarely expect all three fully designed.
+          </p>
+          <p>
+            Vector MVT tiles compress better than raster and scale with zoom; routing loads a regional CH graph (~300 GB in-memory per metro) and applies traffic edge weights from Redis before returning an encoded polyline.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -352,6 +365,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Start with tile pyramid and CDN caching, then routing graph and A* / contraction hierarchies.</p>
           <section>
             <h3>1. Map Tile System: Pyramids & Vector Formats ⭐</h3>
             <p>
@@ -424,6 +438,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Show tile URL pattern and routing request/response at minimum.</p>
           <section>
             <h3>Get Vector Map Tiles</h3>
             <CodeBlock language="http" code={getTilesCode} />
@@ -540,6 +555,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
+              
+              <li>
+              <strong>25-minute cut</strong>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <ul className="minute-cut-list">
+                <li>Separate tile serving (CDN-cached vector MVT pyramids)… (5 min)</li>
+                <li>Serve map tiles as vector MVT bundles at zoom levels… (6 min)</li>
+                <li>Preprocess road networks with Contraction Hierarchies… (5 min)</li>
+                <li>Compress route polylines with Google's encoded… (5 min)</li>
+                <li>Support offline city packs: pre-fetch zoom 0–16 tiles… (4 min)</li>
+              </ul>
+            </li>
               <li>Separate tile serving (CDN-cached vector MVT pyramids) from routing (graph-based pathfinding) — they have different latency and storage profiles.</li>
               <li>Serve map tiles as vector MVT bundles at zoom levels 0–18, cached at CDN edge — clients render locally, saving bandwidth vs raster PNGs.</li>
               <li>Preprocess road networks with Contraction Hierarchies offline so A* queries on mobile complete in &lt;50ms on a simplified local graph.</li>
@@ -547,6 +574,7 @@ export const content: ProblemContent = {
               <li>Support offline city packs: pre-fetch zoom 0–16 tiles + simplified road graph + local POI SQLite (~700 MB per city).</li>
               <li>Apply tile cache invalidation by versioning tile sets — push delta updates weekly rather than re-downloading full packs.</li>
               <li>Quantify tile storage: zoom 0–18 global coverage ≈ billions of tiles — only pre-render and cache tiles within active viewport + buffer.</li>
+              <li>On mobile, downsample GPS to ~1 Hz while moving and pause updates when stationary — saves battery without hurting turn-by-turn.</li>
               <li>Common pitfall: serving raster PNG tiles at high zoom levels — storage and bandwidth scale exponentially and mobile rendering becomes sluggish.</li>
             </ul>
           </section>
@@ -559,6 +587,7 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Vector vs raster tiles, offline maps, and traffic-aware vs static routing.</p>
           <section>
             <h3>1. Map Tile Pre-Rendering vs On-Demand</h3>
             <p>

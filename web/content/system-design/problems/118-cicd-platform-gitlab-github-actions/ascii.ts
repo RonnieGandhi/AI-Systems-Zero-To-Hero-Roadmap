@@ -1,17 +1,17 @@
 export const architectureAscii = `
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│ #107 Git     │  │ Web UI /     │  │ Scheduled /  │
-│ push/PR      │  │ API clients  │  │ manual runs  │
-│ webhooks     │  │              │  │              │
-└──────┬───────┘  └──────┬───────┘  └──────┬───────┘
+┌──────────────┐   ┌──────────────┐   ┌──────────────┐
+│ #107 Git   │   │ Web UI /     │   │ Scheduled /  │
+│ push/PR      │   │ API clients  │   │ manual runs  │
+│ webhooks     │   │              │   │              │
+└──────┬───────┘   └──────┬───────┘   └──────┬───────┘
        │ webhook          │ REST             │
-┌──────▼──────────────────▼──────────────────▼──────────────────────────┐
-│                         API Gateway / Edge                               │
-│         (AuthN #76, rate limits, tenant routing, trace_id #29)           │
+┌──────▼──────────────────▼──────────────────▼────────────────────────────┐
+│                         API Gateway / Edge                              │
+│         (AuthN #76, rate limits, tenant routing, trace_id #29)          │
 └──────┬──────────────────────────────────────────────────────────────────┘
        │
 ┌──────▼──────────────────────────────────────────────────────────────────┐
-│                    CI/CD Control Plane                                   │
+│                    CI/CD Control Plane                                  │
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
 │  │ Webhook     │  │ Pipeline     │  │ DAG          │  │ Fair-Share   │  │
 │  │ Ingestor    │  │ Compiler     │  │ Scheduler    │  │ Queue Mgr    │  │
@@ -19,31 +19,31 @@ export const architectureAscii = `
 │  └──────┬──────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  │
 │         │                │                 │                 │          │
 │  ┌──────▼────────────────▼─────────────────▼─────────────────▼───────┐  │
-│  │              Job Dispatch + Lease Manager (Redis/etcd)              │  │
-│  │   claim job → assign runner → heartbeat lease → complete/fail      │  │
-│  └──────┬─────────────────────────────────────────────────────────────┘  │
+│  │              Job Dispatch + Lease Manager (Redis/etcd)            │  │
+│  │   claim job → assign runner → heartbeat lease → complete/fail     │  │
+│  └──────┬────────────────────────────────────────────────────────────┘  │
 └─────────┼───────────────────────────────────────────────────────────────┘
           │
 ┌─────────▼─────────┐   ┌─────────────────┐   ┌─────────────────────────┐
-│  PostgreSQL       │   │  Kafka / Redis    │   │  Artifact Store (S3)    │
-│  pipelines, jobs, │   │  job queues by    │   │  build outputs, logs,   │
-│  DAG state, runs  │   │  priority+tenant  │   │  Docker layer cache     │
-│  (#23 WAL)        │   │  (#17)            │   │  (#87)                  │
+│  PostgreSQL       │   │  Kafka / Redis  │   │  Artifact Store (S3)    │
+│  pipelines, jobs, │   │  job queues by  │   │  build outputs, logs,   │
+│  DAG state, runs  │   │  priority+tenant│   │  Docker layer cache     │
+│  (#23 WAL)        │   │  (#17)          │   │  (#87)                  │
 └─────────┬─────────┘   └────────┬────────┘   └────────────┬────────────┘
           │                      │                         │
 ┌─────────▼──────────────────────▼─────────────────────────▼──────────────┐
-│  Runner Fleet Manager (autoscaler)                                       │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐ │
-│  │ Ephemeral VM │  │ Container    │  │ Self-hosted  │  │ GPU runners │ │
-│  │ pool (K8s)   │  │ runners      │  │ agents       │  │ (optional)  │ │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬──────┘ │
-│         │ secrets #116    │ OIDC → cloud    │ long-lived      │         │
+│  Runner Fleet Manager (autoscaler)                                      │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐  │
+│  │ Ephemeral VM │  │ Container    │  │ Self-hosted  │  │ GPU runners │  │
+│  │ pool (K8s)   │  │ runners      │  │ agents       │  │ (optional)  │  │
+│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬──────┘  │
+│         │ secrets #116  │ OIDC → cloud    │ long-lived      │         │
 │         │ at job start    │ IAM roles       │ registration    │         │
 └─────────┼─────────────────┼─────────────────┼─────────────────┼─────────┘
           │                 │                 │                 │
 ┌─────────▼─────────────────▼─────────────────▼─────────────────▼─────────┐
-│  Ephemeral Runner (isolated sandbox per job)                             │
-│  clone (#107) → restore cache → inject secrets → run steps → upload    │
+│  Ephemeral Runner (isolated sandbox per job)                            │
+│  clone (#107) → restore cache → inject secrets → run steps → upload     │
 └─────────────────────────────────────────────────────────────────────────┘
 `;
 

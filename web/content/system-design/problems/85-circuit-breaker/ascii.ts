@@ -32,7 +32,7 @@ export const architectureAscii = `
 │  │                                                          │          │
 │  │  Sliding Window:                                         │          │
 │  │  ┌─┬──┬─┬──┬─┬──┬─┬─┬──┬─┐                               │          │
-│  │  │✓│✓│✗│✓│✗│✗│✓│✗│✗│✗│  fail rate: 60%               │          │
+│  │  │✓│✓│✗│✓│✗│✗│✓│✗│✗│✗│  fail rate: 60%                   │          │
 │  │  └──┴──┴──┴──┴──┴──┴──┴──┘   threshold: 50%              │          │
 │  │  Last 10 calls (sliding window)     → TRIP OPEN!         │          │
 │  └──────────────────────────────────────────────────────────┘          │
@@ -49,7 +49,7 @@ export const architectureAscii = `
                           │ HTTP (when circuit CLOSED / HALF-OPEN probe)
                           ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│                   SERVICE B (Downstream Dependency)                      │
+│                   SERVICE B (Downstream Dependency)                    │
 │                                                                        │
 │  ┌──────────────────────────────────────────────────────────────┐      │
 │  │  /api/data endpoint                                          │      │

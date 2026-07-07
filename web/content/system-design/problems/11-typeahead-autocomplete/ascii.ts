@@ -47,10 +47,10 @@ export const architectureAscii = `
                                                   │
                     ┌─────────────────────────────┼──────────────────┐
                     │                             │                  │
-            ┌───────▼───────┐             ┌───────▼───────┐  ┌─────▼──────┐
-            │  Trie Blob    │             │  Redis        │  │ Aggregated │
-            │  (S3 / HDFS)  │             │ trending:     │  │ Query DB   │
-            └───────────────┘             │ queries ZSET  │  └────────────┘
+            ┌───────▼───────┐             ┌───────▼───────┐    ┌─────▼──────┐
+            │  Trie Blob    │             │  Redis        │    │ Aggregated │
+            │  (S3 / HDFS)  │             │ trending:     │    │ Query DB   │
+            └───────────────┘             │ queries ZSET  │    └────────────┘
                     │                     └───────────────┘
            (pulled by autocomplete
             servers on refresh)

@@ -9,8 +9,8 @@ export const architectureAscii = `
 │  Rate limiting, JWT auth, partner API key validation                   │
 └───────────────────────────┬────────────────────────────────────────────┘
                             │
-         ┌──────────────────┼──────────────────┬─────────────────┐
-         │                  │                  │                 │
+         ┌──────────────────┼──────────────────┬────────────────┐
+         │                  │                  │                │
 ┌────────▼──────┐  ┌────────▼──────┐  ┌────────▼──────┐ ┌───────▼──────┐
 │ Search        │  │ Booking       │  │ Pricing       │ │ Notification │
 │ Service       │  │ Service       │  │ Service       │ │ Service      │

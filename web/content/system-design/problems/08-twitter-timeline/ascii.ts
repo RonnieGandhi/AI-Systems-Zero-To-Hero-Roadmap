@@ -33,8 +33,8 @@ export const architectureAscii = `
 │ topic)      │                          │ ZSET per│    │
 └──────┬──────┘                          │ user)   │    │
        │                                 └─────────┘    │
-       ├──────────────────────────┐                     │
-       │                          │               ┌─────▼──────┐
+       ├───────────────────────────┐                    │
+       │                           │              ┌─────▼──────┐
 ┌──────▼───────┐            ┌──────▼──────┐       │ ML Ranking │
 │ Fan-Out      │            │ Social Graph│       │ Service    │
 │ Service      │            │ Service     │       │            │

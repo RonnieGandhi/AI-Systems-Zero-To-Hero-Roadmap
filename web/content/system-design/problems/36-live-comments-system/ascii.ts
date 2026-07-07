@@ -44,17 +44,17 @@ export const architectureAscii = `
 │  │   list (Redis)│     │ • User shadow  │     │   comments/sec  │   │
 │  │               │     │   ban check    │     │ • Publish to    │   │
 │  │               │     │ • < 50ms p99   │     │   Redis Pub/Sub │   │
-│  └───────┬───────┘     └────────────────┘     └────────┬────────┘   │
-│          │                                             │            │
-│    ┌─────▼─────┐                                       │            │
-│    │   Kafka   │                                       │            │
-│    │ (comments)│                                       │            │
-│    └─────┬─────┘                                       │            │
-│          │                                             │            │
-│    ┌─────▼──────────┐                                  │            │
-│    │  Cassandra     │  ← ALL comments persisted        │            │
-│    │  (Persistent   │    (not just sampled ones)       │            │
-│    │   Store)       │                                  │            │
-│    └────────────────┘                                  │            │
+│  └───────┬───────┘     └────────────────┘     └─────────────────┘   │
+│          │                                                          │
+│    ┌─────▼─────┐                                                    │
+│    │   Kafka   │                                                    │
+│    │ (comments)│                                                    │
+│    └─────┬─────┘                                                    │
+│          │                                                          │
+│    ┌─────▼──────────┐                                               │
+│    │  Cassandra     │  ← ALL comments persisted                     │
+│    │  (Persistent   │    (not just sampled ones)                    │
+│    │   Store)       │                                               │
+│    └────────────────┘                                               │
 └─────────────────────────────────────────────────────────────────────┘
 `;

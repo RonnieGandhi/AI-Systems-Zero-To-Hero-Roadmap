@@ -24,7 +24,7 @@ export const architectureAscii = `
 │ Feed Service│ │Upload Service│ │Social Service │
 └──────┬──────┘ └──────┬───────┘ └───────┬───────┘
        │               │                 │
-       │          ┌────▼───────────────────────────────────────────┐
+       │          ┌────▼─────────────────┴─────────────────────────┐
        │          │         Video Upload & Processing Pipeline     │
        │          │                                                │
        │          │  1. Client uploads to S3 (pre-signed URL)      │
@@ -39,9 +39,9 @@ export const architectureAscii = `
        │          │  5. Output → S3 (HLS segments) + CDN warm-up   │
        │          │  6. Update metadata: status = "published"      │
        │          │  7. Feed to recommendation pipeline            │
-       │          └────────────────────┬───────────────────────────┘
-       │                               │
-       │          ┌────────────────────▼───────────────────────────┐
+       │          └─────────────────────┬──────────────────────────┘
+       │                                │
+       │          ┌─────────────────────▼──────────────────────────┐
        │          │    Recommendation System (ML Pipeline)         │
        │          │                                                │
        │          │  Feature Store (Redis):                        │

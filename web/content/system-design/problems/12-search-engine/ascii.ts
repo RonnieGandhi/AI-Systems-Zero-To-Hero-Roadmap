@@ -48,12 +48,12 @@ export const architectureAscii = `
                                    │                    │  topic)     │
                                    │                    └──────┬──────┘
                                    │                           │
-                                                        ┌──────▼──────┐
-                                                        │  Inverted   │
-                                                        │  Index      │
-                                                        │  (Sharded)  │
-                                                        └─────────────┘
-
+                                   │                    ┌──────▼──────┐
+                                   │                    │  Inverted   │
+                                   │                    │  Index      │
+                                   │                    │  (Sharded)  │
+                                   │                    └─────────────┘
+                                   ▼
 ═══════════════ Data Layer ═══════════════
 ┌──────────────────────┐  ┌──────────────────────┐
 │ Document Store       │  │ PageRank Store       │

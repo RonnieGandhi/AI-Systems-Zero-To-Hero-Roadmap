@@ -1,34 +1,34 @@
 export const architectureAscii = `
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│ App / ETL    │  │ Log Shipper  │  │ #113 Hybrid  │  │ Kibana /     │
-│ (bulk index) │  │ (beats → #41)│  │ sparse leg   │  │ Admin UI     │
-└──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘
-       │ _bulk           │ _bulk           │ _search         │ cluster API
-┌──────▼──────────────────▼──────────────────▼──────────────────▼──────────┐
-│                    Coordinating Nodes (stateless)                          │
-│   Parse query → scatter to shards → gather/merge → sort → return hits      │
-└──────┬─────────────────────────────────────────────────────────────────────┘
+┌──────────────┐  ┌──────────────┐  ┌───────────────┐  ┌──────────────┐
+│ App / ETL    │  │ Log Shipper  │  │ #113 Hybrid │  │ Kibana /     │
+│ (bulk index) │  │ (beats → #41)│  │ sparse leg    │  │ Admin UI     │
+└──────┬───────┘  └──────┬───────┘  └──────┬────────┘  └──────┬───────┘
+       │ _bulk           │ _bulk           │ _search          │ cluster API
+┌──────▼─────────────────▼─────────────────▼──────────────────▼───────────┐
+│                    Coordinating Nodes (stateless)                       │
+│   Parse query → scatter to shards → gather/merge → sort → return hits   │
+└──────┬──────────────────────────────────────────────────────────────────┘
        │
-┌──────▼─────────────────────────────────────────────────────────────────────┐
-│                         Elasticsearch Cluster                               │
+┌──────▼───────────────────────────────────────────────────────────────────┐
+│                         Elasticsearch Cluster                            │
 │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────────┐   │
 │  │ Master-eligible │  │ Ingest nodes    │  │ Data nodes (hot/warm/   │   │
 │  │ (cluster state) │  │ (pipelines)     │  │ cold/frozen tiers)      │   │
 │  │ #08 leader      │  │ grok, enrich    │  │ inverted index +        │   │
 │  │ election        │  │                 │  │ doc_values on disk      │   │
-│  └────────┬────────┘  └────────┬────────┘  └────────────┬────────────┘   │
-│           │                  │                          │                 │
-│  ┌────────▼──────────────────▼──────────────────────────▼──────────────┐   │
-│  │  Index: logs-2026.06  (50 primary shards + 1 replica each)          │   │
-│  │  Routing: hash(_routing) % num_primary_shards → shard_id            │   │
-│  │  Segment files on local NVMe; translog WAL per shard (#23)          │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-└────────────────────────────────────────────────────────────────────────────┘
+│  └────────┬────────┘  └──────┬──────────┘  └────────────┬────────────┘   │
+│           │                  │                          │                │
+│  ┌────────▼──────────────────▼──────────────────────────▼──────────────┐ │
+│  │  Index: logs-2026.06  (50 primary shards + 1 replica each)          │ │
+│  │  Routing: hash(_routing) % num_primary_shards → shard_id            │ │
+│  │  Segment files on local NVMe; translog WAL per shard (#23)          │ │
+│  └─────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────────────┘
           │ ILM rollover                    │ Snapshot to S3 (frozen tier)
-┌─────────▼─────────────────────────────────────────────────────────────────┐
+┌─────────▼──────────────────────────────────────────────────────────────────┐
 │  Cluster State (metadata): indices, mappings, shard allocation, ILM policy │
 │  Stored on master; replicated to all master-eligible nodes (#08)           │
-└─────────────────────────────────────────────────────────────────────────────┘
+└────────────────────────────────────────────────────────────────────────────┘
 `;
 
 export const queryScatterGatherAscii = `
@@ -64,8 +64,8 @@ INVERTED INDEX + DOC VALUES (per shard):
          │
          ▼
   ┌─────────────────────────────────────────────────────────────┐
-  │ Analysis chain (index time): lowercase → tokenize → stem      │
-  │ "Elasticsearch" → [elastic, search]  (inverted index terms)   │
+  │ Analysis chain (index time): lowercase → tokenize → stem    │
+  │ "Elasticsearch" → [elastic, search]  (inverted index terms) │
   └─────────────────────────────────────────────────────────────┘
          │
          ├── Inverted index (text fields): term → [doc_id, positions, freq]

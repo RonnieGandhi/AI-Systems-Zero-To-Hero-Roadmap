@@ -68,7 +68,7 @@ export const architectureAscii = `
 │   ┌──────▼──────┐                                                      │
 │   │Elasticsearch│                                                      │
 │   │ (product    │                                                      │
-│   │  search ┼   │                                                      │
+│   │  search +   │                                                      │
 │   │  faceted    │                                                      │
 │   │  filtering) │                                                      │
 │   └─────────────┘                                                      │
@@ -80,6 +80,6 @@ SERVING LAYER:
                                         ┌───────────────┼───────────────┐
                                         │               │               │
                                      Redis           PostgreSQL    Elasticsearch
-                                   (price cache)    (current       (search ┼ 
+                                   (price cache)    (current       (search + 
                                                      prices)        filters)
 `;

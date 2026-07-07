@@ -19,25 +19,25 @@ export const architectureAscii = `
 │ Service         │ │   Service     │ │   Service      │ │   Queue Svc   │ │ Service     │
 │                 │ │ (Hold + Book) │ │                │ │               │ │(Email/SMS/  │
 │                 │ │               │ │                │ │               │ │ Push)       │
-└────────┬────────┘ └────┬──┬───────┘ └────┬───────────┘ └────┬──────────┘ └─────────────┘
-         │               │  │              │                  │
-┌────────▼────────┐ ┌────▼──▼──────┐ ┌─────▼──────────┐ ┌─────▼─────────┐
+└────────┬────────┘ └────┬──┬──┬────┘ └────┬───────────┘ └────┬──────────┘ └─────────────┘
+         │               │  │  │           │                  │
+┌────────▼────────┐ ┌────▼──┴──┴───┐ ┌─────▼──────────┐ ┌─────▼─────────┐
 │ Elasticsearch   │ │   Redis      │ │   Payment      │ │   Redis       │
 │ (Event search   │ │ Cluster      │ │   Gateway      │ │ (Queue ZSET)  │
 │  index)         │ │ (Seat locks, │ │ (Stripe/       │ └───────────────┘
 └─────────────────┘ │  avail cache,│ │  RazorPay)     │
                     │  hold timers)│ └────────────────┘
-┌─────────────────┐ └──────┬───────┘
-│ MySQL           │        │
-│ (Events, Venues,│ ┌──────▼──────┐
+┌─────────────────┐ └──────┬───┬───┘
+│ MySQL           │        │   │
+│ (Events, Venues,│ ┌──────▼───┴──┐
 │  Show Catalog)  │ │ PostgreSQL  │  ← Source of truth for bookings & seat status
 └─────────────────┘ │ (Bookings,  │
                     │  Seats,     │
                     │  Payments,  │
                     │  Audit Log) │
-                    └──────┬──────┘
-                           │
-                    ┌──────▼──────┐
+                    └──────────┬──┘
+                               │
+                    ┌──────────▼──┐
                     │    Kafka    │  ← booking-events, payment-events, notification-events
                     └──────┬──────┘
                            │

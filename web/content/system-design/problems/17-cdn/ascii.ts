@@ -33,7 +33,7 @@ export const architectureAscii = `
                          │   Server     │
                          └──────┬───────┘
                                 │
-                    ┌───────────▼──────────────┐
+                    ┌───────────▼────────────────┐
                     │  Control Plane (Purge API) │
                     │  → Kafka: cache-purge      │
                     │  → PoP consumers evict keys│

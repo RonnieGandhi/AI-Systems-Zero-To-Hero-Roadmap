@@ -17,28 +17,28 @@ export const architectureAscii = `
                           │
            ┌──────────────┼──────────────────────────────┐
            │              │                              │
-    Upload │       Metadata│changes               Receive│notifications
+    Upload │      Metadata│changes                Receive│notifications
     chunks │              │                              │
            │              │                              │
-┌──────────▼──┐   ┌───────▼──────┐          ┌────────────▼─────────────┐
-│ Block Server│   │ API Gateway  │          │ Notification Service     │
-│             │   └──────┬───────┘          │                          │
-│ • Receive   │          │                  │ • WebSocket / Long Poll  │
-│   chunk +   │   ┌──────▼───────┐          │   per connected client   │
-│   SHA-256   │   │ Metadata     │          │ • Consume file-changed   │
-│ • Verify    │   │ Service      │          │   events from Kafka      │
-│   integrity │   │              │          │ • Push to all devices    │
-│ • Compress  │   │ • File tree  │          │   + shared users         │
-│   (LZ4)     │   │ • Chunk refs │          │ • Offline → query on     │
-│ • Encrypt   │   │ • Versions   │          │   reconnect (since=ts)   │
-│   (AES-256) │   │ • Sharing    │          └──────────────────────────┘
-│ • Upload    │   │   permissions│
-│   to S3     │   │ • On update: │
-│             │   │   publish    │
+┌──────────▼──┐   ┌───────▼──────┐           ┌───────────▼──────────────┐
+│ Block Server│   │ API Gateway  │           │ Notification Service     │
+│             │   └──────┬───────┘           │                          │
+│ • Receive   │          │                   │ • WebSocket / Long Poll  │
+│   chunk +   │   ┌──────▼────────┐          │   per connected client   │
+│   SHA-256   │   │ Metadata      │          │ • Consume file-changed   │
+│ • Verify    │   │ Service       │          │   events from Kafka      │
+│   integrity │   │               │          │ • Push to all devices    │
+│ • Compress  │   │ • File tree   │          │   + shared users         │
+│   (LZ4)     │   │ • Chunk refs  │          │ • Offline → query on     │
+│ • Encrypt   │   │ • Versions    │          │   reconnect (since=ts)   │
+│   (AES-256) │   │ • Sharing     │          └──────────────────────────┘
+│ • Upload    │   │   permissions │
+│   to S3     │   │ • On update:  │
+│             │   │   publish     │
 │ • Dedup:    │   │   file-changed│
-│   check     │   │   to Kafka   │
-│   hash      │   │              │
-│   first     │   └──────┬───────┘
+│   check     │   │   to Kafka    │
+│   hash      │   │               │
+│   first     │   └──────┬────────┘
 └──────┬──────┘          │
        │          ┌──────▼───────────────────────────────────┐
 ┌──────▼──────┐   │  DATA LAYER                              │

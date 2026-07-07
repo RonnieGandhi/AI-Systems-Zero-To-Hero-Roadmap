@@ -62,7 +62,7 @@ export const architectureAscii = `
 │  └────┬───────────┘                                                    │
 │       │                                                                │
 │  ┌────▼───────────┐                                                    │
-│  │ Policy Engine  │ (apply region ┼ content_type ┼ user_age            │
+│  │ Policy Engine  │ (apply region + content_type + user_age            │
 │  │ (configurable  │  specific thresholds from policy table)            │
 │  │  rules per     │                                                    │
 │  │  region)       │                                                    │

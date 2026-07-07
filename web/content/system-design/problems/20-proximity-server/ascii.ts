@@ -26,7 +26,7 @@ export const architectureAscii = `
 │  5. Enrich from cache│          │                          │
 └───────┬──────┬───────┘          └──────┬─────┬─────────────┘
         │      │                         │     │
-        │      │                    ┌────▼─────▼─────┐
+        │      │                    ┌────▼─────┴─────┐
         │      │                    │  Redis Geo     │
         │      │                    │  (User Locs)   │
         │      │                    │                │
@@ -34,13 +34,12 @@ export const architectureAscii = `
         │      │                    │  user_locations│
         │      │                    │  {lng} {lat}   │
         │      │                    │  {user_id}     │
-        │      │                    └────────────────┘
-        │      │
-┌───────▼──────┴───────┐
-│  Geospatial Index    │
-│                      │
-│  Option A: In-Memory │       ┌────────────────────┐
-│  GeoHash Index       │       │  Redis             │
+        │      │                    └───────────┬────┘
+        │      │                                │
+┌───────▼──────┴───────┐                        │
+│  Geospatial Index    │                        │
+│                      │                        │
+│  Option A: In-Memory │       ┌────────────────▼───┐
 │  (10 servers, each   │       │  (Business Cache)  │
 │   holds cell map:    │       │                    │
 │   200M biz × 1 KB    │       │  biz:{id} → Hash   │

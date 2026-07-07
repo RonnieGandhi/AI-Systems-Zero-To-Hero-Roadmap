@@ -24,7 +24,7 @@ export const architectureAscii = `
 │  │  - No central server needed (fully decentralized)          │        │
 │  │                                                            │        │
 │  │  Node ID: 160-bit random (same space as SHA-1 info_hash)   │        │
-│  │  Distance: XOR metric — d(A,B) = A ⊕ B                    │        │
+│  │  Distance: XOR metric — d(A,B) = A ⊕ B                     │        │
 │  │  Routing table: K-buckets (k=8 peers per distance range)   │        │
 │  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │
@@ -80,7 +80,7 @@ export const architectureAscii = `
 │  │    ...                                                     │        │
 │  │    piece N: [remainder]                                    │        │
 │  │                                                            │        │
-│  │  Rarest-first: download least-common piece first             │        │
+│  │  Rarest-first: download least-common piece first           │        │
 │  │    → maximizes swarm health, you become seeder faster      │        │
 │  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │

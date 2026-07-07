@@ -32,8 +32,8 @@ export const architectureAscii = `
            └──────┬──────┘   └───────┬─────┘
                   │                  │ (cache miss)
                   │           ┌──────▼──────┐
-                  │           │  MySQL      │  ← Paste metadata (key, expiry, user, lang)
-                  └───────────┴──────┬──────┘
+                  └───────────┤  MySQL      │  ← Paste metadata (key, expiry, user, lang)
+                              └──────┬──────┘
                                      │
                               ┌──────▼──────┐
                               │   Kafka     │  ← paste-created (Write Svc publishes)
@@ -45,16 +45,16 @@ export const architectureAscii = `
                               │  Store)     │
                               └─────────────┘
 
-           ┌─────────────────────────────────────────┐
-           │            Background Workers           │
-           │  ┌──────────────┐   ┌──────────────┐    │
-           │  │ Cleanup      │   │ Analytics    │    │
-           │  │ Worker       │   │ Worker       │    │
-           │  │ (hourly scan │   │ (consumes    │    │
-           │  │  for expired │   │  paste-created│   │
-           │  │  pastes)     │   │  → ClickHouse)│   │
-           │  └──────────────┘   └──────────────┘    │
-           └──────────────────▲────────────────────────┘
+           ┌──────────────────────────────────────────┐
+           │            Background Workers            │
+           │  ┌──────────────┐   ┌───────────────┐    │
+           │  │ Cleanup      │   │ Analytics     │    │
+           │  │ Worker       │   │ Worker        │    │
+           │  │ (hourly scan │   │ (consumes     │    │
+           │  │  for expired │   │  paste-created│    │
+           │  │  pastes)     │   │  → ClickHouse)│    │
+           │  └──────────────┘   └───────────────┘    │
+           └──────────────────▲───────────────────────┘
                               │
                        ┌──────┴──────┐
                        │    Kafka    │  ← paste-created, paste-deleted

@@ -29,9 +29,9 @@ export const architectureAscii = `
          │
          │ publish edge change
          ▼
-  ┌──────────────────────────────────────┐
-  │  Kafka (graph-events)                │
+  ┌────────────────────────────────────────┐
+  │  Kafka (graph-events)                  │
   │  Consumers: notifications, feed fan-out│
-  │  suggestion indexer, analytics       │
-  └──────────────────────────────────────┘
+  │  suggestion indexer, analytics         │
+  └────────────────────────────────────────┘
 `;

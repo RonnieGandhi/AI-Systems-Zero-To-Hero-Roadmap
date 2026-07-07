@@ -79,8 +79,8 @@ export const architectureAscii = `
 │                         └──────────┬──────────────┘                    │
 │                                    │                                   │
 │                         ┌──────────▼──────────────┐                    │
-│                         │  Outbound Queue (Kafka) │
-                         │  Topic: outgoing-emails │                    │
+│                         │  Outbound Queue (Kafka) │                    │
+│                         │  Topic: outgoing-emails │                    │
 │                         └──────────┬──────────────┘                    │
 │                                    │                                   │
 │                         ┌──────────▼──────────────┐                    │

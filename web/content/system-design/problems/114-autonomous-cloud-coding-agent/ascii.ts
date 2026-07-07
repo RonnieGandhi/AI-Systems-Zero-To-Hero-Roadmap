@@ -4,28 +4,28 @@ export const architectureAscii = `
                     │   WebSocket + SSE (thought stream)  │
                     └──────────────────┬──────────────────┘
                                        │ HTTPS / WSS
-                    ┌──────────────────▼──────────────────┐
+                    ┌──────────────────▼────────────────────┐
                     │        Agent Control Plane            │
                     │  (session API, auth, billing, quotas) │
                     └──────┬───────────────────────┬────────┘
                            │                       │
-              ┌────────────▼────────────┐   ┌──────▼──────────────┐
+              ┌────────────▼────────────┐   ┌──────▼───────────────┐
               │  Agent Orchestrator     │   │   LLM Gateway (#108) │
               │  (ReAct loop, state     │   │   model router,      │
               │   machine, Temporal)    │   │   token metering)    │
-              └──────┬──────────────────┘   └──────┬──────────────┘
+              └──────┬──────────────────┘   └───────┬──────────────┘
                      │                              │
          ┌───────────┼───────────┐                  │
          │           │           │                  │
-  ┌──────▼─────┐ ┌───▼────┐ ┌────▼─────┐    ┌──────▼──────┐
-  │ Event Store│ │Scratch-│ │ Tool     │    │ Inference   │
-  │ (append-   │ │ pad &  │ │ Registry │    │ Fleet       │
-  │  only log) │ │Context │ │          │    │ (Claude/GPT)│
-  └──────┬─────┘ │Manager │ └────┬─────┘    └─────────────┘
+  ┌──────▼─────┐ ┌───▼────┐ ┌────▼─────┐     ┌──────▼────────┐
+  │ Event Store│ │Scratch-│ │ Tool     │     │ Inference     │
+  │ (append-   │ │ pad &  │ │ Registry │     │ Fleet         │
+  │  only log) │ │Context │ │          │     │ (Claude/GPT)  │
+  └──────┬─────┘ │Manager │ └────┬─────┘     └───────────────┘
          │       └────────┘      │
          │                       │ gRPC / vsock
   ┌──────▼───────────────────────▼──────────────────────────┐
-  │              Sandbox Fleet (#104 patterns)               │
+  │              Sandbox Fleet (#104 patterns)              │
   │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐      │
   │  │ MicroVM #1  │  │ MicroVM #2  │  │ MicroVM #N  │      │
   │  │ Firecracker │  │ Firecracker │  │ gVisor opt  │      │
@@ -37,10 +37,10 @@ export const architectureAscii = `
   │  │ headless    │  │ headless    │  │ headless    │      │
   │  │ browser     │  │ browser     │  │ browser     │      │
   │  └─────────────┘  └─────────────┘  └─────────────┘      │
-  │         ▲ egress proxy (allowlist) + snapshot store (S3) │
-  └──────────────────────────────────────────────────────────┘
+  │         ▲ egress proxy (allowlist) + snapshot store (S3)│
+  └─────────────────────────────────────────────────────────┘
                            │
-              ┌────────────▼────────────┐
+              ┌────────────▼──────────┐
               │  Optional: Kafka      │
               │  (audit / compliance) │
               └───────────────────────┘
@@ -54,13 +54,13 @@ export const reactLoopAscii = `
   ┌─────────────────────────────────────────────────────────────┐
   │ 1. OBSERVE                                                  │
   │    - Read scratchpad + last N events from event store       │
-  │    - Tool: git_clone(repo_url) → MicroVM /workspace           │
+  │    - Tool: git_clone(repo_url) → MicroVM /workspace         │
   │    - Tool: read_file, grep, list_dir (truncated output)     │
-  │    - Optional RAG (#111): retrieve framework docs             │
+  │    - Optional RAG (#111): retrieve framework docs           │
   └───────────────────────────┬─────────────────────────────────┘
                               ▼
   ┌─────────────────────────────────────────────────────────────┐
-  │ 2. PLAN (LLM reasoning turn via #108 gateway)               │
+  │ 2. PLAN (LLM reasoning turn via #108 gateway)             │
   │    - Decompose: reproduce failure → patch → run tests → PR  │
   │    - Write plan steps to scratchpad (survives truncation)   │
   │    - Emit thought stream to UI over WebSocket               │
@@ -79,7 +79,7 @@ export const reactLoopAscii = `
   │    - If tests fail: feed stderr (capped) back to LLM        │
   │    - If context full: summarize older turns → scratchpad    │
   │    - If idle > 30 min: snapshot MicroVM → pause workflow    │
-  │    - On success: git push branch, open PR, mark COMPLETED     │
+  │    - On success: git push branch, open PR, mark COMPLETED   │
   └─────────────────────────────────────────────────────────────┘
 
   Contrast #109 (local IDE copilot): user approves every diff;

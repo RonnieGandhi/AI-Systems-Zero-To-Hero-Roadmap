@@ -5,27 +5,27 @@ export const architectureAscii = `
 └──────┬───────┘     └──────┬───────┘
        │ HTTPS              │
 ┌──────▼────────────────────▼──────────────────────────┐
-│                   API Gateway                         │
-│         (Auth, rate limit, idempotency key check)     │
+│                   API Gateway                        │
+│         (Auth, rate limit, idempotency key check)    │
 └──────┬───────────────────────────────────────────────┘
        │
 ┌──────▼───────────────────────────────────────────────┐
-│              Subscription Billing Platform              │
+│              Subscription Billing Platform           │
 │  ┌────────────┐  ┌─────────────┐  ┌───────────────┐  │
 │  │ Plan &     │  │ Subscription│  │ Invoice &     │  │
 │  │ Price      │  │ Lifecycle   │  │ Proration     │  │
 │  │ Catalog    │  │ Manager     │  │ Engine        │  │
 │  └─────┬──────┘  └──────┬──────┘  └───────┬───────┘  │
-│        │                │                  │          │
+│        │                │                 │          │
 │  ┌─────▼──────┐  ┌──────▼──────┐  ┌───────▼───────┐  │
 │  │ Dunning &  │  │ Billing     │  │ Webhook       │  │
 │  │ Retry      │  │ Scheduler   │  │ Delivery      │  │
 │  │ Manager    │  │ (Cron)      │  │ Service       │  │
 │  └─────┬──────┘  └──────┬──────┘  └───────┬───────┘  │
-└────────┼────────────────┼──────────────────┼──────────┘
-         │                │                  │
-┌────────▼────────┐ ┌─────▼──────┐    ┌──────▼───────┐
-│  PostgreSQL     │ │   Kafka    │    │  #24 Payment │
+└────────┼────────────────┼─────────────────┼──────────┘
+         │                │                 │
+┌────────▼────────┐ ┌─────▼───────┐    ┌────▼─────────┐
+│  PostgreSQL     │ │   Kafka     │    │  #24 Payment │
 │  (Plans, Subs,  │ │ subscription│    │  Gateway     │
 │   Invoices,     │ │ -events,    │    │  (one-time   │
 │   Event Log)    │ │ invoice-    │    │   charge API)│

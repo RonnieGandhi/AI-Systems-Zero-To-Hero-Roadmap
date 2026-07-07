@@ -7,16 +7,16 @@ export const architectureAscii = `
 │                         │                                              │
 │         ┌───────────────┼───────────────┬──────────────────┐           │
 │         │               │               │                  │           │
-│  ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐  ┌───────▼───────┐   │
-│  │ Stage 0     │ │ Stage 1     │ │ Stage 2     │  │ Stage 3       │   │
-│  │ Retrieval   │ │ Coarse Rank │ │ Fine Rank   │  │ Re-Rank +     │   │
-│  │ (ANN index) │ │ (LambdaMART)│ │ (Cross-enc) │  │ Business Rules│   │
-│  │             │ │             │ │             │  │               │   │
-│  │ 100B docs   │ │ 10K → 500   │ │ 500 → 50    │  │ diversity,    │   │
-│  │ → 10K cand  │ │ ~30ms       │ │ ~100ms      │  │ freshness,    │   │
-│  │ ~50ms       │ │ bi-encoder  │ │ GPU batch   │  │ explore slot  │   │
-│  │ HNSW/IVF    │ │ + BM25 feat │ │ query×title │  │ ~20ms         │   │
-│  └──────┬──────┘ └──────┬──────┘ └──────┬──────┘  └───────┬───────┘   │
+│  ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐   ┌───────▼───────┐   │
+│  │ Stage 0     │ │ Stage 1     │ │ Stage 2     │   │ Stage 3       │   │
+│  │ Retrieval   │ │ Coarse Rank │ │ Fine Rank   │   │ Re-Rank +     │   │
+│  │ (ANN index) │ │ (LambdaMART)│ │ (Cross-enc) │   │ Business Rules│   │
+│  │             │ │             │ │             │   │               │   │
+│  │ 100B docs   │ │ 10K → 500   │ │ 500 → 50    │   │ diversity,    │   │
+│  │ → 10K cand  │ │ ~30ms       │ │ ~100ms      │   │ freshness,    │   │
+│  │ ~50ms       │ │ bi-encoder  │ │ GPU batch   │   │ explore slot  │   │
+│  │ HNSW/IVF    │ │ + BM25 feat │ │ query×title │   │ ~20ms         │   │
+│  └──────┬──────┘ └──────┬──────┘ └──────┬──────┘   └───────┬───────┘   │
 │         │               │               │                  │           │
 │         └───────────────┴───────────────┴──────────────────┘           │
 │                         │                                              │
@@ -27,14 +27,14 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────────────────────────┐
 │                    FEATURE & INDEX LAYER                               │
 │                                                                        │
-│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐    │
-│  │ Inverted Index   │  │ Vector Index     │  │ Feature Store    │    │
-│  │ (Elasticsearch)  │  │ (FAISS / ScaNN)  │  │ (Redis online)   │    │
-│  │                  │  │                  │  │                  │    │
-│  │ BM25 retrieval   │  │ doc embeddings   │  │ user CTR history │    │
-│  │ + filters        │  │ 768-dim, 100B    │  │ query features   │    │
-│  │                  │  │ vectors          │  │ doc freshness    │    │
-│  └──────────────────┘  └──────────────────┘  └──────────────────┘    │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐      │
+│  │ Inverted Index   │  │ Vector Index     │  │ Feature Store    │      │
+│  │ (Elasticsearch)  │  │ (FAISS / ScaNN)  │  │ (Redis online)   │      │
+│  │                  │  │                  │  │                  │      │
+│  │ BM25 retrieval   │  │ doc embeddings   │  │ user CTR history │      │
+│  │ + filters        │  │ 768-dim, 100B    │  │ query features   │      │
+│  │                  │  │ vectors          │  │ doc freshness    │      │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘      │
 │                                                                        │
 │  Offline store (S3/Parquet): point-in-time feature snapshots for train │
 └────────────────────────────────────────────────────────────────────────┘

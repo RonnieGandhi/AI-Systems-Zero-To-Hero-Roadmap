@@ -24,7 +24,7 @@ export const architectureAscii = `
 │       │                                                                │
 │  ┌────▼──────────┐                                                     │
 │  │ CDN (sale     │ <── Pre-rendered static HTML                        │
-│  │ page ┼ JS     │     Countdown JS (client-side, no origin call)      │
+│  │ page + JS     │     Countdown JS (client-side, no origin call)      │
 │  │ countdown)    │     Buy button revealed at T=0 by JS                │
 │  └────┬──────────┘     1M page loads -> zero origin traffic            │
 │       │                                                                │

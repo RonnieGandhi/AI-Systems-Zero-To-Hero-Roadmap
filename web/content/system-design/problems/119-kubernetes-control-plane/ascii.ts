@@ -1,39 +1,40 @@
 export const architectureAscii = `
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              GKE-Style Fleet Control Plane (1000 managed clusters)           │
+┌───────────────────────────────────────────────────────────────────────────┐
+│              GKE-Style Fleet Control Plane (1000 managed clusters)        │
 │  ┌────────────────┐  ┌────────────────┐  ┌────────────────────────────┐   │
 │  │ Fleet API /    │  │ Cluster        │  │ Upgrade & Rollout          │   │
 │  │ Hub Registry   │  │ Provisioning   │  │ Controller (version skew)  │   │
 │  │ (multi-cluster)│  │ (Terraform/    │  │                            │   │
-│  └───────┬────────┘  │  Cluster API)  │  └─────────────┬──────────────┘   │
-└──────────┼───────────┴────────────────┴────────────────┼──────────────────┘
+│  └───────┬────────┘  │  Cluster API)  │  └──────────────┬─────────────┘   │
+│          │           └────────────────┘                 │                 │
+└──────────┼──────────────────────────────────────────────┼─────────────────┘
            │                                              │
-           │         Per-Cluster Control Plane (×1000)      │
-┌──────────▼──────────────────────────────────────────────▼──────────────────┐
-│                         Kubernetes Control Plane                              │
-│  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐ │
-│  │ API Server  │  │ Scheduler    │  │ Controller   │  │ Admission        │ │
-│  │ (REST +     │  │ (filter +    │  │ Manager      │  │ Webhooks         │ │
-│  │  watch)     │  │  score +     │  │ (reconcile   │  │ (mutating +      │ │
-│  │             │  │  bind)       │  │  loops)      │  │  validating)     │ │
-│  └──────┬──────┘  └──────┬───────┘  └──────┬───────┘  └────────┬─────────┘ │
+           │         Per-Cluster Control Plane (×1000)    │
+┌──────────▼──────────────────────────────────────────────▼───────────────────┐
+│                         Kubernetes Control Plane                            │
+│  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐   ┌──────────────────┐ │
+│  │ API Server  │  │ Scheduler    │  │ Controller   │   │ Admission        │ │
+│  │ (REST +     │  │ (filter +    │  │ Manager      │   │ Webhooks         │ │
+│  │  watch)     │  │  score +     │  │ (reconcile   │   │ (mutating +      │ │
+│  │             │  │  bind)       │  │  loops)      │   │  validating)     │ │
+│  └──────┬──────┘  └──────┬───────┘  └──────┬───────┘   └────────┬─────────┘ │
 │         │                │                 │                    │           │
 │  ┌──────▼────────────────▼─────────────────▼────────────────────▼─────────┐ │
-│  │                    etcd Cluster (Raft, strong consistency)              │ │
-│  │   cluster state: nodes, pods, deployments, services, RBAC, leases       │ │
+│  │                    etcd Cluster (Raft, strong consistency)             │ │
+│  │   cluster state: nodes, pods, deployments, services, RBAC, leases      │ │
 │  └────────────────────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────┬───────────────────────────────────────────┘
+└──────────────────────────────────┬──────────────────────────────────────────┘
                                    │ watch + list (paginated) + patch
 ┌──────────────────────────────────▼───────────────────────────────────────────┐
-│                            Data Plane (per cluster)                           │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐  │
-│  │ kubelet  │  │ kubelet  │  │ kubelet  │  │ kube-    │  │ CNI plugin   │  │
-│  │ (node 1) │  │ (node 2) │  │ (node N) │  │ proxy    │  │ (Calico/Cilium│  │
-│  │          │  │          │  │          │  │ (Service │  │  pod network)│  │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  │  VIPs)   │  └──────────────┘  │
-│       │             │             │        └──────────┘                       │
+│                            Data Plane (per cluster)                          │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌───────────────┐   │
+│  │ kubelet  │  │ kubelet  │  │ kubelet  │  │ kube-    │  │ CNI plugin    │   │
+│  │ (node 1) │  │ (node 2) │  │ (node N) │  │ proxy    │  │ (Calico/Cilium│   │
+│  │          │  │          │  │          │  │ (Service │  │  pod network) │   │
+│  └────┬─────┘  └────┬─────┘  └────┬─────┘  │  VIPs)   │  └───────────────┘   │
+│       │             │             │        └──────────┘                      │
 │  ┌────▼─────────────▼─────────────▼──────────────────────────────────────┐   │
-│  │  Pods (500K max) — containers scheduled via bin packing on 10K nodes   │   │
+│  │  Pods (500K max) — containers scheduled via bin packing on 10K nodes  │   │
 │  └───────────────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────────────────────────────────────────────────────┘
 `;
@@ -76,18 +77,18 @@ Loop continues until actual == desired (level-triggered, not edge-triggered)
 export const schedulerPipelineAscii = `
 SCHEDULER PIPELINE (per unscheduled pod):
 
-  ┌─────────┐   Filtering (Predicates)     ┌─────────────────────────────┐
+  ┌─────────┐   Filtering (Predicates)      ┌───────────────────────────────┐
   │ Pending │ ────────────────────────────► │ Feasible nodes (e.g. 800/10K) │
-  │   Pod   │   - NodeResourcesFit          └──────────────┬──────────────┘
+  │   Pod   │   - NodeResourcesFit          └───────────────┬───────────────┘
   └─────────┘   - NodeAffinity / Taints                     │
               - PodAffinity / InterPodAffinity              ▼
               - VolumeBinding / PVC topology      Scoring (Priorities)
                                                         │
               ┌─────────────────────────────────────────▼──────────────┐
-              │ Node scores (0–100 weighted sum):                     │
+              │ Node scores (0–100 weighted sum):                      │
               │  • LeastAllocated (spread) vs MostAllocated (bin pack) │
-              │  • Pod topology spread constraints                      │
-              │  • Image locality (already pulled on node)              │
+              │  • Pod topology spread constraints                     │
+              │  • Image locality (already pulled on node)             │
               └─────────────────────────┬──────────────────────────────┘
                                         ▼
                               Select highest-score node

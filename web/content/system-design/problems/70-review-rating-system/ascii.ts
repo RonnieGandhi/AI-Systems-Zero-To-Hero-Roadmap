@@ -10,14 +10,14 @@ export const architectureAscii = `
 │  │ Review       │         │ Purchase     │           │ Photo/Video  │  │
 │  │ Validator    │         │ Verification │           │ Upload       │  │
 │  │ (rate limit, │         │ Service      │           │ Service      │  │
-│  │  text check, │         │ (check if    │           │ (S3 ┼ CDN,   │  │
-│  │  duplicate   │         │  user bought │           │  resize,     │  │
-│  │  detection)  │         │  product)    │           │  moderate)   │  │
+│  │  text check, │         │ (check if    │           │ 1. S3 + CDN  │  │
+│  │  duplicate   │         │  user bought │           │ 2. resize,   │  │
+│  │  detection)  │         │  product)    │           │ 3. moderation│  │
 │  └──────┬───────┘         └──────┬───────┘           └───────┬──────┘  │
 │         │                        │                           │         │
 │  ┌──────▼────────────────────────▼───────────────────────────▼──────┐  │
 │  │                    PostgreSQL                                    │  │
-│  │ reviews (UNIQUE product_id ┼ user_id)                            │  │
+│  │ reviews (UNIQUE product_id + user_id)                            │  │
 │  │ product_ratings (pre-computed aggregates)                        │  │
 │  │ review_votes, seller_responses                                   │  │
 │  └──────┬───────────────────────────┬───────────────────────────────┘  │
@@ -35,9 +35,9 @@ export const architectureAscii = `
 │ │Aggr- │ │Fraud  │ │Elastic │ │AI       │ │Notif     │                 │
 │ │egate │ │Detect │ │search  │ │Summary  │ │Service   │                 │
 │ │Worker│ │Service│ │Index   │ │Generator│ │(notify   │                 │
-│ │(incr │ │(ML:   │ │(full-  │ │(weekly  │ │ seller   │                 │
-│ │ avg, │ │ XGB,  │ │ text   │ │ batch,  │ │ of new   │                 │
-│ │ hist)│ │ NLP)  │ │ review │ │ LLM per │ │ reviews) │                 │
+│ │(INCR │ │(ML:   │ │(full-  │ │(weekly  │ │ seller   │                 │
+│ │score │ │ XGB,  │ │ text   │ │ batch,  │ │ of new   │                 │
+│ │value)│ │ NLP)  │ │ review │ │ LLM per │ │ reviews) │                 │
 │ └──────┘ └───────┘ │ search)│ │ product)│ └──────────┘                 │
 │                    └────────┘ └─────────┘                              │
 └────────────────────────────────────────────────────────────────────────┘

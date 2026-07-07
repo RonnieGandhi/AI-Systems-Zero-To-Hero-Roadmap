@@ -38,6 +38,6 @@ export const architectureAscii = `
                         │                           └──────┬──────┘
                  ┌──────▼──────┐                    ┌──────▼──────┐
                  │  Cassandra  │◄───────────────────│ ClickHouse  │
-                 │  (URL Store)│   analytics API   │ (Analytics) │
-                 └─────────────┘   reads aggregates└─────────────┘
+                 │  (URL Store)│   analytics API    │ (Analytics) │
+                 └─────────────┘   reads aggregates └─────────────┘
 `;

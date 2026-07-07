@@ -1,6 +1,6 @@
 export const architectureAscii = `
 ┌─────────────────────────────────────────────────────────────┐
-│                    Control Plane (API)                       │
+│                    Control Plane (API)                      │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐   │
 │  │ Namespace /  │  │ Index Config │  │ API Key & Quota  │   │
 │  │ Tenant Mgmt  │  │ (dims, metric│  │ Management       │   │
@@ -8,28 +8,28 @@ export const architectureAscii = `
 └─────────┼─────────────────┼───────────────────┼─────────────┘
           │                 │                   │
 ┌─────────▼─────────────────▼───────────────────▼─────────────┐
-│                     Data Plane                               │
-│                                                              │
-│  INGEST PATH (async)              QUERY PATH (sync)          │
+│                     Data Plane                              │
+│                                                             │
+│  INGEST PATH (async)              QUERY PATH (sync)         │
 │  ┌─────────────┐                  ┌─────────────┐           │
 │  │ Upsert API  │                  │ Query API   │           │
 │  └──────┬──────┘                  └──────┬──────┘           │
-│         │                                │                   │
+│         │                                │                  │
 │  ┌──────▼──────┐                  ┌──────▼──────┐           │
 │  │ Ingest      │                  │ Query       │           │
 │  │ Coordinator │                  │ Router      │           │
 │  └──────┬──────┘                  └──────┬──────┘           │
-│         │                                │                   │
+│         │                                │                  │
 │  ┌──────▼────────────────────────────────▼──────────────┐   │
-│  │              Shard Router (consistent hash)           │   │
-│  │         namespace_id → shard_id → replica set         │   │
+│  │              Shard Router (consistent hash)          │   │
+│  │         namespace_id → shard_id → replica set        │   │
 │  └──────┬────────────────────────────────┬──────────────┘   │
-│         │                                │                   │
-│  ┌──────▼──────┐  ┌──────────────┐  ┌───▼──────────┐       │
-│  │ Kafka       │  │ HNSW Index   │  │ Sparse Index │       │
-│  │ vector-     │  │ (dense ANN)  │  │ (BM25 /      │       │
-│  │ upsert      │  │ per shard    │  │  inverted)   │       │
-│  └─────────────┘  └──────────────┘  └──────────────┘       │
+│         │                                │                  │
+│  ┌──────▼──────┐  ┌──────────────┐   ┌───▼──────────┐       │
+│  │ Kafka       │  │ HNSW Index   │   │ Sparse Index │       │
+│  │ vector-     │  │ (dense ANN)  │   │ (BM25 /      │       │
+│  │ upsert      │  │ per shard    │   │  inverted)   │       │
+│  └─────────────┘  └──────────────┘   └──────────────┘       │
 └─────────────────────────────────────────────────────────────┘
          ▲                                    │
          │                                    ▼

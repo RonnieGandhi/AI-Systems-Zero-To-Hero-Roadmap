@@ -4,13 +4,13 @@ export const architectureAscii = `
 │ (workload)   │  │ (deploy)     │  │ (operators)  │
 └──────┬───────┘  └──────┬───────┘  └──────┬───────┘
        │ mTLS + IAM      │ OIDC token      │ SSO + MFA
-┌──────▼──────────────────▼──────────────────▼──────────────────────────┐
-│                         API Gateway / Edge                               │
-│              (AuthN, RBAC policy check, rate limit, audit correlation)   │
+┌──────▼──────────────────▼──────────────────▼────────────────────────────┐
+│                         API Gateway / Edge                              │
+│              (AuthN, RBAC policy check, rate limit, audit correlation)  │
 └──────┬──────────────────────────────────────────────────────────────────┘
        │
 ┌──────▼──────────────────────────────────────────────────────────────────┐
-│                    Secrets Manager Control Plane                         │
+│                    Secrets Manager Control Plane                        │
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
 │  │ Secret      │  │ Dynamic      │  │ Rotation     │  │ Policy &     │  │
 │  │ Lifecycle   │  │ Secrets      │  │ Scheduler    │  │ RBAC Engine  │  │
@@ -18,9 +18,9 @@ export const architectureAscii = `
 │  └──────┬──────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  │
 │         │                │                 │                 │          │
 │  ┌──────▼────────────────▼─────────────────▼─────────────────▼───────┐  │
-│  │              Envelope Encryption Orchestrator                      │  │
+│  │              Envelope Encryption Orchestrator                     │  │
 │  │   (generate DEK → encrypt payload → KMS wrap DEK → store blob)    │  │
-│  └──────┬─────────────────────────────────────────────────────────────┘  │
+│  └──────┬────────────────────────────────────────────────────────────┘  │
 └─────────┼───────────────────────────────────────────────────────────────┘
           │
 ┌─────────▼─────────┐   ┌─────────────────┐   ┌─────────────────────────┐
@@ -32,7 +32,7 @@ export const architectureAscii = `
 │  - FIPS 140-2 L3  │   │  (#23 WAL)      │   │                         │
 └─────────┬─────────┘   └────────┬────────┘   └────────────┬────────────┘
           │                      │                         │
-┌─────────▼──────────────────────▼─────────────────────────▼──────────────┐
+┌─────────▼──────────────────────▼─────────────────────────▼─────────────┐
 │  Kafka: secret-access-events → Audit Service → ClickHouse (immutable)  │
 │  Regional replication bus (#08 leader-elected replicator per region)   │
 └────────────────────────────────────────────────────────────────────────┘
@@ -47,15 +47,15 @@ WRITE (store secret):
          │ 1. Generate random DEK (256-bit AES key, never persisted raw)
          ▼
   ┌─────────────┐     2. AES-256-GCM encrypt plaintext
-  │ Ciphertext  │──────────────────────────────────────────┐
-  └─────────────┘                                          │
+  │ Ciphertext  │───────────────────────────────────────────┐
+  └─────────────┘                                           │
          │                                                  │
          │ 3. KMS.Encrypt(DEK, CMK_id) — DEK wrapped in HSM │
          ▼                                                  ▼
-  ┌─────────────┐                              ┌──────────────────────┐
-  │ Wrapped DEK │                              │ Persist to blob store │
-  │ + key_ver   │                              │ + metadata row        │
-  └─────────────┘                              └──────────────────────┘
+  ┌─────────────┐                              ┌─────────────────────────┐
+  │ Wrapped DEK │                              │ Persist to blob store   │
+  │ + key_ver   │                              │ + metadata row          │
+  └─────────────┘                              └─────────────────────────┘
 
 READ (get secret value):
   ┌─────────────┐     RBAC + mTLS identity check + audit event (pre-commit)

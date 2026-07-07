@@ -21,7 +21,7 @@ export const architectureAscii = `
                  │
      ┌───────────┼──────────┐
      │           │          │
-┌────▼────┐ ┌───▼────┐ ┌────▼────────┐
+┌────▼────┐ ┌────▼───┐ ┌────▼────────┐
 │  Redis  │ │ Product│ │ Inventory   │
 │ (Cart   │ │ Catalog│ │ Service     │
 │  Store) │ │ Service│ │ (Stock      │

@@ -9,8 +9,8 @@ export const architectureAscii = `
 │  │                  │  │  Capture →   │  │                      │    │
 │  │  Shows ring      │  │  Edit →      │  │  Pre-fetch next 3    │    │
 │  │  indicators:     │  │  Audience →  │  │  stories while       │    │
-│  │ 🔵 = unviewed   │  │  Publish     │  │  viewing current     │    │
-│  │ ⚪ = all viewed │  │              │  │                      │    │
+│  │ 🔵 = unviewed    │  │  Publish     │  │  viewing current     │    │
+│  │ ⚪ = all viewed  │  │              │  │                      │    │
 │  └────────┬─────────┘  └─────┬────────┘  └────────┬─────────────┘    │
 └───────────┼──────────────────┼────────────────────┼──────────────────┘
             │                  │                    │
@@ -59,7 +59,7 @@ export const architectureAscii = `
 │                                                                      │
 │  3. For each, check if U has viewed ALL their stories:               │
 │     Redis: story_viewed:{U}:{author_id} vs story_count:{author_id}   │
-│     → Unviewed: ring = 🔵, Viewed: ring = ⚪                        │
+│     → Unviewed: ring = 🔵, Viewed: ring = ⚪                         │
 │                                                                      │
 │  4. Rank:                                                            │
 │     a. Unviewed stories first                                        │

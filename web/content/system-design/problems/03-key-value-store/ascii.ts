@@ -38,11 +38,11 @@ export const architectureAscii = `
 │                    CONSISTENT HASH RING                               │
 │                                                                       │
 │           vnode_A3        vnode_B1                                    │
-│              ╲              ╱                                         │
+│              \\             /                                          │
 │    vnode_C2 ── ○────○────○ ── vnode_A1                                │
-│              ╱   RING      ╲                                          │
+│              /   RING      \\                                          │
 │    vnode_B3 ── ○────○────○ ── vnode_C1                                │
-│              ╲              ╱                                         │
+│              \\              /                                         │
 │           vnode_A2        vnode_B2                                    │
 │                                                                       │
 │  Each physical node → 150-200 virtual nodes on ring                   │

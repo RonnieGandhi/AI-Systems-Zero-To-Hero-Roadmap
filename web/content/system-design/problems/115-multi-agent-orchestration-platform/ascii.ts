@@ -7,18 +7,18 @@ export const architectureAscii = `
                     ┌──────────────────────▼──────────────────────┐
                     │        Graph Control Plane                  │
                     │  (run API, auth, quotas, graph registry)    │
-                    └──────┬───────────────────────┬──────────────┘
-                           │                       │
-              ┌────────────▼────────────┐   ┌──────▼──────────────┐
-              │  Graph Runtime          │   │   LLM Gateway (#108) │
-              │  (supervisor router,    │   │   per-node budgets,  │
-              │   state graph executor, │   │   model routing)     │
+                    └──────┬─────────────────────────┬────────────┘
+                           │                         │
+              ┌────────────▼──────────────┐   ┌──────▼──────────────┐
+              │  Graph Runtime            │   │   LLM Gateway (#108)│
+              │  (supervisor router,      │   │   per-node budgets, │
+              │   state graph executor,   │   │   model routing)    │
               │   Temporal worker #103) │   └──────┬──────────────┘
-              └──────┬──────────────────┘          │
-                     │                              │
-         ┌───────────┼───────────┬──────────────────┘
-         │           │           │
-  ┌──────▼─────┐ ┌───▼────┐ ┌────▼─────┐    ┌──────────────┐
+              └──────┬────────────────────┘          │
+                     │                               │
+         ┌───────────┼───────────────┬───────────────┘
+         │           │               │
+  ┌──────▼─────┐ ┌───▼────┐ ┌────────▼─┐    ┌──────────────┐
   │ Checkpoint │ │ Shared │ │ Tool     │    │ Specialized  │
   │ Store      │ │ State  │ │ Router   │    │ Agent Pool   │
   │ (every N   │ │ Store  │ │          │    │ researcher / │
@@ -27,15 +27,15 @@ export const architectureAscii = `
          │       └────────┘      │          └──────┬───────┘
          │                       │                 │
   ┌──────▼───────────────────────▼─────────────────▼──────────┐
-  │              Durable Execution Layer (#103)                │
-  │  Temporal workflows: timers, retries, HitL signals,        │
-  │  idempotent activity dispatch (#34)                        │
-  └──────────────────────────┬─────────────────────────────────┘
+  │              Durable Execution Layer (#103)               │
+  │  Temporal workflows: timers, retries, HitL signals,       │
+  │  idempotent activity dispatch (#34)                       │
+  └──────────────────────────┬────────────────────────────────┘
                              │
               ┌──────────────▼──────────────┐
               │  Async Tool & Data Plane    │
-              │  #111 RAG  #113 vectors     │
-              │  #114 sandbox  message bus  │
+              │  #111 RAG  #113 vectors │
+              │  #114 sandbox  message bus│
               │  (#17 queues for fan-out)   │
               └─────────────────────────────┘
 `;

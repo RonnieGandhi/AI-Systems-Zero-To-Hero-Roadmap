@@ -52,7 +52,7 @@ export const architectureAscii = `
        ┌──────▼─────────────▼──────┐
        │ PostgreSQL                │
        │ (inventory, reservations, │
-       │  orders, payment refs)      │
+       │  orders, payment refs)    │
        └───────────────────────────┘
 `;
 

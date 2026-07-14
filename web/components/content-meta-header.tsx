@@ -46,7 +46,7 @@ export function ContentMetaHeader({
       className="content-meta-header group"
       aria-label={`${author}${creationDate ? ` · ${creationDate}` : ""}${rating ? ` · ${rating} rating` : ""}${views ? ` · ${views} views` : ""}${readTime ? ` · ${readTime} min read` : ""}`}
     >
-      {author && (
+      {/* author && (
         <a
           href={authorLinkedIn}
           target="_blank"
@@ -57,13 +57,13 @@ export function ContentMetaHeader({
           <LinkedInIcon className="content-meta-header-icon shrink-0" />
           <span>{author}</span>
         </a>
-      )}
+      ) */}
 
       {creationDate && (
         <>
-          <span className="content-meta-header-dot" aria-hidden="true">
+          {/* <span className="content-meta-header-dot" aria-hidden="true">
             •
-          </span>
+          </span> */}
           <span className="content-meta-header-segment">
             <svg
               xmlns="http://www.w3.org/2000/svg"

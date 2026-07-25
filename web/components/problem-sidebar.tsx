@@ -13,7 +13,15 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
 
   if (round === "system-design") {
     const all = getAllProblems();
-    problems = all.map(p => ({ id: p.id, slug: p.slug, title: p.title, category: p.category || "Uncategorized" }));
+    problems = all.map(p => ({
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      category: p.category || "Uncategorized",
+      difficulty: p.difficulty,
+      targetLevel: p.targetLevel,
+      readTime: p.readTime,
+    }));
     
     const allSheets = getAllSheets();
     sheets = allSheets.map(s => ({
@@ -37,12 +45,20 @@ export async function ProblemSidebar({ round, activeSlug }: ProblemSidebarProps)
         slug: c.slug,
         title: c.title,
         category: "Core Concepts",
-        type: "core-concept"
+        type: "core-concept",
+        difficulty: "easy",
+        readTime: 10,
       });
     });
   } else if (round === "machine-coding") {
     const all = getAllMachineCodingProblems();
-    problems = all.map(p => ({ id: p.id, slug: p.slug, title: p.title, category: p.category || "Uncategorized" }));
+    problems = all.map(p => ({
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      category: p.category || "Uncategorized",
+      difficulty: p.difficulty,
+    }));
     
     const allSheets = getAllMachineCodingSheets();
     sheets = allSheets.map(s => ({

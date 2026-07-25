@@ -16,6 +16,7 @@ import { normalizeProblemSections, type NormalizedSection } from "@/lib/normaliz
 import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
 import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 type Props = {
   content: ProblemContent;
@@ -100,6 +101,9 @@ function ProblemContentInner({
               <span className="prose-section-title">Review</span>
             </h2>
             <PageFeedback />
+            <div className="mt-8">
+              <CommentsSection />
+            </div>
           </div>
         </div>
         <TableOfContents

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { mergeProgressMaps } from "@/lib/progress-utils";
 
 declare global {
   interface Window {
@@ -175,7 +176,9 @@ export function GoogleOneTap() {
               // Initial login transition: perform union merge of guest data
               mergedMap = { ...cloudMap };
               
-              if (key.endsWith("-progress") || key.endsWith("-starred")) {
+              if (key.endsWith("-progress")) {
+                mergedMap = mergeProgressMaps(cloudMap, localMap);
+              } else if (key.endsWith("-starred")) {
                 for (const [itemId, value] of Object.entries(localMap)) {
                   if (value === true) {
                     mergedMap[itemId] = true;

@@ -493,6 +493,7 @@ const loadProblemData = cache(() => {
       keyConcepts,
       tags,
       difficulty,
+      targetLevel: content.seniorDepth?.targetLevel,
       companies,
     };
   });

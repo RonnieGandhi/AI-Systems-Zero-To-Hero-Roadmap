@@ -129,7 +129,7 @@ export function SiteShell({
   const [isMac, setIsMac] = useState(true);
   const [isGettingStartedOpen, setIsGettingStartedOpen] = useState(!isArticlePage);
   const [isInterviewRoundsOpen, setIsInterviewRoundsOpen] = useState(!isArticlePage);
-  
+
   useEffect(() => {
     setIsGettingStartedOpen(!isArticlePage);
     setIsInterviewRoundsOpen(!isArticlePage);
@@ -343,49 +343,49 @@ export function SiteShell({
         }
       }}
     >
-        <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
-          <h3 
-            onClick={() => setIsGettingStartedOpen(!isGettingStartedOpen)}
-            className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isGettingStartedOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
+      <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
+        <h3
+          onClick={() => setIsGettingStartedOpen(!isGettingStartedOpen)}
+          className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isGettingStartedOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
+        >
+          Getting Started
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isGettingStartedOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </h3>
+        <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isGettingStartedOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
+          <Link
+            prefetch={false}
+            href="/prep-plan"
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${prepPlanActive
+              ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
           >
-            Getting Started
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isGettingStartedOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </h3>
-          <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isGettingStartedOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
-            <Link
-              prefetch={false}
-              href="/prep-plan"
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${prepPlanActive
-                ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
-                }`}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M9 14l2 2 4-4" /></svg>
-              Prep Plan
-            </Link>
-            <Link
-              prefetch={false}
-              href="/guide"
-              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${guideActive
-                ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
-                }`}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
-              Study Guide
-            </Link>
-          </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M9 14l2 2 4-4" /></svg>
+            Prep Plan
+          </Link>
+          <Link
+            prefetch={false}
+            href="/guide"
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${guideActive
+              ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+            Study Guide
+          </Link>
         </div>
+      </div>
 
-        <div className="pt-4 px-4 pb-4 border-b border-[var(--line)] flex flex-col shrink-0">
-          <h3 
-            onClick={() => setIsInterviewRoundsOpen(!isInterviewRoundsOpen)}
-            className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isInterviewRoundsOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
-          >
-            Interview Rounds
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isInterviewRoundsOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </h3>
-          <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isInterviewRoundsOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
+      <div className="pt-4 px-4 pb-4 border-b border-[var(--line)] flex flex-col shrink-0">
+        <h3
+          onClick={() => setIsInterviewRoundsOpen(!isInterviewRoundsOpen)}
+          className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isInterviewRoundsOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
+        >
+          Interview Rounds
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform duration-200 opacity-50 group-hover:opacity-100 ${isInterviewRoundsOpen ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </h3>
+        <div className={`flex flex-col gap-1.5 overflow-hidden transition-all duration-300 ease-in-out ${isInterviewRoundsOpen ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'}`}>
           <Link
             prefetch={false}
             href="/system-design/sheets/arch25"
@@ -409,15 +409,15 @@ export function SiteShell({
             Machine Coding (LLD)
           </Link>
 
-        <div className="px-3 py-2 mt-1 rounded-lg text-sm font-medium text-[var(--text-muted)] cursor-not-allowed flex items-center justify-between border border-transparent">
-          <div className="flex items-center gap-2">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-            Behavioral
+          <div className="px-3 py-2 mt-1 rounded-lg text-sm font-medium text-[var(--text-muted)] cursor-not-allowed flex items-center justify-between border border-transparent">
+            <div className="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+              Behavioral
+            </div>
+            <span className="text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
           </div>
-          <span className="text-[9px] uppercase tracking-wider font-bold bg-[var(--bg-panel)] px-1.5 py-0.5 rounded border border-[var(--line)]">Soon</span>
         </div>
-          </div>
-        </div>
+      </div>
 
       {/* Contextual Sheet List (if on a sheet page without a specific problem list) */}
       {isSystemDesignListPage && !sidebar && (
@@ -807,10 +807,10 @@ export function SiteShell({
           </div>
           <div className="flex items-center gap-4">
             <a href="https://www.linkedin.com/company/the-design-round/" target="_blank" rel="noopener noreferrer" className="text-[var(--muted)] hover:text-[#0077b5] transition-colors" aria-label="LinkedIn">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z" /></svg>
             </a>
             <a href="https://www.youtube.com/@TheDesignRound" target="_blank" rel="noopener noreferrer" className="text-[var(--muted)] hover:text-[#ff0000] transition-colors" aria-label="YouTube">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.582 6.186a2.6 2.6 0 0 0-1.824-1.842C18.15 3.9 12 3.9 12 3.9s-6.15 0-7.758.444a2.6 2.6 0 0 0-1.824 1.842C2 7.824 2 12 2 12s0 4.176.418 5.814a2.6 2.6 0 0 0 1.824 1.842C5.85 20.1 12 20.1 12 20.1s6.15 0 7.758-.444a2.6 2.6 0 0 0 1.824-1.842C22 16.176 22 12 22 12s0-4.176-.418-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.582 6.186a2.6 2.6 0 0 0-1.824-1.842C18.15 3.9 12 3.9 12 3.9s-6.15 0-7.758.444a2.6 2.6 0 0 0-1.824 1.842C2 7.824 2 12 2 12s0 4.176.418 5.814a2.6 2.6 0 0 0 1.824 1.842C5.85 20.1 12 20.1 12 20.1s6.15 0 7.758-.444a2.6 2.6 0 0 0 1.824-1.842C22 16.176 22 12 22 12s0-4.176-.418-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" /></svg>
             </a>
           </div>
           <div className="footer-right">
@@ -827,7 +827,7 @@ export function SiteShell({
         </div>
       </footer>
 
-      <CircularProgressTracker />
+      {/* <CircularProgressTracker /> */}
       <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );

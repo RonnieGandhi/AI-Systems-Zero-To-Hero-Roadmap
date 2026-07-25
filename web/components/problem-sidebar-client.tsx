@@ -3,6 +3,9 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "@/components/link";
 import { useLocalStorageMap, saveMap, emitLocalStorageUpdate, type BooleanMap } from "@/components/explorer/local-state";
+import { useArticleTimer } from "@/components/use-article-timer";
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
 export type SidebarProblem = {
   id: string;
@@ -10,6 +13,9 @@ export type SidebarProblem = {
   title: string;
   category: string;
   type?: "problem" | "core-concept" | "design-pattern";
+  difficulty?: "easy" | "medium" | "hard" | number;
+  targetLevel?: "senior" | "staff";
+  readTime?: number;
 };
 
 function formatCategory(cat: string) {
@@ -33,6 +39,7 @@ interface ProblemSidebarClientProps {
 }
 
 export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: ProblemSidebarClientProps) {
+  const { sessionSeconds } = useArticleTimer(activeSlug);
   const storageKey = `preferred-sheet-${round}`;
   const [selectedSheet, setSelectedSheet] = useState<string>(sheets[0]?.key);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -104,17 +111,58 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const progressKey = round === "system-design" ? "hld-progress" : "machine-coding-problems-progress";
   const starredKey = round === "system-design" ? "hld-starred" : "machine-coding-problems-starred";
 
-  const progressMap = useLocalStorageMap<BooleanMap>(progressKey);
+  const progressMap = useLocalStorageMap<Record<string, any>>(progressKey);
   const starredMap = useLocalStorageMap<BooleanMap>(starredKey);
+  const initialSavedTimeRef = useRef<Record<string, number>>({});
 
   const toggleProgress = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const newMap = { ...progressMap };
-    if (newMap[id]) {
-      delete newMap[id];
+    const prevVal = newMap[id];
+
+    const prob = problems.find((p) => p.id === id);
+    const isCurrentActive = prob?.slug === activeSlug;
+    const sessionTime = isCurrentActive ? sessionSeconds : 0;
+
+    // Cache initial saved time before current active session started
+    if (initialSavedTimeRef.current[id] === undefined) {
+      initialSavedTimeRef.current[id] = getProgressTimeSpent(prevVal);
+    }
+    const baseTime = initialSavedTimeRef.current[id];
+    const totalTimeSpent = baseTime + sessionTime;
+
+    if (isProgressCompleted(prevVal)) {
+      // Uncheck: Keep accumulated timeSpentSeconds and metrics, set completedAt: 0
+      const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
+      const weight = prevMetric.weightApplied || 1;
+      newMap[id] = {
+        ...prevMetric,
+        completedAt: 0,
+        timeSpentSeconds: totalTimeSpent,
+        weightedTimeSpentSeconds: Math.round(totalTimeSpent * weight),
+      };
     } else {
-      newMap[id] = Date.now();
+      // Check: Mark completedAt: Date.now() with accumulated time
+      const metric = createProgressMetric({
+        timeSpentSeconds: totalTimeSpent,
+        estimatedReadTimeMinutes: prob?.readTime || 15,
+        difficulty: prob?.difficulty,
+        targetLevel: prob?.targetLevel,
+        isCompleted: true,
+      });
+      newMap[id] = metric;
+
+      const depthInfo = calculateReadingDepthTier(totalTimeSpent, prob?.readTime || 15);
+      showReadingDepthToast({
+        badge: depthInfo.badge,
+        label: depthInfo.label,
+        description: depthInfo.description,
+        xp: depthInfo.xp,
+        timeSpentSeconds: totalTimeSpent,
+        variant: metric.variant,
+        weightApplied: metric.weightApplied,
+      });
     }
     saveMap(progressKey, newMap);
     emitLocalStorageUpdate();
@@ -231,7 +279,7 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
             </div>
             {probs.map((prob) => {
               const isActive = prob.slug === activeSlug;
-              const isDone = !!progressMap[prob.id];
+              const isDone = isProgressCompleted(progressMap[prob.id]);
               const isStarred = !!starredMap[prob.id];
               
               let targetUrl = `/${round}/problems/${prob.slug}`;

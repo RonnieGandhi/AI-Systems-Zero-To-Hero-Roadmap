@@ -72,6 +72,37 @@ CREATE POLICY "Allow public insert" ON public.feedbacks
     FOR INSERT
     TO public
     WITH CHECK (true);
+
+-- ==========================================
+-- 6. Create the Comments Table
+-- ==========================================
+CREATE TABLE IF NOT EXISTS public.comments (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    article_url TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    parent_id UUID REFERENCES public.comments(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ==========================================
+-- 7. Enable Row Level Security (RLS) & Policies
+-- ==========================================
+ALTER TABLE public.comments ENABLE ROW LEVEL SECURITY;
+
+-- Allow service_role full access (for Next.js server-side API routes)
+CREATE POLICY "Allow service_role full access" ON public.comments
+    FOR ALL
+    TO service_role
+    USING (true)
+    WITH CHECK (true);
+
+-- Allow public read access to fetch comments
+CREATE POLICY "Allow public read" ON public.comments
+    FOR SELECT
+    TO public
+    USING (true);
 ```
 
 ---

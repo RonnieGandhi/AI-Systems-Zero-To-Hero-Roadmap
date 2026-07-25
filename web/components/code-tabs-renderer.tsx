@@ -11,6 +11,7 @@ import { CodeBlock } from "@/content/components/code-block";
 import { TableOfContents } from "./table-of-contents";
 import { ContentSection } from "@/content/components/content-section";
 import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 interface Tab {
   java: string;
@@ -235,6 +236,9 @@ export function CodeTabsRenderer({ markdown }: { markdown: string }) {
             <span className="prose-section-title">Review</span>
           </h2>
           <PageFeedback />
+          <div className="mt-8">
+            <CommentsSection />
+          </div>
         </div>
       </div>
       <TableOfContents

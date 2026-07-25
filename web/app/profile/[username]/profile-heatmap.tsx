@@ -14,15 +14,17 @@ const getLocalYMD = (d: Date) => {
   return `${y}-${m}-${day}`;
 };
 
+import { getProgressTimestamp } from "@/lib/progress-utils";
+
 export function ProfileHeatmap({ progressMap }: ProfileHeatmapProps) {
   // Aggregate data by date
   const countsByDate = useMemo(() => {
     const counts: Record<string, number> = {};
     
     Object.values(progressMap).forEach((val) => {
-      // old data is boolean `true`, new data is `number` timestamp
-      if (typeof val === "number") {
-        const dateStr = getLocalYMD(new Date(val)); // YYYY-MM-DD locally
+      const ts = getProgressTimestamp(val);
+      if (ts) {
+        const dateStr = getLocalYMD(new Date(ts)); // YYYY-MM-DD locally
         counts[dateStr] = (counts[dateStr] || 0) + 1;
       }
     });

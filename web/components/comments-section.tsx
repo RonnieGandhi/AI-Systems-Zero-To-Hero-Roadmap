@@ -1,0 +1,319 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { MessageSquare, ChevronDown, ChevronUp, Reply, CornerDownRight, UserCircle2 } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+interface UserInfo {
+  id: string;
+  name: string;
+  username: string;
+  image_url: string;
+}
+
+interface Comment {
+  id: string;
+  content: string;
+  upvotes: number;
+  created_at: string;
+  parent_id: string | null;
+  users: UserInfo;
+}
+
+interface CommentsSectionProps {
+  articleUrl?: string; // Optional override, defaults to current pathname
+}
+
+export function CommentsSection({ articleUrl }: CommentsSectionProps) {
+  const pathname = usePathname();
+  const activeUrl = articleUrl || pathname;
+
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const [newComment, setNewComment] = useState("");
+  const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  const [replyContent, setReplyContent] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (activeUrl) {
+      fetchComments();
+    }
+  }, [activeUrl]);
+
+  const fetchComments = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/comments?url=${encodeURIComponent(activeUrl)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          setComments(data.comments || []);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch comments:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const toggleReplies = (commentId: string) => {
+    setExpandedReplies((prev) => ({
+      ...prev,
+      [commentId]: !prev[commentId],
+    }));
+  };
+
+  const submitComment = async (parentId: string | null, content: string) => {
+    if (!content.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: activeUrl,
+          content,
+          parent_id: parentId,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.comment) {
+        setComments((prev) => [...prev, data.comment]);
+        if (parentId) {
+          setReplyingTo(null);
+          setReplyContent("");
+          // Automatically expand reply thread so user sees their new reply
+          setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
+        } else {
+          setNewComment("");
+        }
+      } else if (res.status === 401) {
+        alert("Please log in to leave a comment.");
+      } else {
+        alert("Error posting comment: " + (data.message || "Unknown error"));
+      }
+    } catch (err) {
+      console.error("Error posting comment:", err);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const rootComments = comments.filter((c) => !c.parent_id);
+  const replies = comments.filter((c) => c.parent_id);
+
+  const getRepliesFor = (parentId: string) => replies.filter((r) => r.parent_id === parentId);
+
+  return (
+    <div className="mt-8 border border-[var(--line)] rounded-xl bg-[var(--bg-panel)] shadow-sm overflow-hidden">
+      {/* Permanent Header (No Accordion / No Count Badge) */}
+      <div className="w-full p-4 sm:p-5 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--fg),transparent_98%)]">
+        <div className="flex items-center gap-3">
+          <div
+            style={{ width: "40px", height: "40px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}
+            className="bg-[rgba(12,143,139,0.12)] text-[var(--accent-2)] rounded-lg shadow-inner ring-1 ring-[rgba(12,143,139,0.05)]"
+          >
+            <MessageSquare size={20} strokeWidth={2} />
+          </div>
+          <div>
+            <h3 className="font-semibold text-[var(--fg)] !m-0 text-base">
+              <span className="prose-section-title">Discussion</span>
+            </h3>
+            <p className="text-sm text-[var(--muted)] m-0">
+              Share your thoughts, ask questions, or help others.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Discussion Content */}
+      <div className="p-4 sm:p-5 bg-[color-mix(in_srgb,var(--bg),transparent_50%)]">
+        {/* Main Comment Input */}
+        <div className="mb-8">
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <textarea
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder="What are your thoughts?"
+                className="w-full min-h-[100px] p-3 text-sm bg-[color-mix(in_srgb,var(--fg),transparent_97%)] text-[var(--fg)] border border-[color-mix(in_srgb,var(--fg),transparent_90%)] rounded-lg focus:ring-1 focus:ring-[var(--accent-2)] focus:border-[var(--accent-2)] outline-none resize-y placeholder-[var(--muted)] placeholder:opacity-70 transition-all shadow-inner hover:border-[color-mix(in_srgb,var(--fg),transparent_80%)]"
+              />
+              <div className="mt-2 flex justify-end">
+                <button
+                  onClick={() => submitComment(null, newComment)}
+                  disabled={isSubmitting || !newComment.trim()}
+                  className="px-4 py-2 text-[0.85rem] font-semibold text-[var(--bg)] bg-[var(--accent)] border border-transparent rounded-xl hover:bg-transparent hover:border-[var(--accent)] hover:text-[var(--accent)] hover:shadow-[0_0_15px_rgba(12,143,139,0.3)] transition-all duration-300 disabled:opacity-40 disabled:pointer-events-none cursor-pointer flex items-center gap-2"
+                >
+                  {isSubmitting ? "Posting..." : "Post Comment"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Comments List */}
+        <div className="space-y-6">
+          {isLoading && (
+            <div className="text-center py-8 text-[var(--muted)] text-sm animate-pulse">
+              Loading comments...
+            </div>
+          )}
+
+          {!isLoading && comments.length === 0 && (
+            <div className="text-center py-12 px-4 rounded-xl border border-dashed border-[var(--line)] bg-[var(--bg-panel)]">
+              <div style={{ display: "flex", justifyContent: "center", marginBottom: "12px" }}>
+                <MessageSquare size={32} strokeWidth={2} className="text-[color-mix(in_srgb,var(--muted),transparent_50%)]" />
+              </div>
+              <p className="text-[var(--muted)] text-sm">No comments yet. Be the first to start the discussion!</p>
+            </div>
+          )}
+
+          {rootComments.map((comment) => {
+            const commentReplies = getRepliesFor(comment.id);
+            const hasReplies = commentReplies.length > 0;
+            const isRepliesExpanded = Boolean(expandedReplies[comment.id]);
+
+            return (
+              <div key={comment.id} className="group pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_60%)] last:border-0">
+                <CommentItem comment={comment} />
+
+                {/* Reply Action */}
+                <div className="ml-11 mt-2 flex items-center gap-4">
+                  <button
+                    onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
+                    className="flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--accent-2)] transition-colors"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                    Reply
+                  </button>
+                </div>
+
+                {/* Reply Input Form */}
+                {replyingTo === comment.id && (
+                  <div className="ml-11 mt-3 mb-4 flex gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                    <div className="flex-1">
+                      <textarea
+                        autoFocus
+                        value={replyContent}
+                        onChange={(e) => setReplyContent(e.target.value)}
+                        placeholder={`Replying to ${comment.users.name || comment.users.username}...`}
+                        className="w-full min-h-[80px] p-3 text-sm bg-[color-mix(in_srgb,var(--fg),transparent_97%)] text-[var(--fg)] border border-[color-mix(in_srgb,var(--fg),transparent_90%)] rounded-lg focus:ring-1 focus:ring-[var(--accent-2)] focus:border-[var(--accent-2)] outline-none resize-y placeholder-[var(--muted)] placeholder:opacity-70 transition-all shadow-inner"
+                      />
+                      <div className="mt-2 flex justify-end gap-2">
+                        <button
+                          onClick={() => {
+                            setReplyingTo(null);
+                            setReplyContent("");
+                          }}
+                          className="px-3 py-1.5 hover:bg-[color-mix(in_srgb,var(--fg),transparent_90%)] text-[var(--muted)] text-xs font-medium rounded-md transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => submitComment(comment.id, replyContent)}
+                          disabled={isSubmitting || !replyContent.trim()}
+                          className="px-3 py-1.5 bg-[var(--fg)] hover:bg-[color-mix(in_srgb,var(--fg),transparent_20%)] text-[var(--bg)] disabled:opacity-50 disabled:cursor-not-allowed text-xs font-medium rounded-md transition-colors"
+                        >
+                          {isSubmitting ? "Replying..." : "Reply"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* YouTube-style Show/Hide Replies Toggle */}
+                {hasReplies && (
+                  <div className="ml-11 mt-2">
+                    <button
+                      onClick={() => toggleReplies(comment.id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-2)] hover:underline focus:outline-none transition-colors"
+                    >
+                      {isRepliesExpanded ? (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          Hide {commentReplies.length} {commentReplies.length === 1 ? "reply" : "replies"}
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                          Show {commentReplies.length} {commentReplies.length === 1 ? "reply" : "replies"}
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {/* Nested Replies Thread (Collapsible) */}
+                {hasReplies && isRepliesExpanded && (
+                  <div className="ml-5 pl-5 border-l-2 border-[color-mix(in_srgb,var(--accent-2),transparent_70%)] mt-3 space-y-4 animate-in fade-in duration-200">
+                    {commentReplies.map((reply) => (
+                      <div key={reply.id} className="relative">
+                        <CornerDownRight className="w-4 h-4 text-[color-mix(in_srgb,var(--muted),transparent_40%)] absolute -left-[27px] top-3" />
+                        <CommentItem comment={reply} isReply />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CommentItem({ comment, isReply = false }: { comment: Comment; isReply?: boolean }) {
+  const date = new Date(comment.created_at).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+
+  return (
+    <div className="flex gap-3">
+      {/* Avatar & Profile Link */}
+      <Link href={`/profile/${comment.users.username}`} className="relative shrink-0 group/avatar">
+        {comment.users.image_url ? (
+          <img
+            src={comment.users.image_url}
+            alt={comment.users.name || comment.users.username}
+            className={`rounded-full object-cover border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}
+          />
+        ) : (
+          <div className={`rounded-full bg-[color-mix(in_srgb,var(--fg),transparent_95%)] text-[var(--muted)] flex items-center justify-center border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}>
+            <UserCircle2 className="w-2/3 h-2/3" />
+          </div>
+        )}
+      </Link>
+
+      {/* Content */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-baseline gap-2 mb-1 flex-wrap">
+          <Link
+            href={`/profile/${comment.users.username}`}
+            className="font-medium text-sm text-[var(--fg)] hover:text-[var(--accent-2)] hover:underline transition-colors truncate"
+          >
+            {comment.users.name || comment.users.username}
+          </Link>
+          <span className="text-xs text-[color-mix(in_srgb,var(--muted),transparent_20%)] truncate">
+            @{comment.users.username}
+          </span>
+          <span className="text-[10px] text-[color-mix(in_srgb,var(--muted),transparent_40%)] ml-auto sm:ml-0">
+            {date}
+          </span>
+        </div>
+        <p className="text-sm text-[color-mix(in_srgb,var(--fg),transparent_10%)] leading-relaxed whitespace-pre-wrap break-words">
+          {comment.content}
+        </p>
+      </div>
+    </div>
+  );
+}

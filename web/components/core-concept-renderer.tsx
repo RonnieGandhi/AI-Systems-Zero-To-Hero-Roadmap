@@ -12,6 +12,7 @@ import { AsciiDiagram } from "./ascii-diagram";
 import { TableOfContents } from "./table-of-contents";
 import { ContentSection } from "@/content/components/content-section";
 import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 type Props = {
   markdown: string;
@@ -135,6 +136,9 @@ export function CoreConceptRenderer({ markdown }: Props) {
             <span className="prose-section-title">Review</span>
           </h2>
           <PageFeedback />
+          <div className="mt-8">
+            <CommentsSection />
+          </div>
         </div>
       </div>
       <TableOfContents

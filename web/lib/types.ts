@@ -35,6 +35,7 @@ export interface Problem {
   keyConcepts: string;
   tags: string[];
   difficulty: "easy" | "medium" | "hard";
+  targetLevel?: "senior" | "staff";
   score: number;
   sheets: SheetKey[];
   companies?: string[];
@@ -50,3 +51,16 @@ export interface Sheet {
   description: string;
   problemIds: string[];
 }
+
+export interface ArticleProgressMetrics {
+  completedAt: number;
+  timeSpentSeconds: number;
+  variant?: "entry" | "senior" | "staff" | "base" | string;
+  weightApplied?: number;
+  depthTier?: "speed" | "solid" | "deep";
+  weightedTimeSpentSeconds?: number;
+}
+
+export type ProgressValue = boolean | number | ArticleProgressMetrics | null | undefined;
+export type ProgressMap = Record<string, ProgressValue>;
+

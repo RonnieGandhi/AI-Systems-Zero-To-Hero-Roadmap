@@ -10,6 +10,7 @@ import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
 import { TableOfContents } from "./table-of-contents";
 import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 type Props = {
   markdown: string;
@@ -200,6 +201,9 @@ export function ProblemRenderer({ markdown }: Props) {
             <span className="prose-section-title">Review</span>
           </h2>
           <PageFeedback />
+          <div className="mt-8">
+            <CommentsSection />
+          </div>
         </div>
       </div>
       <TableOfContents

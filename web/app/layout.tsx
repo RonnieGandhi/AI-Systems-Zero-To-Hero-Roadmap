@@ -57,6 +57,8 @@ export const metadata: Metadata = {
   },
 };
 
+import { ReadingDepthToastContainer } from "@/components/reading-depth-toast";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -87,6 +89,7 @@ export default function RootLayout({
         <GoogleOneTap />
         <SyncNudgeModal />
         <StudyOnboardingWizard />
+        <ReadingDepthToastContainer />
         {children}
         <SpeedInsights />
       </body>

@@ -9,6 +9,9 @@ import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { MachineCodingItem } from "@/lib/machine-coding-content";
 
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { showReadingDepthToast } from "@/components/reading-depth-toast";
+
 type ExplorerProps = {
   items: MachineCodingItem[];
   title: string;
@@ -18,7 +21,7 @@ type ExplorerProps = {
   initialCompanyFilter?: string;
 };
 
-type ProgressMap = Record<string, boolean | number>;
+type ProgressMap = Record<string, any>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -110,7 +113,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           return false;
         }
 
-        const solved = Boolean(progress[item.id]);
+        const solved = isProgressCompleted(progress[item.id]);
         const isStarred = Boolean(starred[item.id]);
         if (statusFilter === "solved" && !solved) {
           return false;
@@ -146,7 +149,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
     return Array.from(groups.entries()).sort((a, b) => compareCategories(a[0], b[0]));
   }, [filtered]);
 
-  const solvedCount = items.filter((item) => progress[item.id]).length;
+  const solvedCount = items.filter((item) => isProgressCompleted(progress[item.id])).length;
   const completionPercent = items.length === 0 ? 0 : Math.round((solvedCount / items.length) * 100);
 
   const difficultyProgress = useMemo(() => {
@@ -160,7 +163,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
     ];
     return levels.map(({ label, test }) => {
       const total = items.filter((item) => test(item.difficulty)).length;
-      const solved = items.filter((item) => test(item.difficulty) && progress[item.id]).length;
+      const solved = items.filter((item) => test(item.difficulty) && isProgressCompleted(progress[item.id])).length;
       return { level: label, total, solved };
     });
   }, [isPatterns, items, progress, solvedCount]);
@@ -189,10 +192,40 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
 
   function toggleSolved(itemId: string): void {
     const next = { ...progress };
-    if (next[itemId]) {
-      delete next[itemId];
+    const prevVal = next[itemId];
+    const prevTime = getProgressTimeSpent(prevVal);
+
+    if (isProgressCompleted(prevVal)) {
+      // Uncheck: Keep accumulated time spent, set completedAt: 0
+      const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
+      const weight = prevMetric.weightApplied || 1;
+      next[itemId] = {
+        ...prevMetric,
+        completedAt: 0,
+        timeSpentSeconds: prevTime,
+        weightedTimeSpentSeconds: Math.round(prevTime * weight),
+      };
     } else {
-      next[itemId] = Date.now();
+      const item = items.find((i) => i.id === itemId);
+      const estReadTime = 15;
+      const metric = createProgressMetric({
+        timeSpentSeconds: prevTime,
+        estimatedReadTimeMinutes: estReadTime,
+        difficulty: item?.difficulty,
+        isCompleted: true,
+      });
+      next[itemId] = metric;
+
+      const depthInfo = calculateReadingDepthTier(prevTime, estReadTime);
+      showReadingDepthToast({
+        badge: depthInfo.badge,
+        label: depthInfo.label,
+        description: depthInfo.description,
+        xp: depthInfo.xp,
+        timeSpentSeconds: prevTime,
+        variant: metric.variant,
+        weightApplied: metric.weightApplied,
+      });
     }
     saveMap(`${storageKeyPrefix}-progress`, next);
     emitLocalStorageUpdate();

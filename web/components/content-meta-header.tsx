@@ -51,7 +51,7 @@ export function ContentMetaHeader({
           href={authorLinkedIn}
           target="_blank"
           rel="noopener noreferrer"
-          className="content-meta-header-segment content-meta-header-author rounded-md px-1.5 py-0.5 -ml-1.5 hover:bg-white/5 hover:text-[var(--accent-2)] transition-colors"
+          className="content-meta-header-segment content-meta-header-author rounded-md px-1.5 py-0.5 -ml-1.5 hover:bg-[color-mix(in_srgb,var(--fg),transparent_95%)] hover:text-[var(--accent-2)] transition-colors"
           aria-label={`View ${author}'s LinkedIn profile`}
         >
           <LinkedInIcon className="content-meta-header-icon shrink-0" />
@@ -61,9 +61,9 @@ export function ContentMetaHeader({
 
       {creationDate && (
         <>
-          {/* <span className="content-meta-header-dot" aria-hidden="true">
+          <span className="content-meta-header-dot" aria-hidden="true">
             •
-          </span> */}
+          </span>
           <span className="content-meta-header-segment">
             <svg
               xmlns="http://www.w3.org/2000/svg"

@@ -5,6 +5,7 @@ import type { ConceptContent } from "@/content/content-types";
 import { RichText } from "@/components/rich-text";
 import { TableOfContents } from "./table-of-contents";
 import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 type Props = {
   content: ConceptContent;
@@ -27,6 +28,9 @@ export function TSXConceptContent({ content }: Props) {
             <span className="prose-section-title">Review</span>
           </h2>
           <PageFeedback />
+          <div className="mt-8">
+            <CommentsSection />
+          </div>
         </div>
       </div>
       <TableOfContents

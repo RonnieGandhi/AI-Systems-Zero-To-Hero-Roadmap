@@ -1,15 +1,28 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { MessageSquare, ChevronDown, ChevronUp, Reply, CornerDownRight, UserCircle2 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
+
+interface UserStats {
+  name?: string;
+  username?: string;
+  image_url?: string;
+  created_at?: string;
+  totalSolved?: number;
+  sysDesignSolved?: number;
+  mcSolved?: number;
+  tier?: string;
+  badge?: string;
+}
 
 interface UserInfo {
   id: string;
   name: string;
   username: string;
   image_url: string;
+  stats?: UserStats;
 }
 
 interface Comment {
@@ -23,6 +36,116 @@ interface Comment {
 
 interface CommentsSectionProps {
   articleUrl?: string; // Optional override, defaults to current pathname
+}
+
+function UserHoverCard({
+  user,
+  children,
+}: {
+  user: UserInfo;
+  children: React.ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handleMouseEnter = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => {
+      setIsOpen(true);
+    }, 200);
+  };
+
+  const handleMouseLeave = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => {
+      setIsOpen(false);
+    }, 200);
+  };
+
+  const stats = user.stats;
+  const username = user.username || "anonymous";
+  const name = user.name || username;
+  const joinedYear = stats?.created_at ? new Date(stats.created_at).getFullYear() : 2026;
+
+  return (
+    <div
+      className="relative inline-block"
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+    >
+      {children}
+
+      {isOpen && (
+        <div className="absolute bottom-full left-0 mb-2 z-50 w-72 p-4 rounded-2xl bg-[var(--bg-panel)] border border-[var(--line)] shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 text-left pointer-events-auto">
+          <div>
+            {/* Header: Avatar, Name, Username, Rank */}
+            <div className="flex items-start gap-3">
+              <div className="relative shrink-0">
+                {user.image_url ? (
+                  <img
+                    src={user.image_url}
+                    alt={name}
+                    className="w-12 h-12 rounded-full object-cover border-2 border-[var(--accent-2)] shadow-md"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-[color-mix(in_srgb,var(--fg),transparent_92%)] text-[var(--muted)] flex items-center justify-center border-2 border-[var(--line)] shadow-md">
+                    <UserCircle2 className="w-8 h-8" />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className="font-bold text-sm text-[var(--fg)] truncate">
+                  {name}
+                </div>
+                <div className="text-xs text-[var(--muted)] truncate mb-1">
+                  @{username}
+                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[color-mix(in_srgb,var(--accent-2),transparent_85%)] text-[var(--accent-2)] border border-[color-mix(in_srgb,var(--accent-2),transparent_70%)] shadow-sm">
+                  {stats?.badge || stats?.tier || "🌱 Novice"}
+                </span>
+              </div>
+            </div>
+
+            {/* Stats Grid */}
+            <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-[color-mix(in_srgb,var(--line),transparent_50%)] text-center">
+              <div className="bg-[color-mix(in_srgb,var(--fg),transparent_97%)] p-2 rounded-xl border border-[color-mix(in_srgb,var(--line),transparent_60%)]">
+                <div className="text-sm font-extrabold text-[var(--fg)]">
+                  {stats?.totalSolved ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--muted)] font-medium">Solved</div>
+              </div>
+
+              <div className="bg-[color-mix(in_srgb,var(--fg),transparent_97%)] p-2 rounded-xl border border-[color-mix(in_srgb,var(--line),transparent_60%)]">
+                <div className="text-sm font-extrabold text-[var(--accent-2)]">
+                  {stats?.sysDesignSolved ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--muted)] font-medium">HLD</div>
+              </div>
+
+              <div className="bg-[color-mix(in_srgb,var(--fg),transparent_97%)] p-2 rounded-xl border border-[color-mix(in_srgb,var(--line),transparent_60%)]">
+                <div className="text-sm font-extrabold text-[var(--fg)]">
+                  {stats?.mcSolved ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--muted)] font-medium">LLD</div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="mt-3 pt-2 border-t border-[color-mix(in_srgb,var(--line),transparent_70%)] flex items-center justify-between text-xs">
+              <span className="text-[11px] text-[var(--muted)]">Joined {joinedYear}</span>
+              <Link
+                href={`/profile/${username}`}
+                className="font-semibold text-[var(--accent-2)] hover:underline flex items-center gap-1 text-[11px]"
+              >
+                View Profile &rarr;
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function CommentsSection({ articleUrl }: CommentsSectionProps) {
@@ -88,7 +211,6 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
         if (parentId) {
           setReplyingTo(null);
           setReplyContent("");
-          // Automatically expand reply thread so user sees their new reply
           setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
         } else {
           setNewComment("");
@@ -113,7 +235,7 @@ export function CommentsSection({ articleUrl }: CommentsSectionProps) {
 
   return (
     <div className="mt-8 border border-[var(--line)] rounded-xl bg-[var(--bg-panel)] shadow-sm overflow-hidden">
-      {/* Permanent Header (No Accordion / No Count Badge) */}
+      {/* Permanent Header */}
       <div className="w-full p-4 sm:p-5 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--fg),transparent_98%)]">
         <div className="flex items-center gap-3">
           <div
@@ -277,34 +399,41 @@ function CommentItem({ comment, isReply = false }: { comment: Comment; isReply?:
     day: "numeric",
   });
 
+  const username = comment.users.username || "anonymous";
+
   return (
     <div className="flex gap-3">
-      {/* Avatar & Profile Link */}
-      <Link href={`/profile/${comment.users.username}`} className="relative shrink-0 group/avatar">
-        {comment.users.image_url ? (
-          <img
-            src={comment.users.image_url}
-            alt={comment.users.name || comment.users.username}
-            className={`rounded-full object-cover border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}
-          />
-        ) : (
-          <div className={`rounded-full bg-[color-mix(in_srgb,var(--fg),transparent_95%)] text-[var(--muted)] flex items-center justify-center border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}>
-            <UserCircle2 className="w-2/3 h-2/3" />
-          </div>
-        )}
-      </Link>
+      {/* Avatar & Profile Link with Zero-Latency UserHoverCard */}
+      <UserHoverCard user={comment.users}>
+        <Link href={`/profile/${username}`} className="relative shrink-0 group/avatar block">
+          {comment.users.image_url ? (
+            <img
+              src={comment.users.image_url}
+              alt={comment.users.name || username}
+              className={`rounded-full object-cover border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}
+            />
+          ) : (
+            <div className={`rounded-full bg-[color-mix(in_srgb,var(--fg),transparent_95%)] text-[var(--muted)] flex items-center justify-center border border-[var(--line)] transition-transform group-hover/avatar:scale-105 ${isReply ? "w-8 h-8" : "w-10 h-10"}`}>
+              <UserCircle2 className="w-2/3 h-2/3" />
+            </div>
+          )}
+        </Link>
+      </UserHoverCard>
 
       {/* Content */}
       <div className="flex-1 min-w-0">
         <div className="flex items-baseline gap-2 mb-1 flex-wrap">
-          <Link
-            href={`/profile/${comment.users.username}`}
-            className="font-medium text-sm text-[var(--fg)] hover:text-[var(--accent-2)] hover:underline transition-colors truncate"
-          >
-            {comment.users.name || comment.users.username}
-          </Link>
+          <UserHoverCard user={comment.users}>
+            <Link
+              href={`/profile/${username}`}
+              className="font-medium text-sm text-[var(--fg)] hover:text-[var(--accent-2)] hover:underline transition-colors truncate block"
+            >
+              {comment.users.name || username}
+            </Link>
+          </UserHoverCard>
+
           <span className="text-xs text-[color-mix(in_srgb,var(--muted),transparent_20%)] truncate">
-            @{comment.users.username}
+            @{username}
           </span>
           <span className="text-[10px] text-[color-mix(in_srgb,var(--muted),transparent_40%)] ml-auto sm:ml-0">
             {date}

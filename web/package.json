@@ -14,7 +14,10 @@
     "validate:content-structure": "tsx scripts/validate-content-structure.ts",
     "validate:senior-depth": "tsx scripts/validate-senior-depth.ts",
     "generate:readme": "tsx scripts/generate-seo-readme.ts",
-    "fix:encoding": "tsx scripts/fix-encoding.ts"
+    "fix:encoding": "tsx scripts/fix-encoding.ts",
+    "seed:supabase": "tsx scripts/seed-supabase.ts",
+    "generate:bots": "tsx scripts/generate-bots.ts",
+    "advance:week": "tsx scripts/advance-week.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

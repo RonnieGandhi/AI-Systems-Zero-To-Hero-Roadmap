@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS public.users (
     name TEXT,                                 -- Display Name (from Google Profile)
     image_url TEXT,                            -- Avatar/Profile Image URL
     progress JSONB DEFAULT '{}'::jsonb,        -- Unified Offline-First Sync progress map (JSONB format)
+    xp_score INT DEFAULT 0,                    -- Experience Points (All-Time Leaderboard)
+    weekly_xp_score INT DEFAULT 0,             -- Experience Points (Weekly Leaderboard)
     last_login_at TIMESTAMPTZ DEFAULT NOW(),   -- Last login timestamp
     created_at TIMESTAMPTZ DEFAULT NOW()       -- Initial account creation timestamp
 );
@@ -119,3 +121,18 @@ SUPABASE_SERVICE_ROLE_KEY="sb_secret_YOUR_SUPABASE_SERVICE_ROLE_KEY"
 ```
 
 > ⚠️ **Security Warning:** The `SUPABASE_SERVICE_ROLE_KEY` bypasses Row-Level Security policies to allow admin user profiles upserts. **NEVER** expose this key in client-side code or public GitHub repositories. Keep it safe in `.env` or Vercel Environment Settings.
+
+---
+
+## 🤖 Step 3: Leaderboard Bots & Weekly Progression
+
+For full architecture details, seed commands, and Sunday automation, refer to **[`BOT_SYSTEM_DOCUMENTATION.md`](./BOT_SYSTEM_DOCUMENTATION.md)**.
+
+### Quick Commands:
+```bash
+# Seed initial 250 deterministic bots & grounded comments
+npm run generate:bots && npm run seed:supabase
+
+# Advance week progress on Sunday (0-3 problems/day per active bot)
+npm run advance:week
+```

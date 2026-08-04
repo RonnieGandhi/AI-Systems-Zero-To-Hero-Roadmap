@@ -19,6 +19,7 @@ import {
 import { SHEET_PROBLEM_IDS } from "@/lib/sheet-ids";
 import type { SheetKey, HldSheetKey } from "@/lib/types";
 import { useLocalStorageMap } from "@/components/explorer/local-state";
+import { isProgressCompleted } from "@/lib/progress-utils";
 
 type ProgressMap = Record<string, boolean | number>;
 
@@ -47,9 +48,9 @@ function formatSheetLabel(key: string): string {
   return key.replace("arch", "Arch ");
 }
 
-function countIds(progress: ProgressMap, ids: readonly string[]): { done: number; total: number } {
+function countIds(progress: Record<string, boolean | number>, ids: readonly string[]): { done: number; total: number } {
   if (!ids.length) return { done: 0, total: 0 };
-  const done = ids.filter((id) => Boolean(progress[id])).length;
+  const done = ids.filter((id) => isProgressCompleted(progress[id])).length;
   return { done, total: ids.length };
 }
 

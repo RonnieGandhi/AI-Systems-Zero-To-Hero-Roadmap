@@ -32,6 +32,24 @@ async function getAuthUser() {
   }
 }
 
+import { computeUserStatsFromProgress } from "@/lib/progress-utils";
+
+function computeUserStats(userRaw: any) {
+  if (!userRaw) return null;
+  const stats = computeUserStatsFromProgress(userRaw.progress || {});
+  return {
+    name: userRaw.name || userRaw.username,
+    username: userRaw.username,
+    image_url: userRaw.image_url,
+    created_at: userRaw.created_at,
+    totalSolved: stats.totalSolved,
+    sysDesignSolved: stats.sysDesignSolved,
+    mcSolved: stats.mcSolved,
+    tier: stats.tier,
+    badge: stats.badge,
+  };
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -57,7 +75,9 @@ export async function GET(request: Request) {
           id,
           name,
           username,
-          image_url
+          image_url,
+          progress,
+          created_at
         )
       `)
       .eq("article_url", url)
@@ -68,7 +88,26 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, message: "Database error" }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, comments: data || [] });
+    const formattedComments = (data || []).map((c: any) => {
+      const u = Array.isArray(c.users) ? c.users[0] : c.users;
+      const stats = computeUserStats(u);
+      return {
+        id: c.id,
+        content: c.content,
+        upvotes: c.upvotes,
+        created_at: c.created_at,
+        parent_id: c.parent_id,
+        users: {
+          id: u?.id,
+          name: u?.name || u?.username,
+          username: u?.username,
+          image_url: u?.image_url,
+          stats,
+        },
+      };
+    });
+
+    return NextResponse.json({ success: true, comments: formattedComments });
   } catch (err: unknown) {
     console.error("API error inside GET /api/comments:", err);
     return NextResponse.json({ success: false, message: "Server error" }, { status: 500 });
@@ -114,7 +153,9 @@ export async function POST(request: Request) {
           id,
           name,
           username,
-          image_url
+          image_url,
+          progress,
+          created_at
         )
       `)
       .single();
@@ -124,7 +165,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: "Failed to post comment" }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, message: "Comment posted successfully", comment: data });
+    const u = Array.isArray(data.users) ? data.users[0] : data.users;
+    const formattedComment = {
+      id: data.id,
+      content: data.content,
+      upvotes: data.upvotes,
+      created_at: data.created_at,
+      parent_id: data.parent_id,
+      users: {
+        id: u?.id,
+        name: u?.name || u?.username,
+        username: u?.username,
+        image_url: u?.image_url,
+        stats: computeUserStats(u),
+      },
+    };
+
+    return NextResponse.json({ success: true, message: "Comment posted successfully", comment: formattedComment });
   } catch (err: unknown) {
     console.error("API error inside POST /api/comments:", err);
     return NextResponse.json(

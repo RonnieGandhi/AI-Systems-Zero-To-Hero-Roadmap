@@ -80,7 +80,7 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
               slug={slug}
               domain="core-concepts"
             />
-            <ArticleNotesButton id={concept.id} round="system-design" />
+            <ArticleNotesButton id={concept.id} round="system-design" contentType="core-concept" />
           </div>
         </div>
         <hr />

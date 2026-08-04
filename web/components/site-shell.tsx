@@ -315,6 +315,7 @@ export function SiteShell({
     currentPath === "/system-design/core-concepts" ||
     currentPath.startsWith("/system-design/core-concepts/");
   const selectedHldSheet = getSelectedHldSheet(currentPath);
+  const leaderboardActive = currentPath === "/leaderboard";
   const sheetActive = !coreActive;
   const sectionDescription = coreActive
     ? "Build foundational distributed-systems concepts before deep dives."
@@ -338,12 +339,12 @@ export function SiteShell({
       className="flex-1 flex flex-col overflow-y-auto pb-4 w-full h-full"
       style={{ maskImage: 'linear-gradient(to bottom, black 95%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 95%, transparent 100%)' }}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('a')) {
+        if ((e.target as HTMLElement).tagName === 'A') {
           setIsMobileSidebarOpen(false);
         }
       }}
     >
-      <div className="pt-8 px-4 pb-4 border-b border-[var(--line)] flex flex-col gap-1.5 shrink-0">
+      <div className="pt-4 px-4 pb-4 border-b border-[var(--line)] flex flex-col shrink-0">
         <h3
           onClick={() => setIsGettingStartedOpen(!isGettingStartedOpen)}
           className={`text-[12px] font-bold uppercase tracking-[0.15em] text-[var(--primary)] text-center cursor-pointer flex items-center justify-center gap-2 group transition-colors hover:opacity-80 ${isGettingStartedOpen ? 'mb-2 pb-4 border-b border-[color-mix(in_srgb,var(--line),transparent_50%)]' : 'pb-0'}`}
@@ -373,6 +374,17 @@ export function SiteShell({
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
             Study Guide
+          </Link>
+          <Link
+            prefetch={false}
+            href="/leaderboard"
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${leaderboardActive
+              ? 'bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
+              }`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /></svg>
+            Leaderboard
           </Link>
         </div>
       </div>
@@ -602,6 +614,16 @@ export function SiteShell({
               </div>
             )}
           </div>
+
+          {/* ── LEADERBOARD LINK ── */}
+          <Link
+            prefetch={false}
+            href="/leaderboard"
+            className="cursor-pointer flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-colors !text-[var(--primary)] hover:bg-[color-mix(in_srgb,var(--primary),transparent_90%)]"
+          >
+            <span className="hidden sm:inline !text-[var(--primary)]">Leaderboard</span>
+            <span className="sm:hidden !text-[var(--primary)]">Rank</span>
+          </Link>
         </div>
 
         <div className="header-actions flex items-center justify-end flex-none sm:flex-1 gap-1.5 sm:gap-3">

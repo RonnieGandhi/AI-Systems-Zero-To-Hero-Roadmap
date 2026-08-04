@@ -7,15 +7,31 @@ import { NoteModal } from "@/components/explorer/modals";
 interface ArticleNotesButtonProps {
   id: string;
   round: "system-design" | "machine-coding";
+  contentType?: "hld-problem" | "core-concept" | "machine-coding-problem" | "design-pattern";
 }
 
-export function ArticleNotesButton({ id, round }: ArticleNotesButtonProps) {
+export function ArticleNotesButton({ id, round, contentType }: ArticleNotesButtonProps) {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
-  const notesKey = round === "system-design" ? "hld-notes" : "machine-coding-problems-notes";
+
+  const notesKey = contentType === "core-concept"
+    ? "hld-core-notes"
+    : contentType === "design-pattern"
+    ? "machine-coding-patterns-notes"
+    : round === "system-design"
+    ? "hld-notes"
+    : "machine-coding-problems-notes";
+
   const notesMap = useLocalStorageMap<StringMap>(notesKey);
   const currentNote = notesMap[id] || "";
 
-  const starredKey = round === "system-design" ? "hld-starred" : "machine-coding-problems-starred";
+  const starredKey = contentType === "core-concept"
+    ? "hld-core-starred"
+    : contentType === "design-pattern"
+    ? "machine-coding-patterns-starred"
+    : round === "system-design"
+    ? "hld-starred"
+    : "machine-coding-problems-starred";
+
   const starredMap = useLocalStorageMap<BooleanMap>(starredKey);
   const isStarred = !!starredMap[id];
 

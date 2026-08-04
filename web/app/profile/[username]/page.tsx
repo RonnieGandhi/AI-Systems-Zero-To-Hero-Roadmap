@@ -7,6 +7,7 @@ import { getAllMachineCodingProblems } from "@/lib/machine-coding-content";
 import { ProfileHeader } from "./profile-header";
 import { ProfileHeatmap } from "./profile-heatmap";
 import { SiteShell } from "@/components/site-shell";
+import { computeUserStatsFromProgress, getEarliestProgressTimestamp } from "@/lib/progress-utils";
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
@@ -66,47 +67,18 @@ export default async function ProfilePage({ params }: ProfileProps) {
     notFound();
   }
 
-  // 2. Parse progress
+  // 2. Parse progress and stats
   const rawProgress = user.progress || {};
-  const hldProgress = rawProgress["hld-progress"] || {};
-  const mcProgress = rawProgress["machine-coding-problems-progress"] || {};
+  const stats = computeUserStatsFromProgress(rawProgress);
 
-  const flatProgress: Record<string, number> = {};
-
+  const flatProgress: Record<string, any> = {};
   Object.entries(rawProgress).forEach(([key, subMap]) => {
-    if (key.endsWith("-progress") && typeof subMap === 'object' && subMap !== null) {
+    if (key.endsWith("-progress") && typeof subMap === "object" && subMap !== null) {
       Object.entries(subMap).forEach(([id, val]) => {
-        if (val) flatProgress[id] = val as number;
+        if (val) flatProgress[id] = val;
       });
     }
   });
-
-  const completedIds = Object.keys(flatProgress);
-  const totalSolved = completedIds.length;
-
-  // 3. Calculate domains
-  const sysDesignProblems = getAllProblems();
-  const machineCodingProblems = getAllMachineCodingProblems();
-
-  let sysDesignSolved = 0;
-  for (const p of sysDesignProblems) {
-    if (hldProgress[p.id]) sysDesignSolved++;
-  }
-
-  let mcSolved = 0;
-  for (const p of machineCodingProblems) {
-    if (mcProgress[p.id]) mcSolved++;
-  }
-
-  // 4. Calculate Tier
-  let tier = "SDE I (Novice)";
-  if (totalSolved >= 70 && sysDesignSolved >= 35) {
-    tier = "Staff Engineer";
-  } else if (totalSolved >= 30 && sysDesignSolved >= 10) {
-    tier = "Senior Engineer";
-  } else if (totalSolved >= 10) {
-    tier = "SDE II";
-  }
 
   return (
     <SiteShell showSectionSwitcher={false}>
@@ -116,7 +88,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
           {/* Header Section */}
           <ProfileHeader
             user={user}
-            tier={tier}
+            tier={stats.badge}
           />
 
           {/* Stats Section */}
@@ -130,15 +102,15 @@ export default async function ProfilePage({ params }: ProfileProps) {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
               <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Total Solved</span>
-                <span className="text-4xl font-bold text-[var(--primary)]">{totalSolved}</span>
+                <span className="text-4xl font-bold text-[var(--primary)]">{stats.totalSolved}</span>
               </div>
               <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">System Design</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {sysDesignProblems.length}</span></span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {getAllProblems().length}</span></span>
               </div>
               <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
                 <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Machine Coding</span>
-                <span className="text-3xl font-bold text-[var(--fg)]">{mcSolved} <span className="text-lg text-[var(--muted)]">/ {machineCodingProblems.length}</span></span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-lg text-[var(--muted)]">/ {getAllMachineCodingProblems().length}</span></span>
               </div>
             </div>
           </div>

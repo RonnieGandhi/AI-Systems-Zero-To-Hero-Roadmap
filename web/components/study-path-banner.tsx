@@ -13,6 +13,7 @@ import {
 import { SHEET_PROBLEM_IDS } from "@/lib/sheet-ids";
 import type { SheetKey } from "@/lib/types";
 import { useLocalStorageMap } from "@/components/explorer/local-state";
+import { isProgressCompleted } from "@/lib/progress-utils";
 
 type ProgressMap = Record<string, boolean | number>;
 
@@ -29,7 +30,7 @@ function countSheetProgress(
 ): { done: number; total: number } {
   const ids = (SHEET_PROBLEM_IDS as Record<string, readonly string[]>)[sheetKey];
   if (!ids?.length) return { done: 0, total: 0 };
-  const done = ids.filter((id: string) => Boolean(progress[id])).length;
+  const done = ids.filter((id: string) => isProgressCompleted(progress[id])).length;
   return { done, total: ids.length };
 }
 

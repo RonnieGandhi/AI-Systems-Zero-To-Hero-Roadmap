@@ -256,7 +256,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
 
   function renderTableRows(tableItems: MachineCodingItem[], showCategory: boolean): React.ReactNode {
     return tableItems.map((item) => {
-      const solved = Boolean(progress[item.id]);
+      const solved = isProgressCompleted(progress[item.id]);
       const hasNote = (notes[item.id] ?? "").trim().length > 0;
 
       return (
@@ -468,7 +468,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, groupItems]) => {
-            const solvedInCategory = groupItems.filter((item) => progress[item.id]).length;
+            const solvedInCategory = groupItems.filter((item) => isProgressCompleted(progress[item.id])).length;
             const percent = groupItems.length === 0 ? 0 : Math.round((solvedInCategory / groupItems.length) * 100);
             const isCollapsed = collapsedGroups[categoryKey] ?? false;
 

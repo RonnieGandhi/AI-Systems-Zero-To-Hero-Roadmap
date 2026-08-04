@@ -146,10 +146,9 @@ export function ProfileHeader({ user, tier }: ProfileHeaderProps) {
         {error && <p className="text-red-400 text-xs mt-2 font-medium bg-red-400/10 px-3 py-1 rounded w-fit mx-auto md:mx-0 border border-red-400/20">{error}</p>}
 
         <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-4">
-          {/* <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)] text-sm font-bold shadow-sm">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-            {tier}
-          </span> */}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--primary),transparent_85%)] text-[var(--primary)] text-sm font-bold shadow-sm border border-[color-mix(in_srgb,var(--primary),transparent_70%)]">
+            {tier || "🌱 Apprentice"}
+          </span>
 
           <span className="text-[var(--muted)] text-sm flex items-center gap-1.5 font-medium">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>

@@ -71,6 +71,7 @@ export function ProfileHeatmap({ progressMap }: ProfileHeatmapProps) {
 
   // Month labels logic
   const monthLabels = useMemo(() => {
+    const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const labels: { text: string; col: number }[] = [];
     let lastMonth = -1;
     calendarData.forEach((day, index) => {
@@ -78,7 +79,7 @@ export function ProfileHeatmap({ progressMap }: ProfileHeatmapProps) {
       const m = day.date.getMonth();
       if (m !== lastMonth) { 
         if (labels.length === 0 || labels[labels.length - 1].col !== col) {
-          labels.push({ text: day.date.toLocaleString('default', { month: 'short' }), col });
+          labels.push({ text: MONTH_NAMES[m], col });
         }
         lastMonth = m;
       }
@@ -100,20 +101,24 @@ export function ProfileHeatmap({ progressMap }: ProfileHeatmapProps) {
     <div className="relative w-full flex flex-col items-end sm:items-center">
       <div className="flex flex-col max-w-full">
         {/* Month Labels */}
-        <div className="flex text-xs text-[var(--muted)] font-medium mb-3 ml-8 relative h-4">
+        <div className="flex text-xs text-[var(--muted)] font-medium mb-2 relative h-4 ml-[36px]">
           {monthLabels.map((lbl, i) => (
-            <div key={i} className="absolute" style={{ left: `${lbl.col * 16}px` }}>
+            <div key={i} className="absolute whitespace-nowrap" style={{ left: `${lbl.col * 16}px` }}>
               {lbl.text}
             </div>
           ))}
         </div>
 
-        <div className="flex gap-2">
-          {/* Day Labels */}
-          <div className="flex flex-col gap-[5px] text-[10px] text-[var(--muted)] font-medium mt-0.5 mr-2 h-full justify-between py-1">
-            <span>Mon</span>
-            <span>Wed</span>
-            <span>Fri</span>
+        <div className="flex items-center">
+          {/* Day Labels Grid - 7 rows matching heatmap grid 1:1 */}
+          <div className="grid grid-rows-7 gap-[4px] text-[10px] text-[var(--muted)] font-medium mr-2 select-none w-[28px]">
+            <span className="h-[12px] leading-none flex items-center"></span>
+            <span className="h-[12px] leading-none flex items-center">Mon</span>
+            <span className="h-[12px] leading-none flex items-center"></span>
+            <span className="h-[12px] leading-none flex items-center">Wed</span>
+            <span className="h-[12px] leading-none flex items-center"></span>
+            <span className="h-[12px] leading-none flex items-center">Fri</span>
+            <span className="h-[12px] leading-none flex items-center"></span>
           </div>
 
           {/* The Grid */}

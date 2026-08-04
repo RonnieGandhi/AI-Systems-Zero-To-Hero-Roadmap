@@ -225,7 +225,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
 
   function renderTableRows(items: CoreConcept[], showCategory: boolean): React.ReactNode {
     return items.map((concept) => {
-      const solved = Boolean(progress[concept.id]);
+      const solved = isProgressCompleted(progress[concept.id]);
       const hasNote = (notes[concept.id] ?? "").trim().length > 0;
       const cat = categoryForOrder(concept.order);
 
@@ -367,7 +367,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, items]) => {
-            const solvedInCategory = items.filter((concept) => progress[concept.id]).length;
+            const solvedInCategory = items.filter((concept) => isProgressCompleted(progress[concept.id])).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
             const isCollapsed = collapsedGroups[categoryKey] ?? false;
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { INTERVIEW_ROUNDS, type InterviewRound } from "@/lib/constants";
 import { useSearchParams } from "next/navigation";
 import { readStudyOnboarding } from "@/lib/learning-path";

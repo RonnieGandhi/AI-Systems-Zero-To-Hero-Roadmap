@@ -108,24 +108,66 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
       .filter((p): p is SidebarProblem => Boolean(p));
   }, [activeSheet, problems]);
 
-  const progressKey = round === "system-design" ? "hld-progress" : "machine-coding-problems-progress";
-  const starredKey = round === "system-design" ? "hld-starred" : "machine-coding-problems-starred";
+  const hldProgressMap = useLocalStorageMap<Record<string, any>>("hld-progress");
+  const hldCoreProgressMap = useLocalStorageMap<Record<string, any>>("hld-core-progress");
+  const mcProgressMap = useLocalStorageMap<Record<string, any>>("machine-coding-problems-progress");
+  const mcPatternsProgressMap = useLocalStorageMap<Record<string, any>>("machine-coding-patterns-progress");
 
-  const progressMap = useLocalStorageMap<Record<string, any>>(progressKey);
-  const starredMap = useLocalStorageMap<BooleanMap>(starredKey);
+  const hldStarredMap = useLocalStorageMap<BooleanMap>("hld-starred");
+  const hldCoreStarredMap = useLocalStorageMap<BooleanMap>("hld-core-starred");
+  const mcStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-problems-starred");
+  const mcPatternsStarredMap = useLocalStorageMap<BooleanMap>("machine-coding-patterns-starred");
+
   const initialSavedTimeRef = useRef<Record<string, number>>({});
+
+  const getKeysForProblem = (prob?: SidebarProblem) => {
+    if (prob?.type === "core-concept") {
+      return { progressKey: "hld-core-progress", starredKey: "hld-core-starred" };
+    }
+    if (prob?.type === "design-pattern") {
+      return { progressKey: "machine-coding-patterns-progress", starredKey: "machine-coding-patterns-starred" };
+    }
+    if (round === "system-design") {
+      return { progressKey: "hld-progress", starredKey: "hld-starred" };
+    }
+    return { progressKey: "machine-coding-problems-progress", starredKey: "machine-coding-problems-starred" };
+  };
+
+  const getProgressVal = (prob: SidebarProblem) => {
+    if (prob.type === "core-concept") return hldCoreProgressMap[prob.id];
+    if (prob.type === "design-pattern") return mcPatternsProgressMap[prob.id];
+    if (round === "system-design") return hldProgressMap[prob.id];
+    return mcProgressMap[prob.id];
+  };
+
+  const getStarredVal = (prob: SidebarProblem) => {
+    if (prob.type === "core-concept") return !!hldCoreStarredMap[prob.id];
+    if (prob.type === "design-pattern") return !!mcPatternsStarredMap[prob.id];
+    if (round === "system-design") return !!hldStarredMap[prob.id];
+    return !!mcStarredMap[prob.id];
+  };
 
   const toggleProgress = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const newMap = { ...progressMap };
-    const prevVal = newMap[id];
-
     const prob = problems.find((p) => p.id === id);
-    const isCurrentActive = prob?.slug === activeSlug;
+    if (!prob) return;
+
+    const { progressKey } = getKeysForProblem(prob);
+    const targetMap = prob.type === "core-concept" 
+      ? hldCoreProgressMap 
+      : prob.type === "design-pattern"
+      ? mcPatternsProgressMap
+      : round === "system-design"
+      ? hldProgressMap
+      : mcProgressMap;
+
+    const newMap = { ...targetMap };
+    const prevVal = getProgressVal(prob);
+
+    const isCurrentActive = prob.slug === activeSlug;
     const sessionTime = isCurrentActive ? sessionSeconds : 0;
 
-    // Cache initial saved time before current active session started
     if (initialSavedTimeRef.current[id] === undefined) {
       initialSavedTimeRef.current[id] = getProgressTimeSpent(prevVal);
     }
@@ -133,7 +175,6 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
     const totalTimeSpent = baseTime + sessionTime;
 
     if (isProgressCompleted(prevVal)) {
-      // Uncheck: Keep accumulated timeSpentSeconds and metrics, set completedAt: 0
       const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
       const weight = prevMetric.weightApplied || 1;
       newMap[id] = {
@@ -143,17 +184,16 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
         weightedTimeSpentSeconds: Math.round(totalTimeSpent * weight),
       };
     } else {
-      // Check: Mark completedAt: Date.now() with accumulated time
       const metric = createProgressMetric({
         timeSpentSeconds: totalTimeSpent,
-        estimatedReadTimeMinutes: prob?.readTime || 15,
-        difficulty: prob?.difficulty,
-        targetLevel: prob?.targetLevel,
+        estimatedReadTimeMinutes: prob.readTime || 15,
+        difficulty: prob.difficulty,
+        targetLevel: prob.targetLevel,
         isCompleted: true,
       });
       newMap[id] = metric;
 
-      const depthInfo = calculateReadingDepthTier(totalTimeSpent, prob?.readTime || 15);
+      const depthInfo = calculateReadingDepthTier(totalTimeSpent, prob.readTime || 15);
       showReadingDepthToast({
         badge: depthInfo.badge,
         label: depthInfo.label,
@@ -171,7 +211,20 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
   const toggleStar = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const newMap = { ...starredMap, [id]: !starredMap[id] };
+    const prob = problems.find((p) => p.id === id);
+    if (!prob) return;
+
+    const { starredKey } = getKeysForProblem(prob);
+    const targetMap = prob.type === "core-concept" 
+      ? hldCoreStarredMap 
+      : prob.type === "design-pattern"
+      ? mcPatternsStarredMap
+      : round === "system-design"
+      ? hldStarredMap
+      : mcStarredMap;
+
+    const currentVal = getStarredVal(prob);
+    const newMap = { ...targetMap, [id]: !currentVal };
     saveMap(starredKey, newMap);
     emitLocalStorageUpdate();
   };
@@ -279,8 +332,8 @@ export function ProblemSidebarClient({ round, activeSlug, problems, sheets }: Pr
             </div>
             {probs.map((prob) => {
               const isActive = prob.slug === activeSlug;
-              const isDone = isProgressCompleted(progressMap[prob.id]);
-              const isStarred = !!starredMap[prob.id];
+              const isDone = isProgressCompleted(getProgressVal(prob));
+              const isStarred = getStarredVal(prob);
               
               let targetUrl = `/${round}/problems/${prob.slug}`;
               if (prob.type === "core-concept") targetUrl = `/system-design/core-concepts/${prob.slug}`;

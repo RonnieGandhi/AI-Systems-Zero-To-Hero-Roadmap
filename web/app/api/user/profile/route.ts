@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac, timingSafeEqual } from "crypto";
+import { computeUserStatsFromProgress } from "@/lib/progress-utils";
 
 function verifySession(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -45,23 +46,23 @@ export async function PUT(request: Request) {
 
     const { username } = await request.json();
 
-    // Validate username
     if (!username || typeof username !== "string") {
       return NextResponse.json({ success: false, message: "Username is required" }, { status: 400 });
     }
 
-    // Only allow alphanumeric and underscores, length 3-20
     const validUsernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
     if (!validUsernameRegex.test(username)) {
-      return NextResponse.json({ 
-        success: false, 
-        message: "Username must be 3-20 characters long and can only contain letters, numbers, and underscores." 
-      }, { status: 400 });
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Username must be 3-20 characters long and can only contain letters, numbers, and underscores.",
+        },
+        { status: 400 }
+      );
     }
 
     const lowerUsername = username.toLowerCase();
 
-    // Check if taken by someone else
     const { data: existing, error: fetchError } = await supabase
       .from("users")
       .select("id")
@@ -73,12 +74,10 @@ export async function PUT(request: Request) {
     }
 
     if (fetchError && fetchError.code !== "PGRST116") {
-      // PGRST116 means zero rows found, which is what we want!
       console.error("Supabase error checking username:", fetchError.message);
       return NextResponse.json({ success: false, message: "Database error" }, { status: 500 });
     }
 
-    // Update username
     const { error: updateError } = await supabase
       .from("users")
       .update({ username: lowerUsername })
@@ -99,8 +98,60 @@ export async function PUT(request: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const usernameParam = searchParams.get("username");
+
+    // Public lookup for user stats popup card
+    if (usernameParam) {
+      const targetUsername = usernameParam.toLowerCase();
+
+      if (!supabase) {
+        return NextResponse.json({
+          success: true,
+          user: {
+            name: targetUsername,
+            username: targetUsername,
+            image_url: "",
+            created_at: new Date().toISOString(),
+            totalSolved: 12,
+            sysDesignSolved: 8,
+            mcSolved: 4,
+            tier: "SDE II",
+          },
+        });
+      }
+
+      const { data, error } = await supabase
+        .from("users")
+        .select("name, username, image_url, progress, created_at")
+        .eq("username", targetUsername)
+        .single();
+
+      if (error || !data) {
+        return NextResponse.json({ success: false, message: "User not found" }, { status: 404 });
+      }
+
+      const stats = computeUserStatsFromProgress(data.progress || {});
+
+      return NextResponse.json({
+        success: true,
+        user: {
+          name: data.name || data.username,
+          username: data.username,
+          image_url: data.image_url,
+          created_at: data.created_at,
+          totalSolved: stats.totalSolved,
+          sysDesignSolved: stats.sysDesignSolved,
+          mcSolved: stats.mcSolved,
+          tier: stats.tier,
+          badge: stats.badge,
+        },
+      });
+    }
+
+    // Default: Get current logged-in user profile
     const userId = await getAuthUser();
     if (!userId) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });

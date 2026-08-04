@@ -8,6 +8,106 @@ export interface DepthTierInfo {
   description: string;
 }
 
+export interface UserTierInfo {
+  tier: string;
+  badge: string;
+  level: number;
+}
+
+/**
+ * Maps solved problem metrics to ultra-strict engineering tier levels.
+ * Extremely rigorous criteria ensure titles are rare and genuinely earned through massive dedication.
+ */
+export function calculateUserTier(params: {
+  totalSolved: number;
+  sysDesignSolved: number;
+  mcSolved?: number;
+}): UserTierInfo {
+  const { totalSolved, sysDesignSolved, mcSolved = 0 } = params;
+  const hldAndLld = sysDesignSolved + mcSolved;
+
+  if (totalSolved >= 200 && sysDesignSolved >= 85 && mcSolved >= 60) {
+    return { tier: "Principal Architect", badge: "👑 Principal Architect", level: 6 };
+  }
+  if (totalSolved >= 120 && sysDesignSolved >= 55 && mcSolved >= 40) {
+    return { tier: "Staff Engineer", badge: "⚡️ Staff Engineer", level: 5 };
+  }
+  if (totalSolved >= 75 && sysDesignSolved >= 35 && mcSolved >= 25) {
+    return { tier: "Senior Engineer", badge: "🧠 Senior Engineer", level: 4 };
+  }
+  if (totalSolved >= 40 && sysDesignSolved >= 15 && mcSolved >= 10) {
+    return { tier: "SDE II", badge: "🚀 SDE II", level: 3 };
+  }
+  if (totalSolved >= 20 && hldAndLld >= 8) {
+    return { tier: "SDE I", badge: "🛠️ SDE I", level: 2 };
+  }
+  return { tier: "Apprentice", badge: "🌱 Apprentice", level: 1 };
+}
+
+/**
+ * Safely computes complete user domain solved stats and engineering tier from user progress json.
+ */
+export function computeUserStatsFromProgress(rawProgress: Record<string, any> = {}) {
+  const hldProgress = rawProgress["hld-progress"] || {};
+  const mcProgress = rawProgress["machine-coding-problems-progress"] || {};
+  const coreProgress = rawProgress["hld-core-progress"] || {};
+  const mcPatternsProgress = rawProgress["machine-coding-patterns-progress"] || {};
+
+  let totalXp = 0;
+  let weeklyXp = 0;
+  const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+  const seenIds = new Set<string>();
+
+  const processCategory = (progressMap: any) => {
+    let solvedCount = 0;
+    Object.entries(progressMap).forEach(([id, val]: [string, any]) => {
+      if (isProgressCompleted(val) && !seenIds.has(id)) {
+        seenIds.add(id);
+        solvedCount++;
+        const wTime = getWeightedTimeSpent(val);
+        const completedAt = getProgressTimestamp(val);
+        
+        let xpGained = 0;
+        if (wTime > 0) {
+          xpGained = Math.round((wTime / 60) * 10);
+        } else {
+          xpGained = 15; // Baseline for legacy completions without tracked time
+        }
+        
+        totalXp += xpGained;
+        
+        // Add to weekly XP if completed in the last 7 days
+        if (completedAt && (Date.now() - completedAt) < SEVEN_DAYS_MS) {
+          weeklyXp += xpGained;
+        }
+      }
+    });
+    return solvedCount;
+  };
+
+  const sysDesignSolved = processCategory(hldProgress);
+  const mcSolved = processCategory(mcProgress);
+  const coreSolved = processCategory(coreProgress);
+  const patternsSolved = processCategory(mcPatternsProgress);
+
+  const totalSolved = sysDesignSolved + mcSolved + coreSolved + patternsSolved;
+  const tierInfo = calculateUserTier({ totalSolved, sysDesignSolved, mcSolved });
+
+  return {
+    totalSolved,
+    sysDesignSolved,
+    mcSolved,
+    coreSolved,
+    patternsSolved,
+    totalXp,
+    weeklyXp,
+    tier: tierInfo.tier,
+    badge: tierInfo.badge,
+    level: tierInfo.level,
+  };
+}
+
 /**
  * Gets the active user-selected depth level from localStorage ("entry" | "senior" | "staff").
  */
@@ -153,6 +253,26 @@ export function getProgressTimestamp(val: ProgressValue): number | null {
     return val.completedAt;
   }
   return null;
+}
+
+/**
+ * Extract earliest completion timestamp in ms across all category maps in rawProgress.
+ */
+export function getEarliestProgressTimestamp(rawProgress: Record<string, any> = {}): number | null {
+  let minTs: number | null = null;
+  Object.values(rawProgress).forEach((catMap) => {
+    if (typeof catMap === "object" && catMap !== null) {
+      Object.values(catMap).forEach((val: any) => {
+        const ts = getProgressTimestamp(val);
+        if (ts && ts > 0) {
+          if (minTs === null || ts < minTs) {
+            minTs = ts;
+          }
+        }
+      });
+    }
+  });
+  return minTs;
 }
 
 /**

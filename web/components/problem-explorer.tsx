@@ -287,7 +287,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
 
   function renderTableRows(items: Problem[], showCategory: boolean): React.ReactNode {
     return items.map((problem) => {
-      const solved = Boolean(progress[problem.id]);
+      const solved = isProgressCompleted(progress[problem.id]);
       const noteValue = notes[problem.id] ?? "";
       const hasNote = noteValue.trim().length > 0;
 
@@ -498,7 +498,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, items]) => {
-            const solvedInCategory = items.filter((problem) => progress[problem.id]).length;
+            const solvedInCategory = items.filter((problem) => isProgressCompleted(progress[problem.id])).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
             const isCollapsed = collapsedGroups[categoryKey] ?? false;
 

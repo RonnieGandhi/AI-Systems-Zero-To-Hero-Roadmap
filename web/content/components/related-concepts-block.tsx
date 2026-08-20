@@ -28,8 +28,8 @@ export function RelatedConceptsBlock({ slugs }: Props) {
           <li key={slug}>
             <Link
               prefetch={false}
-              href={`/core-concepts/${slug}`}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-line bg-panel text-sm hover:border-accent transition-colors content-internal-link"
+              href={`/system-design/core-concepts/${slug}`}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-line bg-panel text-sm hover:border-accent transition-colors text-[var(--fg)] hover:text-[var(--accent)] font-medium"
             >
               <span className="text-accent">→</span>
               {title}

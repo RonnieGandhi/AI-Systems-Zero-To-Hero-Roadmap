@@ -3261,6 +3261,11 @@ h6 {
   text-decoration-color: var(--accent);
 }
 
+.content-internal-link strong {
+  color: inherit;
+  font-weight: 600;
+}
+
 .problem-content-layout .prose-section-body strong {
   font-weight: 700;
   color: var(--fg);

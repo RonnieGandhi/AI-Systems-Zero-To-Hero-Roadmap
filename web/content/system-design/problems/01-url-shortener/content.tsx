@@ -170,7 +170,7 @@ export const content: ProblemContent = {
       ],
       inScope: [
         "Create, redirect, and delete URLs",
-        "Custom aliases with uniqueness guarantees",
+        "Custom aliases with uniqueness enforcement",
         "Click analytics aggregation",
         "Capacity estimation and read-path optimization",
       ],
@@ -195,7 +195,7 @@ export const content: ProblemContent = {
       {
         question: "How do HTTP 301 and 302 redirects compare, and what happens at the CDN layer?",
         answer:
-          "Use HTTP 302 temporary redirects when click tracking is required because every visit reaches the servers. Use HTTP 301 permanent redirects when maximizing redirect speed is the main goal. With 301 redirects, browsers and CDNs cache the Location header, which can yield a 30% CDN hit ratio but prevents per-click tracking. A hybrid approach uses 302 redirects for tracked campaigns and 301 redirects for high-volume static links. The effective average latency across CDN, local memory, Redis, and Cassandra is roughly 1.9 milliseconds.",
+          "Use HTTP 302 temporary redirects when click tracking is required because every visit reaches the servers. Use HTTP 301 permanent redirects when maximizing redirect speed is the main goal. With 301 redirects, browsers and CDNs cache the Location header, which in a representative high-locality workload can yield an estimated 30% CDN hit ratio but prevents per-click tracking. A hybrid approach uses 302 redirects for tracked campaigns and 301 redirects for high-volume static links. Under illustrative cache-hit assumptions across CDN, local memory, Redis, and Cassandra, the weighted average latency is roughly 1.9 milliseconds.",
         level: "senior",
       },
       {
@@ -207,7 +207,7 @@ export const content: ProblemContent = {
       {
         question: "How do you handle race conditions when two users select the same custom alias simultaneously?",
         answer:
-          "Use Cassandra Lightweight Transactions with an INSERT IF NOT EXISTS condition on the custom alias partition key. One request succeeds while the competing request receives a 409 Conflict error. A distributed Bloom filter pre-check filters out 99% of available aliases before querying the database. For deeper staff discussion, explain that Redis SETNX alone is insufficient because it lacks durable persistence if the Redis node fails before writing to disk.",
+          "To optimize alias checks, a distributed Bloom filter quickly confirms when an alias is definitely absent, allowing the service to skip preliminary database lookups before executing the conditional insert. If the filter indicates the alias might already exist (including false positives), the service may perform an existence lookup or directly attempt the atomic conditional insert using Cassandra Lightweight Transactions with an INSERT IF NOT EXISTS condition on the partition key. One request succeeds while the competing request receives a 409 Conflict error. The conditional database write remains the authoritative uniqueness check, and the Bloom filter is updated upon successful alias creation. For deeper staff discussion, explain that Redis SETNX alone is insufficient because it lacks durable persistence if the Redis node fails before writing to disk.",
         level: "staff",
       },
       {
@@ -358,7 +358,7 @@ export const content: ProblemContent = {
           <ul>
             <li>6 characters yield 62<sup>6</sup> ≈ 56.8 billion unique combinations, which is sufficient for initial needs.</li>
             <li>7 characters yield 62<sup>7</sup> ≈ 3.5 trillion unique combinations, providing extensive future headroom.</li>
-            <li><strong>Choose 7 characters</strong> to guarantee long-term capacity without collision pressure.</li>
+            <li><strong>Choose 7 characters</strong> to provide extensive long-term capacity without collision pressure.</li>
           </ul>
         </>
       ),
@@ -406,7 +406,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Key Generation Service (KGS)</h3>
             <p>
-              Pre-generating unique keys offline eliminates runtime collision checks on the write path, keeping URL creation fast and predictable.
+              Pre-generating unique keys offline eliminates runtime collision checks on the write path, keeping URL creation fast and predictable. At initial or modest traffic volume, a simpler key-generation strategy such as a database sequence or auto-increment counter may be sufficient. This batched offline KGS design is a deliberate scalability choice when independent allocation, high availability, and future scale justify the operational complexity.
             </p>
             <ul>
               <li><strong>Why KGS</strong>: Pre-generating keys avoids expensive real-time collision checks and database lookups when creating short links.</li>
@@ -432,7 +432,7 @@ export const content: ProblemContent = {
             </p>
             <ol>
               <li>Receive the long destination URL and an optional custom alias.</li>
-              <li>If a custom alias is requested, check uniqueness via a Bloom filter for fast negative lookups, followed by a conditional database insert.</li>
+              <li>If a custom alias is requested, check the Bloom filter. If it indicates the alias is definitely absent, proceed directly to an atomic conditional insert (such as Cassandra INSERT IF NOT EXISTS) as the authoritative uniqueness check. If the filter indicates the alias might exist, verify against or attempt the conditional insert, rejecting with a 409 Conflict if already taken. On a successful insert, update the Bloom filter.</li>
               <li>If no custom alias is provided, pop the next short code from the local KGS in-memory batch.</li>
               <li>Write the record containing <code>short_code</code>, <code>long_url</code>, <code>user_id</code>, and <code>expires_at</code> to Cassandra.</li>
               <li>Populate the Redis cache with the newly created mapping.</li>
@@ -512,7 +512,7 @@ export const content: ProblemContent = {
               The Analytics API operates independently of the redirect path to handle analytical queries under a separate service level agreement.
             </p>
             <ul>
-              <li><strong>Isolation</strong>: Separating analytics from redirects ensures analytical dashboard queries never degrade redirect response times.</li>
+              <li><strong>Isolation</strong>: Separating analytics from redirects ensures analytical dashboard queries do not degrade redirect response times.</li>
               <li><strong>Query Path</strong>: Serves <code>GET /api/v1/urls/{'{'}short_code{'}'}/analytics</code> by querying pre-aggregated rollups in ClickHouse instead of scanning raw event logs.</li>
               <li><strong>Data Flow</strong>: The URL Read Service sends raw click events to Kafka, Apache Flink computes windowed aggregates into ClickHouse, and this service reads the aggregated views.</li>
             </ul>
@@ -526,7 +526,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Processing Model</strong>: Computes sliding and tumbling window aggregations (such as clicks per minute, hour, and day) directly from the Kafka stream.</li>
               <li><strong>Aggregation Dimensions</strong>: Groups events by short code, time window, geographic region, and device type before writing batches to ClickHouse.</li>
-              <li><strong>Fault Tolerance</strong>: Leverages distributed checkpointing to guarantee exactly-once processing semantics.</li>
+              <li><strong>Fault Tolerance</strong>: Leverages distributed checkpointing to provide consistent state recovery, and when paired with replayable Kafka sources and idempotent ClickHouse sinks, supports end-to-end exactly-once processing semantics for windowed aggregates.</li>
             </ul>
           </section>
 
@@ -735,9 +735,11 @@ TTL:    86400 (24 hours)`} />
           <section>
             <h3>Bloom Filter for Duplicate Detection</h3>
             <ul>
-              <li>Check a distributed Bloom filter before querying the database for custom alias uniqueness.</li>
-              <li>A false positive rate of roughly 1% ensures that 99% of available aliases are verified without hitting the primary database.</li>
-              <li>A Bloom filter sizing around 1 GB comfortably supports 1 billion entries at a 1% false positive rate.</li>
+              <li>Use a distributed Bloom filter to optimize custom alias creation by quickly identifying definitely absent aliases before touching the database.</li>
+              <li>Because a Bloom filter has no false negatives, a negative result guarantees the alias is currently absent from the filter, allowing the system to skip preliminary existence queries and proceed directly to the conditional insert.</li>
+              <li>A positive result indicates the alias might already exist due to potential false positives, prompting the system to verify against or conditionally write to the authoritative store.</li>
+              <li>The authoritative datastore (such as Cassandra with Lightweight Transactions) always enforces the final uniqueness decision. On successful creation, the new alias is added to the Bloom filter.</li>
+              <li>With an illustrative 1% false-positive rate, approximately 1% of truly absent aliases may be reported as possibly present and take the slower check path, while 99% of absent aliases correctly test negative and avoid preliminary database existence reads. A filter size of ~1 GB comfortably supports 1 billion entries at this false-positive rate.</li>
             </ul>
           </section>
 
@@ -784,10 +786,10 @@ TTL:    86400 (24 hours)`} />
               </li>
               <li>Highlight the 100:1 read-to-write ratio early. Redirect performance is the core bottleneck, so design the read path before detailing URL creation.</li>
               <li>Discuss HTTP 301 versus 302 redirect trade-offs upfront, noting that 302 preserves click analytics while 301 reduces server traffic via browser and CDN caching.</li>
-              <li>Compare KGS against URL hashing. Hashing offers automatic deduplication but requires collision retry handling, whereas KGS pre-allocates keys so write operations never suffer collision overhead.</li>
+              <li>Compare KGS against URL hashing. Hashing offers automatic deduplication but requires collision retry handling, whereas KGS pre-allocates keys so write operations avoid runtime collision overhead.</li>
               <li>Detail the four caching layers (CDN, local memory, Redis cluster, and Cassandra) and connect the 1.9-millisecond average latency back to the 10-millisecond p99 SLO.</li>
-              <li>Explain how a Bloom filter pre-check filters out 99% of available custom aliases before touching Cassandra.</li>
-              <li>Stream click analytics through Kafka to ensure background processing never blocks the user redirect response.</li>
+              <li>Explain how a Bloom filter pre-check quickly identifies definitely absent custom aliases so the system can skip preliminary existence reads before Cassandra executes an authoritative conditional insert.</li>
+              <li>Stream click analytics through Kafka to ensure background processing does not block the user redirect response.</li>
               <li>Use capacity calculations for 7-character Base62 encoding (approximately 3.5 trillion keys) to demonstrate that the design scales for decades.</li>
             </ul>
           </section>
@@ -821,7 +823,7 @@ TTL:    86400 (24 hours)`} />
                 {
                   approach: "Centralized Counter",
                   how: "Increment a centralized database counter and Base62 encode the value",
-                  pros: "Simple to implement and guarantees unique values",
+                  pros: "Simple to implement and produces unique sequential values",
                   cons: "Single point of failure, predictable URL sequences, and a single-writer bottleneck at scale",
                 },
                 {
@@ -845,7 +847,7 @@ TTL:    86400 (24 hours)`} />
               ]}
             />
             <p>
-              <strong>Why KGS is chosen for URL shorteners</strong>: The primary requirement is a compact 7-character short URL. KGS delivers exactly 7 characters with zero collision checks at runtime. Losing a batch of 1,000 keys during an application server restart is negligible when operating with a 3.5 trillion key space. Generating keys offline amortizes all uniqueness verification to batch pre-computation.
+              <strong>Why KGS is chosen for high-scale URL shorteners</strong>: The primary requirement is a compact 7-character short URL. KGS delivers exactly 7 characters with zero collision checks at runtime. At initial or modest scale, a simpler approach such as a database auto-increment counter or single-node key sequence may be sufficient. The distributed KGS architecture with offline pre-generation and leader election is a deliberate scalability choice that provides collision-free, non-sequential allocation and high write availability as traffic scales.
             </p>
             <p>
               <strong>When to choose hashing instead</strong>: Choose hashing when global content deduplication is a mandatory requirement where every submission of the exact same long URL must map to the same short code without maintaining a secondary lookup index.
@@ -914,7 +916,7 @@ TTL:    86400 (24 hours)`} />
                 },
                 {
                   code: "307 (Temporary Redirect, Preserves Method)",
-                  behavior: "Similar to 302, but guarantees the HTTP request method remains unchanged",
+                  behavior: "Similar to 302, but specifies that the HTTP request method remains unchanged according to RFC specifications",
                   pros: "Preserves POST or PUT methods across redirects",
                   cons: "Only relevant for non-GET requests, which are rarely used in public URL shortening",
                 },
@@ -931,8 +933,8 @@ TTL:    86400 (24 hours)`} />
               At peak loads exceeding 19,000 reads per second, multi-layer caching ensures the system meets its sub-10-millisecond latency target.
             </p>
             <ul>
-              <li><strong>Layer 1: CDN Edge (CloudFront or Fastly)</strong>: For 301 redirects, the CDN caches the Location header at edge locations close to users, achieving roughly a 30% hit ratio with ~5ms response times.</li>
-              <li><strong>Layer 2: In-Process Application Cache (Caffeine)</strong>: Each application server caches the top 10,000 most active URLs in memory with a 60-second TTL, absorbing 20% to 30% of remaining requests with ~0.01ms access times.</li>
+              <li><strong>Layer 1: CDN Edge (CloudFront or Fastly)</strong>: For this illustrative design, assume that for 301 redirects the CDN caches the Location header at edge locations close to users, achieving roughly a 30% hit ratio with ~5ms response times.</li>
+              <li><strong>Layer 2: In-Process Application Cache (Caffeine)</strong>: Each application server caches the top 10,000 most active URLs in memory with a 60-second TTL, absorbing an assumed 20% to 30% of remaining requests with ~0.01ms access times.</li>
               <li><strong>Layer 3: Distributed Redis Cluster</strong>: Caches active URLs with a 24-hour TTL and jitter, handling roughly 90% of requests that reach the backend with ~0.5ms network latency.</li>
               <li><strong>Layer 4: Cassandra Primary Storage</strong>: Serves cold URLs that miss the cache layers (approximately 5% of total traffic) with ~2ms to 5ms disk reads under LOCAL_ONE consistency.</li>
             </ul>
@@ -946,7 +948,7 @@ TTL:    86400 (24 hours)`} />
               ]}
             />
             <p>
-              <strong>Effective Latency Calculation</strong>: 0.30 × 5ms + 0.25 × 0.01ms + 0.40 × 0.5ms + 0.05 × 3ms = <strong>~1.85 milliseconds average latency</strong>, well within the 10-millisecond p99 requirement.
+              <strong>Effective Latency Calculation</strong>: Under these illustrative cache-hit and component latency assumptions: 0.30 × 5ms + 0.25 × 0.01ms + 0.40 × 0.5ms + 0.05 × 3ms = <strong>~1.85 milliseconds weighted average latency</strong>, comfortably within the 10-millisecond p99 latency target.
             </p>
           </section>
 

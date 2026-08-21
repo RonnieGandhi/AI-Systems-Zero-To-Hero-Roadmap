@@ -1,4 +1,5 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, sstableLayout } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -15,29 +16,56 @@ const capacityRows = [
   { metric: "Nodes (10 TB each)", calculation: "3 PB ÷ 10 TB", value: "~300 nodes" },
 ];
 
-const walEntryFormat = `| CRC (4B) | Timestamp (8B) | Key Length (4B) | Value Length (4B) | Key | Value |`;
+const walEntryFormat = `| CRC (4B) | Timestamp (8B) | Key Length (4B) | Value Length (4B) | Key (variable) | Value (variable) |`;
 
-const putExample = `put(key: bytes, value: bytes, context: Context) → void
-    context contains: version info (vector clock), consistency level
+const clientApiExample = `export interface RequestContext {
+  vectorClock?: Record<string, number>;
+  timestamp?: number;
+  consistencyLevel: "ONE" | "QUORUM" | "ALL" | "LOCAL_QUORUM";
+}
 
-get(key: bytes, consistency: Level) → {value: bytes, context: Context}
-    Returns value + metadata for conflict resolution
+export interface PutRequest {
+  key: string;
+  value: string;
+  context: RequestContext;
+}
 
-delete(key: bytes, context: Context) → void
-    Actually writes a tombstone (deleted marker)`;
+export interface GetResponse {
+  value: string | null;
+  context: RequestContext;
+  siblings?: string[];
+}
 
-const internalExample = `replicate(key, value, timestamp, vector_clock) → ack
-    Node-to-node replication
+export interface KeyValueClientApi {
+  put(request: PutRequest): Promise<{ success: boolean }>;
+  get(key: string, consistency: RequestContext["consistencyLevel"]): Promise<GetResponse>;
+  delete(key: string, context: RequestContext): Promise<{ success: boolean }>;
+}`;
 
-handoff(key_range, data) → ack
-    Transfer data during node join/leave
+const internalApiExample = `export interface KeyValueInternalApi {
+  replicate(
+    key: string,
+    value: string,
+    timestamp: number,
+    vectorClock: Record<string, number>
+  ): Promise<{ ack: boolean }>;
 
-repair(key_range) → void
-    Anti-entropy repair: Merkle tree comparison`;
+  hintedHandoff(
+    targetNodeId: string,
+    key: string,
+    value: string,
+    timestamp: number
+  ): Promise<{ ack: boolean }>;
+
+  antiEntropyRepair(
+    tokenRange: string,
+    merkleRootHash: string
+  ): Promise<{ syncedKeys: number }>;
+}`;
 
 const vectorClockExample = `{
   "key": "user:123:profile",
-  "value": "{name: 'Alice'}",
+  "value": "{\\"name\\": \\"Alice\\"}",
   "vector_clock": {
     "node_A": 3,
     "node_B": 1,
@@ -46,186 +74,196 @@ const vectorClockExample = `{
   "timestamp": 1710320000
 }`;
 
-const memTableLayout = `Data Structure: Skip List (O(log n) insert, lookup, range scan)
-Max Size: 64 MB
-On flush: Becomes immutable, new MemTable created`;
+const memTableLayout = `Data Structure: Skip List (O(log n) concurrent inserts, lookups, and range scans)
+Capacity Threshold: 64 MB
+Lifecycle: When full, becomes an immutable MemTable and a new active MemTable is initialized while a background worker flushes the frozen instance to an on-disk SSTable.`;
 
 const consistencyRows = [
-  { config: "W=1, R=1", behavior: "Fastest, eventual consistency", useCase: "Session data, click tracking" },
-  { config: "W=2, R=2, N=3", behavior: "Strong consistency", useCase: "User profiles, inventory" },
-  { config: "W=3, R=1", behavior: "Strong write, fast read", useCase: "Write-once, read-many" },
-  { config: "W=1, R=3", behavior: "Fast write, strong read", useCase: "Logging with reliable reads" },
+  { config: "W=1, R=1", behavior: "Fastest response with eventual consistency", useCase: "Ephemeral session state and click tracking" },
+  { config: "W=2, R=2, N=3", behavior: "Quorum overlap (R + W > N), ensuring read and write quorums intersect in at least one replica", useCase: "User profiles, shopping carts, and inventory counts" },
+  { config: "W=3, R=1", behavior: "Fast low-latency reads with durable synchronous writes", useCase: "Write-rarely, read-frequently reference data" },
+  { config: "W=1, R=3", behavior: "Fast writes with heavyweight quorum reads", useCase: "High-volume logging and audit trails requiring verified reads" },
 ];
 
-
-
 const commonApiErrors = buildApiErrors([], []);
+
 export const content: ProblemContent = {
   slug: "03-key-value-store",
-      stars: 4,
+  stars: 4,
   category: "storage",
   difficulty: "medium",
-  companies: ["Amazon","Google","Meta","Microsoft"],
-  relatedConcepts: ["06-sql-vs-nosql","09-sharding-and-partitioning","23-wal-and-data-durability","08-replication-failover-and-leader-election"],
+  companies: ["Amazon", "Google", "Meta", "Microsoft"],
+  relatedConcepts: [
+    "05-consistent-hashing",
+    "06-sql-vs-nosql",
+    "07-cap-theorem-and-pacelc",
+    "08-replication-failover-and-leader-election",
+    "09-sharding-and-partitioning",
+    "23-wal-and-data-durability",
+  ],
   seniorDepth: {
-  "slug": "03-key-value-store",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Storage engine choice (LSM vs B-tree) with write amplification math. Partitioning via consistent hashing, replication quorum (N/R/W), and CAP trade-off for your consistency model.",
-    "arch50": "Compaction strategies (leveled vs sized-tiered), read repair, hinted handoff, anti-entropy with Merkle trees, and failure detection (phi accrual).",
-    "arch75": "Staff: tunable consistency per request, conflict resolution (LWW vs vector clocks), and operating LSM under sustained write-heavy workloads without read p99 blowups."
-  },
-  "preamble": {
-    "prompt": "Design a distributed key-value store like Dynamo or Cassandra. Support put/get/delete by key, replication across nodes, and configurable durability. Target web-scale workloads with partition tolerance.",
-    "clarifyingQuestions": [
-      {
-        "question": "What consistency does the client need — eventual or linearizable reads?",
-        "why": "Determines R/W quorum sizes and whether you need a leader or CRDT-style merge."
-      },
-      {
-        "question": "Workload shape — read-heavy, write-heavy, or mixed? Value size?",
-        "why": "LSM favors writes; B-tree favors read-heavy small values. Value size drives compaction and network cost."
-      },
-      {
-        "question": "Do we need compare-and-swap, transactions, or only single-key ops?",
-        "why": "Multi-key transactions require coordination (Percolator-style) vs simple KV is partition-local only."
-      },
-      {
-        "question": "Tunable consistency per request or cluster-wide policy?",
-        "why": "Dynamo model: ONE, QUORUM, ALL — staff differentiator for mixed SLAs."
-      }
-    ],
-    "inScope": [
-      "Partitioning and replication",
-      "Put/get/delete with quorum reads/writes",
-      "Failure handling (node down, network partition)",
-      "On-disk persistence and recovery",
-      "Basic conflict resolution for concurrent writes"
-    ],
-    "outOfScope": [
-      "SQL queries, secondary indexes (unless brief mention)",
-      "Full consensus layer like Raft for every key (optional compare to leader-based)",
-      "Cross-datacenter active-active product semantics"
-    ],
-    "assumptions": [
-      "1 PB total data, 1M keys/sec write peak, 3M reads/sec",
-      "N=3 replicas, replication factor configurable",
-      "Values 1 KB average; keys are opaque strings"
-    ]
-  },
-  "probes": [
-    {
-      "question": "LSM-tree vs B-tree — which storage engine and why?",
-      "answer": "LSM (LevelDB/RocksDB/Cassandra): writes go to memtable + WAL, flush to immutable SSTables — sequential writes, high ingest throughput. Cost: compaction CPU/IO (write amplification 10–50×), read may touch multiple SSTable levels. B-tree (InnoDB): in-place page updates — better read latency for point lookups, worse write random I/O. Choose LSM for write-heavy, append-heavy KV at scale; B-tree for read-heavy with moderate writes. Interview: show awareness of compaction backlog causing read amp spike.",
-      "level": "senior"
+    slug: "03-key-value-store",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25:
+        "Storage engine selection comparing LSM-trees against B-trees with write amplification mathematics. Partitioning via consistent hashing with virtual nodes, replication quorum sizing (N, R, W), and CAP trade-off alignment for the chosen consistency model.",
+      arch50:
+        "Compaction strategies contrasting leveled versus size-tiered compaction, read repair workflows, hinted handoff, anti-entropy repair with Merkle trees, and failure detection using phi accrual metrics.",
+      arch75:
+        "Staff-level depth: per-request tunable consistency levels, conflict resolution comparing Last-Write-Wins with vector clocks and Hybrid Logical Clocks, and operating LSM engines under sustained write bursts without read p99 latency degradation.",
     },
-    {
-      "question": "What is the WAL for, and what happens if you lose it?",
-      "answer": "Write-Ahead Log: append every mutation to durable log before acknowledging client — replay on crash to recover memtable state. Lose WAL = lose acknowledged writes not yet flushed to SSTable. Group commit batches fsync for throughput. Separate WAL per node vs distributed log (Kafka) for multi-DC — staff discusses trade-off between local recovery speed and cross-DC durability.",
-      "level": "senior"
-    },
-    {
-      "question": "Explain consistent hashing and virtual nodes.",
-      "answer": "Hash ring: key → position on ring, walk clockwise to find owner node. Adding/removing node moves only K/N keys (vs modulo which moves almost everything). Virtual nodes (vnodes): each physical node owns many ring positions — evens load when nodes differ in capacity, faster rebalancing when node joins. Replica placement: walk ring for N successors; rack-aware placement puts replicas on different failure domains.",
-      "level": "senior"
-    },
-    {
-      "question": "Quorum reads and writes — N=3, what R and W?",
-      "answer": "N replicas, W write acks, R read nodes. Strong consistency when R + W > N (e.g., R=2, W=2). W=1, R=1 gives eventual (fast, stale reads possible). QUORUM often means ceil(N/2)+1. Sloppy quorum + hinted handoff: write to W healthy nodes, buffer for down node when it returns. Read repair on read: if versions differ, write back latest. Staff: mention R=1 analytics paths vs R=QUORUM for billing.",
-      "level": "staff"
-    },
-    {
-      "question": "Vector clocks vs last-write-wins for conflicts?",
-      "answer": "Concurrent puts to same key from two clients without coordination: LWW by timestamp loses data (clock skew makes wrong winner). Vector clocks track causal history per replica — detect concurrent siblings, return both to client for application merge (Dynamo shopping cart). Production often uses LWW with server-side hybrid logical clocks to reduce surprises; vector clocks where business requires merge (rare at pure KV layer).",
-      "level": "staff"
-    },
-    {
-      "question": "Compaction falls behind — what do you see and do?",
-      "answer": "Symptoms: disk usage climbs, read latency p99 spikes (more SSTables to check), write stalls if L0 backpressure. Mitigations: throttle writes, increase compaction threads, switch leveled → tiered temporarily, drop TTL tables, add nodes to spread load. Prevent: size-tiered compaction for write-heavy, limit memtable size, monitor pending compaction bytes.",
-      "level": "staff"
-    }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Single-node RocksDB",
-      "description": "Embedded LSM, replication via nightly backup. Proves API and on-disk format.",
-      "components": [
-        "RocksDB",
-        "REST API",
-        "Single host"
+    preamble: {
+      prompt:
+        "Design a distributed key-value store modeled after Amazon Dynamo and Apache Cassandra. Support put, get, and delete operations by key, masterless replication across nodes, and configurable durability. Target web-scale workloads with partition tolerance.",
+      clarifyingQuestions: [
+        {
+          question: "What level of consistency does the client require between eventual consistency and linearizable reads?",
+          why: "Determines read and write quorum sizes, leaderless coordination models, and conflict resolution strategies.",
+        },
+        {
+          question: "What is the workload distribution across reads and writes, and what is the typical value size?",
+          why: "LSM trees optimize write-heavy append workloads, whereas B-trees benefit read-heavy small-record lookups. Value size governs compaction overhead and network replication costs.",
+        },
+        {
+          question: "Do we need compare-and-swap semantics, multi-key transactions, or single-key operations only?",
+          why: "Multi-key transactions require distributed consensus protocols, whereas single-key operations execute locally within partition token ranges.",
+        },
+        {
+          question: "Should consistency levels be tunable per request or enforced as a cluster-wide policy?",
+          why: "Supporting per-request consistency levels such as ONE, QUORUM, and ALL allows systems to satisfy diverse service level agreements across distinct workloads.",
+        },
       ],
-      "trigger": "Durability and availability require multi-node replication"
-    },
-    {
-      "phase": "Phase 2 — Dynamo-style ring (AP)",
-      "description": "Consistent hashing, gossip membership, quorum R/W, read repair, Merkle tree anti-entropy. Sloppy quorum + hinted handoff.",
-      "components": [
-        "Consistent hash ring",
-        "Gossip",
-        "Quorum",
-        "Merkle repair"
+      inScope: [
+        "Consistent hashing and virtual node partitioning",
+        "Put, get, and delete operations with quorum reads and writes",
+        "Failure detection and fault recovery across nodes and network partitions",
+        "On-disk LSM persistence with Write-Ahead Logging and SSTable compaction",
+        "Conflict resolution for concurrent writes using vector clocks and Last-Write-Wins",
       ],
-      "trigger": "Clients need stronger consistency or range queries"
-    },
-    {
-      "phase": "Phase 3 — Operational scale (multi-DC)",
-      "description": "Per-DC rings with cross-DC async replication. Separate compaction service. Tunable CL per request. Formal SLIs on compaction lag and repair backlog.",
-      "components": [
-        "Multi-DC async rep",
-        "CL=LOCAL_QUORUM",
-        "Compaction isolation"
+      outOfScope: [
+        "Relational SQL queries and secondary indexing engines",
+        "Cluster-wide Paxos or Raft consensus on every individual key mutation",
+        "Cross-datacenter synchronous multi-master transactions",
       ],
-      "trigger": "Clock skew conflicts or compliance requires linearizable subset of keys"
-    }
-  ],
-  "operational": {
-    "slos": [
+      assumptions: [
+        "1 PB total dataset capacity, 1 million writes per second peak, and 3 million reads per second peak",
+        "Replication factor of N=3 across distinct failure domains",
+        "Values average 1 KB in size, and keys are opaque byte strings up to 256 bytes",
+      ],
+    },
+    probes: [
       {
-        "metric": "Put/Get availability",
-        "target": "99.99%",
-        "rationale": "Infrastructure tier — many services depend on it"
+        question: "LSM-tree versus B-tree: which storage engine should be chosen and why?",
+        answer:
+          "LSM trees (such as LevelDB, RocksDB, and Cassandra) write mutations sequentially to an in-memory MemTable and a Write-Ahead Log before flushing immutable SSTables to disk. This sequential write pattern yields high ingestion throughput. However, background compaction introduces CPU and I/O overhead with write amplification between 10x and 50x, and reads may need to check multiple SSTable levels. B-trees (such as InnoDB in MySQL) perform in-place page updates, offering predictable read latency for point lookups at the expense of random disk I/O on writes. Choose LSM trees for write-heavy key-value storage at scale, and choose B-trees for read-heavy workloads with moderate write volume. In an interview, highlight how compaction backlogs can cause read latency spikes.",
+        level: "senior",
       },
       {
-        "metric": "Read p99 latency (QUORUM)",
-        "target": "< 10ms",
-        "rationale": "User-facing apps block on KV"
+        question: "What is the purpose of the Write-Ahead Log, and what happens if it is lost?",
+        answer:
+          "The Write-Ahead Log protects a node's recently accepted mutations until they are persisted to immutable SSTables on disk. If an individual node loses its WAL before the in-memory MemTable flushes, those unflushed mutations may be lost locally from that specific node. In a replicated Dynamo-style system, however, losing a mutation on one node does not necessarily cause global data loss because other replicas in the token range may still hold the mutation. Global durability depends on the write acknowledgement policy, replication factor, WAL fsync guarantees on replicas, and whether correlated failures affect all replica nodes simultaneously. Group commit optimizations batch fsync operations to sustain high write throughput. At staff level, contrast a local per-node WAL with a distributed log like Apache Kafka across datacenters, evaluating the trade-off between rapid local recovery and cross-region durability.",
+        level: "senior",
       },
       {
-        "metric": "Durability",
-        "target": "99.999999% annual",
-        "rationale": "WAL + RF=3 across racks"
+        question: "Explain consistent hashing and the role of virtual nodes.",
+        answer:
+          "A consistent hash ring maps keys to positions on a 128-bit ring, and requests walk clockwise to locate the responsible node. Adding or removing a node migrates only roughly K/N keys, compared to modulo hashing which reassigns nearly all keys. Virtual nodes assign multiple ring tokens to each physical node, balancing load across heterogeneous hardware and smoothing partition rebalancing during node joins. Replicas are placed on the next N distinct physical nodes clockwise, with rack awareness ensuring replicas span separate failure domains.",
+        level: "senior",
       },
       {
-        "metric": "Compaction backlog",
-        "target": "< 24h to drain",
-        "rationale": "Prevents read amp death spiral"
-      }
+        question: "How do quorum reads and writes operate with N=3 replicas, and how are R and W chosen?",
+        answer:
+          "In a cluster with N replicas, the coordinator requires W write acknowledgments and R read responses. Choosing R and W such that R + W > N creates quorum overlap (such as R=2 and W=2 when N=3), ensuring that a successful read quorum and write quorum intersect in at least one replica. This improves read-after-write visibility under the protocol assumptions, although it does not by itself make a Dynamo-style system universally linearizable because concurrent writes, versioning semantics, and failure timing still affect the observed result. Setting W=1 and R=1 provides high-throughput eventual consistency where stale reads are possible. QUORUM typically requires a strict majority of ceil(N/2)+1 nodes. During temporary node outages, sloppy quorum and hinted handoff allow writes to succeed on substitute nodes until the primary replica recovers. Read repair reconciles divergent versions during read operations. Staff engineers distinguish between low-latency R=1 analytics queries and strict R=QUORUM paths for billing operations.",
+        level: "staff",
+      },
+      {
+        question: "How do vector clocks compare to Last-Write-Wins for conflict resolution?",
+        answer:
+          "When two clients write to the same key concurrently without coordination, Last-Write-Wins (LWW) compares timestamps and silently discards older writes, which risks data loss due to clock skew. Vector clocks capture causal history across replicas to detect concurrent siblings, returning all conflicting versions to the client for application-level merging (such as taking the union of items in a shopping cart). In practice, production systems frequently rely on Last-Write-Wins paired with server-side Hybrid Logical Clocks (HLC) to avoid clock skew anomalies, reserving vector clocks for specialized business domains where application merge logic is mandatory.",
+        level: "staff",
+      },
+      {
+        question: "What symptoms and mitigations occur when SSTable compaction falls behind?",
+        answer:
+          "When compaction falls behind, disk utilization climbs, read p99 latency spikes because queries must scan more SSTables, and write stalls occur if Level 0 SSTable counts trigger backpressure. Mitigations include throttling incoming writes, increasing compaction worker threads, temporarily switching from leveled to size-tiered compaction, and adding storage nodes to redistribute token ranges. Preventative measures include configuring size-tiered compaction for write-heavy workloads, bounding MemTable sizes, and monitoring pending compaction bytes.",
+        level: "staff",
+      },
     ],
-    "incidents": [
+    evolution: [
       {
-        "scenario": "Node join causes mass partition migration",
-        "detection": "Streaming throughput saturates network; latency spike cluster-wide",
-        "mitigation": "Throttle stream rate; add node during low traffic; use incremental rebuild; verify vnode count pre-planned"
+        phase: "Phase 1: Single-Node RocksDB Implementation",
+        description:
+          "Deploy an embedded LSM storage engine with nightly backup snapshots to validate the client API and on-disk SSTable format.",
+        components: ["RocksDB", "REST / gRPC Layer", "Single Host"],
+        trigger: "Durability and availability requirements necessitate multi-node clustering and automatic failover.",
       },
       {
-        "scenario": "Network partition splits ring",
-        "detection": "Phi accrual marks half cluster down; conflicting write volumes",
-        "mitigation": "CAP choice: favor availability with sloppy quorum, run reconciliation post-heal; pause writes if policy is CP"
+        phase: "Phase 2: Dynamo-Style Distributed Ring (AP)",
+        description:
+          "Implement consistent hashing, gossip-based membership, quorum reads and writes, read repair, and Merkle tree anti-entropy with sloppy quorum and hinted handoff.",
+        components: ["Consistent Hash Ring", "Gossip Protocol", "Tunable Quorums", "Merkle Trees"],
+        trigger: "Client workloads expand to require fine-grained tunable consistency and cross-datacenter operational scale.",
       },
       {
-        "scenario": "SSTable corruption on one replica",
-        "detection": "Read repair failures, checksum errors in logs",
-        "mitigation": "Rebuild replica from healthy peer streaming; verify Merkle subtree; mark node unhealthy until rebuild completes"
-      }
+        phase: "Phase 3: Multi-Datacenter Global Deployment",
+        description:
+          "Deploy independent rings per datacenter with asynchronous cross-region replication, dedicated compaction scheduling, and per-request LOCAL_QUORUM consistency levels.",
+        components: ["Multi-DC Replication", "LOCAL_QUORUM Routing", "Compaction Isolation", "Hybrid Logical Clocks"],
+        trigger: "Cross-region latency and regulatory compliance require regional isolation and bounded compaction lag.",
+      },
     ],
-    "costDrivers": [
-      "Disk: raw data × replication × (1 + write amplification from compaction)",
-      "Cross-AZ replication bandwidth during repair and new node bootstrap",
-      "Compaction compute — often 20–30% of cluster CPU at steady state"
-    ],
-    "multiRegion": "Leaderless per region with async cross-region replication (last-writer metadata includes region). Reads LOCAL_QUORUM in home region; global strong consistency only for small metadata keys via separate consensus service — don't force Paxos on every KV op."
-  }
-} as any,
+    operational: {
+      slos: [
+        {
+          metric: "Put and Get availability",
+          target: "99.99%",
+          rationale: "Core storage tier supporting business-critical upstream application services",
+        },
+        {
+          metric: "Read p99 latency (QUORUM)",
+          target: "< 10ms",
+          rationale: "Low latency required for user-facing interactive services dependent on key-value lookups",
+        },
+        {
+          metric: "Data durability",
+          target: "99.999999% annual",
+          rationale: "Protected by Write-Ahead Logging and replication factor of 3 across distinct failure domains",
+        },
+        {
+          metric: "Compaction backlog recovery",
+          target: "< 24 hours to drain",
+          rationale: "Prevents read amplification spirals and bounded disk space consumption",
+        },
+      ],
+      incidents: [
+        {
+          scenario: "Node join triggers excessive partition migration",
+          detection: "Streaming throughput saturates network interfaces and causes cluster-wide latency spikes",
+          mitigation:
+            "Throttle partition streaming bandwidth, schedule node additions during off-peak hours, and utilize incremental stream rebuilding with verified virtual node allocations.",
+        },
+        {
+          scenario: "Network partition divides the consistent hash ring",
+          detection: "Phi Accrual Failure Detector flags isolated nodes as unreachable while write divergence metrics climb",
+          mitigation:
+            "Under AP configuration, accept writes using sloppy quorums and execute Merkle tree reconciliation when the partition heals, or pause minority partition writes if configured in CP mode.",
+        },
+        {
+          scenario: "SSTable block corruption on a storage replica",
+          detection: "Read repair checksum validations fail and error logs record disk read exceptions",
+          mitigation:
+            "Rebuild the corrupted replica by streaming data ranges from healthy peers, verify Merkle subtree hashes, and keep the node marked unhealthy until synchronization completes.",
+        },
+      ],
+      costDrivers: [
+        "Storage footprint: Raw data volume multiplied by replication factor and LSM write amplification during active compactions",
+        "Inter-datacenter network bandwidth incurred during background anti-entropy repairs and node bootstraps",
+        "Compaction compute resources, commonly consuming 20% to 30% of total cluster CPU at steady state",
+      ],
+      multiRegion:
+        "Deploy a leaderless cluster per region with asynchronous cross-region replication where metadata includes the originating region timestamp. Serve reads using LOCAL_QUORUM within the local region, reserving global consensus protocols for critical metadata catalogs rather than applying heavy consensus algorithms to standard key-value operations.",
+    },
+  } as any,
   title: "Design a Key-Value Store",
   order: 3,
   sections: [
@@ -235,16 +273,18 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Clarify scope with your interviewer: basic get/put/delete is the core, then confirm TTL support, versioning, and whether you need multi-datacenter replication in this round.</p>
+          <p>
+            Clarify the exact operational scope with the interviewer. Core operations focus on key-based access, alongside expiration policies, versioning, and replication behaviors.
+          </p>
           <ul>
-          <li><code>put(key, value)</code> — Store a key-value pair; overwrite if key exists</li>
-          <li><code>get(key)</code> → value — Retrieve the value for a given key; return null if not found</li>
-          <li><code>delete(key)</code> — Remove a key-value pair</li>
-          <li>Support keys up to 256 bytes, values up to 10 KB</li>
-          <li>Support versioning / conflict resolution (optional: last-write-wins or vector clocks)</li>
-          <li>Support TTL-based expiration on keys</li>
-          <li>Support range queries on keys (if ordered store)</li>
-        </ul>
+            <li><code>put(key, value)</code>: Store a key-value pair, overwriting any existing value for the key.</li>
+            <li><code>get(key)</code>: Retrieve the value associated with a given key, returning null if the key is not present.</li>
+            <li><code>delete(key)</code>: Remove a key-value pair by writing a deletion tombstone marker.</li>
+            <li>Support keys up to 256 bytes and values up to 10 KB in size.</li>
+            <li>Support versioning and conflict resolution using vector clocks or Last-Write-Wins.</li>
+            <li>Support configurable time-to-live (TTL) expiration on individual keys.</li>
+            <li>Support range scans across ordered token ranges where appropriate.</li>
+          </ul>
         </>
       ),
     },
@@ -254,16 +294,18 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>For a Dynamo-style store, your interviewer cares about availability under partition, write throughput, and tunable consistency — not ACID transactions.</p>
+          <p>
+            For a Dynamo-style distributed store, evaluations focus on partition tolerance, high write throughput, and tunable consistency rather than relational multi-table transactions.
+          </p>
           <ul>
-          <li><strong>High Availability</strong>: AP system (prefer availability over consistency) — always writable</li>
-          <li><strong>Tunable Consistency</strong>: Allow clients to choose (eventual, quorum, strong)</li>
-          <li><strong>Low Latency</strong>: &lt; 10 ms p99 for reads and writes</li>
-          <li><strong>Scalability</strong>: Horizontal scaling — add nodes to increase capacity linearly</li>
-          <li><strong>Durability</strong>: Data must survive node failures (replicated)</li>
-          <li><strong>Partition Tolerant</strong>: System continues operating during network partitions</li>
-          <li><strong>Automatic failure detection and recovery</strong></li>
-        </ul>
+            <li><strong>High Availability</strong>: Operate as an AP system under the CAP Theorem, prioritizing write availability during partial network outages by utilizing sloppy quorums when requested consistency levels allow.</li>
+            <li><strong>Tunable Consistency</strong>: Allow clients to specify consistency levels per request, ranging from eventual consistency (ONE) to quorum overlap consistency (QUORUM).</li>
+            <li><strong>Low Latency</strong>: Achieve sub-10-millisecond p99 latency for both read and write operations.</li>
+            <li><strong>Horizontal Scalability</strong>: Scale storage and throughput linearly by adding commodity nodes to the cluster.</li>
+            <li><strong>Durability</strong>: Acknowledged writes are designed to survive individual node failures through synchronous local Write-Ahead Logging and quorum replication across distinct failure domains.</li>
+            <li><strong>Partition Tolerance</strong>: Maintain cluster operation and data availability during inter-rack or cross-zone network partitions.</li>
+            <li><strong>Automated Fault Recovery</strong>: Detect node outages and synchronize divergent data automatically through gossip and anti-entropy protocols.</li>
+          </ul>
         </>
       ),
     },
@@ -273,8 +315,16 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-        <p>Run this before picking replication factor and node count. Read:write ratio and QPS drive how many coordinators you need — your interviewer will ask what happens when a node dies mid-write.</p>
+          <p>
+            Establish capacity figures before finalizing cluster node sizing and storage parameters. Peak query rates determine coordinator throughput requirements, while total data volume dictates the number of storage nodes.
+          </p>
           <CapacityTable rows={capacityRows} />
+          <h4>Storage and Node Sizing Calculations</h4>
+          <ul>
+            <li><strong>Raw Logical Volume</strong>: 1 PB of logical data with an average entry size of 1.1 KB represents approximately 909 billion keys.</li>
+            <li><strong>Replicated Physical Footprint</strong>: With a replication factor of N=3, raw storage requirements reach 3 PB before accounting for compaction overhead.</li>
+            <li><strong>Node Allocation</strong>: Assuming commodity storage nodes equipped with 10 TB NVMe SSDs and maintaining a 70% storage utilization ceiling to accommodate compaction spikes, the cluster requires approximately 300 to 400 storage nodes.</li>
+          </ul>
         </>
       ),
     },
@@ -285,13 +335,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mb-3">
-            <p className="text-sm text-muted">In the room: state your CAP choice before naming Cassandra — interviewers want AP with tunable quorum, not ACID transactions.</p>
+            <p className="text-sm text-muted">
+              Interview strategy: State your CAP Theorem alignment upfront. Emphasize that the system implements a masterless AP architecture with tunable quorums rather than centralized single-leader transactions.
+            </p>
           </div>
           <p>
-            Walk the ring first. Clients send reads and writes to a coordinator node that hashes the key onto the ring, picks N replica successors, and applies quorum rules before returning.
+            Client requests arrive at any cluster node, which acts as the coordinator for that operation. The coordinator hashes the requested key onto the 128-bit consistent hash ring, identifies the primary owner node and its next N-1 successor replica nodes, and orchestrates the quorum interaction.
           </p>
           <p>
-            On the write path, data lands in the coordinator&apos;s local LSM engine (WAL → MemTable → SSTable) and replicates asynchronously to successors. On the read path, the coordinator contacts R replicas, resolves version conflicts with vector clocks or last-write-wins, and returns the winning value. Hinted handoff covers temporary replica outages without sacrificing availability.
+            On the write path, data is appended to the local Write-Ahead Log for crash recovery and inserted into the in-memory MemTable before being dispatched to replica nodes. On the read path, the coordinator queries R replica nodes in parallel, evaluates versions using vector clocks or timestamps, returns the winning value to the client, and initiates background read repair for any stale replicas.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -304,199 +356,167 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Dynamo trades strong consistency for partition tolerance. We&apos;ll cover hashing, quorums, the storage engine, and conflict resolution in that order.
+            The masterless key-value architecture combines consistent hashing, an LSM storage engine, gossip membership, and quorum protocols to balance throughput, availability, and durability.
           </p>
+
           <section>
-            <p>We distribute keys across the ring so adding a node only reshuffles a fraction of data.</p>
             <h3>Consistent Hashing with Virtual Nodes</h3>
+            <p>
+              Consistent hashing maps keys and physical nodes onto a shared 128-bit ring, ensuring that cluster resizing operations only migrate a minimal fraction of token ranges.
+            </p>
             <ul>
-              <li><strong>Why</strong>: Distributes data evenly across nodes; adding/removing nodes only affects neighboring keys</li>
-              <li><strong>How</strong>:
-                <ul>
-                  <li>Hash ring with 2^128 positions (MD5/SHA-256 of key)</li>
-                  <li>Each physical node owns multiple virtual nodes (150-200 vnodes)</li>
-                  <li>Key is placed on the ring → walk clockwise to find the first node → that's the coordinator</li>
-                  <li>Next N-1 distinct physical nodes clockwise are the replicas</li>
-                </ul>
-              </li>
-              <li><strong>Why Virtual Nodes</strong>: Without vnodes, data distribution is uneven. Vnodes ensure uniform distribution and smooth rebalancing when nodes join/leave</li>
+              <li><strong>Ring Layout</strong>: The keyspace spans from 0 to 2<sup>128</sup> - 1 using cryptographic hashing (such as MD5 or MurmurHash3) applied to the partition key.</li>
+              <li><strong>Virtual Nodes (vnodes)</strong>: Each physical node is assigned multiple virtual tokens (typically 128 to 256 vnodes) spread across the ring. This balances token distribution, handles heterogeneous hardware capacities, and ensures smooth load redistribution when nodes join or leave.</li>
+              <li><strong>Replica Selection</strong>: A key maps to a point on the ring, and the first physical node encountered clockwise serves as the primary replica. The next N-1 distinct physical nodes clockwise form the replica set.</li>
+              <li><strong>Rack Awareness</strong>: The ring topology maps replica assignments across distinct server racks and availability zones to prevent concurrent outages from single-switch or power failures.</li>
             </ul>
           </section>
 
           <section>
-            <p>The LSM engine is why this store handles write-heavy workloads — walk through write and read paths.</p>
-            <h3>Storage Engine — LSM Tree (Log-Structured Merge Tree)</h3>
-            <p><strong>Why LSM over B-Tree</strong>: Optimized for write-heavy workloads (sequential disk writes)</p>
+            <h3>Storage Engine: LSM-Tree Architecture</h3>
+            <p>
+              Log-Structured Merge-trees optimize write performance by converting random updates into sequential disk operations across memory and disk structures.
+            </p>
 
-            <h4>Write Path</h4>
+            <h4>Write Workflow</h4>
             <ol>
-              <li>Write to <strong>WAL</strong> (Write-Ahead Log) — append-only file, fsynced on every write for durability
+              <li>
+                <strong>Write-Ahead Log (WAL)</strong>: The mutation is appended to an on-disk sequential log and flushed to provide durable local crash recovery.
                 <ul>
-                  <li>Format per entry: <code>| CRC (4B) | Timestamp (8B) | Key_Len (4B) | Val_Len (4B) | Key | Value |</code></li>
-                  <li>On crash: replay WAL entries to reconstruct the MemTable (no data loss)</li>
-                  <li>Truncated after MemTable successfully flushes to SSTable</li>
+                  <li>Entry format: <code>CRC (4B) | Timestamp (8B) | Key Length (4B) | Value Length (4B) | Key | Value</code></li>
+                  <li>Recovery: On unexpected node restart, the system replays WAL records to reconstruct the active MemTable state locally. If a node suffers unrecoverable local disk loss, the cluster reconstructs its partitions by streaming data from surviving replica peers.</li>
+                  <li>Lifecycle: WAL segments are truncated once their corresponding MemTable has fully flushed to disk.</li>
                 </ul>
               </li>
-              <li>Write to <strong>MemTable</strong> — in-memory sorted skip list (O(log n) insert/lookup)</li>
-              <li>When MemTable reaches threshold (~64 MB) → freeze current MemTable (still readable), create a new empty MemTable for new writes → flush frozen MemTable to disk as an immutable <strong>SSTable</strong></li>
-              <li>Background <strong>compaction</strong> merges SSTables to reduce read amplification</li>
+              <li>
+                <strong>In-Memory MemTable</strong>: The record is inserted into a concurrent skip list that maintains keys in sorted order in memory with O(log n) time complexity.
+              </li>
+              <li>
+                <strong>MemTable Flushing</strong>: When the active MemTable reaches its memory threshold (such as 64 MB), it transitions to an immutable state and a new active MemTable is initialized. A background thread writes the immutable MemTable to disk as a sorted, immutable SSTable file.
+              </li>
             </ol>
 
-            <h4>Read Path</h4>
+            <h4>Read Workflow</h4>
             <ol>
-              <li>Check <strong>MemTable</strong> (most recent data, in-memory, fastest)</li>
-              <li>Check <strong>Bloom Filter</strong> for each SSTable (probabilistic: "definitely not here" or "maybe here" — eliminates ~99% of unnecessary disk reads)</li>
-              <li>If Bloom filter says "maybe" → check SSTable's sparse index → locate data block → read and decompress</li>
-              <li>Check SSTables from newest to oldest (Level 0 first, then Level 1, etc.)</li>
-              <li>Return first match found</li>
+              <li>Check the active in-memory MemTable for the most recent version of the key.</li>
+              <li>Check any pending immutable MemTables awaiting disk flush.</li>
+              <li>Evaluate the Bloom filter for each relevant on-disk SSTable. If the filter indicates the key is definitely not present, skip disk access for that file entirely.</li>
+              <li>If the Bloom filter indicates the key may be present, perform a binary search on the SSTable sparse index to locate the target data block offset on disk.</li>
+              <li>Read and decompress the data block from disk, scan for the exact key match, and return the record with the latest timestamp or vector clock.</li>
             </ol>
 
             <h4>SSTable Internal Structure</h4>
             <ul>
-              <li><strong>Data blocks</strong>: Sorted key-value pairs, compressed (LZ4/Snappy)</li>
-              <li><strong>Sparse index</strong>: Every Nth key → block offset (binary search to find the right block)</li>
-              <li><strong>Bloom filter</strong>: Per-SSTable, ~1% false positive rate with 10 bits per entry</li>
-              <li><strong>Footer</strong>: Metadata, compression codec, format version, checksum</li>
-            </ul>
-
-            <h4>SSTable Levels</h4>
-            <ul>
-              <li><strong>Level 0</strong>: Freshly flushed from MemTable — key ranges MAY overlap (multiple SSTables can contain the same key)</li>
-              <li><strong>Level 1+</strong>: Compacted — key ranges are non-overlapping within a level (each key exists in at most one SSTable per level)</li>
-              <li>Each level is ~10× the size of the previous level</li>
+              <li><strong>Data Blocks</strong>: Compressed sequential blocks containing sorted key-value pairs along with mutation timestamps and deletion markers.</li>
+              <li><strong>Sparse Index Block</strong>: Contains offsets for every Nth key (such as every 4 KB boundary), enabling binary searches across data blocks with minimal memory overhead.</li>
+              <li><strong>Filter Block</strong>: Contains a Bloom filter configured with 10 bits per key, providing an illustrative 1% false-positive rate. This significantly reduces unnecessary disk seeks for absent keys, with the exact reduction depending on key access patterns and the number of SSTables consulted.</li>
+              <li><strong>Footer Block</strong>: A fixed-size 48-byte trailer containing byte offsets and lengths for the index and filter blocks, along with format versions and magic verification bytes.</li>
             </ul>
 
             <h4>Compaction Strategies</h4>
             <ul>
-              <li><strong>Size-Tiered Compaction (STCS)</strong>: Merge similarly-sized SSTables when count exceeds threshold. Good for write-heavy workloads. Trade-off: high space amplification (up to 2× during compaction)</li>
-              <li><strong>Leveled Compaction (LCS)</strong>: Promote SSTables from Level N to Level N+1, re-splitting to maintain non-overlapping ranges. Good for read-heavy workloads. Trade-off: high write amplification (rewrites entire level on merge)</li>
+              <li><strong>Size-Tiered Compaction Strategy (STCS)</strong>: Merges SSTables of similar file sizes into larger files when the table count exceeds a threshold. This approach minimizes write amplification and works well for write-heavy workloads, though it requires up to 50% temporary free disk space.</li>
+              <li><strong>Leveled Compaction Strategy (LCS)</strong>: Organizes SSTables into fixed levels where each level is 10 times the size of the previous level, and key ranges within levels above Level 0 are non-overlapping. This approach lowers read amplification and space overhead at the expense of higher write amplification during background merges.</li>
             </ul>
           </section>
 
           <section>
-            <p>Quorum reads and writes are how we tune the consistency vs availability trade-off.</p>
-            <h3>Replication</h3>
+            <h3>Replication and Quorum Models</h3>
+            <p>
+              Replication ensures fault tolerance, while tunable quorums allow applications to balance consistency and latency according to their operational needs.
+            </p>
             <ul>
-              <li><strong>Replication Factor (N)</strong>: Configurable, default 3</li>
-              <li><strong>Replication Strategy</strong>:
+              <li><strong>Replication Factor (N)</strong>: Specifies the total number of distinct physical nodes that store copies of each key-value pair, with N=3 being a common production choice. The exact factor is chosen based on durability targets, availability requirements, storage costs, and failure domain boundaries.</li>
+              <li><strong>Quorum Overlap (R + W &gt; N)</strong>: Choosing R and W such that R + W &gt; N ensures that the read quorum and write quorum intersect in at least one replica. This significantly improves read-after-write visibility under the protocol assumptions. However, quorum overlap alone does not guarantee universal linearizability, as concurrent writes, conflict resolution, clock skew, and failure timing still govern final data convergence.</li>
+              <li><strong>Tunable Quorum Modes</strong>:
                 <ul>
-                  <li>Coordinator writes to N replicas</li>
-                  <li>Quorum-based: W + R &gt; N ensures consistency
-                    <ul>
-                      <li>W=2, R=2, N=3 → strong consistency</li>
-                      <li>W=1, R=1 → eventual consistency (fast)</li>
-                      <li>W=3, R=1 → write-heavy consistency</li>
-                    </ul>
-                  </li>
+                  <li><code>W=1, R=1</code>: Delivers lowest latency and highest availability with eventual consistency.</li>
+                  <li><code>W=2, R=2 (with N=3)</code>: Provides quorum overlap across standard read-write workloads.</li>
+                  <li><code>W=3, R=1</code>: Provides fast read access with synchronous write durability across all replicas.</li>
+                  <li><code>LOCAL_QUORUM</code>: Restricts quorum evaluation to the local datacenter to avoid cross-region network latency.</li>
                 </ul>
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Decentralized membership avoids a single coordinator for failure detection.</p>
-            <h3>Gossip Protocol (Failure Detection + Membership)</h3>
+            <h3>Gossip Protocol and Failure Detection</h3>
+            <p>
+              A decentralized peer-to-peer gossip protocol maintains cluster membership state and detects node outages without requiring a centralized master.
+            </p>
             <ul>
-              <li><strong>Why</strong>: Decentralized — no single point of failure (unlike Raft/Paxos leader)</li>
-              <li><strong>How</strong>: Every node periodically (every 1 second) picks a random node and exchanges membership state</li>
-              <li><strong>Failure detection</strong>: Uses <strong>Phi Accrual Failure Detector</strong> — calculates a suspicion level (phi) based on heartbeat intervals. Declares node dead when phi exceeds threshold (e.g., 8)</li>
-              <li><strong>Information propagated</strong>: Node liveness, token ranges, load metrics</li>
-              <li><strong>Convergence</strong>: With N nodes, information reaches all nodes in O(log N) gossip rounds (~10 rounds for 1000 nodes)</li>
+              <li><strong>State Exchange</strong>: Every second, each node selects a random peer and exchanges heartbeat sequences, token ownership maps, and schema metadata.</li>
+              <li><strong>Convergence</strong>: Information propagates across a cluster of N nodes in O(log N) gossip rounds, achieving global cluster state synchronization within seconds.</li>
+              <li><strong>Phi Accrual Failure Detector</strong>: Rather than using binary up or down timeouts, nodes calculate a continuous suspicion value ($\Phi$) based on historical heartbeat arrival distributions. A node is declared unreachable when $\Phi$ crosses a configured threshold (such as $\Phi \ge 8$), adapting dynamically to network latency fluctuations.</li>
             </ul>
           </section>
 
           <section>
-            <p>When a replica is temporarily down, we still accept writes without blocking the client.</p>
-            <h3>Hinted Handoff (Temporary Failure Handling)</h3>
+            <h3>Hinted Handoff for Temporary Outages</h3>
+            <p>
+              Hinted handoff allows write operations to succeed even when one of the designated replica nodes is temporarily unreachable, preserving write availability in AP mode.
+            </p>
             <ul>
-              <li><strong>When</strong>: A write's designated replica is DOWN but the write must still succeed (AP system)</li>
-              <li><strong>How</strong>:
-                <ol>
-                  <li>Coordinator detects that replica B is unreachable</li>
-                  <li>Instead of failing the write, coordinator writes B's copy to substitute node D</li>
-                  <li>D stores the data with a hint: <code>{'\u007b'}target: B, key: K, value: V, timestamp: T{'\u007d'}</code></li>
-                  <li>When B recovers (detected via gossip heartbeat resuming), D forwards all hinted data to B</li>
-                  <li>D deletes the hints after B acknowledges receipt</li>
-                </ol>
-              </li>
-              <li><strong>Hint TTL</strong>: 3 hours — if B doesn't recover within this window, hints are dropped. Full repair via Merkle trees is then needed to restore consistency.</li>
-              <li><strong>Sloppy quorum interaction</strong>: During partitions, writes can go to ANY W available nodes (not necessarily the "correct" replicas). This is what makes the system AP — always writable.</li>
+              <li><strong>Mechanism</strong>: If a coordinator fails to contact a designated replica during a write, it writes the payload to a healthy substitute node along with a hint containing the target node ID, key, value, and timestamp.</li>
+              <li><strong>Replay Delivery</strong>: The substitute node monitors gossip heartbeats for the target replica. Once the primary replica returns to service, the substitute streams the buffered hinted writes and deletes the hints upon verified acknowledgment.</li>
+              <li><strong>Hint Expiration Window</strong>: Hints are retained for a bounded duration (typically 3 hours). If the target node remains down past the TTL window, the hints are discarded and the node is reconciled via Merkle tree anti-entropy repair.</li>
             </ul>
           </section>
 
           <section>
-            <p>Background repair catches drift that hinted handoff missed.</p>
-            <h3>Anti-Entropy Repair (Merkle Trees)</h3>
+            <h3>Anti-Entropy Repair Using Merkle Trees</h3>
+            <p>
+              Anti-entropy repair runs as a background process to detect and reconcile data divergence across replicas caused by dropped hints or extended network partitions.
+            </p>
             <ul>
-              <li><strong>Purpose</strong>: Detect and repair data inconsistencies between replicas that hinted handoff couldn't fix (e.g., node was down longer than hint TTL)</li>
-              <li><strong>How</strong>:
-                <ol>
-                  <li>Each node maintains a Merkle tree per key range it owns</li>
-                  <li>Leaf node = hash(key + value) for each key-value pair</li>
-                  <li>Parent node = hash(left_child + right_child)</li>
-                  <li>Periodically (e.g., every hour), two replica nodes compare their Merkle tree root hashes</li>
-                  <li>If roots match → replicas are identical, done</li>
-                  <li>If roots differ → recursively walk down the tree comparing children until divergent leaf nodes are found</li>
-                  <li>Only the divergent keys are synchronized between replicas</li>
-                </ol>
-              </li>
-              <li><strong>Efficiency</strong>: For 1 million keys, a Merkle tree has ~20 levels. If only 10 keys differ, you compare ~200 hashes (not 1 million) — O(log N × diff_count) bandwidth.</li>
-              <li><strong>Rebuild</strong>: Merkle tree is rebuilt after compaction (SSTables changed)</li>
+              <li><strong>Tree Structure</strong>: Each node maintains a binary Merkle tree for each token range it manages. Leaf nodes represent hashes of individual key-value pairs, while parent nodes represent cryptographic hashes of their children.</li>
+              <li><strong>Comparison Workflow</strong>: Two replicas compare root hashes for a shared token range. If root hashes match, the replicas are identical and no data transfer occurs. If root hashes differ, nodes traverse down tree branches to pinpoint the exact divergent subtrees.</li>
+              <li><strong>Bandwidth Optimization</strong>: For a token range with 1 million keys, comparing Merkle tree branches identifies divergent keys in O(log N × diff_count) operations, synchronizing only out-of-date records without transferring the full dataset.</li>
             </ul>
           </section>
 
           <section>
-            <p>Your interviewer will ask what happens when two clients write the same key concurrently.</p>
-            <h3>Conflict Resolution</h3>
+            <h3>Conflict Resolution Mechanisms</h3>
+            <p>
+              Concurrent writes across distributed replicas require deterministic conflict resolution strategies to resolve divergent versions.
+            </p>
             <ul>
-              <li><strong>When</strong>: Two clients write to the same key concurrently (or during a network partition)</li>
-              <li><strong>Option 1 — Vector Clocks (Amazon Dynamo)</strong>:
+              <li><strong>Vector Clocks (Amazon Dynamo)</strong>:
                 <ul>
-                  <li>Each version carries a vector clock: <code>{'\u007b'}node_A: 3, node_B: 1{'\u007d'}</code></li>
-                  <li>On read, compare vector clocks: if one dominates (all entries ≥), take the dominant one</li>
-                  <li>If neither dominates (concurrent) → <strong>conflict</strong> → return BOTH versions to the client → client merges (application-aware resolution, e.g., union of shopping cart items)</li>
-                  <li><strong>Problem</strong>: Vector clock size grows with number of writers — mitigate by truncating oldest entries when clock exceeds N entries</li>
+                  <li>Each mutation attaches a vector clock tracking logical version counters per node (such as <code>node_A: 3, node_B: 1</code>).</li>
+                  <li>If one version causally dominates the other, the dominant version is selected automatically. If versions are concurrent, the system preserves both siblings and returns them to the client application for domain-specific reconciliation.</li>
+                  <li>To prevent unbounded vector clock growth, clocks are pruned using threshold timestamps when the entry count exceeds configured limits.</li>
                 </ul>
               </li>
-              <li><strong>Option 2 — Last-Write-Wins (Cassandra)</strong>:
+              <li><strong>Last-Write-Wins (Apache Cassandra)</strong>:
                 <ul>
-                  <li>Compare timestamps → highest wins → other version silently discarded</li>
-                  <li>Simpler but can <strong>lose data</strong> — concurrent writes, one is dropped</li>
-                  <li>Use <strong>Hybrid Logical Clocks (HLC)</strong> instead of wall clock to avoid clock skew issues (HLC = max(wall_clock, last_HLC) + 1)</li>
+                  <li>Each write attaches a timestamp, and the mutation with the highest timestamp is chosen as the authoritative winner while older versions are discarded.</li>
+                  <li>To prevent physical clock skew from silently overwriting newer data, production implementations use Hybrid Logical Clocks (HLC) that combine physical wall-clock time with logical sequence counters.</li>
                 </ul>
               </li>
             </ul>
           </section>
 
           <section>
-            <p>The coordinator node owns routing for a key range — explain its read and write paths.</p>
-            <h3>Coordinator Node</h3>
+            <h3>Coordinator Node Workflow</h3>
+            <p>
+              Any node in the cluster can accept a client request and coordinate its execution across the appropriate replica set.
+            </p>
             <ul>
-              <li><strong>Role</strong>: The node that receives the client request (determined by consistent hashing of the key)</li>
-              <li><strong>Write coordination</strong>:
+              <li><strong>Write Coordination</strong>:
                 <ol>
-                  <li>Append to local WAL (fsync for durability — survives crashes)</li>
-                  <li>Write to local MemTable (in-memory, fast)</li>
-                  <li>Forward write to N-1 replica nodes in parallel</li>
-                  <li>Wait for W total acknowledgments (including own)</li>
-                  <li>Return success to client</li>
-                  <li>If a replica is DOWN: Coordinator uses <strong>Hinted Handoff</strong> — writes the data to a substitute node with a hint. When the target recovers, the substitute forwards the hinted data.</li>
+                  <li>The coordinator appends the mutation to its local Write-Ahead Log and inserts it into its active MemTable.</li>
+                  <li>The coordinator forwards the write request concurrently to the remaining N-1 replica nodes responsible for the key's token range.</li>
+                  <li>The coordinator waits for W total acknowledgments (including its own local write).</li>
+                  <li>Once W acknowledgments are received, the coordinator returns success to the client. If a replica is unreachable, a hinted handoff payload is stored on an available node.</li>
                 </ol>
               </li>
-              <li><strong>Read coordination</strong>:
+              <li><strong>Read Coordination and Read Repair</strong>:
                 <ol>
-                  <li>Send read request to all N replica nodes in parallel</li>
-                  <li>Wait for R responses</li>
-                  <li>Return the value with the highest timestamp (or latest vector clock) to the client</li>
-                  <li><strong>Read Repair</strong>: If the R responses contain different versions, the coordinator sends the latest version to the stale replicas in the background — eventually converges all replicas</li>
-                  <li><strong>Per-node read flow</strong>:
-                    <ul>
-                      <li>a. Check MemTable (newest data, in-memory)</li>
-                      <li>b. Check Bloom Filter for each SSTable — if BF says "definitely not here," skip that SSTable entirely (saves disk I/O)</li>
-                      <li>c. If BF says "maybe" → read SSTable's sparse index → find the data block offset → read and decompress the data block</li>
-                      <li>d. Return the first match found (newest SSTable first)</li>
-                    </ul>
-                  </li>
+                  <li>The coordinator sends read requests in parallel to R replica nodes.</li>
+                  <li>The coordinator collects the responses and compares their version metadata.</li>
+                  <li>The latest value is returned immediately to the client to satisfy the read latency SLA.</li>
+                  <li>If any replica returned an older version, the coordinator asynchronously dispatches the latest record to the stale replicas in the background via Read Repair.</li>
                 </ol>
               </li>
             </ul>
@@ -510,20 +530,26 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Keep the API minimal — get, put, delete. I&apos;d default to a simple REST or Thrift interface unless asked for something else.</p>
+          <p>
+            The store exposes a minimal, high-throughput key-value interface alongside internal node-to-node replication and anti-entropy repair contracts.
+          </p>
+
           <section>
-            <h3>Client APIs</h3>
-            <CodeBlock language="text" code={putExample} />
+            <h3>Client API Interface</h3>
+            <p>External client contract supporting version-aware, tunable-consistency operations:</p>
+            <CodeBlock language="typescript" code={clientApiExample} />
           </section>
+
           <section>
-            <h3>Internal APIs</h3>
-            <CodeBlock language="text" code={internalExample} />
+            <h3>Internal Replication and Cluster APIs</h3>
+            <p>Inter-node communication protocols for data replication, hinted handoff, and background anti-entropy repairs:</p>
+            <CodeBlock language="typescript" code={internalApiExample} />
           </section>
+
           <section>
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -533,36 +559,36 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Partition keys and replication placement drive the schema. There are no joins here — design around key lookups.</p>
+          <p>
+            The physical storage model centers on immutable on-disk SSTable files, in-memory MemTables, Write-Ahead Logs, and version metadata.
+          </p>
+
           <section>
-            <h3>On-Disk SSTable Format</h3>
-            <p>The file is divided into sequential blocks, each compressed independently:</p>
+            <h3>On-Disk SSTable Layout</h3>
+            <p>SSTable files consist of contiguous, independently compressed blocks with sparse indexing:</p>
             <AsciiDiagram diagram={sstableLayout} />
             <ul>
-              <li><strong>Data Blocks</strong> — The actual key/value pairs sorted by key. Each entry stores: <code>key | timestamp | value</code>. Multiple data blocks exist for large files.</li>
-              <li><strong>Index Block (sparse)</strong> — A sparse index mapping the first key of each data block to its byte offset, enabling binary search to locate the right block.</li>
-              <li><strong>Filter Block</strong> — A Bloom filter for each data block. Check the filter first before reading the block to avoid unnecessary disk I/O.</li>
-              <li><strong>Meta Block</strong> — Compression type, encoding info, file creation metadata.</li>
-              <li><strong>Footer</strong> — Fixed-size (48 bytes), located at the end of the file. Contains offsets for the index block and filter block, plus a magic number for validation.</li>
+              <li><strong>Data Blocks</strong>: Sequential key-value pairs sorted lexicographically by partition key. Each entry contains key bytes, mutation timestamp, value length, and payload bytes.</li>
+              <li><strong>Index Block (Sparse)</strong>: Maps the first key of every data block to its physical byte offset within the SSTable file, enabling binary search lookups without loading the entire index into memory.</li>
+              <li><strong>Filter Block</strong>: Bloom filter bit arrays corresponding to data blocks, checked before issuing disk seeks.</li>
+              <li><strong>Meta Block</strong>: Stores table compression codecs, dictionary tables, and creation metadata.</li>
+              <li><strong>Footer</strong>: A fixed 48-byte structure at the end of the file containing exact offsets and lengths for the index and meta blocks, along with magic verification bytes.</li>
             </ul>
           </section>
+
           <section>
-            <h3>In-Memory MemTable</h3>
+            <h3>In-Memory MemTable Structure</h3>
             <CodeBlock language="text" code={memTableLayout} />
           </section>
+
           <section>
-            <h3>WAL Entry Format</h3>
+            <h3>Write-Ahead Log Entry Format</h3>
             <CodeBlock language="text" code={walEntryFormat} />
           </section>
+
           <section>
-            <h3>Vector Clock (for conflict resolution)</h3>
+            <h3>Vector Clock Payload Structure</h3>
             <CodeBlock language="json" code={vectorClockExample} />
-            <p><strong>Conflict Resolution</strong>:</p>
-            <ul>
-              <li>If one vector clock dominates the other → no conflict, take the dominant one</li>
-              <li>If concurrent (neither dominates) → return both to client, let application resolve (Amazon Dynamo approach)</li>
-              <li>Alternative: Last-Write-Wins (LWW) using timestamps — simpler but can lose data</li>
-            </ul>
           </section>
         </div>
       ),
@@ -573,61 +599,63 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>Hinted handoff, anti-entropy repair, and sloppy quorum are the failure-mode topics interviewers love on this problem.</p>
-          <h3>Core Mechanisms</h3>
+          <p>
+            Masterless architectures achieve resilience through decentralized redundancy, automated failover routing, and eventual convergence mechanisms.
+          </p>
+
+          <h3>Resilience Mechanisms Summary</h3>
           <ContentTable
-            headers={["Mechanism", "How It Works"]}
+            headers={["Mechanism", "Operational Function"]}
             rows={[
-              { mechanism: "Replication", how: "Each key stored on N=3 nodes. Survives up to N-1 simultaneous failures" },
-              { mechanism: "WAL", how: "Every write is first logged to WAL before MemTable. On crash, replay WAL to recover MemTable" },
-              { mechanism: "Hinted Handoff", how: "If a replica is down during write, coordinator stores a 'hint' locally. When the replica recovers, the hint is forwarded" },
-              { mechanism: "Anti-Entropy (Merkle Trees)", how: "Background process compares Merkle trees between replicas to detect and repair inconsistencies" },
-              { mechanism: "Read Repair", how: "During a read, if replicas return different versions, coordinator sends the latest version to stale replicas" },
+              { mechanism: "Replication Factor (N=3)", how: "Stores data across three distinct physical nodes to tolerate up to two simultaneous node outages for eventual reads." },
+              { mechanism: "Write-Ahead Logging (WAL)", how: "Appends mutations to a local sequential disk log with fsync before acknowledging writes, ensuring local crash recovery before MemTable flushes." },
+              { mechanism: "Hinted Handoff", how: "Buffers writes on substitute nodes when designated replicas are unreachable, replaying data once nodes recover." },
+              { mechanism: "Anti-Entropy (Merkle Trees)", how: "Compares cryptographic hash trees between replicas in the background to detect and synchronize divergent key ranges." },
+              { mechanism: "Read Repair", how: "Reconciles divergent version data in the background whenever a quorum read detects stale replica responses." },
             ]}
           />
 
-          <h3>Problem-Specific Fault Tolerance</h3>
+          <h3>Failure Scenarios and Mitigations</h3>
 
           <section>
-            <h4>1. Node Failure (Temporary)</h4>
+            <h4>1. Transient Node Outage</h4>
             <ul>
-              <li>Hinted Handoff ensures writes are not lost</li>
-              <li>Gossip protocol detects failure and informs all nodes</li>
-              <li>Reads still succeed from remaining replicas (if R ≤ remaining replicas)</li>
+              <li>The coordinator buffers mutations intended for the offline replica as hinted handoffs on surviving nodes.</li>
+              <li>Gossip failure detectors broadcast node unavailability across the cluster.</li>
+              <li>Read requests continue to succeed from remaining replicas as long as active replicas satisfy read quorum requirements.</li>
             </ul>
           </section>
 
           <section>
-            <h4>2. Node Failure (Permanent)</h4>
+            <h4>2. Permanent Node Loss and Hardware Decommissioning</h4>
             <ul>
-              <li>Gossip declares node permanently dead after timeout</li>
-              <li>Token reassignment: Virtual nodes of dead node are distributed to remaining nodes</li>
-              <li>Data re-replicated from surviving replicas to maintain RF=3</li>
+              <li>The node is marked dead after exceeding the gossip suspicion threshold timeout.</li>
+              <li>Surviving nodes redistribute the dead node's virtual token ranges across remaining cluster members.</li>
+              <li>New replicas stream missing token ranges from surviving replica peers to restore the replication factor of N=3.</li>
             </ul>
           </section>
 
           <section>
-            <h4>3. Network Partition</h4>
+            <h4>3. Network Partitions</h4>
             <ul>
-              <li>AP system: Both sides of the partition continue accepting reads and writes</li>
-              <li>Conflict resolution via vector clocks when partition heals</li>
-              <li>Sloppy quorum: Write to any W available nodes (not necessarily the "correct" replicas)</li>
+              <li>Under AP configuration, nodes on both sides of the partition accept reads and writes using sloppy quorums.</li>
+              <li>When the network partition heals, background Merkle tree anti-entropy repairs and vector clock reconciliations merge divergent histories.</li>
             </ul>
           </section>
 
           <section>
-            <h4>4. Data Corruption</h4>
+            <h4>4. SSTable Block Corruption</h4>
             <ul>
-              <li>CRC checksums on every SSTable data block and WAL entry</li>
-              <li>Detected during reads → repair from replica</li>
+              <li>CRC32 checksums validate every SSTable data block and WAL entry during disk reads.</li>
+              <li>If corruption is detected, the coordinator rejects the corrupted block and streams a verified replacement block from healthy replica peers.</li>
             </ul>
           </section>
 
           <section>
-            <h4>5. Compaction Storms</h4>
+            <h4>5. Compaction Backpressure and I/O Starvation</h4>
             <ul>
-              <li>Too many SSTables → background compaction consumes all I/O</li>
-              <li><strong>Mitigation</strong>: Rate-limit compaction I/O, prioritize user reads/writes, use leveled compaction</li>
+              <li>Excessive flush rates can lead to compaction backlogs and high read amplification.</li>
+              <li>Mitigations include rate-limiting compaction I/O bandwidth, prioritizing client reads and writes, and dynamically increasing worker thread pools.</li>
             </ul>
           </section>
         </div>
@@ -639,74 +667,71 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>These are below-the-line for a 45-minute round unless your interviewer asks about operations.</p>
+          <p>
+            Advanced production considerations cover probabilistic data structures, tombstone lifecycles, and hot key mitigation strategies.
+          </p>
+
           <section>
-            <h3>Merkle Trees for Anti-Entropy</h3>
+            <h3>Bloom Filter Optimization</h3>
             <ul>
-              <li>Each node maintains a Merkle tree per key range</li>
-              <li>Leaf = hash of a key-value pair</li>
-              <li>Parent = hash of children</li>
-              <li>Two nodes compare root hashes → if different, recursively compare children to find divergent keys</li>
-              <li>Only divergent keys are synchronized → efficient bandwidth usage</li>
+              <li>Each SSTable includes an in-memory Bloom filter to prevent unnecessary disk seeks for keys not present in that file.</li>
+              <li>Configured with 10 bits per key and 7 hash functions, yielding an approximate 1% false-positive rate.</li>
+              <li>Because Bloom filters have zero false negatives, a negative result guarantees the key is absent, allowing queries to safely skip checking that SSTable file.</li>
             </ul>
           </section>
 
           <section>
-            <h3>Bloom Filters</h3>
+            <h3>Tombstones and Garbage Collection Lifecycles</h3>
             <ul>
-              <li>One Bloom filter per SSTable</li>
-              <li>Before reading an SSTable from disk, check its Bloom filter</li>
-              <li>False positive rate ~1% with 10 bits per entry</li>
-              <li>Eliminates 99% of unnecessary disk reads</li>
+              <li>Delete operations append a deletion tombstone record containing a deletion timestamp rather than immediately removing data in place.</li>
+              <li>Tombstones persist across a configurable grace period (typically 10 days, corresponding to <code>gc_grace_seconds</code>) to ensure all replicas and offline nodes learn of the deletion.</li>
+              <li>Once the grace period expires, subsequent compaction cycles permanently purge the tombstone and all older shadowed versions from disk.</li>
             </ul>
           </section>
 
           <section>
-            <h3>Tombstones and Garbage Collection</h3>
+            <h3>Hot Key Mitigation</h3>
             <ul>
-              <li>Deletes write a tombstone (marker) with a timestamp</li>
-              <li>Tombstones must persist for a grace period (e.g., 10 days) so all replicas learn about the delete</li>
-              <li>After grace period, compaction removes the tombstone</li>
+              <li>Excessive traffic to a single popular key can saturate the responsible replica nodes.</li>
+              <li>Mitigations include placing an in-memory cache layer in front of the cluster, distributing reads across all N replicas, and prefixing partition keys with shard identifiers for high-write hot keys.</li>
             </ul>
           </section>
 
           <section>
-            <h3>Hot Keys</h3>
-            <ul>
-              <li>If one key is extremely popular → one node becomes a bottleneck</li>
-              <li><strong>Solution</strong>: Read from all replicas (load balance reads), add a cache layer in front</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Tunable Consistency Examples</h3>
+            <h3>Tunable Consistency Profiles</h3>
             <ContentTable
-              headers={["Config", "Behavior", "Use Case"]}
+              headers={["Configuration", "Consistency Model", "Typical Use Case"]}
               rows={consistencyRows}
             />
+          </section>
+
+          <section>
+            <h3>Related Problems and Concepts</h3>
+            <p>
+              Storage engine internals and partition management connect directly to patterns in <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link> and <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">Design a URL Shortener</Link>. Review foundational concepts in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>, <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL</Link>, <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-pacelc" className="content-internal-link">CAP Theorem and PACELC</Link>, <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>, and <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>.
+            </p>
           </section>
 
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip Merkle trees and vector-clock deep dive unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>CAP/AP choice (3 min)</li>
-                <li>consistent hashing (5 min)</li>
-                <li>quorum R/W (5 min)</li>
-                <li>LSM write path (7 min)</li>
-                <li>hinted handoff (5 min)</li>
-              </ul>
-            </li>
-              <li>Frame the problem as a write-heavy, partition-tolerant store — state CAP Theorem choice (AP) and why most KV workloads prefer availability over linearizability.</li>
-              <li>Walk through Consistent Hashing with virtual nodes before naming a storage engine; interviewers expect you to explain rebalancing when nodes join or leave.</li>
-              <li>Contrast LSM-Tree vs B-Tree using Back-of-the-Envelope Estimation on write amplification — sequential writes matter at millions of ops/sec.</li>
-              <li>Explain quorum reads/writes (R + W &gt; N) and when sloppy quorum with hinted handoff is acceptable vs when strict quorum is required.</li>
-              <li>Cover conflict resolution: vector clocks preserve concurrent writes, Last-Write-Wins is simpler but silently drops data — pick one and defend it.</li>
-              <li>Mention Bloom filters and MemTable as read-path optimizations that keep LSM-Tree latency predictable under Caching Patterns at the hot-key layer.</li>
-              <li>Common pitfall: designing as CP (like etcd) when the use case is session/cart data that tolerates seconds of staleness — over-engineering consistency kills availability.</li>
+                <strong>25-Minute Interview Strategy</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the core AP architecture, consistent hashing, and LSM storage engine mechanics before diving into operational edge cases.</p>
+                <ul className="minute-cut-list">
+                  <li>CAP Theorem and AP System Choice (3 min)</li>
+                  <li>Consistent Hashing with Virtual Nodes (5 min)</li>
+                  <li>Replication Quorums and Tunable Consistency (5 min)</li>
+                  <li>LSM Storage Engine Write and Read Paths (7 min)</li>
+                  <li>Hinted Handoff and Fault Tolerance (5 min)</li>
+                </ul>
+              </li>
+              <li>Frame the problem as a write-heavy, partition-tolerant distributed store, clarifying why web-scale key-value workloads generally choose availability over linearizable transactions.</li>
+              <li>Explain Consistent Hashing and virtual nodes upfront to demonstrate how data distribution remains balanced during cluster resizing.</li>
+              <li>Contrast LSM-trees with B-trees using <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link> on write amplification, emphasizing why sequential disk appends excel at millions of writes per second.</li>
+              <li>Detail the quorum formula (R + W &gt; N) and explain how sloppy quorums with hinted handoffs maintain write availability during node outages.</li>
+              <li>Discuss conflict resolution options by contrasting vector clocks with Last-Write-Wins and Hybrid Logical Clocks.</li>
+              <li>Explain how Bloom filters and in-memory MemTables optimize the read path to keep latency predictable under <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.</li>
             </ul>
           </section>
         </div>
@@ -718,128 +743,157 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Compare CAP trade-offs and compaction strategies — state what you'd optimize for given a write-heavy workload.</p>
+          <p>
+            Architectural decisions in distributed storage balance write throughput, read latency, consistency guarantees, and operational complexity.
+          </p>
+
           <section>
-            <h3>Why LSM-Tree Over B-Tree?</h3>
+            <h3>Storage Engine: LSM-Tree versus B-Tree</h3>
+            <p>
+              Selecting the on-disk storage engine represents a fundamental trade-off between write amplification and point lookup latency. The complexity labels in the table below provide simplified intuition for interview comparison rather than exact production costs. Real-world behavior depends on indexing depth, Bloom filter efficiency, caching, level structures, compaction schedules, and storage engine implementations.
+            </p>
             <ContentTable
-              headers={["Factor", "LSM-Tree (This Design)", "B-Tree (MySQL/PostgreSQL)"]}
+              headers={["Evaluation Factor", "LSM-Tree (This Architecture)", "B-Tree (InnoDB / PostgreSQL)"]}
               rows={[
-                { factor: "Write performance", lsm: "O(1) amortized (sequential append)", btree: "O(log N) per write (random I/O)" },
-                { factor: "Read performance", lsm: "O(N) worst case (check multiple SSTables)", btree: "O(log N) guaranteed" },
-                { factor: "Write amplification", lsm: "High (data rewritten during compaction)", btree: "Low (in-place updates)" },
-                { factor: "Read amplification", lsm: "High (may check multiple levels)", btree: "Low (single tree traversal)" },
-                { factor: "Space amplification", lsm: "Moderate (old versions during compaction)", btree: "Low (in-place updates)" },
-                { factor: "Disk I/O pattern", lsm: "Sequential (HDD-friendly, SSD-excellent)", btree: "Random (SSD preferred)" },
+                { factor: "Write performance", lsm: "O(1) amortized via sequential disk append", btree: "O(log N) per write with random page I/O" },
+                { factor: "Read performance", lsm: "O(N) worst case across multiple SSTables", btree: "O(log N) predictable single tree traversal" },
+                { factor: "Write amplification", lsm: "High (10x to 50x rewritten during compaction)", btree: "Low to moderate (in-place page updates)" },
+                { factor: "Read amplification", lsm: "Higher (may check multiple SSTable levels)", btree: "Low (single tree traversal per lookup)" },
+                { factor: "Space amplification", lsm: "Moderate (temporary versions during compaction)", btree: "Low (in-place updates with page fragmentation)" },
+                { factor: "Disk I/O pattern", lsm: "Sequential append-only writes", btree: "Random I/O page updates" },
               ]}
             />
-            <p><strong>Why LSM wins for a KV store</strong>: KV stores are typically write-heavy (ingesting events, session data, caches). The sequential write pattern of LSM trees achieves 10-100× higher write throughput compared to B-trees. The read penalty is mitigated by Bloom filters (eliminating 99% of false lookups) and the MemTable (most-recent data served from memory).</p>
-            <p><strong>When B-Tree is better</strong>: Read-heavy OLTP workloads with point queries and range scans where predictable read latency matters more than write throughput (e.g., relational databases).</p>
+            <p>
+              <strong>Why LSM-Tree is selected</strong>: Distributed key-value workloads are predominantly write-heavy, ingesting continuous mutations and session updates. The sequential append architecture of LSM-trees provides substantially higher write throughput than in-place B-tree updates. Read latency penalties are mitigated using Bloom filters to filter out the vast majority of absent key lookups and serving recent data directly from the in-memory MemTable.
+            </p>
+            <p>
+              <strong>When B-Tree is preferred</strong>: Read-heavy relational workloads requiring predictable single-digit point reads and complex range scans where write volume is moderate.
+            </p>
           </section>
 
           <section>
-            <h3>CAP Theorem: Why AP Over CP?</h3>
-            <CodeBlock language="text" code={`This design chooses AP (Availability + Partition Tolerance):
-  → During a network partition, BOTH sides continue serving reads AND writes
-  → Conflicts are resolved after partition heals (vector clocks / LWW)
-
-Alternative CP choice (e.g., etcd, ZooKeeper):
-  → During partition, the minority side REJECTS writes
-  → Guarantees no conflicting writes, but reduces availability
-
-Why AP for a general-purpose KV store?
-  1. Most KV store use cases tolerate stale reads for seconds
-  2. Shopping cart, session data, user preferences → availability > consistency
-  3. Downtime costs more than temporary inconsistency
-  4. Conflict resolution (vector clocks) handles the rare actual conflicts
-
-When CP is better:
-  → Configuration management (etcd), leader election, distributed locks
-  → Financial transactions, inventory counters
-  → Any case where "two different values for the same key" is unacceptable`} />
-          </section>
-
-          <section>
-            <h3>Vector Clocks vs Last-Write-Wins: The Conflict Resolution Trade-off</h3>
-            <CodeBlock language="text" code={`Vector Clocks (Dynamo approach):
-  ✓ No data loss — concurrent writes are BOTH preserved
-  ✓ Client chooses how to merge (application-aware resolution)
-  ✗ Vector clock size grows with number of writers (unbounded in theory)
-  ✗ Client must handle merge complexity
-  ✗ Garbage collection of old clock entries is tricky
-
-  Mitigation: Truncate vector clock when it exceeds N entries (e.g., 10)
-              → Lose some causal tracking but bounds size
-
-Last-Write-Wins (Cassandra approach):
-  ✓ Simple — highest timestamp wins, no client merge logic
-  ✓ Fixed-size metadata (just a timestamp)
-  ✗ LOSES data — concurrent writes, one is silently discarded
-  ✗ Depends on synchronized clocks (NTP)
-  ✗ Wall clock issues: clock skew can cause "future" writes to always win
-
-  Mitigation: Use Hybrid Logical Clocks (HLC) instead of wall clock
-              → Combines wall clock + logical counter for causality without clock skew issues`} />
-            <p><strong>Recommendation</strong>: For interview, discuss vector clocks (shows depth). In production, most systems use LWW (Cassandra) or CRDTs (Riak) because vector clocks&apos; operational complexity is high.</p>
-          </section>
-
-          <section>
-            <h3>Consistent Hashing: Why Virtual Nodes Are Essential</h3>
-            <CodeBlock language="text" code={`Without virtual nodes (3 physical nodes on the ring):
-  Node A: owns 60% of keys (unlucky hash distribution)
-  Node B: owns 25% of keys
-  Node C: owns 15% of keys
-  → Massively unbalanced! Node A is overloaded.
-
-With virtual nodes (each node has 200 vnodes):
-  Node A: 200 points on ring → ~33.3% of keys
-  Node B: 200 points on ring → ~33.3% of keys
-  Node C: 200 points on ring → ~33.3% of keys
-  → Nearly perfectly balanced (law of large numbers)
-
-Additional benefit — heterogeneous hardware:
-  Beefy server with 32GB RAM → assign 300 vnodes
-  Small server with 8GB RAM → assign 75 vnodes
-  → Capacity-proportional data distribution
-
-When a node DIES:
-  Without vnodes: ALL its data shifts to ONE neighbor → overload
-  With vnodes: Its 200 vnodes are spread across the ring →
-               load spreads evenly across ALL surviving nodes`} />
-          </section>
-
-          <section>
-            <h3>Compaction Strategy: Size-Tiered vs Leveled</h3>
+            <h3>CAP Theorem: AP versus CP Architecture</h3>
+            <p>
+              Choosing between availability and consistency defines system behavior during network partitions.
+            </p>
             <ContentTable
-              headers={["Factor", "Size-Tiered (STCS)", "Leveled (LCS)"]}
+              headers={["Dimension", "AP Configuration (Dynamo / Cassandra)", "CP Configuration (etcd / ZooKeeper)"]}
               rows={[
-                { factor: "Write amplification", stcs: "Low (compact only similarly-sized files)", lcs: "High (rewrite entire level on promotion)" },
-                { factor: "Read amplification", stcs: "High (many overlapping SSTables to check)", lcs: "Low (no overlap within a level)" },
-                { factor: "Space amplification", stcs: "High (up to 2× during compaction)", lcs: "Low (~10% overhead)" },
-                { factor: "Best for", stcs: "Write-heavy, space-insensitive", lcs: "Read-heavy, space-sensitive" },
+                { factor: "Partition behavior", lsm: "Both partition halves continue accepting reads and writes", btree: "Minority partition rejects writes to prevent split-brain" },
+                { factor: "Consistency guarantee", lsm: "Eventual consistency with asynchronous reconciliation", btree: "Linearizable strong consistency via Raft or Paxos" },
+                { factor: "Availability SLA", lsm: "High write availability via sloppy quorum (subject to requested consistency level)", btree: "Degraded availability during leader election or partitions" },
+                { factor: "Best use cases", lsm: "Shopping carts, user sessions, telemetry, and profiles", btree: "Distributed locks, configuration catalogs, and leader election" },
               ]}
             />
-            <p><strong>Decision</strong>: Start with STCS (better write performance). If read latency becomes a problem (too many SSTables to check), switch to LCS. Many production deployments use STCS for recent data (high write rate) and LCS for older levels (optimize reads).</p>
+            <p>
+              <strong>Why AP is chosen for general key-value storage</strong>: Most web-scale services (such as shopping carts and session registries) prefer accepting writes with temporary staleness over returning errors to users during network disruptions.
+            </p>
           </section>
 
           <section>
-            <h3>Sloppy Quorum vs Strict Quorum</h3>
-            <CodeBlock language="text" code={`Strict Quorum:
-  Write MUST go to the designated N replicas for this key
-  If 2 of 3 replicas are down → write FAILS
-  → Higher consistency, lower availability
+            <h3>Conflict Resolution: Vector Clocks versus Last-Write-Wins</h3>
+            <p>
+              Resolving divergent concurrent writes requires balancing data safety against client implementation complexity.
+            </p>
+            <ContentTable
+              headers={["Approach", "Strengths", "Weaknesses", "Mitigation Strategy"]}
+              rows={[
+                {
+                  approach: "Vector Clocks (Amazon Dynamo)",
+                  how: "Preserves concurrent sibling versions without silent overwrites; supports domain-specific application merges",
+                  pros: "Vector clock sizes grow with writer count; requires client merge logic",
+                  cons: "Prune oldest vector clock entries when size exceeds a threshold (such as 10 entries)",
+                },
+                {
+                  approach: "Last-Write-Wins (Apache Cassandra)",
+                  how: "Simple evaluation with fixed-size timestamp metadata and no client merge burden",
+                  pros: "Can silently discard concurrent writes if timestamps collide or drift",
+                  cons: "Use Hybrid Logical Clocks (HLC) combining physical time with monotonic counters to avoid clock skew errors",
+                },
+              ]}
+            />
+            <p>
+              <strong>Recommendation</strong>: Vector clocks demonstrate architectural depth in interviews. In enterprise production environments, Last-Write-Wins paired with Hybrid Logical Clocks is widely favored due to lower operational overhead.
+            </p>
+          </section>
 
-Sloppy Quorum (this design):
-  Write goes to ANY W available nodes (even if they're not the "correct" replicas)
-  Temporarily stored on substitute nodes → "hinted handoff" when original recovers
-  → Higher availability, but data temporarily on wrong nodes
+          <section>
+            <h3>Virtual Nodes: Uniformity versus Management Overhead</h3>
+            <p>
+              Virtual nodes solve ring token imbalance and simplify cluster rebalancing operations.
+            </p>
+            <ContentTable
+              headers={["Architecture", "Key Distribution", "Rebalancing Behavior", "Hardware Heterogeneity"]}
+              rows={[
+                {
+                  approach: "Single Token per Physical Node",
+                  how: "High variance in token ownership, leading to hotspot nodes",
+                  pros: "Removing a node dumps all its data onto a single neighbor node",
+                  cons: "Cannot easily adapt to servers with differing CPU and storage capacities",
+                },
+                {
+                  approach: "Virtual Nodes (128-256 vnodes/node) ⭐",
+                  how: "Near-uniform statistical distribution across all nodes via the law of large numbers",
+                  pros: "Removing a node redistributes its vnodes evenly across all surviving cluster members",
+                  cons: "Assign proportional vnode counts to hardware tiers (such as 256 vnodes for large nodes and 64 for small nodes)",
+                },
+              ]}
+            />
+          </section>
 
-Trade-off:
-  Sloppy quorum during partition:
-    Client writes to nodes X, Y (substitutes) instead of A, B (correct replicas)
-    Read from node C (the only correct replica online) → MISS (data on X, Y!)
-    → Consistency violation until hinted handoff completes
+          <section>
+            <h3>Compaction Strategy: Size-Tiered versus Leveled</h3>
+            <p>
+              Compaction manages disk space and read performance as SSTables accumulate on disk.
+            </p>
+            <ContentTable
+              headers={["Compaction Strategy", "Write Amplification", "Read Amplification", "Space Overhead", "Recommended Workload"]}
+              rows={[
+                {
+                  factor: "Size-Tiered Compaction (STCS)",
+                  lsm: "Low (merges similarly sized files)",
+                  btree: "High (many overlapping SSTables to check)",
+                  write: "High (up to 50% temporary disk headroom required)",
+                  read: "Write-heavy workloads where disk capacity is ample",
+                },
+                {
+                  factor: "Leveled Compaction (LCS)",
+                  lsm: "High (rewrites entire levels during promotion)",
+                  btree: "Low (non-overlapping key ranges within levels)",
+                  write: "Low (approximately 10% disk overhead)",
+                  read: "Read-heavy workloads requiring predictable read latency",
+                },
+              ]}
+            />
+            <p>
+              <strong>Recommendation</strong>: Start with Size-Tiered Compaction for high-throughput write ingestion. Transition to Leveled Compaction if read p99 latency degrades due to scanning excessive SSTables.
+            </p>
+          </section>
 
-  This is acceptable for AP systems where availability > consistency`} />
+          <section>
+            <h3>Quorum Execution: Strict versus Sloppy Quorum</h3>
+            <p>
+              Sloppy quorums provide high availability during temporary node failures at the cost of short-term read consistency.
+            </p>
+            <ContentTable
+              headers={["Model", "Execution Rule", "Availability Guarantee", "Consistency Guarantee"]}
+              rows={[
+                {
+                  factor: "Strict Quorum",
+                  lsm: "Writes must be acknowledged exclusively by designated primary replicas for the token range",
+                  btree: "Fails writes if fewer than W primary replicas are available",
+                  write: "Ensures strict replica membership without temporary misplaced writes",
+                  read: "Strict consistency applications",
+                },
+                {
+                  factor: "Sloppy Quorum (Hinted Handoff) ⭐",
+                  lsm: "Writes are accepted by any W available healthy nodes, buffering hints for offline replicas",
+                  btree: "Maintains high write availability during multi-node outages when configured consistency thresholds are met",
+                  write: "Eventual consistency until hinted handoffs and anti-entropy repairs complete",
+                  read: "High-availability AP storage systems",
+                },
+              ]}
+            />
           </section>
         </div>
       ),

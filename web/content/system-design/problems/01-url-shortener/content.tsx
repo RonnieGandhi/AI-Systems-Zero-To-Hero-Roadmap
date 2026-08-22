@@ -201,7 +201,7 @@ export const content: ProblemContent = {
       {
         question: "How do you handle a viral URL receiving 1 million redirects per second?",
         answer:
-          "A viral link creates a hot key bottleneck on Redis. You can mitigate this with four layers. First, add an in-process local cache such as Caffeine with a 60-second TTL to absorb up to 80% of reads without a network hop. Second, replicate hot keys across Redis read replicas. Third, use request coalescing with the singleflight pattern on cache misses so only one worker queries the database. Fourth, leverage CDN edge caching for permanent redirects. Systems should monitor per-key request rates and automatically replicate hot entries.",
+          "A viral URL can become a hot key, so the goal is to keep most requests away from the origin and the primary cache node. CDN edge caching should absorb cacheable redirect responses close to users. Behind the CDN, application instances can use an in-process cache such as Caffeine to serve frequently requested URLs without a network hop, while the remaining traffic is distributed across Redis replicas. The exact TTL and local-cache hit rate are workload-dependent. If a value is missing from the cache, request coalescing using a singleflight pattern ensures that many concurrent misses trigger only one origin lookup instead of stampeding Cassandra. Per-key request-rate telemetry can identify emerging hot keys and trigger appropriate measures, such as increasing replica capacity, adjusting cache policy, or explicitly prewarming selected cache layers.",
         level: "staff",
       },
       {

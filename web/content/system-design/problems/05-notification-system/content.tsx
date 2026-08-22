@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
@@ -5,57 +6,112 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
-  { metric: "DAU", calculation: "Given (product assumption)", value: "100M" },
-  { metric: "Notifications / day", calculation: "100M DAU × 10/user", value: "1B (10 per user/day average)" },
-  { metric: "Notifications / sec", calculation: "1B ÷ 86400", value: "~12K (peak 5×: ~60K)" },
-  { metric: "Push notifications", calculation: "Given (assumption documented in value)", value: "60% → 600M/day" },
-  { metric: "Emails", calculation: "Given (assumption documented in value)", value: "30% → 300M/day" },
-  { metric: "SMS", calculation: "Given (assumption documented in value)", value: "10% → 100M/day" },
-  { metric: "Notification record size", calculation: "Given", value: "~500 bytes" },
-  { metric: "Storage / day", calculation: "1B × 500B", value: "500 GB" },
-  { metric: "Storage / year", calculation: "Given", value: "~180 TB" },
+  { metric: "Daily active users (DAU)", calculation: "Given product assumption", value: "100M" },
+  { metric: "Total notifications per day", calculation: "100M DAU × 10 per user", value: "1B (10 per user daily average)" },
+  { metric: "Average notification throughput", calculation: "1B ÷ 86,400 seconds", value: "~11,574 / sec (peak 5×: ~60,000 / sec)" },
+  { metric: "Push notifications volume", calculation: "60% of total traffic", value: "600M per day (~7,000 / sec avg)" },
+  { metric: "Email notifications volume", calculation: "30% of total traffic", value: "300M per day (~3,500 / sec avg)" },
+  { metric: "SMS notifications volume", calculation: "10% of total traffic", value: "100M per day (~1,150 / sec avg)" },
+  { metric: "Average notification payload size", calculation: "Rendered message record with metadata", value: "~500 bytes" },
+  { metric: "Daily storage ingestion rate", calculation: "1B × 500 bytes", value: "500 GB per day" },
+  { metric: "Annual storage footprint", calculation: "500 GB × 365 days", value: "~182.5 TB per year" },
 ];
 
-const sendNotifExample = `POST /api/v1/notifications
+const sendNotifHttpExample = `POST /api/v1/notifications
 Authorization: Bearer <service_token>
+Content-Type: application/json
 
 {
-  "request_id": "uuid-v4",        // idempotency key
-  "user_ids": ["user123", "user456"],
+  "request_id": "9f8b4c2e-6d1a-4f5e-8b3c-1a2b3c4d5e6f",
+  "user_ids": ["user_101", "user_102"],
   "notification_type": "order_shipped",
-  "priority": "high",             // critical, high, normal, low
-  "channels": ["push", "email"],  // optional; if omitted, use user prefs
+  "priority": "high",
+  "channels": ["push", "email"],
   "template_id": "order_shipped_v2",
   "template_vars": {
     "order_id": "ORD-12345",
-    "tracking_url": "https://track.ly/abc"
+    "tracking_url": "https://track.example.com/ORD-12345"
   },
-  "scheduled_at": null,           // null = immediate
+  "scheduled_at": null,
   "metadata": {
-    "campaign_id": "spring_sale_2026"
+    "campaign_id": "spring_launch_2026"
   }
 }
 
-Response: 202 Accepted
+HTTP/1.1 202 Accepted
+Content-Type: application/json
+
 {
-  "notification_id": "notif-uuid",
+  "notification_id": "notif_7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
   "status": "queued",
-  "channels_targeted": ["push", "email"]
+  "channels_targeted": ["push", "email"],
+  "queued_at": "2026-03-13T10:00:00Z"
 }`;
 
-const getStatusExample = `GET /api/v1/notifications/{notification_id}
+const clientApiInterface = `export type NotificationPriority = "critical" | "high" | "normal" | "low";
+export type NotificationChannel = "push" | "email" | "sms" | "in_app";
+export type DeliveryStatus = "queued" | "sent" | "delivered" | "read" | "failed" | "bounced";
 
-Response: 200 OK
+export interface SendNotificationRequest {
+  requestId: string;
+  userIds: string[];
+  notificationType: string;
+  priority: NotificationPriority;
+  channels?: NotificationChannel[];
+  templateId: string;
+  templateVars: Record<string, string>;
+  scheduledAt?: string | null;
+  metadata?: Record<string, string>;
+}
+
+export interface ChannelDeliveryStatus {
+  status: DeliveryStatus;
+  provider: string;
+  sentAt?: string;
+  deliveredAt?: string;
+  failureReason?: string;
+}
+
+export interface NotificationStatusResponse {
+  notificationId: string;
+  userId: string;
+  channels: Record<NotificationChannel, ChannelDeliveryStatus>;
+  createdAt: string;
+}
+
+export interface NotificationServiceClient {
+  send(request: SendNotificationRequest): Promise<{ notificationId: string; status: "queued" }>;
+  getStatus(notificationId: string): Promise<NotificationStatusResponse>;
+  getUserHistory(userId: string, page: number, limit: number): Promise<NotificationStatusResponse[]>;
+}`;
+
+const getStatusHttpExample = `GET /api/v1/notifications/notif_7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
+Authorization: Bearer <service_token>
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
 {
-  "notification_id": "notif-uuid",
-  "user_id": "user123",
+  "notification_id": "notif_7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
+  "user_id": "user_101",
   "channels": {
-    "push": {"status": "delivered", "delivered_at": "..."},
-    "email": {"status": "sent", "sent_at": "..."}
+    "push": {
+      "status": "delivered",
+      "provider": "APNs",
+      "delivered_at": "2026-03-13T10:00:01.240Z"
+    },
+    "email": {
+      "status": "sent",
+      "provider": "AWS_SES",
+      "sent_at": "2026-03-13T10:00:01.850Z"
+    }
   }
 }`;
 
-const updatePrefsExample = `PUT /api/v1/users/{user_id}/notification-preferences
+const updatePrefsHttpExample = `PUT /api/v1/users/user_101/notification-preferences
+Authorization: Bearer <user_token>
+Content-Type: application/json
+
 {
   "channels": {
     "push": true,
@@ -68,19 +124,31 @@ const updatePrefsExample = `PUT /api/v1/users/{user_id}/notification-preferences
     "timezone": "America/New_York"
   },
   "notification_types": {
-    "marketing": {"push": false, "email": true},
-    "social": {"push": true, "email": false},
-    "order_updates": {"push": true, "email": true, "sms": true}
+    "marketing": { "push": false, "email": true },
+    "social": { "push": true, "email": false },
+    "order_updates": { "push": true, "email": true, "sms": true }
   }
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "user_id": "user_101",
+  "updated_at": "2026-03-13T10:05:00Z",
+  "status": "updated"
 }`;
 
-const getHistoryExample = `GET /api/v1/users/{user_id}/notifications?page=1&limit=20
+const getHistoryHttpExample = `GET /api/v1/users/user_101/notifications?page=1&limit=20
+Authorization: Bearer <user_token>
 
-Response: 200 OK
+HTTP/1.1 200 OK
+Content-Type: application/json
+
 {
   "notifications": [
     {
-      "notification_id": "...",
+      "notification_id": "notif_7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
       "type": "order_shipped",
       "title": "Your order has shipped!",
       "body": "Order ORD-12345 is on its way.",
@@ -89,7 +157,11 @@ Response: 200 OK
       "created_at": "2026-03-13T10:00:00Z"
     }
   ],
-  "pagination": {"page": 1, "total": 150}
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "total": 150
+  }
 }`;
 
 const userPrefsSchema = `CREATE TABLE user_notification_preferences (
@@ -101,7 +173,7 @@ const userPrefsSchema = `CREATE TABLE user_notification_preferences (
     quiet_hours_end     TIME,
     timezone            VARCHAR(64),
     language            VARCHAR(10) DEFAULT 'en',
-    updated_at          TIMESTAMP
+    updated_at          TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE user_type_preferences (
@@ -111,6 +183,17 @@ CREATE TABLE user_type_preferences (
     email_enabled       BOOLEAN DEFAULT TRUE,
     sms_enabled         BOOLEAN DEFAULT FALSE,
     PRIMARY KEY (user_id, notification_type)
+);
+
+CREATE TABLE user_device_tokens (
+    user_id             UUID,
+    device_token        VARCHAR(256),
+    platform            VARCHAR(32), -- 'ios', 'android', 'web'
+    app_version         VARCHAR(32),
+    is_valid            BOOLEAN DEFAULT TRUE,
+    last_active_at      TIMESTAMP WITH TIME ZONE,
+    created_at          TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, device_token)
 );`;
 
 const notifLogSchema = `CREATE TABLE notification_log (
@@ -121,27 +204,25 @@ const notifLogSchema = `CREATE TABLE notification_log (
     channel           VARCHAR,
     title             TEXT,
     body              TEXT,
-    status            VARCHAR,   -- queued, sent, delivered, read, failed
+    status            VARCHAR, -- queued, sent, delivered, read, failed, bounced
     metadata          MAP<TEXT, TEXT>,
     PRIMARY KEY (user_id, created_at, notification_id)
 ) WITH CLUSTERING ORDER BY (created_at DESC)
-  AND default_time_to_live = 7776000;  -- 90 days retention`;
+  AND default_time_to_live = 7776000; -- 90 days retention`;
 
 const notifTemplatesSchema = `CREATE TABLE notification_templates (
-    template_id     VARCHAR(128) PRIMARY KEY,
-    version         INT,
-    channel         ENUM('push', 'email', 'sms'),
-    subject         TEXT,           -- for email
-    title           TEXT,           -- for push
-    body_template   TEXT,           -- "Hello {{user_name}}, ..."
-    html_template   TEXT,           -- for email HTML
-    language        VARCHAR(10),
-    active          BOOLEAN,
-    created_at      TIMESTAMP,
-    UNIQUE KEY (template_id, version, channel, language)
+    template_id     VARCHAR(128) NOT NULL,
+    version         INT NOT NULL,
+    channel         VARCHAR(16) NOT NULL, -- 'push', 'email', 'sms'
+    language        VARCHAR(10) NOT NULL, -- 'en', 'es', 'de'
+    subject         TEXT,                 -- used for email subject lines
+    title           TEXT,                 -- used for push headers
+    body_template   TEXT NOT NULL,        -- parameterized text: "Hello {{user_name}}, ..."
+    html_template   TEXT,                 -- parameterized HTML structure for email
+    active          BOOLEAN DEFAULT TRUE,
+    created_at      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (template_id, version, channel, language)
 );`;
-
-
 
 const kafkaEventDesign = `Topic: push_notifications
   Partitions: 128
@@ -164,186 +245,197 @@ Topic: notification_status
   Partition key: notification_id
   Retention: 30 days (delivery webhook audit trail)
 
-Producer: Notification Service (after validate + dedup + template render)
-  Event: { notification_id, request_id, user_id, channel, template_id, priority, payload, created_at }
-Consumer groups (per channel):
-  1. push-workers — APNs/FCM with connection pooling
-  2. email-workers — SendGrid/SES with provider failover
-  3. sms-workers — Twilio/Nexmo with per-country routing
-  4. status-tracker — writes delivery receipts to Cassandra + ClickHouse
-  DLQ: {channel}_notifications-dlq after 3 retries; lag alert > 60s
+Producer: Notification Service (executes validation, deduplication, and template rendering)
+  Event schema: { notification_id, request_id, user_id, channel, template_id, priority, payload, created_at }
 
-Sync path: validate → Redis dedup (request_id) → fan-out to channel topics → return 202
-Async path: channel workers deliver; Delivery Tracker ingests provider webhooks`;
+Consumer groups (per channel pipeline):
+  1. push-workers: Persistent HTTP/2 connection pooling to APNs and FCM
+  2. email-workers: SendGrid and AWS SES with automated circuit-breaker failover
+  3. sms-workers: Twilio and Nexmo with regional country routing
+  4. status-tracker: Streams delivery receipts into Cassandra and ClickHouse
+  Dead Letter Queue: {channel}_notifications-dlq after 3 retries, with lag alerts above 60s
+
+Synchronous Hot Path: Validate request -> Redis deduplication on request_id -> Enqueue to channel topics -> Return 202 Accepted
+Asynchronous Delivery Path: Channel worker pools deliver to providers -> Delivery Tracker processes provider webhooks`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
+
 export const content: ProblemContent = {
   slug: "05-notification-system",
-      stars: 3,
+  stars: 3,
   category: "infrastructure",
   difficulty: "easy",
-  companies: ["Apple","Meta","Amazon","Google","Uber"],
+  companies: ["Apple", "Meta", "Amazon", "Google", "Uber"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["17-message-queues-fundamentals","31-system-design-interview-patterns","04-scaling-0-to-1m-users","25-circuit-breaker-retries-and-bulkheads"],
+  relatedConcepts: [
+    "17-message-queues-fundamentals",
+    "25-circuit-breaker-retries-and-bulkheads",
+    "04-scaling-0-to-1m-users",
+    "31-system-design-interview-patterns",
+  ],
   seniorDepth: {
-  "slug": "05-notification-system",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Multi-channel fan-out (push/SMS/email), priority queues, idempotent dedup keys, and per-user rate limits. Separate hot path (enqueue) from delivery workers talking to FCM/APNs/Twilio/SES.",
-    "arch50": "Template rendering pipeline, quiet hours, device token lifecycle, bounce handling, and poison-message DLQ for bad payloads.",
-    "arch75": "Staff: global incident blast vs per-user caps, cross-channel dedup ('already notified via push'), and compliance (opt-out, regional SMS rules, PII in payload logs)."
-  },
-  "preamble": {
-    "prompt": "Design a notification system that sends push notifications, SMS, and email to users based on events (order shipped, friend request, security alert). Support priorities, user preferences, and delivery status tracking.",
-    "clarifyingQuestions": [
-      {
-        "question": "Real-time (< 5s) or best-effort batch delivery?",
-        "why": "Security alerts need priority queues; marketing email can lag minutes."
-      },
-      {
-        "question": "Exactly-once delivery or at-least-once with dedup?",
-        "why": "Providers duplicate; idempotency keys and dedup store are standard."
-      },
-      {
-        "question": "Per-user daily caps and quiet hours?",
-        "why": "Prevents notification fatigue and legal issues (TCPA, GDPR marketing consent)."
-      },
-      {
-        "question": "Who produces events — 100 microservices or one monolith?",
-        "why": "Kafka topic design, schema registry, and fan-in to notification service."
-      }
-    ],
-    "inScope": [
-      "Multi-channel delivery (push, SMS, email)",
-      "Priority and scheduling",
-      "User preferences and opt-out",
-      "Dedup and per-user rate limiting",
-      "Delivery status / retry"
-    ],
-    "outOfScope": [
-      "In-app notification UI component library",
-      "Full email marketing campaign builder",
-      "ML for send-time optimization"
-    ],
-    "assumptions": [
-      "100M DAU, 1B notifications/day peak",
-      "60% push / 30% email / 10% SMS by volume",
-      "At-least-once from event bus; dedup window 24h"
-    ]
-  },
-  "probes": [
-    {
-      "question": "How do you architect push vs SMS vs email paths?",
-      "answer": "Single ingress API validates event → enrich user profile (locale, devices, opt-outs) → write notification record → publish to channel-specific Kafka topics (push.high, sms, email.bulk). Workers per channel: Push worker calls FCM/APNs with device tokens; SMS via Twilio; email via SES with MIME templates. Why split: different SLAs, rate limits, and failure modes — SMS costs money per segment; email allows batching. Shared: idempotency key, user_id, template_id, payload hash.",
-      "level": "senior"
+    slug: "05-notification-system",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25:
+        "Multi-channel fan-out across push, SMS, and email, priority queues, idempotent deduplication keys, and per-user rate limits. Clearly isolate the hot enqueue path returning 202 Accepted from asynchronous delivery workers communicating with FCM, APNs, Twilio, and AWS SES.",
+      arch50:
+        "Template rendering pipelines, quiet-hours scheduling, device token lifecycle management, bounce suppression lists, and poison-message dead letter queues for malformed payloads.",
+      arch75:
+        "Staff-level depth: global broadcast incident blasts versus transactional per-user caps, cross-channel suppression rules, and regulatory compliance including TCPA, GDPR marketing consent, and PII masking in delivery logs.",
     },
-    {
-      "question": "Priority queues — how do security alerts jump the line?",
-      "answer": "Separate topics or priority levels (P0–P3). P0: dedicated consumer pool, no batching, max 1s queue time. P3 marketing: rate-limited, batched SES send. Redis sorted set scheduler for delayed sends ('remind in 1h'). Never let bulk email consumers starve P0 — physical isolation of consumer groups. Backpressure: if FCM throttles, shed P3 first.",
-      "level": "senior"
-    },
-    {
-      "question": "Dedup — same 'order shipped' event fired twice?",
-      "answer": "Idempotency key = hash(user_id + event_type + entity_id + channel). Redis SET NX with TTL 24h before enqueue; or DB unique constraint on dedup_key. At-least-once Kafka → consumer checks dedup store before calling provider. Staff: cross-channel dedup — user already got push, skip SMS unless preference says 'all channels'.",
-      "level": "staff"
-    },
-    {
-      "question": "Per-user rate limiting — 50 pushes in one minute?",
-      "answer": "Token bucket per user_id in Redis: e.g., 20 push/hour, 5 SMS/day. Check at ingress before enqueue — cheap. Separate limits per channel. Aggregate cap: max 100 notifications/day all channels. Exceed → drop with metric 'rate_limited' or collapse into digest (staff). VIP override flag for account security team.",
-      "level": "senior"
-    },
-    {
-      "question": "Device token invalidation and provider errors?",
-      "answer": "FCM returns NotRegistered → delete token from user_devices table, stop retrying. APNs 410 same. SMS hard bounce → mark phone invalid. Exponential backoff for 5xx; circuit breaker per provider region. DLQ for malformed templates — don't block partition.",
-      "level": "staff"
-    },
-    {
-      "question": "How do you send a global incident email to 50M users?",
-      "answer": "Not through real-time push path. Batch job: segment users, write to email.bulk topic with sharded partitions, SES sending limits (14/sec default — request increase), stagger over hours. Per-ISP throttling. Unsubscribe link mandatory. Parallel: status page + in-app banner for immediate visibility.",
-      "level": "staff"
-    }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Monolith + direct provider calls",
-      "description": "Synchronous send on event handler. Works to ~100/sec then blocks request path.",
-      "components": [
-        "Monolith",
-        "FCM/SES SDK inline"
+    preamble: {
+      prompt:
+        "Design a notification system that delivers push notifications, SMS, and emails to users across global distributed platforms based on business events such as order updates, social interactions, and urgent security alerts. The system must support priority levels, custom user preferences, quiet hours, and end-to-end delivery tracking.",
+      clarifyingQuestions: [
+        {
+          question: "What delivery latency SLA is expected across different notification types?",
+          why: "Critical security alerts require priority queues with delivery under 5 seconds, whereas bulk marketing emails can tolerate several minutes of queue delay.",
+        },
+        {
+          question: "Is delivery expected to be strictly exactly-once or at-least-once with deduplication?",
+          why: "External notification providers duplicate webhooks and retry deliveries, making at-least-once transport combined with idempotency keys the standard architecture.",
+        },
+        {
+          question: "Does the system need to enforce per-user daily caps and localized quiet hours?",
+          why: "Daily caps prevent user notification fatigue, while quiet hours ensure compliance with regulations such as TCPA and GDPR.",
+        },
+        {
+          question: "Who produces notification events: a centralized monolith or hundreds of distributed microservices?",
+          why: "Microservice environments require standardized Kafka event schemas, schema registries, and robust ingress fan-in validation.",
+        },
       ],
-      "trigger": "Provider latency and failures cascade to core API"
-    },
-    {
-      "phase": "Phase 2 — Async pipeline",
-      "description": "Kafka ingress, channel workers, PostgreSQL for preferences and delivery log, Redis dedup + rate limits.",
-      "components": [
-        "Kafka",
-        "Channel workers",
-        "PostgreSQL",
-        "Redis"
+      inScope: [
+        "Multi-channel delivery across push notifications, SMS, and email",
+        "Priority scheduling and asynchronous queue decoupling",
+        "User preferences, quiet-hours suppression, and regulatory opt-outs",
+        "Idempotent deduplication and per-user token-bucket rate limiting",
+        "Delivery receipt tracking, provider failover, and dead letter queues",
       ],
-      "trigger": "Priority mixing and multi-region users need scheduling"
-    },
-    {
-      "phase": "Phase 3 — Global + compliance",
-      "description": "Regional SMS sender IDs, template versioning, digest queue, analytics on delivery funnel. Separate blast infrastructure from transactional tier.",
-      "components": [
-        "Regional providers",
-        "Digest service",
-        "Blast tier",
-        "Opt-out sync"
+      outOfScope: [
+        "In-app notification client UI component libraries",
+        "Full WYSIWYG email marketing visual campaign builders",
+        "Machine learning models for individual send-time optimization",
       ],
-      "trigger": "Regulatory audit requires provable consent and channel-specific caps"
-    }
-  ],
-  "operational": {
-    "slos": [
+      assumptions: [
+        "100 million daily active users producing 1 billion total notifications daily at peak",
+        "Traffic breakdown: 60% push notifications, 30% email, and 10% SMS by volume",
+        "At-least-once message transport via Kafka with a 24-hour Redis deduplication window",
+      ],
+    },
+    probes: [
       {
-        "metric": "P0 delivery latency",
-        "target": "p99 < 5s",
-        "rationale": "Security and fraud alerts"
+        question: "How do you architect independent delivery paths for push notifications, SMS, and email?",
+        answer:
+          "A single ingress API validates incoming events, enriches user profiles with locale, registered devices, and opt-out preferences, persists the notification record, and publishes messages to channel-specific Kafka topics such as push.high, sms, and email.bulk. Dedicated worker pools then process each channel: push workers connect to FCM and APNs using stored device tokens, SMS workers route requests through Twilio, and email workers send pre-compiled MIME templates via AWS SES. Isolating channels into separate pipelines is critical because each channel operates under different delivery SLAs, provider rate limits, cost structures, and failure domains. For instance, SMS incurs per-segment carrier charges, whereas email accommodates high-volume bulk batching. Across all channels, events share a common schema containing the idempotency key, user identifier, template identifier, and payload hash.",
+        level: "senior",
       },
       {
-        "metric": "Transactional delivery success",
-        "target": "99.5%",
-        "rationale": "After retries; excludes invalid tokens"
+        question: "How do priority queues ensure that critical security alerts bypass bulk marketing backlogs?",
+        answer:
+          "Security alerts and critical updates route through dedicated high-priority topics from P0 through P3. P0 critical alerts are processed by an isolated consumer pool with zero batching to maintain queue delivery times under one second, while P3 marketing emails are heavily rate-limited and batched through SES. A Redis sorted set scheduler coordinates delayed sends such as scheduled reminders. Physically separating consumer groups ensures high-volume bulk email campaigns never starve P0 transactional alerts. When downstream providers like FCM throttle requests, workers apply backpressure by shedding low-priority P3 queues first.",
+        level: "senior",
       },
       {
-        "metric": "Dedup false-send rate",
-        "target": "0",
-        "rationale": "Duplicate OTP is UX and cost disaster"
+        question: "How does the system prevent sending duplicate notifications when upstream events fire multiple times?",
+        answer:
+          "To deduplicate identical events, the system computes an idempotency key from a hash of the user ID, event type, entity ID, and target channel. Ingress workers issue a Redis SET NX command with a 24-hour TTL before enqueueing, or enforce a unique constraint on the deduplication key in the database. When consumers read from Kafka with at-least-once semantics, workers verify the deduplication store before invoking downstream providers. Cross-channel deduplication further suppresses secondary channels if a user has already received an alert via push notification, unless their profile explicitly mandates delivery across all channels.",
+        level: "staff",
       },
       {
-        "metric": "Ingress availability",
-        "target": "99.99%",
-        "rationale": "Enqueue must survive provider outages"
-      }
+        question: "How do you implement per-user rate limiting to prevent spam bursts such as 50 pushes in one minute?",
+        answer:
+          "Ingress services evaluate per-user token buckets in Redis to enforce limits such as 20 push notifications per hour and 5 SMS messages per day. Checking rate limits at the API gateway before message enqueueing minimizes wasted queue capacity and compute overhead. In addition to per-channel limits, the system enforces an aggregate daily cap across all channels. When a user exceeds their threshold, notifications are dropped with rate-limit telemetry metrics or collapsed into a periodic digest. A dedicated VIP override flag allows the security operations team to bypass rate limits during urgent account security events.",
+        level: "senior",
+      },
+      {
+        question: "How are device token invalidations, network timeouts, and provider errors handled?",
+        answer:
+          "When FCM returns a NotRegistered error or APNs returns an HTTP 410 Gone status indicating app uninstallation, workers immediately delete the stale token from the user devices table and cease retries. For SMS hard bounces, the worker flags the phone number as invalid. Transient 5xx server errors trigger exponential backoff with jitter and per-provider regional circuit breakers. Malformed payloads or invalid templates route directly to a dead-letter queue so poison messages do not block topic partitions.",
+        level: "staff",
+      },
+      {
+        question: "How do you safely broadcast a global incident email to 50 million users without crashing providers?",
+        answer:
+          "Global broadcast emails are decoupled entirely from the real-time push and transactional paths. A dedicated batch orchestration job segments users, writes events to an email.bulk topic across sharded partitions, and regulates throughput according to provider sending quotas. Deliveries are staggered across several hours with per-ISP throttling to safeguard domain reputation, while including mandatory one-click unsubscribe headers. In parallel, operations teams publish status page updates and in-app banners for immediate real-time visibility.",
+        level: "staff",
+      },
     ],
-    "incidents": [
+    evolution: [
       {
-        "scenario": "FCM global outage",
-        "detection": "Push worker error rate 100%, provider status page",
-        "mitigation": "Fail over to SMS for P0 only if user opted in; queue push with TTL; extend retry window; status comms"
+        phase: "Phase 1: Synchronous Monolith with Direct Provider SDK Calls",
+        description:
+          "Application handlers invoke external provider SDKs synchronously during web requests. While simple to deploy, provider latency spikes and network failures directly block upstream API worker threads.",
+        components: ["Monolithic Web Server", "Inline APNs/Twilio SDKs", "Relational Database"],
+        trigger: "Provider outages and latency spikes cause cascading HTTP thread pool exhaustion.",
       },
       {
-        "scenario": "Bug sends duplicate billing emails to 2M users",
-        "detection": "SES complaint rate spike, support tickets",
-        "mitigation": "Kill email consumer; dedup retroactive by campaign_id; apology campaign; root cause in idempotency key gap"
+        phase: "Phase 2: Asynchronous Distributed Pipeline with Channel Queues",
+        description:
+          "Ingress APIs return 202 Accepted immediately after enqueueing events to channel-specific Kafka topics. Dedicated worker pools consume each channel with Redis deduplication and token-bucket rate limiting.",
+        components: ["Notification Ingress Service", "Kafka Event Bus", "Channel Worker Pools", "Redis Dedup Store", "PostgreSQL Preferences"],
+        trigger: "Traffic surges to tens of thousands of messages per second with distinct channel SLAs.",
       },
       {
-        "scenario": "Redis dedup cluster down",
-        "detection": "Dedup check fails open → duplicate sends",
-        "mitigation": "Fail closed (drop non-P0) or fallback to DB dedup with higher latency; restore Redis; reconcile duplicate metrics"
-      }
+        phase: "Phase 3: Global Federated Delivery with Compliance and Digest Engine",
+        description:
+          "Deploy regional SMS sender identities, automated provider failover, a periodic notification bundling digest engine, and real-time ClickHouse delivery funnel analytics.",
+        components: ["Regional Provider Gateways", "Digest Bundling Service", "ClickHouse Analytics", "Regulatory Opt-Out Sync"],
+        trigger: "Global compliance mandates audit-traceable opt-out lists, localized data residency, and high-volume broadcast blasts.",
+      },
     ],
-    "costDrivers": [
-      "SMS: $0.01–0.08 per message × volume — dominant if SMS ratio high",
-      "SES email: cheap at scale but attachment storage adds up",
-      "Kafka retention for 7-day replay and audit"
-    ],
-    "multiRegion": "Users homed to region for data residency; events processed in home region. Cross-region only for global P0 (security) with explicit routing. Provider credentials per region (EU SMS sender ID). Async replication of preferences is eventual — accept stale opt-out up to 60s with fail-closed on marketing."
-  }
-} as any,
+    operational: {
+      slos: [
+        {
+          metric: "P0 critical alert delivery latency",
+          target: "p99 < 5 seconds",
+          rationale: "Ensures urgent security, fraud, and login two-factor alerts reach users immediately",
+        },
+        {
+          metric: "Transactional delivery success rate",
+          target: "99.5%",
+          rationale: "Measures successful delivery across providers after automated retries, excluding invalid device tokens",
+        },
+        {
+          metric: "Deduplication false-send rate",
+          target: "0 (absolute)",
+          rationale: "Duplicate one-time passwords or order notifications cause customer confusion and substantial carrier costs",
+        },
+        {
+          metric: "Ingress API availability",
+          target: "99.99%",
+          rationale: "The message enqueue path must remain operational even when third-party delivery providers experience outages",
+        },
+      ],
+      incidents: [
+        {
+          scenario: "FCM experiences a global push notification outage",
+          detection: "Push worker error rates reach 100% and provider status dashboards report degradation",
+          mitigation:
+            "Queue push notifications with an extended TTL, route P0 security alerts to SMS if the user opted in, and delay non-urgent notifications until the provider recovers.",
+        },
+        {
+          scenario: "Upstream billing service bug emits duplicate invoices to 2 million users",
+          detection: "AWS SES complaint rates spike alongside surges in customer support inquiries",
+          mitigation:
+            "Temporarily pause the email consumer group, apply retroactive deduplication by campaign identifier, and deploy a corrected idempotency key filter.",
+        },
+        {
+          scenario: "Redis deduplication cluster experiences node failure",
+          detection: "Ingress error alarms trigger on failed Redis commands",
+          mitigation:
+            "Fail closed on non-critical marketing campaigns, fall back to relational database deduplication lookups for P0 transactional alerts, and restore Redis replicas.",
+        },
+      ],
+      costDrivers: [
+        "SMS carrier fees: $0.01 to $0.08 per message segment, which dominates operational spend if SMS traffic expands",
+        "Email delivery infrastructure: highly cost-effective at scale, though attachment storage and dedicated IP warmups add expenses",
+        "Kafka log retention: provisioned for 7 days of raw event replay and compliance audit requirements",
+      ],
+      multiRegion:
+        "Users are assigned to their home region to satisfy data residency requirements, with notification events processed locally. Cross-region routing is reserved exclusively for global P0 security alerts. Provider credentials and sender IDs are managed on a per-region basis. Preferences replicate asynchronously across regions, with a fail-closed policy that honors marketing opt-outs during replication lag windows.",
+    },
+  } as any,
   title: "Design a Notification System (Push, Email, SMS)",
   order: 5,
   sections: [
@@ -353,18 +445,20 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Scope this with your interviewer: push, email, and SMS delivery are the core channels. Confirm templating, user preferences, scheduling, and whether analytics are in-band.</p>
+          <p>
+            Scope the core capabilities with the interviewer upfront. The system must support multi-channel delivery across push, email, and SMS, handle user preferences and scheduling, and track delivery lifecycles reliably.
+          </p>
           <ul>
-          <li>Send notifications via multiple channels: <strong>Push (iOS/Android/Web)</strong>, <strong>Email</strong>, <strong>SMS</strong></li>
-          <li>Support both <strong>real-time</strong> and <strong>scheduled</strong> notifications</li>
-          <li>Support <strong>user preferences</strong>: users choose which channels they want, per notification type</li>
-          <li>Support <strong>template-based</strong> notifications with variable substitution</li>
-          <li>Support <strong>bulk/batch</strong> notifications (e.g., marketing campaign to 10M users)</li>
-          <li>Track notification delivery status: sent, delivered, read, failed, bounced</li>
-          <li>Rate limit notifications per user to prevent spam</li>
-          <li>Support notification grouping/bundling (e.g., "5 people liked your photo")</li>
-          <li>Priority levels: critical (immediately), high, normal, low (batched)</li>
-        </ul>
+            <li>Deliver notifications across multiple channels: <strong>Push (iOS, Android, Web)</strong>, <strong>Email</strong>, and <strong>SMS</strong>.</li>
+            <li>Support both <strong>real-time</strong> delivery (under 5 seconds) and <strong>scheduled</strong> future delivery.</li>
+            <li>Enforce <strong>user preferences</strong>, allowing users to opt into or out of specific channels per notification category.</li>
+            <li>Support <strong>dynamic templating</strong> with localized variable substitution across languages and device formats.</li>
+            <li>Execute <strong>bulk broadcast campaigns</strong> (such as promotional updates to 10 million users) without starving transactional alerts.</li>
+            <li>Track end-to-end <strong>delivery lifecycle status</strong>: queued, sent, delivered, read, failed, and bounced.</li>
+            <li>Enforce <strong>rate limits and daily caps</strong> per user to prevent notification fatigue and spam.</li>
+            <li>Support <strong>notification bundling and digests</strong> (such as collapsing multiple social likes into a single summary).</li>
+            <li>Enforce <strong>priority levels</strong>: critical (immediate), high, normal, and low (batched).</li>
+          </ul>
         </>
       ),
     },
@@ -374,17 +468,19 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Delivery reliability and channel-specific latency matter more than sub-second API response. Your interviewer will ask about retries, idempotency, and whether marketing blasts can starve transactional alerts.</p>
+          <p>
+            Delivery reliability, channel isolation, and sub-second ingress latency are foundational non-functional requirements. The system must handle third-party provider downtime gracefully.
+          </p>
           <ul>
-          <li><strong>High Throughput</strong>: Send 1M+ notifications per minute</li>
-          <li><strong>Low Latency</strong>: Real-time notifications delivered within 1-2 seconds</li>
-          <li><strong>Reliability</strong>: No notification should be lost (at-least-once delivery)</li>
-          <li><strong>Scalability</strong>: Handle 100M+ users, billions of notifications/day</li>
-          <li><strong>Fault Tolerant</strong>: If one channel (e.g., SMS provider) is down, other channels still work</li>
-          <li><strong>Ordered</strong>: Notifications for a user should arrive in chronological order (best-effort)</li>
-          <li><strong>Idempotent</strong>: Same notification should not be sent twice to the same user</li>
-          <li><strong>Extensible</strong>: Easy to add new channels (WhatsApp, Slack, etc.)</li>
-        </ul>
+            <li><strong>High Throughput</strong>: Support over 1 million notifications per minute cluster-wide with peak traffic exceeding 60,000 requests per second.</li>
+            <li><strong>Low Latency</strong>: Deliver real-time P0 notifications to end-user devices within 1 to 2 seconds under normal network conditions.</li>
+            <li><strong>High Reliability</strong>: Ensure at-least-once message delivery so that no valid notification is dropped silently.</li>
+            <li><strong>Horizontal Scalability</strong>: Scale to 100 million daily active users generating billions of notifications daily.</li>
+            <li><strong>Channel Fault Tolerance</strong>: An outage in an external provider (such as an SMS carrier) must never block or degrade other channels.</li>
+            <li><strong>Best-Effort Ordering</strong>: Preserve chronological delivery order for sequential notifications sent to an individual user.</li>
+            <li><strong>Idempotency</strong>: Prevent duplicate sends when client apps or upstream services retry requests.</li>
+            <li><strong>Extensibility</strong>: Support seamless addition of new channels (such as WhatsApp, Slack, or webhook integrations) without modifying core ingress logic.</li>
+          </ul>
         </>
       ),
     },
@@ -394,8 +490,16 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-        <p>Queue depth and daily volume tell you how many workers per channel you need and how long events can buffer. Quantify peak vs average — marketing bursts are what break naive single-queue designs.</p>
+          <p>
+            Evaluate daily notification volumes and queue depth requirements to size worker pools and storage retention buffers across peak operating windows.
+          </p>
           <CapacityTable rows={capacityRows} />
+          <h4>Throughput and Storage Sizing Details</h4>
+          <ul>
+            <li><strong>Peak Ingress Rate</strong>: 1 billion daily notifications average roughly 11,574 requests per second. Factoring in a 5× peak traffic multiplier during flash sales yields a target peak ingress of approximately 60,000 notifications per second.</li>
+            <li><strong>Channel Distribution</strong>: Push accounts for 600 million daily messages (~7,000/sec avg), email accounts for 300 million (~3,500/sec avg), and SMS represents 100 million (~1,150/sec avg).</li>
+            <li><strong>Log Storage Footprint</strong>: Storing 500-byte notification records for 1 billion daily notifications generates 500 GB of logs daily, requiring roughly 45 TB for a 90-day retention window in Cassandra.</li>
+          </ul>
         </>
       ),
     },
@@ -406,20 +510,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mb-3">
-            <p className="text-sm text-muted">In the room: return 202 after enqueue, not after delivery — a slow SMS provider must never block your API thread.</p>
+            <p className="text-sm text-muted">
+              Interview strategy: Emphasize the synchronous and asynchronous split early. The ingress API returns a 202 Accepted status immediately after validating, checking deduplication, and enqueueing the message into Kafka. Returning 202 Accepted acknowledges durable acceptance for asynchronous processing rather than guaranteed or completed delivery to the end user.
+            </p>
           </div>
           <p>
-            Walk left to right: API accepts a notification request, we persist it, enqueue by channel, and fan out to provider adapters. Each channel has its own retry and rate-limit logic.
+            The architecture separates synchronous request intake from asynchronous channel delivery. Internal services submit notifications through a central API layer that validates requests, filters opt-outs and quiet hours, enforces Redis deduplication and rate limits, renders channel-specific templates, and enqueues messages onto channel-specific Kafka topics before returning 202 Accepted.
           </p>
           <p>
-            In the interview, emphasize the sync/async split: producers get a 202 after enqueue, never waiting on Twilio or
-            APNs latency. At 1B notifications/day (~12K/sec, 60K peak), the diagram below shows how the hot enqueue path
-            stays isolated from the delivery pipeline so a slow email provider cannot block push alerts.
-          </p>
-          <p>
-            Separate topics per channel (push, email, SMS) so a 100K-email marketing burst cannot head-of-line block a P0
-            security push. Preference and dedup filters run before enqueue — a stale opt-out is a compliance failure, not a
-            retry problem downstream.
+            Independent worker pools consume from dedicated Kafka topics to communicate with external delivery providers such as APNs, FCM, AWS SES, and Twilio. As providers emit delivery receipts, an asynchronous Delivery Tracker service streams status updates into Cassandra for notification history and ClickHouse for analytics dashboards.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -432,159 +531,107 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            We&apos;ll separate the orchestration layer from channel-specific delivery — that&apos;s how you add new channels without rewriting the core.
-            Start with the ingress API and dedup gate, then walk each channel worker and how retries differ per provider.
+            Deconstructing the notification architecture reveals how the ingress gateway, template rendering engine, Kafka event bus, and worker pools maintain isolation across channels.
           </p>
-          <section>
-            <h3>Notification Service (API Layer)</h3>
-            <p>
-              The API layer is the single ingress for all internal producers. It validates the request, checks user
-              preferences and quiet hours, renders templates, and fans out to channel-specific Kafka topics — then
-              returns 202 without waiting for provider delivery.
-            </p>
-            <ul>
-              <li><strong>Validation</strong>: Required fields, valid user IDs, template existence</li>
-              <li><strong>Preference filter</strong>: Skip channels the user has opted out of (per type and per channel)</li>
-              <li><strong>Rate limiting</strong>: Token bucket per user per channel (e.g., max 10 push/hour)</li>
-              <li><strong>Quiet hours</strong>: Defer non-critical sends until the window ends (unless priority = critical)</li>
-              <li><strong>Template render</strong>: Resolve <code>template_id + locale</code>, substitute variables, attach rendered payload to Kafka message</li>
-              <li><strong>Idempotency</strong>: Each notification has a <code>request_id</code>; Redis <code>SET NX</code> dedup before enqueue</li>
-            </ul>
-            <p>Decoupling notification logic here means any microservice sends a simple POST — this service owns channel routing, compliance filters, and provider complexity.</p>
-          </section>
 
           <section>
-            <p>We&apos;ll walk through Template rendering pipeline next on the diagram.</p>
-            <h3>Template rendering pipeline</h3>
+            <h3>Notification Service (Ingress API Gateway)</h3>
             <p>
-              After preference and quiet-hours checks, the API layer resolves <code>template_id + locale</code> from
-              PostgreSQL, fetches variable bindings from the event payload (<code>{'{{order_id}}'}</code>,
-              <code>{'{{user_name}}'}</code>), and renders channel-specific output: push title/body (≤256 chars),
-              email MIME (HTML + plain-text fallback via MJML compile), SMS segment-limited text (160 chars × segment count).
-              Rendered payloads are attached to the Kafka message so channel workers are dumb deliverers — they never
-              re-fetch templates, which keeps push workers fast and isolates template bugs to the API tier.
-            </p>
-          </section>
-
-          <section>
-            <p>We&apos;ll walk through User Preferences &amp; Template Service next on the diagram.</p>
-            <h3>User Preferences &amp; Template Service</h3>
-            <p>
-              Preferences and templates live in PostgreSQL because both need strong consistency — a stale opt-out is a
-              compliance violation, and a missing template blocks the entire send path. Templates are versioned per
-              channel and locale so push stays under 256 chars while email carries full HTML.
+              The API layer serves as the single ingress point for all internal microservices. It validates request payloads, verifies recipient preferences and quiet hours, renders localized templates, and fans out messages to channel-specific Kafka topics before returning an immediate 202 Accepted response.
             </p>
             <ul>
-              <li><strong>User preferences</strong>: Per notification type (marketing, order_update, social) and per channel (push, email, SMS), plus quiet hours and language</li>
-              <li><strong>Templates</strong>: Variable substitution (<code>Hello {'{{'}user_name{'}}'}, your order {'{{'}order_id{'}}'} has shipped</code>), channel-specific formats, A/B variant support</li>
+              <li><strong>Validation</strong>: Enforces schema correctness, verifies user existence, and confirms template availability.</li>
+              <li><strong>Preference Filtering</strong>: Queries cached user preferences to suppress channels the user has disabled for that notification category.</li>
+              <li><strong>Rate Limiting</strong>: Executes token-bucket checks in Redis to enforce per-user channel thresholds (such as a maximum of 10 push notifications per hour).</li>
+              <li><strong>Quiet Hours Evaluation</strong>: Converts the current timestamp to the user&apos;s local timezone and defers non-critical notifications until the quiet window concludes.</li>
+              <li><strong>Idempotency Enforcement</strong>: Checks the <code>request_id</code> against Redis using a <code>SET NX</code> command with a 24-hour expiration to prevent duplicate enqueueing.</li>
             </ul>
           </section>
 
           <section>
-            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
-            <h3>Kafka (Message Queue)</h3>
+            <h3>Template Rendering Pipeline</h3>
             <p>
-              Kafka sits between enqueue and delivery because channels have different SLAs — a burst of 100K marketing
-              emails must not block a P0 security push waiting in the same queue. Separate topics per channel let each
-              worker pool scale independently and replay after a bug fix.
+              After preference and quiet-hours checks pass, the API layer resolves the corresponding <code>template_id</code> and user locale from PostgreSQL. It substitutes dynamic parameters (such as customer name and tracking links) to produce channel-tailored payloads: push headers under 256 characters, full responsive HTML email MIME bodies, and segment-optimized SMS text.
+            </p>
+            <p>
+              Pre-rendering templates at the API layer allows downstream channel workers to operate as lightweight delivery agents that never execute secondary database lookups.
+            </p>
+          </section>
+
+          <section>
+            <h3>User Preferences and Suppression Service</h3>
+            <p>
+              User preferences and global suppression lists reside in PostgreSQL to guarantee strong consistency, ensuring marketing opt-outs take effect immediately without violating regulatory compliance standards.
             </p>
             <ul>
-              <li><strong>Topics</strong>: <code>push_notifications</code>, <code>email_notifications</code>, <code>sms_notifications</code>, <code>notification_status</code> — partitioned by <code>user_id</code> for per-user ordering</li>
-              <li><strong>Why Kafka</strong>: Millions of messages/sec throughput, durable replication (RF=3, <code>min.insync.replicas=2</code>), consumer-group scaling, 7-day replay</li>
-              <li><strong>Isolation</strong>: If SendGrid is slow, only the email topic backs up; push and SMS continue normally</li>
+              <li><strong>Granular Settings</strong>: Configurable per notification category (marketing, transactional, social) and per channel (push, email, SMS).</li>
+              <li><strong>Suppression Registry</strong>: Maintains bounced email addresses, unsubscribed phone numbers, and invalidated push tokens to prevent repetitive failed deliveries.</li>
             </ul>
           </section>
 
           <section>
-            <p>Workers pull or receive jobs and report completion.</p>
-            <h3>Push Worker Pool</h3>
+            <h3>Kafka Message Bus and Topic Topology</h3>
             <p>
-              Push workers are I/O-bound on persistent HTTP/2 connections to APNs and FCM. Each worker consumes from
-              <code>push_notifications</code>, looks up device tokens, sends, and handles invalid-token responses by
-              pruning stale entries from the device store.
+              Kafka isolates high-volume marketing traffic from critical alerts and buffers transient downstream provider slowdowns. Topics are partitioned by <code>user_id</code> to preserve strict chronological ordering for each individual recipient.
             </p>
             <ul>
-              <li><strong>APNs</strong>: iOS devices; HTTP/2 persistent connections; handle token invalidation on uninstall</li>
-              <li><strong>FCM</strong>: Android and web; REST API; supports topic messaging for broadcast</li>
-              <li><strong>Connection pooling</strong>: Reuse HTTP/2 sessions — connection setup dominates per-message cost</li>
+              <li><strong>Dedicated Channel Topics</strong>: <code>push_notifications</code>, <code>email_notifications</code>, <code>sms_notifications</code>, and <code>notification_status</code>.</li>
+              <li><strong>Durable Asynchronous Decoupling</strong>: Configured with a replication factor of 3 and <code>min.insync.replicas=2</code>, supporting a 7-day retention period. Kafka guarantees at-least-once message delivery to worker pools, while final handset delivery depends on provider responses and retries.</li>
+              <li><strong>Blast Isolation</strong>: If an external email provider experiences latency, only the email topic accumulates lag while push notifications and SMS alerts proceed uninterrupted.</li>
             </ul>
           </section>
 
           <section>
-            <p>Workers pull or receive jobs and report completion.</p>
+            <h3>Push Notification Worker Pool</h3>
+            <p>
+              Push workers manage persistent HTTP/2 connections to Apple Push Notification service (APNs) and Firebase Cloud Messaging (FCM), minimizing handshake latency across high-throughput bursts.
+            </p>
+            <ul>
+              <li><strong>Connection Pooling</strong>: Reuses warm HTTP/2 multiplexed connections to avoid per-message TLS handshake overhead.</li>
+              <li><strong>Token Invalidation Handling</strong>: When APNs returns an HTTP 410 Gone or FCM returns a NotRegistered error, workers flag the device token as invalid in PostgreSQL to suppress future attempts.</li>
+            </ul>
+          </section>
+
+          <section>
             <h3>Email Worker Pool</h3>
             <p>
-              Email workers render the pre-compiled MIME payload from the Kafka message and send via a primary provider
-              with automatic failover. Bounce and complaint webhooks feed back into the suppression list so future sends
-              skip dead addresses.
+              Email workers ingest pre-compiled MIME payloads from Kafka and dispatch them through primary and secondary delivery providers with automated circuit breakers.
             </p>
             <ul>
-              <li><strong>Providers</strong>: SendGrid primary, AWS SES failover, Mailgun tertiary</li>
-              <li><strong>Deliverability</strong>: SPF, DKIM, DMARC; warm up IPs before bulk campaigns</li>
+              <li><strong>Multi-Provider Routing</strong>: Routes bulk traffic through AWS SES and transactional alerts through SendGrid, failing over automatically if error rates rise.</li>
+              <li><strong>Deliverability Guardrails</strong>: Enforces SPF, DKIM, and DMARC record signing while managing dedicated IP warmup schedules to safeguard domain reputation.</li>
             </ul>
           </section>
 
           <section>
-            <p>Workers pull or receive jobs and report completion.</p>
             <h3>SMS Worker Pool</h3>
             <p>
-              SMS is the most expensive channel ($0.01–0.05 per segment) and the most regulated (TCPA opt-in, regional
-              sender IDs). Workers apply strict per-user caps and route by country to the cheapest qualified provider.
+              Because SMS carries significant per-segment carrier costs, SMS workers apply strict rate caps and dynamically route messages to the most cost-effective provider by destination country code.
             </p>
             <ul>
-              <li><strong>Providers</strong>: Twilio, Nexmo/Vonage — regional routing for cost and deliverability</li>
-              <li><strong>Flow</strong>: Same consume-and-deliver pattern as email, with segment-count limits on message body</li>
+              <li><strong>Regional Routing</strong>: Directs domestic North American traffic through Twilio and international deliveries through regional aggregators like Sinch or MessageBird.</li>
+              <li><strong>Segment Optimization</strong>: Validates character encodings (GSM-7 versus UCS-2) to avoid accidental multi-segment billing overhead.</li>
             </ul>
           </section>
 
           <section>
-            <p>We&apos;ll walk through Delivery Tracker next on the diagram.</p>
-            <h3>Delivery Tracker</h3>
+            <h3>Delivery Tracker and Telemetry Service</h3>
             <p>
-              Providers call back asynchronously with delivery receipts — sent, delivered, read, bounced. The tracker
-              ingests these webhooks and writes status transitions to Cassandra so producers and users can query
-              per-channel delivery state.
+              Delivery Tracker processes worker dispatch receipts and asynchronous provider webhooks to record lifecycle milestones in Cassandra and ClickHouse.
             </p>
             <ul>
-              <li><strong>Status flow</strong>: <code>QUEUED → SENT → DELIVERED → READ → FAILED → BOUNCED</code></li>
-              <li><strong>Storage</strong>: Cassandra notification log (high write throughput, time-series access by user)</li>
+              <li><strong>State Transitions</strong>: Tracks progression across <code>QUEUED</code>, <code>SENT</code>, <code>DELIVERED</code>, <code>READ</code>, <code>FAILED</code>, and <code>BOUNCED</code>, distinguishing between successful provider acceptance and confirmed handset delivery based on provider capabilities.</li>
+              <li><strong>Storage Split</strong>: Writes notification records to Cassandra for fast user-facing inbox lookups and streams analytics events to ClickHouse for delivery funnel dashboards.</li>
             </ul>
           </section>
 
           <section>
-            <p>Pre-computed rankings live here so reads never sort at query time.</p>
-            <h3>Redis (Deduplication Cache)</h3>
+            <h3>Event Bus Configuration Reference</h3>
             <p>
-              At-least-once Kafka delivery plus client retries means the same notification can arrive twice. Redis
-              <code>SET NX</code> on <code>request_id</code> with a 24-hour TTL is the cheap gate before any provider
-              call; the same cluster holds per-user rate-limit counters.
-            </p>
-            <ul>
-              <li><strong>Dedup key</strong>: <code>SET notification:{'{'}request_id{'}'} 1 EX 86400 NX</code> — if key exists, skip send</li>
-              <li><strong>Rate limits</strong>: <code>INCR notif:rate:{'{'}user_id{'}'}:{'{'}channel{'}'}:{'{'}hour{'}'}</code> with hourly TTL</li>
-            </ul>
-          </section>
-          <section>
-            <p>Analytics runs on a separate SLA from the hot path.</p>
-            <h3>ClickHouse (Delivery Analytics)</h3>
-            <p>
-              Delivery funnel dashboards need columnar aggregation over billions of status events — PostgreSQL cannot
-              scan fast enough. ClickHouse consumes from the <code>notification_status</code> Kafka topic for queries
-              like P0 push p99 latency or SendGrid vs SES success rate.
-            </p>
-          </section>
-
-          <section>
-            <p>The event bus decouples producers from consumers and buffers traffic spikes.</p>
-            <h3>Event Bus Design (Kafka)</h3>
-            <p>
-              The bus design below ties together partition keys, consumer groups, and DLQ policy. Partitioning by
-              <code>user_id</code> preserves per-user delivery order; separate consumer groups per channel let push,
-              email, and SMS workers scale and fail independently.
+              The Kafka event bus schema and consumer group topology structure message flow across partitions and dead-letter queues:
             </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
-
         </div>
       ),
     },
@@ -594,28 +641,44 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Sketch the send and status endpoints first. Batch send and preference APIs are common follow-ups.</p>
+          <p>
+            The system exposes RESTful HTTP endpoints for internal service integration, status querying, user preference management, and historical inbox access.
+          </p>
+
           <section>
-            <h3>Send Notification</h3>
-            <CodeBlock language="http" code={sendNotifExample} />
+            <h3>Client API Type Definitions</h3>
+            <p>TypeScript domain types defining notification payloads, priority tiers, and delivery status models:</p>
+            <CodeBlock language="typescript" code={clientApiInterface} />
           </section>
+
           <section>
-            <h3>Get Notification Status</h3>
-            <CodeBlock language="http" code={getStatusExample} />
+            <h3>Send Notification Endpoint</h3>
+            <p>Primary ingress endpoint accepting notification dispatch requests with idempotency keys:</p>
+            <CodeBlock language="http" code={sendNotifHttpExample} />
           </section>
+
           <section>
-            <h3>Update User Preferences</h3>
-            <CodeBlock language="http" code={updatePrefsExample} />
+            <h3>Get Notification Status Endpoint</h3>
+            <p>Retrieves per-channel delivery timestamps and provider feedback for a specific notification:</p>
+            <CodeBlock language="http" code={getStatusHttpExample} />
           </section>
+
           <section>
-            <h3>Get User's Notification History</h3>
-            <CodeBlock language="http" code={getHistoryExample} />
+            <h3>Update User Preferences Endpoint</h3>
+            <p>Configures channel opt-ins, quiet-hours boundaries, and notification category rules:</p>
+            <CodeBlock language="http" code={updatePrefsHttpExample} />
           </section>
+
+          <section>
+            <h3>Get User Notification History Endpoint</h3>
+            <p>Paginated query returning recent notifications delivered to a user:</p>
+            <CodeBlock language="http" code={getHistoryHttpExample} />
+          </section>
+
           <section>
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -625,56 +688,52 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Notifications, templates, and user preferences live in different tables — match schema to query patterns.</p>
+          <p>
+            Data storage balances relational consistency for preferences and templates with high-throughput distributed stores for logs and caching.
+          </p>
+
           <section>
-            <h3>PostgreSQL: User Preferences</h3>
-            <p><strong>Why PostgreSQL</strong>: Relational data with clear schema, strong consistency needed for preferences.</p>
+            <h3>PostgreSQL: User Preferences and Device Tokens</h3>
+            <p>
+              Relational schemas enforce strict data integrity for user notification settings, channel opt-outs, and active mobile device tokens:
+            </p>
             <CodeBlock language="sql" code={userPrefsSchema} />
           </section>
+
           <section>
-            <h3>Cassandra: Notification Log</h3>
-            <p><strong>Why Cassandra</strong>: High write throughput (billions of notifications), time-series access pattern (user's recent notifications), TTL support.</p>
+            <h3>Cassandra: Notification Delivery Log</h3>
+            <p>
+              Cassandra provides write-optimized time-series storage partitioned by <code>user_id</code> with a default 90-day time-to-live expiration:
+            </p>
             <CodeBlock language="sql" code={notifLogSchema} />
           </section>
-          <section>
-            <h3>Redis: Dedup &amp; Rate Limiting</h3>
-            <CodeBlock language="text" code={`# Deduplication
-Key:    notif:dedup:{request_id}
-Value:  1
-TTL:    86400 (24 hours)
 
-# Rate limiting (per user per channel)
-Key:    notif:rate:{user_id}:{channel}:{hour}
-Value:  counter (INCR)
-TTL:    3600`} />
-          </section>
           <section>
-            <h3>Redis: Device Tokens</h3>
-            <CodeBlock language="text" code={`Key:    device_tokens:{user_id}
-Value:  SET of {device_token, platform, app_version, last_active}`} />
-            <p>Alternatively, store in PostgreSQL if you need complex queries.</p>
-          </section>
-          <section>
-            <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={`Topic: push_notifications    (partitioned by user_id)
-Topic: email_notifications   (partitioned by user_id)
-Topic: sms_notifications     (partitioned by user_id)
-Topic: notification_status   (delivery webhook callbacks)
-
-Message Schema (push_notifications):
-{
-  "notification_id": "uuid",
-  "user_id": "user123",
-  "title": "Your order has shipped!",
-  "body": "Order ORD-12345 is on its way.",
-  "data": {"order_id": "ORD-12345", "deep_link": "app://orders/12345"},
-  "priority": "high",
-  "created_at": "2026-03-13T10:00:00Z"
-}`} />
-          </section>
-          <section>
-            <h3>MySQL: Notification Templates</h3>
+            <h3>MySQL: Parameterized Notification Templates</h3>
+            <p>
+              Templates are stored with composite primary keys supporting versioning, language localization, and channel formatting:
+            </p>
             <CodeBlock language="sql" code={notifTemplatesSchema} />
+          </section>
+
+          <section>
+            <h3>Redis Key Structure: Deduplication and Rate Limiting</h3>
+            <p>
+              In-memory data structures enforce request deduplication windows and hourly token-bucket rate limits:
+            </p>
+            <CodeBlock language="text" code={`# Deduplication key (expires after 24 hours)
+Key:   notif:dedup:{request_id}
+Value: 1
+TTL:   86400
+
+# Per-user hourly rate limiter counter
+Key:   notif:rate:{user_id}:{channel}:{hour}
+Value: integer counter (incremented via INCR)
+TTL:   3600
+
+# Active device tokens cache
+Key:   device_tokens:{user_id}
+Value: SET of serialized {device_token, platform, app_version, last_active}`} />
           </section>
         </div>
       ),
@@ -685,70 +744,82 @@ Message Schema (push_notifications):
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <p>Provider outages and duplicate delivery are the failure scenarios to prepare for.</p>
-          <h3>General</h3>
+          <p>
+            External provider outages, duplicate deliveries, and burst-traffic spikes require layered resilience mechanisms.
+          </p>
+
+          <h3>Resilience Strategy Matrix</h3>
           <ContentTable
-            headers={["Technique", "Application"]}
+            headers={["Technique", "Application Mechanism"]}
             rows={[
-              { technique: "Kafka durability", application: "RF=3, min.insync.replicas=2. Notifications survive broker failures" },
-              { technique: "Consumer group rebalancing", application: "If a push worker dies, Kafka rebalances partitions to surviving workers" },
-              { technique: "Retry with exponential backoff", application: "On provider errors (APNs, SendGrid timeouts)" },
-              { technique: "Dead Letter Queue (DLQ)", application: "After N retries, move to DLQ for manual investigation" },
-              { technique: "Idempotent processing", application: "Dedup by notification_id in Redis before sending" },
-              { technique: "Circuit breaker", application: "Per provider — if Twilio is down, stop sending to it, alert ops" },
+              {
+                technique: "Kafka Broker Durability",
+                application: "Replication factor of 3 with min.insync.replicas=2 ensures notifications survive broker failures without data loss.",
+              },
+              {
+                technique: "Consumer Group Rebalancing",
+                application: "If a worker instance crashes, Kafka automatically rebalances partitions across surviving workers within seconds.",
+              },
+              {
+                technique: "Exponential Backoff with Jitter",
+                application: "Transient 5xx errors from APNs, FCM, or SendGrid trigger retries with randomized backoff delays to prevent thundering herds.",
+              },
+              {
+                technique: "Dead Letter Queue (DLQ)",
+                application: "Malformed payloads or unrecoverable provider rejections move to a channel DLQ after 3 failed retries for investigation.",
+              },
+              {
+                technique: "Idempotent Processing Gate",
+                application: "Workers verify Redis deduplication keys before executing external provider API calls to prevent duplicate sends.",
+              },
+              {
+                technique: "Provider Circuit Breakers",
+                application: "Monitors consecutive provider errors and trips open after 5 consecutive failures, routing traffic to secondary providers.",
+              },
             ]}
           />
 
-          <h3>Problem-Specific Fault Tolerance</h3>
+          <h3>Problem-Specific Failure Handling</h3>
 
           <section>
-            <h4>1. Provider Outage (e.g., SendGrid is down)</h4>
+            <h4>1. Downstream Provider Outages (e.g., SendGrid Downtime)</h4>
             <ul>
-              <li>Circuit breaker trips after 5 consecutive failures</li>
-              <li>Automatic failover to secondary provider (AWS SES)</li>
-              <li>Provider abstraction layer makes switching transparent</li>
-              <li>Queue keeps growing → process backlog when provider recovers</li>
+              <li>Circuit breakers trip after 5 consecutive request failures or when error rates exceed 50% across a 60-second window.</li>
+              <li>Traffic automatically shifts to secondary providers such as AWS SES without requiring manual operator intervention.</li>
+              <li>If all providers for a channel fail, messages buffer safely in Kafka topics until provider connectivity recovers.</li>
             </ul>
           </section>
 
           <section>
-            <h4>2. Push Token Invalidation</h4>
+            <h4>2. Mobile Device Token Invalidation</h4>
             <ul>
-              <li>APNs/FCM return "invalid token" (user uninstalled app)</li>
-              <li>Worker removes the invalid token from device token store</li>
-              <li>If all tokens invalid → can't send push; fall back to email/SMS based on preferences</li>
+              <li>When APNs or FCM returns an invalid-token response after an app uninstallation, the worker marks the token invalid in the database.</li>
+              <li>Future notifications skip the invalidated token, and if no valid tokens remain, the system falls back to email or SMS if allowed by user preferences.</li>
             </ul>
           </section>
 
           <section>
-            <h4>3. Duplicate Notifications</h4>
+            <h4>3. Duplicate Notification Mitigation</h4>
             <ul>
-              <li>Kafka consumer commits offset after processing → if crash before commit, message re-processed</li>
-              <li><strong>Solution</strong>: Check Redis dedup cache (<code>notification_id</code>) before calling provider</li>
-              <li>Also: providers themselves deduplicate (APNs has <code>apns-collapse-id</code>)</li>
+              <li>Kafka consumers commit offsets only after receiving provider acknowledgment, meaning that if a worker crashes before completing the commit, the message is re-delivered to another worker.</li>
+              <li>Workers check the Redis deduplication cache using <code>notification_id</code> before dispatching to the external provider.</li>
+              <li>Provider-native deduplication headers (such as <code>apns-collapse-id</code> for iOS) provide an additional safety net.</li>
             </ul>
           </section>
 
           <section>
-            <h4>4. Notification Storm (Bulk Campaign)</h4>
+            <h4>4. Broadcast Campaign Surges (Marketing Blasts)</h4>
             <ul>
-              <li>Marketing sends a campaign to 50M users at once</li>
-              <li><strong>Solution</strong>:
-                <ul>
-                  <li>Separate Kafka topic/partition for bulk vs. transactional notifications</li>
-                  <li>Bulk notifications are throttled (processed at controlled rate)</li>
-                  <li>Transactional notifications (order confirmation) always prioritized</li>
-                </ul>
-              </li>
+              <li>Bulk promotional campaigns publish to low-priority Kafka partitions with dedicated rate-limited worker pools.</li>
+              <li>Transactional alerts (such as password resets and order confirmations) publish to dedicated high-priority topics with isolated consumer instances to prevent head-of-line blocking.</li>
             </ul>
           </section>
 
           <section>
-            <h4>5. User Device Offline</h4>
+            <h4>5. Offline Recipient Devices</h4>
             <ul>
-              <li>Push notification is sent to APNs/FCM but device is offline</li>
-              <li>APNs/FCM handle this: they store the notification and deliver when device comes online</li>
-              <li>We track status as "sent" (not "delivered") until device acks</li>
+              <li>Push notifications dispatched while a user&apos;s device is disconnected are buffered by APNs and FCM until the device reconnects.</li>
+              <li>The notification status remains in the <code>SENT</code> state until the device emits a delivery receipt, updating the record to <code>DELIVERED</code>.</li>
             </ul>
           </section>
         </div>
@@ -760,85 +831,84 @@ Message Schema (push_notifications):
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>Unsubscribe compliance, quiet hours, and priority queues show production maturity.</p>
-          <section>
-            <h3>Notification Grouping / Bundling</h3>
-            <ul>
-              <li>Instead of "User A liked your photo", "User B liked your photo" × 50 times</li>
-              <li>Group into: "User A, User B, and 48 others liked your photo"</li>
-              <li><strong>Implementation</strong>: Hold notifications in a buffer (Redis sorted set by user_id) for 5 minutes. If multiple notifications of same type arrive, merge them. Timer triggers the bundled notification</li>
-            </ul>
-          </section>
+          <p>
+            Advanced topics evaluate notification bundling, priority queues, quiet-hours timezone logic, and compliance standards.
+          </p>
 
           <section>
-            <h3>Priority Queue Implementation</h3>
-            <CodeBlock language="text" code={`Kafka topics by priority:
-  notifications_critical  → immediate processing, dedicated worker pool
-  notifications_high      → normal processing
-  notifications_normal    → best-effort
-  notifications_low       → batched processing (hourly digest)`} />
-          </section>
-
-          <section>
-            <h3>Analytics</h3>
-            <ul>
-              <li>Track delivery rate per channel, per provider</li>
-              <li>Track open rates, click-through rates for emails</li>
-              <li>Track notification-to-action conversion</li>
-              <li>Store in ClickHouse for dashboarding</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Quiet Hours / Timezone Handling</h3>
-            <ul>
-              <li>Store user's timezone in preferences</li>
-              <li>Before sending, check if current time in user's timezone is within quiet hours</li>
-              <li>If yes → schedule for delivery at quiet hours end (unless priority = critical)</li>
-              <li>Use a <strong>scheduled notification queue</strong> backed by a distributed scheduler</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Unsubscribe / Compliance</h3>
-            <ul>
-              <li>Every email must have an unsubscribe link (CAN-SPAM / GDPR)</li>
-              <li>SMS requires opt-in (TCPA compliance)</li>
-              <li>Push can be disabled at OS level (handle gracefully)</li>
-              <li>Maintain a suppression list (bounced emails, unsubscribed users)</li>
-            </ul>
-          </section>
-
-          <section>
-            <h3>Related problems</h3>
+            <h3>Notification Grouping and Digest Bundling</h3>
             <p>
-              Multi-channel fan-out patterns overlap with <strong>#07 Real-Time Chat</strong> (push for offline users)
-              and calendar reminders in <strong>#100 Shared Calendar</strong>. Idempotency and dedup mirror <strong>#24 Payment Gateway</strong>.
+              To prevent flooding users with high-frequency social events (such as 50 likes on a post), the system buffers events in a Redis sorted set for 5 minutes. When the timer fires, the engine collapses individual items into a single consolidated summary notification (for example, &quot;User A, User B, and 48 others liked your photo&quot;).
+            </p>
+          </section>
+
+          <section>
+            <h3>Priority Queue Routing Architecture</h3>
+            <p>
+              Kafka topics are partitioned by priority tier, ensuring critical alerts receive immediate processing resources:
+            </p>
+            <CodeBlock language="text" code={`Topic Priority Allocation:
+  notifications_critical: Dedicated non-batched worker pool with p99 delivery latency under 5 seconds
+  notifications_high:     Standard transactional processing for order updates and account changes
+  notifications_normal:   General activity alerts and social updates
+  notifications_low:      Batched marketing campaigns and periodic digest summaries`} />
+          </section>
+
+          <section>
+            <h3>Delivery Funnel Analytics</h3>
+            <ul>
+              <li>Tracks real-time delivery conversion rates across providers to detect regional carrier anomalies.</li>
+              <li>Captures email open rates and link click-through metrics via tracking pixels and redirect gateways.</li>
+              <li>Streams status events into ClickHouse for operational monitoring dashboards and SLA tracking.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Quiet Hours and Timezone Processing</h3>
+            <ul>
+              <li>Maintains user timezone preferences and checks whether the current local time falls within configured quiet hours.</li>
+              <li>Non-critical notifications arriving during quiet hours are routed to a delayed scheduling queue and dispatched once quiet hours end.</li>
+              <li>Critical P0 security alerts bypass quiet-hours restrictions to ensure urgent safety notifications deliver immediately.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Regulatory Compliance and Privacy Standards</h3>
+            <ul>
+              <li>Includes mandatory one-click unsubscribe links and physical mailing headers in all marketing emails (CAN-SPAM and GDPR).</li>
+              <li>Enforces verifiable opt-in verification and opt-out keywords (such as STOP) for all SMS workflows (TCPA compliance).</li>
+              <li>Sanitizes personally identifiable information (PII) from payload logs before streaming records to analytics data warehouses.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Related Problems and Concepts</h3>
+            <p>
+              Multi-channel fan-out patterns connect directly to offline push notifications in <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Design a Real-Time Chat System</Link> and scheduled reminders in <Link prefetch={false} href="/system-design/problems/100-shared-calendar" className="content-internal-link">Design a Shared Calendar</Link>. Distributed idempotency and deduplication mechanisms mirror patterns in <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Design a Payment Gateway</Link>. Review foundational architectural concepts in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>, <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breaker, Retries, and Bulkheads</Link>, <Link prefetch={false} href="/system-design/core-concepts/04-scaling-0-to-1m-users" className="content-internal-link">Scaling 0 to 1M Users</Link>, and <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
             </p>
           </section>
 
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>channels upfront (5 min)</li>
-                <li>Separate the hot path (accept notification request,… (6 min)</li>
-                <li>Design per-channel workers with provider-specific rate… (5 min)</li>
-                <li>Store user preferences and suppression lists before… (5 min)</li>
-                <li>idempotency keys on the enqueue API so retries from… (4 min)</li>
-              </ul>
-            </li>
-              <li>Clarify channels upfront — push, email, SMS, in-app — each has different latency, cost, and delivery guarantees.</li>
-              <li>Separate the hot path (accept notification request, return 202) from the async delivery pipeline via a durable message queue.</li>
-              <li>Design per-channel workers with provider-specific rate limits (APNs, FCM, SendGrid, Twilio) and circuit breakers on provider failures.</li>
-              <li>Store user preferences and suppression lists before enqueueing — GDPR/CAN-SPAM compliance is a first-class filter, not an afterthought.</li>
-              <li>Use idempotency keys on the enqueue API so retries from client apps do not duplicate notifications.</li>
-              <li>Quantify throughput with Back-of-the-Envelope Estimation: batch similar notifications, prioritize transactional over marketing.</li>
-              <li>Common pitfall: synchronous delivery in the API handler — a slow SMS provider blocks the entire request and causes cascading timeouts.</li>
+                <strong>25-Minute Interview Strategy</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the synchronous ingress split, Kafka channel isolation, and deduplication before diving into worker pool failover.</p>
+                <ul className="minute-cut-list">
+                  <li>Requirements and Channel Scope Definition (5 min)</li>
+                  <li>High-Level Architecture and Synchronous/Asynchronous Split (6 min)</li>
+                  <li>Kafka Topic Partitioning and Deduplication Pipeline (5 min)</li>
+                  <li>Channel Worker Pools and Provider Circuit Breakers (5 min)</li>
+                  <li>User Preferences, Quiet Hours, and Compliance Guardrails (4 min)</li>
+                </ul>
+              </li>
+              <li>Clarify channel requirements upfront across push, email, SMS, and in-app, highlighting their differing latency targets, cost models, and delivery guarantees.</li>
+              <li>Separate the synchronous ingress path (returning 202 Accepted) from asynchronous delivery workers using durable Kafka message queues.</li>
+              <li>Design dedicated worker pools per channel with provider-specific connection pooling, rate limiters, and automated circuit breakers.</li>
+              <li>Evaluate user preferences and suppression lists at the API gateway before enqueueing to guarantee immediate compliance with opt-out rules.</li>
+              <li>Apply Redis-backed idempotency keys on the enqueue API to ensure upstream retries do not produce duplicate notifications.</li>
+              <li>Walk through capacity calculations, explaining how priority partitioning prevents high-volume marketing blasts from starving critical transactional alerts.</li>
+              <li>Highlight the common pitfall of calling external providers synchronously in web request handlers, which causes cascading timeouts when providers slow down.</li>
             </ul>
           </section>
         </div>
@@ -850,127 +920,114 @@ Message Schema (push_notifications):
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Compare push vs pull for each channel and when you'd use a message queue vs direct HTTP to providers.</p>
+          <p>
+            Designing a large-scale notification platform requires evaluating delivery patterns, queue topology isolation, transport reliability semantics, and multi-provider failover strategies.
+          </p>
+
           <section>
-            <h3>Push vs Pull for Notification Delivery</h3>
-            <CodeBlock language="text" code={`Push (Server-initiated) ⭐:
-  Server pushes notification to client via APNs/FCM/WebSocket
-  ✓ Real-time delivery (< 1 second)
-  ✓ No wasted bandwidth (only sent when there's something to send)
-  ✗ Requires persistent connection or OS-level push service
-  ✗ APNs/FCM can throttle or drop notifications under load
-  Best for: Real-time alerts, chat messages, critical notifications
-
-Pull (Client-initiated):
-  Client polls server: "Any new notifications?"
-  ✓ Simple server-side implementation
-  ✓ Client controls frequency
-  ✗ Wastes bandwidth (most polls return nothing)
-  ✗ Latency = poll interval (if polling every 30s, avg delay = 15s)
-  Best for: Non-real-time (email digests, weekly summaries)
-
-Hybrid:
-  Push a lightweight "you have notifications" signal → client pulls full details
-  ✓ Push is tiny (no payload, just a trigger)
-  ✓ Client fetches exactly what it needs
-  Used by: Instagram, Twitter (push wake-up → pull feed)`} />
+            <h3>Push versus Pull for Notification Delivery</h3>
+            <p>
+              Choosing between server-initiated push delivery and client-initiated polling determines real-time latency and network efficiency.
+            </p>
+            <ContentTable
+              headers={["Delivery Paradigm", "Operational Mechanism", "Advantages", "Disadvantages"]}
+              rows={[
+                {
+                  approach: "Server-Initiated Push ⭐",
+                  how: "Servers push messages to clients via APNs, FCM, or persistent WebSockets",
+                  pros: "Sub-second real-time delivery with zero wasted bandwidth when idle",
+                  cons: "Requires persistent connection management and remains subject to provider throttling",
+                },
+                {
+                  approach: "Client-Initiated Pull",
+                  how: "Client applications periodically poll the server for new notification items",
+                  pros: "Simple server implementation where client applications control query frequency",
+                  cons: "Wastes bandwidth on empty polls and introduces latency bounded by polling interval",
+                },
+                {
+                  approach: "Hybrid Signal and Fetch",
+                  how: "Server sends a lightweight push notification trigger while client fetches full payload upon receipt",
+                  pros: "Minimizes push payload overhead while allowing clients to retrieve updated context",
+                  cons: "Introduces secondary network round-trip on notification open",
+                },
+              ]}
+            />
           </section>
 
           <section>
-            <h3>Why Kafka Per Channel (Not a Single Topic)?</h3>
-            <CodeBlock language="text" code={`Single topic approach:
-  All notifications → one "notifications" topic → one consumer group
-
-  Problem: SMS delivery takes 2s; push takes 50ms; email takes 500ms
-  A burst of 100K emails BLOCKS push notifications waiting in the same queue
-
-Per-channel topics ⭐:
-  notifications_push   → fast consumers (50ms avg)
-  notifications_email  → medium consumers (500ms avg)
-  notifications_sms    → slow consumers (2s avg)
-
-  Each channel scales independently:
-    Push: 20 consumers (high volume, fast)
-    Email: 50 consumers (high volume, medium speed)
-    SMS: 10 consumers (lower volume, slow provider)
-
-  Bonus: If email provider is down, only email topic backs up.
-         Push and SMS continue normally. Circuit breaker per channel.`} />
+            <h3>Channel-Specific Topics versus Unified Topic Architecture</h3>
+            <p>
+              Partitioning Kafka topics by delivery channel prevents slow providers from introducing head-of-line blocking across the system.
+            </p>
+            <ContentTable
+              headers={["Queue Architecture", "Structural Design", "Trade-off Assessment"]}
+              rows={[
+                {
+                  factor: "Single Unified Topic",
+                  lsm: "All notifications stream into a single shared topic consumed by a unified worker pool",
+                  btree: "A backlog in slow SMS delivery (2s per request) or bulk email blasts blocks fast push notifications (50ms) in the same queue.",
+                },
+                {
+                  factor: "Dedicated Channel Topics ⭐",
+                  lsm: "Separate Kafka topics for push, email, and SMS with independent consumer groups",
+                  btree: "Enables independent horizontal scaling and ensures SendGrid slowdowns isolate strictly to email without degrading push alerts.",
+                },
+              ]}
+            />
           </section>
 
           <section>
-            <h3>At-Least-Once vs Exactly-Once vs At-Most-Once</h3>
-            <CodeBlock language="text" code={`At-Most-Once:
-  Send and forget. If delivery fails, don't retry.
-  ✓ No duplicates ever
-  ✗ Notifications can be lost
-  Use for: Marketing, non-critical (better to miss than annoy with duplicates)
-
-At-Least-Once ⭐ (Recommended for most):
-  Retry on failure. May result in duplicates.
-  ✓ No notification is ever lost
-  ✗ User might get "You have a new message" twice
-  Mitigation: Client-side deduplication by notification_id
-  Use for: Transactional (order confirmation, OTP, alerts)
-
-Exactly-Once:
-  Guarantee each notification delivered exactly once.
-  ✗ Extremely hard in distributed systems (requires idempotency + dedup)
-  ✗ Higher latency (need to check dedup before every delivery)
-  Implementation:
-    Store notification_id in Redis SET → before sending, check if already sent
-    TTL = 24 hours (dedup window)
-  Use for: Financial alerts, critical one-time codes`} />
+            <h3>Delivery Guarantees: At-Least-Once versus Exactly-Once</h3>
+            <p>
+              Distributed notification systems balance delivery guarantees against latency overhead and deduplication complexity.
+            </p>
+            <ContentTable
+              headers={["Delivery Guarantee", "Implementation Mechanism", "Recommended Workload"]}
+              rows={[
+                {
+                  factor: "At-Most-Once",
+                  lsm: "Dispatch and forget with zero retries on provider failure",
+                  btree: "Acceptable for non-critical marketing broadcasts where missing a delivery is preferable to duplicate spam.",
+                },
+                {
+                  factor: "At-Least-Once with Dedup ⭐",
+                  lsm: "Retry on provider failure combined with Redis deduplication keys and client-side deduplication",
+                  btree: "Recommended for transactional notifications (order confirmations, security alerts, one-time passwords).",
+                },
+                {
+                  factor: "Strict Exactly-Once",
+                  lsm: "Two-phase commit and distributed locking across provider calls",
+                  btree: "Impractical at scale due to external provider boundaries, but simulated effectively via at-least-once transport with idempotency keys.",
+                },
+              ]}
+            />
           </section>
 
           <section>
-            <h3>Provider Failover Strategy</h3>
-            <CodeBlock language="text" code={`For each channel, maintain primary and fallback providers:
-  Email:  Primary: AWS SES  → Fallback: SendGrid → Fallback: Mailgun
-  SMS:    Primary: Twilio   → Fallback: AWS SNS  → Fallback: MessageBird
-  Push:   Primary: APNs/FCM → (no fallback — platform-specific)
-
-Failover logic:
-  try:
-    primary_provider.send(notification)
-  except ProviderError, Timeout:
-    circuit_breaker.record_failure(primary)
-    if circuit_breaker.is_open(primary):
-      fallback_provider.send(notification)
-    else:
-      retry(primary, max_retries=2, backoff=exponential)
-
-Circuit breaker thresholds:
-  - Open after 5 consecutive failures OR > 50% error rate in last 60s
-  - Half-open after 30 seconds → try 1 request → if success, close
-  - Closed (healthy) → normal operation
-
-Why not always use the cheapest provider?
-  - Reliability varies (provider-specific outages)
-  - Deliverability differs (SES has better inbox placement than some)
-  - Regional performance (Twilio better in US, MessageBird better in EU)
-  - Cost optimization: Route 80% through cheapest, 20% through most reliable`} />
-          </section>
-
-          <section>
-            <h3>Template Engine: Server-Side vs Client-Side Rendering</h3>
-            <CodeBlock language="text" code={`Server-side rendering (compile template + data → final content):
-  Template: "Hi {{name}}, your order #{{order_id}} is confirmed!"
-  Data: {name: "Alice", order_id: "12345"}
-  Output: "Hi Alice, your order #12345 is confirmed!"
-
-  ✓ Works for all channels (email, SMS, push — all get final content)
-  ✓ Consistent rendering regardless of client
-  ✗ Template changes require redeployment (unless stored in DB)
-
-  Best practice: Store templates in DB (versioned), compile at runtime
-  Cache compiled templates in Redis (TTL = 5 min)
-
-Client-side rendering:
-  Send template + data separately → client renders
-  ✓ Reduces payload size (template cached on client)
-  ✗ Only works for push/in-app (not email/SMS)
-  ✗ Client must handle rendering logic`} />
+            <h3>Provider Failover and Routing Strategy</h3>
+            <p>
+              Managing multiple external delivery providers protects against third-party outages while optimizing delivery costs and deliverability rates.
+            </p>
+            <ContentTable
+              headers={["Channel", "Primary Provider", "Secondary Fallback", "Routing Criteria"]}
+              rows={[
+                {
+                  factor: "Email Delivery",
+                  lsm: "AWS SES (cost-effective high-volume tier)",
+                  btree: "SendGrid or Mailgun for transactional failover and specialized deliverability tools",
+                },
+                {
+                  factor: "SMS Messaging",
+                  lsm: "Twilio (high deliverability in North America)",
+                  btree: "Sinch or MessageBird for regional international cost optimization and carrier failover",
+                },
+                {
+                  factor: "Push Notifications",
+                  lsm: "APNs (iOS) and FCM (Android / Web)",
+                  btree: "Platform-specific targets with zero cross-platform provider substitution",
+                },
+              ]}
+            />
           </section>
         </div>
       ),

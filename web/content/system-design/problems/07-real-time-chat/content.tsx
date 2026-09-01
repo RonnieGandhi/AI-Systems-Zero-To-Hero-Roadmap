@@ -764,7 +764,7 @@ Type:   String "1710320001200"`} />
             <p>
               Message routing queues and push notification topologies:
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),

@@ -124,6 +124,49 @@ function trySemicolonBulletList(
 function parseRichString(text: string, options: ParseContentOptions): ReactNode {
   const decoded = decodeHtmlEntities(text);
 
+  if (decoded.includes("\n\n")) {
+    const blocks = decoded.split(/\n\n+/);
+    return (
+      <div className="space-y-2">
+        {blocks.map((block, i) => (
+          <React.Fragment key={i}>
+            {parseRichString(block.trim(), options)}
+          </React.Fragment>
+        ))}
+      </div>
+    );
+  }
+
+  if (decoded.includes("\n")) {
+    const lines = decoded.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const isOrdered = lines.length > 1 && lines.every((l) => /^\d+[\.)]\s+/.test(l));
+    const isUnordered = lines.length > 1 && lines.every((l) => /^[-*•]\s+/.test(l));
+
+    if (isOrdered) {
+      return (
+        <ol className="list-decimal pl-5 my-2 space-y-1.5">
+          {lines.map((l, i) => (
+            <li key={i}>
+              {parseRichString(l.replace(/^\d+[\.)]\s+/, ""), options)}
+            </li>
+          ))}
+        </ol>
+      );
+    }
+
+    if (isUnordered) {
+      return (
+        <ul className="list-disc pl-5 my-2 space-y-1.5">
+          {lines.map((l, i) => (
+            <li key={i}>
+              {parseRichString(l.replace(/^[-*•]\s+/, ""), options)}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+  }
+
   if (options.semicolonBullets) {
     const parts = splitSemicolonClauses(decoded);
     if (parts) {

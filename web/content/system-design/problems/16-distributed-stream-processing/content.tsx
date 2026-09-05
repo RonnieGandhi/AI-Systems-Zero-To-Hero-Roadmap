@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
@@ -10,339 +11,333 @@ const capacityRows = [
   { metric: "Stateful jobs", calculation: "", value: "500" },
   { metric: "Avg keyed state per job", calculation: "", value: "100 GB" },
   { metric: "Total state", calculation: "500 × 100 GB", value: "50 TB" },
-  { metric: "Checkpoints (every 1 min)", calculation: "50 TB incremental", value: "~500 GB incremental per checkpoint cycle" },
+  { metric: "Checkpoints (every 1 min)", calculation: "~1% state churn on 50 TB", value: "~500 GB incremental per checkpoint cycle" },
   { metric: "Checkpoint storage", calculation: "S3", value: "~10 TB (retained checkpoints)" },
   { metric: "TaskManagers", calculation: "", value: "2,000 (8 cores, 32 GB each)" },
   { metric: "JobManagers", calculation: "", value: "3 (HA quorum)" },
   { metric: "Network (inter-operator shuffle)", calculation: "", value: "~10 GB/sec cluster-wide" },
 ];
 
-const jmDesc = `The JobManager is the control plane for a Flink cluster.
+const jmDesc = `The JobManager serves as the control plane for the Flink cluster, comprising conceptual internal coordinator components:
 
-Key sub-components:
-  1. Dispatcher: Accepts job submissions (JAR + job graph), starts JobMasters
-  2. JobMaster (one per job): Manages the lifecycle of a single job
-     - Compiles logical DAG → physical execution graph
-     - Determines parallelism per operator
-     - Requests task slots from ResourceManager
-     - Deploys tasks to TaskManagers
-     - Coordinates checkpointing
-  3. ResourceManager: Manages TaskManager slots
-     - In YARN mode: requests new containers from YARN
-     - In K8s mode: creates new TaskManager pods
-     - In standalone mode: uses pre-started TaskManagers
-  4. Checkpoint Coordinator: Triggers periodic checkpoints, collects acknowledgments
+Core sub-components:
+  1. Dispatcher: Accepts job submissions containing compiled job graphs and JARs, initiating JobMaster instances.
+  2. JobMaster (one instance per active job): Manages the execution lifecycle of a single job.
+     - Compiles the logical stream graph into a physical execution DAG.
+     - Assigns operator parallelism across task slots.
+     - Requests and releases slot allocations from the ResourceManager.
+     - Deploys task execution pipelines to TaskManagers.
+     - Coordinates distributed checkpointing.
+  3. ResourceManager: Manages cluster-wide task slot availability.
+     - Kubernetes mode: dynamically provisions new TaskManager worker pods.
+     - YARN mode: requests new container allocations from the YARN NodeManager.
+     - Standalone mode: coordinates across pre-provisioned static TaskManager instances.
+  4. Checkpoint Coordinator (internal coordinator component): Periodically injects checkpoint barriers and collects distributed acknowledgments.
 
-HA mode:
-  Multiple JobManagers deployed; ZooKeeper or K8s leader election
-  Active JM dies → standby JM takes over → recovers from latest checkpoint
-  Job metadata persisted in ZK/ConfigMap → not lost on JM crash`;
+High Availability (HA) deployment:
+  Multiple JobManagers are deployed in an active-standby quorum using ZooKeeper or Kubernetes leader election.
+  If the active JobManager fails, a standby instance is elected and reconstructs the job graph from persistent metadata in ZooKeeper or ConfigMaps, resuming execution from the latest completed checkpoint.`;
 
-const tmDesc = `Each TaskManager is a JVM process with:
-  - N task slots (typically = number of CPU cores)
-  - Each slot runs a pipeline of operators (subtask chain)
-  - Managed memory: off-heap memory pool for sorting, hashing, caching
-  - Network buffers: credit-based flow control between operators
-  - State backend: RocksDB (local SSD) for large state; HashMap for small state
+const tmDesc = `Each TaskManager runs as a dedicated JVM worker process configured with:
+  - Task slots: resource-allocation and scheduling units, typically sized relative to physical CPU core count.
+  - Subtask execution: operators and subtasks execute within JVM threads, sharing slots through operator chaining or slot-sharing groups.
+  - Managed memory: off-heap memory region dedicated to RocksDB block caches, hash tables, and sorting.
+  - Network buffers: credit-based flow control buffers for inter-worker data exchange.
+  - State backend: EmbeddedRocksDB utilizing local NVMe SSDs for terabyte-scale state, or heap HashMap for small state.
 
-Task slot isolation:
-  - Slots share JVM but have isolated memory regions
-  - One slot = one thread of parallelism
-  - Multiple operators from SAME job can share a slot (operator chaining)
-  - Operators from DIFFERENT jobs → different slots (resource isolation)`;
+Task slot resource isolation:
+  - Task slots share the same JVM heap but maintain isolated managed memory boundaries.
+  - Task slots provide resource-allocation units for operator subtasks. Chained operators can execute together within a task thread, while multiple subtasks/operators from the same job may share a slot depending on scheduling and chaining configuration.
+  - Operators from DIFFERENT jobs are deployed to separate slots to guarantee resource isolation.`;
 
-const operatorChaining = `Without chaining:
-  Source → [network] → Map → [network] → Filter → [network] → Sink
-  Every arrow = network serialization/deserialization = expensive
+const operatorChaining = `Without operator chaining:
+  Source -> [network serialization] -> Map -> [network serialization] -> Filter -> [network serialization] -> Sink
+  Every inter-operator boundary incurs thread context switching, buffer copy, and network serialization costs.
 
-With chaining:
-  [Source → Map → Filter] → [network] → [Sink]
-  Chained operators run in SAME thread, pass objects by reference
-  → 10× throughput improvement for narrow operators
+With operator chaining:
+  [Source -> Map -> Filter] -> [network serialization] -> [Sink]
+  Chained operators execute within the SAME thread and pass Java object references directly in memory.
+  Operator chaining can materially improve throughput for narrow transformation pipelines by avoiding serialization and network boundaries.
 
-Chaining broken at:
-  - keyBy() — requires network shuffle (hash partition by key)
-  - rebalance() — round-robin redistribution
-  - Different parallelism settings`;
+Operator chaining boundaries:
+  - keyBy(): requires hash-based network shuffling across partitions
+  - rebalance(): requires round-robin redistribution across downstream tasks
+  - Disparate parallelism: chaining breaks whenever adjacent operators have different parallelism configurations`;
 
 const windowing = `TUMBLING WINDOW (fixed-size, non-overlapping):
   [0-5min] [5-10min] [10-15min] ...
-  Each event belongs to exactly ONE window
-  Use case: "Total orders per 5-minute interval"
+  Each event belongs to exactly one discrete window.
+  Use case: Total completed purchase orders per 5-minute interval.
 
   events.keyBy(e -> e.userId)
         .window(TumblingEventTimeWindows.of(Time.minutes(5)))
         .sum("amount");
 
 SLIDING WINDOW (fixed-size, overlapping):
-  [0-10min] [5-15min] [10-20min] ...  (size=10min, slide=5min)
-  Each event belongs to MULTIPLE windows (size/slide = 2 windows)
-  Use case: "Moving average of CPU usage over last 10 minutes, updated every 5 minutes"
+  [0-10min] [5-15min] [10-20min] ...  (size = 10min, slide = 5min)
+  Each event belongs to multiple concurrent windows (size / slide = 2 windows).
+  Use case: Moving average of CPU utilization over the last 10 minutes, refreshed every 5 minutes.
 
-SESSION WINDOW (gap-based, dynamic):
-  Events clustered by activity; window closes after inactivity gap
+SESSION WINDOW (gap-based, dynamic boundaries):
+  Events are clustered by continuous activity, and the window closes after an inactivity gap.
   User A: [click, click, click] <5min gap> [click, click] <5min gap> [click]
-  → 3 session windows
-  Use case: "Session duration per user" (web analytics)
+  Produces 3 distinct session windows.
+  Use case: User session duration and journey analysis for web applications.
 
   events.keyBy(e -> e.userId)
         .window(EventTimeSessionWindows.withGap(Time.minutes(5)))
         .aggregate(new SessionDurationAggregator());
 
-GLOBAL WINDOW (no time boundary):
-  All events for a key in one window; fires on custom trigger
-  Use case: "Emit result after every 100 events" (count-based trigger)`;
+GLOBAL WINDOW (unbounded time):
+  Retains all events for a key in a single window, firing upon custom triggers.
+  Use case: Emitting an alert after every 100 consecutive error events per service.`;
 
-const eventTimeVsProcessing = `PROCESSING TIME: wall clock of the machine processing the event
-  ✅ Simple, no watermarks needed
-  ❌ Non-deterministic: reprocessing gives different results
-  ❌ Out-of-order events → wrong window assignment
+const eventTimeVsProcessing = `PROCESSING TIME:
+  Evaluated using the local wall clock of the machine processing the record.
+  Advantages: Simple implementation that requires no watermarks or timestamp extractors.
+  Trade-offs: Non-deterministic execution where replaying historical streams produces divergent results. Out-of-order records cause events to land in incorrect time windows.
 
-EVENT TIME: timestamp embedded in the event by the producer
-  ✅ Deterministic: reprocessing gives SAME results
-  ✅ Handles out-of-order events correctly
-  ❌ Requires watermarks (complexity)
-  ❌ Needs to handle late data
+EVENT TIME:
+  Evaluated using the original timestamp embedded in the event by the producing client or sensor.
+  Advantages: Fully deterministic execution where replaying historical streams yields identical aggregations. Accurately handles out-of-order arrivals and network delays.
+  Trade-offs: Requires watermark coordination and explicit policies for late data.
 
-INGESTION TIME: timestamp assigned when event enters Flink
-  Middle ground: deterministic within Flink, but not across replays
+INGESTION TIME:
+  Evaluated using the timestamp assigned when the record first enters the streaming system (such as the ingestion broker or stream source operator).
+  Advantages: Avoids requiring producer-side event timestamps and can be useful when event-time timestamps are completely unavailable or unreliable.
+  Trade-offs: Does not represent the original event occurrence time and does not provide globally monotonic timestamps across distributed partitions, nor can it account for producer-side network delays or mobile offline buffering.
 
-RECOMMENDATION: Always use EVENT TIME for production systems
-  Processing time only for debugging or when event timestamps are unavailable`;
+RECOMMENDATION:
+  Always standardize on EVENT TIME for production architectures.
+  Reserve Processing Time strictly for local testing or for pipelines where event timestamps are completely unavailable.`;
 
-const watermarks = `Problem:
-  Events arrive out of order due to network delays, buffering, etc.
-  Event with timestamp 10:05 might arrive AFTER event with timestamp 10:08
-  How does Flink know when it's "safe" to close the 10:00-10:05 window?
+const watermarks = `The out-of-order problem:
+  Events arrive out of order due to network jitter, mobile client buffering, and distributed partitions.
+  An event timestamped at 10:05 might arrive after an event timestamped at 10:08.
+  A stream processor must determine when it is safe to close and materialize the 10:00-10:05 window.
 
-Watermark = "assertion that no more events with timestamp ≤ W will arrive"
-  Watermark W=10:05 → all events with t ≤ 10:05 have been seen
-  → 10:00-10:05 window can fire
+Watermark concept:
+  A watermark is a monotonically advancing event-time progress signal indicating that the system considers timestamps up to W sufficiently complete according to configured watermark-generation and arrival assumptions.
+  When a watermark of W=10:05 arrives, downstream operators treat records with event timestamp t <= 10:05 as complete enough to trigger window evaluation.
+  The 10:00-10:05 event-time window can now execute its aggregation and emit results.
+  Because watermarks are heuristic progress signals rather than absolute physical guarantees of total stream completeness, late events exceeding the configured tolerance can still arrive and require explicit handling policies (drop, allowed lateness, side output).
 
-Watermark generation:
-  Periodic: emit watermark = max_event_time - max_out_of_orderness
-    WatermarkStrategy.forBoundedOutOfOrderness(Duration.ofSeconds(5))
-    → If latest event is t=10:10, watermark = 10:05
-    → 5-second tolerance for out-of-order events
+Watermark generation strategies:
+  Bounded out-of-orderness (periodic):
+    Emits watermark = max_observed_timestamp - max_out_of_orderness.
+    Example: WatermarkStrategy.forBoundedOutOfOrderness(Duration.ofSeconds(5))
+    If the latest observed event has timestamp 10:10, the watermark is set to 10:05.
+    This provides a 5-second arrival tolerance for delayed records.
 
-  Punctuated: emit watermark based on special events (e.g., heartbeat)
+  Punctuated:
+    Emits watermarks conditioned on specific control events embedded in the stream, such as periodic heartbeats.
 
-Late data (event arrives AFTER watermark has passed its timestamp):
-  Option 1: DROP (default) — late events are lost
-  Option 2: ALLOWED LATENESS — keep window open for additional time
-    .window(TumblingWindows.of(5min))
-    .allowedLateness(Time.minutes(1))
-    → Window fires at watermark, but accepts late events for 1 more minute
-    → Each late event triggers an UPDATED result
-    
-  Option 3: SIDE OUTPUT — route late events to a separate stream
-    .sideOutputLateData(lateOutputTag)
-    → Process late events differently (e.g., write to error topic)
+Handling late-arriving data (events with timestamp < current watermark):
+  Option 1: DROP (default behavior): Late records are permanently ignored and dropped from calculations.
+  Option 2: ALLOWED LATENESS: Keeps window state active for an additional grace period after the watermark passes.
+    Example:
+      .window(TumblingEventTimeWindows.of(Time.minutes(5)))
+      .allowedLateness(Time.minutes(1))
+    The window fires its initial result when the watermark passes, but accepts late records for 1 more minute, emitting an updated aggregation on each late arrival.
+  Option 3: SIDE OUTPUT: Routes late events to an isolated side-output stream.
+    Example: .sideOutputLateData(lateOutputTag)
+    Allows downstream jobs to log delayed data or route records to dead-letter queues for auditing.
 
-The trade-off:
-  Small max_out_of_orderness → low latency but drops more late events
-  Large max_out_of_orderness → higher latency but fewer drops
-  Typically 5-30 seconds for real-time; minutes for batch-like jobs`;
+The operational trade-off:
+  Small out-of-orderness tolerance: Delivers low processing latency, but increases the probability of dropping late records.
+  Large out-of-orderness tolerance: Accommodates high network delay and jitter, but delays window emissions cluster-wide.
+  Standard configurations range between 5 and 30 seconds for real-time dashboards, and multiple minutes for financial settlement jobs.`;
 
-const stateManagement = `KEYED STATE (per-key, per-operator):
-  ValueState<T>:     single value per key  (e.g., last seen location)
-  ListState<T>:      list of values per key (e.g., recent events)
-  MapState<K,V>:     map per key (e.g., feature vector)
-  ReducingState<T>:  pre-aggregated value (e.g., running sum)
-  AggregatingState:  custom accumulator
+const stateManagement = `Keyed state (partitioned per key, per operator):
+  ValueState<T>:     stores a single value per key (such as last known location)
+  ListState<T>:      stores a list of elements per key (such as recent user events)
+  MapState<K,V>:     stores key-value mappings per key (such as user feature vectors)
+  ReducingState<T>:  stores pre-aggregated values combined via a reduce function
+  AggregatingState:  stores custom intermediate accumulator values
 
-Example: Count events per user in last 1 hour
+Example: Count events per user over the last 1 hour:
   ValueState<Long> count;
   
   processElement(Event e) {
       count.update(count.value() + 1);
   }
 
-STATE BACKENDS:
+State backends:
 
   HashMapStateBackend (in-memory):
-    ✅ Fastest (HashMap in JVM heap)
-    ❌ Limited by heap size (typically ≤ 10 GB)
-    ❌ Full checkpoint (serialize entire HashMap to S3)
-    Use for: small state, low-latency requirements
+    Advantages: Ultra-fast read and write access via Java objects on JVM heap.
+    Limitations: Bounded by available JVM heap and constrained by GC pauses, serialization overhead, and process memory limits, requiring full serialization on checkpoints.
+    Best for: Small keyed state, low-latency stateless routing, and minimal aggregation windows.
 
-  EmbeddedRocksDBStateBackend (on-disk):
-    ✅ Supports TB-scale state (spills to local SSD)
-    ✅ Incremental checkpoints (only changed SST files to S3)
-    ❌ ~10× slower per-access than HashMap (disk I/O + serialization)
-    Use for: large state (counters for millions of keys, ML features)
+  EmbeddedRocksDBStateBackend (out-of-core on local NVMe SSD):
+    Advantages: Supports multi-terabyte state by spilling to local SSD, performs incremental checkpoints by writing only newly flushed SST files to S3.
+    Limitations: Lookups can be substantially slower than heap access for some workloads because of serialization, block cache misses, and disk I/O, so performance should be benchmarked for the target workload.
+    Best for: Large-scale stateful pipelines, high-cardinality keys, and long retention windows.
 
-  Production recommendation: ALWAYS use RocksDB
-    - State will grow over time; you don't want to hit OOM in production
-    - Incremental checkpoints: 100 GB state → ~5 GB per checkpoint (not 100 GB)
-    - Tune: state.backend.rocksdb.block.cache-size = 256MB (per slot)`;
+  Production recommendation for this workload: use EmbeddedRocksDBStateBackend:
+    - Driven by this scenario's 50 TB aggregate keyed state, high-cardinality keys, and local NVMe SSD disk capacity requirements.
+    - While lightweight pipelines with small in-memory state benefit from HashMapStateBackend's lower lookup latency, large/long-lived keyed state makes heap backends prone to sudden out-of-memory crashes.
+    - Incremental checkpoints reduce network and S3 I/O by uploading only newly generated SST files, writing approximately 5 GB rather than full 100 GB snapshots.
+    - Recommended tuning: set state.backend.rocksdb.block.cache-size to 256MB per task slot.`;
 
-const checkpointing = `Flink's core innovation: Chandy-Lamport distributed snapshot algorithm (adapted)
+const checkpointing = `Flink's core snapshot mechanism: adapted Chandy-Lamport distributed snapshot algorithm.
 
-How it works:
-  1. Checkpoint Coordinator (in JobManager) triggers checkpoint N
-  2. Sends BARRIER-N to all source operators
-  3. Sources inject barrier into their output streams:
+Execution flow:
+  1. Checkpoint Coordinator in the JobManager triggers checkpoint N.
+  2. Coordinator injects BARRIER-N markers into all source operator input channels.
+  3. Sources emit the barrier inline with event streams:
      
      [event] [event] [BARRIER-N] [event] [event] [BARRIER-N+1] ...
      
-  4. When operator receives barrier from ALL input channels:
-     a. Snapshot its state to S3 (async)
-     b. Forward barrier downstream
-     c. Continue processing (no pause!)
+  4. When an operator receives BARRIER-N from all input channels:
+     a. It initiates an asynchronous local state snapshot write to S3 (state snapshots are non-blocking and asynchronous).
+     b. It forwards the barrier downstream to next-hop operators.
+     c. It continues processing incoming events without pausing the execution pipeline.
   
-  5. When ALL operators have acknowledged → checkpoint N is COMPLETE
-  6. Checkpoint N is the latest "consistent global snapshot"
+  5. Checkpoint completion occurs only after all required subtask state acknowledgments succeed and metadata is committed by the coordinator.
+  6. Checkpoint N becomes the latest globally consistent recovery snapshot.
 
-Barrier alignment (exactly-once):
-  Operator with 2 inputs:
-    Input A: [event] [BARRIER-N] [event] ...
-    Input B: [event] [event] [event] [BARRIER-N] ...
+Barrier alignment for exactly-once processing (Aligned Checkpoints):
+  Consider an operator with two input streams (Channel A and Channel B):
+    Channel A: [event] [BARRIER-N] [event] ...
+    Channel B: [event] [event] [event] [BARRIER-N] ...
     
-    Barrier arrives on A first → PAUSE reading from A, buffer events
-    Continue reading from B until BARRIER-N arrives on B
-    Both barriers received → snapshot state → forward barrier → resume A
+    BARRIER-N arrives on Channel A first: the operator temporarily blocks or pauses consumption from Channel A and buffers incoming events to prevent state divergence.
+    The operator continues reading from Channel B until BARRIER-N arrives on B.
+    Once both barriers are received, the operator takes an asynchronous state snapshot, emits BARRIER-N downstream, and resumes processing buffered records from A.
     
-    This ensures state snapshot is EXACTLY at the barrier boundary
-    No event is counted in both checkpoint N-1 and checkpoint N
+    This barrier alignment ensures that state snapshots correspond exactly to the barrier boundary, preventing events from being double-counted across checkpoints.
 
 Unaligned checkpoints (Flink 1.11+):
-  DON'T pause/buffer when barriers are skewed
-  Instead: include in-flight data (buffered events) in the snapshot
-  ✅ No processing pause → better latency under backpressure
-  ❌ Larger checkpoint size (includes buffered data)
+  Operators do not block consumption or wait for barrier alignment during backpressure.
+  Instead, in-flight channel buffers are captured directly within the checkpoint snapshot alongside operator state, greatly reducing alignment delays.
+  Advantages: Eliminates processing pauses and keeps latency predictable during backpressure.
+  Trade-offs: Increases checkpoint artifact size because in-flight network buffers are written to S3.
 
 Checkpoint vs Savepoint:
-  Checkpoint: automatic, periodic, for failure recovery, may not be portable
-  Savepoint: manual, for job upgrades/migration, always portable
+  Checkpoint: Automatically triggered, periodic, designed for failure recovery, and optimized for minimal overhead.
+  Savepoint: Manually triggered, designed for version upgrades, cluster migrations, and state schema evolution.
   
-  Use savepoint when: changing job code, rescaling parallelism, migrating clusters
-  Use checkpoint when: automatic failure recovery`;
+  Stateful upgrade semantics:
+    Savepoints preserve application state for controlled migration and upgrades with minimal planned downtime.
+    A conventional cancel-and-restore workflow introduces a brief maintenance gap while the existing job cancels and the new job reloads state.
+    Achieving true zero-downtime upgrades requires an additional operational strategy, such as running parallel blue-green jobs with coordinated downstream cutover or dual-sink writes with deduplication.
+  
+  Use savepoints when upgrading application code, rescaling parallelism, or migrating clusters.
+  Use checkpoints for automated crash recovery during runtime worker failures.`;
 
 const ftTableRows = [
-  { concern: "TaskManager crash", solution: "JobManager detects (heartbeat), restores job from latest checkpoint, redeploys tasks to surviving/new TMs" },
-  { concern: "JobManager crash", solution: "Standby JM elected via ZK/K8s; recovers job graph + latest checkpoint from persistent storage" },
-  { concern: "State loss", solution: "State is checkpointed to S3; on recovery, RocksDB state restored from checkpoint files" },
-  { concern: "Slow operator (backpressure)", solution: "Credit-based flow control: upstream pauses sending when downstream buffers full → no data loss" },
-  { concern: "Out-of-order events", solution: "Watermarks + allowed lateness → window fires correctly despite late arrivals" },
-  { concern: "Kafka offset drift", solution: "Offsets stored IN checkpoint (not Kafka) → exactly-once from source to sink" },
-  { concern: "Checkpoint failure", solution: "Retry; if checkpoint keeps failing (e.g., S3 down) → job continues but cannot recover from NEW failures" },
-  { concern: "Skewed keys", solution: "Hot key → one subtask overloaded; mitigate with .rebalance() before keyBy or salted keys" },
+  {
+    concern: "TaskManager crash",
+    solution: "The JobManager detects missing heartbeats, restores the job graph from the latest completed checkpoint, and redeploys subtasks to surviving or newly provisioned TaskManagers.",
+  },
+  {
+    concern: "JobManager crash",
+    solution: "A standby JobManager is elected via ZooKeeper or Kubernetes leader election, recovering job metadata and the latest checkpoint state directly from durable storage.",
+  },
+  {
+    concern: "State loss",
+    solution: "State is continuously persisted to S3 through incremental checkpoints, enabling RocksDB state to be reconstructed from SST files during recovery.",
+  },
+  {
+    concern: "Slow operator (backpressure)",
+    solution: "Credit-based flow control ensures upstream operators suspend message transmission when downstream buffers fill, preventing dropped packets and memory exhaustion.",
+  },
+  {
+    concern: "Out-of-order events",
+    solution: "Event-time watermarks combined with allowed lateness ensure that windows fire accurately while accommodating delayed records.",
+  },
+  {
+    concern: "Kafka offset drift",
+    solution: "Consumer partition offsets are persisted inside Flink checkpoint state rather than Kafka commit logs, guaranteeing exactly-once alignment between consumer offsets and operator state during recovery, while external side-effect guarantees depend on the downstream sink implementation.",
+  },
+  {
+    concern: "Checkpoint failure",
+    solution: "The coordinator retries failed snapshot attempts. If storage remains unavailable, the job continues processing but cannot recover safely from subsequent worker crashes until a snapshot succeeds.",
+  },
+  {
+    concern: "Skewed keys",
+    solution: "Invoking rebalance() redistributes unkeyed stream records evenly but does not solve a hot logical key because keyBy() immediately repartitions records by key hash back to the same subtask. Genuine hot keys are mitigated by two-stage aggregation (local pre-aggregation or key salting with sub-key shards followed by a second-stage merge), or by redesigning the partitioning key when business semantics permit.",
+  },
 ];
 
-const recoveryFlow = `1. TaskManager-3 crashes (OOM, hardware failure, etc.)
-2. JobManager detects missing heartbeat (~30 seconds by default, configurable)
-3. JobManager cancels ALL running tasks for the affected job
-4. JobManager requests new task slots from ResourceManager
-   (K8s: spin up new TM pod; YARN: request new container)
-5. JobManager reads latest completed checkpoint metadata from S3
-6. JobManager deploys ALL operators to task slots (potentially different TMs)
-7. Each operator restores its state:
-   - Source: seek Kafka to checkpointed offsets
-   - Stateful operators: download RocksDB SST files from S3, rebuild state
-   - Sink: (depends on sink — see "exactly-once sinks" below)
-8. Processing resumes from checkpoint position
+const recoveryFlow = `1. TaskManager-3 crashes due to an out-of-memory error or hardware failure.
+2. JobManager detects the failed worker after heartbeat/health-check timeout (configuration dependent).
+3. JobManager cancels all running subtasks for the affected job graph.
+4. JobManager requests new task slots from the ResourceManager (Kubernetes provisions a new pod or YARN allocates a container).
+5. JobManager reads the latest completed checkpoint metadata from S3.
+6. JobManager deploys all operators to available task slots across surviving and new TaskManagers.
+7. Each operator subtask restores its state:
+   - Sources seek Kafka consumer partitions to checkpointed offsets.
+   - Stateful operators download RocksDB SST files from S3 and rebuild local indexes.
+   - Sinks abort uncommitted transactions and prepare for replayed records.
+8. Event processing resumes from the exact checkpoint boundary.
 
-Recovery time:
-  State download: 100 GB state ÷ 1 GB/s network = ~100 seconds
-  Typical: 30-120 seconds total (dominated by state restore + container startup)
+Recovery time (Target RTO < 5 minutes):
+  State download: 100 GB state ÷ 1 GB/s network bandwidth = ~100 seconds.
+  Typical illustrative recovery: approximately 30-120 seconds, explicitly dependent on TaskManager provisioning, state restoration, checkpoint size, local recovery availability, event replay from Kafka, and network/infrastructure performance.
+  Note that 30-120 seconds is an illustrative operational estimate rather than a universal Flink guarantee.
   
-  Optimization: Local recovery (Flink 1.13+)
-    TaskManager stores state locally on SSD (in addition to S3 checkpoint)
-    If SAME TaskManager slot is re-used → skip S3 download → recover in seconds`;
+  Optimization with local recovery:
+    TaskManagers store secondary state snapshots on local NVMe SSDs alongside durable S3 checkpoints.
+    When the same TaskManager slot is reassigned, the worker avoids full remote S3 downloads, reducing the state restoration phase significantly.`;
 
-const exactlyOnceSinks = `Problem: Flink processes event exactly once internally, but what about the SINK?
-  If sink writes to Kafka/PG and then crashes before checkpoint → duplicate write on recovery
+const exactlyOnceSinks = `The sink delivery challenge:
+  Flink processes events exactly once internally, but downstream sinks can receive duplicate writes if a worker crashes after writing but before the checkpoint completes.
 
-Solution depends on sink type:
+Sink implementations by storage type:
 
-  Kafka Sink: Two-Phase Commit
-    1. On checkpoint, Flink pre-commits Kafka transaction (writes visible only to read_committed consumers)
-    2. On checkpoint complete → Flink commits Kafka transaction → writes visible
-    3. On failure → Flink aborts Kafka transaction → writes rolled back
-    → True end-to-end exactly-once
+  Apache Kafka Sink (Two-Phase Commit Protocol):
+    1. During checkpointing, Flink pre-commits a Kafka transaction so writes are visible only to read_committed consumers.
+    2. Once the JobManager confirms all operators acknowledged the checkpoint, Flink commits the Kafka transaction, making records visible.
+    3. If a failure occurs before completion, Flink aborts the transaction on restart, cleanly rolling back uncommitted records.
+    4. This guarantees true end-to-end exactly-once delivery from source to sink.
 
-  JDBC/PG Sink: Idempotent writes
-    Use upsert (INSERT ON CONFLICT UPDATE) with deterministic primary key
-    On recovery, re-processing produces same writes → idempotent → no duplicates
+  Relational JDBC and PostgreSQL Sinks (Idempotent Upserts):
+    - Implements upsert operations (INSERT ... ON CONFLICT DO UPDATE) driven by deterministic primary keys.
+    - Upon recovery, replayed records execute identical updates without producing duplicate rows.
 
-  S3/File Sink: Two-phase commit via rename
-    1. Write to temp file: s3://output/.tmp/part-0
-    2. On checkpoint complete → rename to final: s3://output/part-0
-    3. On failure → temp files cleaned up → no duplicates
-    
-  Redis Sink: Idempotent SET operations (natural exactly-once)
-  
-  Elasticsearch Sink: Use document ID = deterministic hash of key + window`;
+  Amazon S3 and Object Storage Sinks (Checkpoint-Coordinated Commit Protocols):
+    1. In-flight records are written as in-progress or pending part objects (such as multipart upload parts or temporary staging paths).
+    2. When the checkpoint barrier arrives, the sink closes in-progress parts into pending committables.
+    3. Upon successful checkpoint notification from the JobManager, a committer operator finalizes object visibility (such as completing S3 multipart uploads or publishing manifest-committed files), without relying on POSIX-style atomic renames which S3 does not natively support.
+    4. On uncommitted worker failure, pending parts are discarded or aborted during recovery, ensuring downstream readers only observe fully committed checkpoint epochs. Exact commit semantics depend on whether the FileSink, Iceberg, or Delta connector is utilized.
 
-const flinkSparkKstreams = `Aspect                  Flink                   Spark Structured Streaming    Kafka Streams
-────────────────────────────────────────────────────────────────────────────────────────────────
-Processing model        True streaming          Micro-batch (100ms+)          True streaming
-                        (event-at-a-time)                                    (event-at-a-time)
-Latency                 < 100ms                 > 100ms (batch interval)     < 10ms
-State management        RocksDB (TB-scale,      State store (limited)        RocksDB (embedded)
-                        incremental checkpoints)
-Exactly-once            Barrier-based (CL)      Micro-batch atomicity        Kafka transactions
-Windowing               Rich (tumbling,         Tumbling, sliding (limited)  Tumbling, sliding,
-                        sliding, session,       session)                     session
-                        custom)
-Event time              First-class (watermarks, Supported (watermarks)       Supported
-                        late data)
-Deployment              Standalone, YARN, K8s   Spark cluster (YARN, K8s)    Embedded in app
-                                                                              (no cluster)
-SQL support             Flink SQL (full SQL)    Spark SQL (mature)           KSQL / ksqlDB
-Best for                Complex event           Batch + stream unification   Simple stream
-                        processing, large state                              processing inside
-                                                                              services
-Cluster overhead        Full cluster            Full Spark cluster           None (library)
-                        (JMs + TMs)
+  Redis and Key-Value Sinks:
+    - Employs idempotent SET and HSET operations with deterministic key structures.
 
-When to choose Flink:
-  - Sub-second latency required
-  - Large state (GB-TB per operator)
-  - Complex event processing (CEP)
-  - Session windows needed
-  - Late data handling is critical
+  Elasticsearch Sink:
+    - Derives document IDs as a deterministic hash of the user key and window timestamp boundary.`;
 
-When to choose Spark Streaming:
-  - Already have Spark ecosystem
-  - Batch + stream unification needed
-  - Latency > 1 second is acceptable
+const backpressure = `The backpressure challenge:
+  When a downstream operator processes records slower than upstream operators produce them, intermediate buffers fill rapidly.
 
-When to choose Kafka Streams:
-  - Simple transformations (filter, map, aggregate)
-  - Want embedded processing (no separate cluster)
-  - State fits in single machine
-  - Operational simplicity is priority`;
+Comparison of backpressure mechanisms:
+  - Push-based systems without flow control: buffers accumulate indefinitely until the JVM encounters an OutOfMemoryError.
+  - TCP-based flow control: relies on TCP window zero-advertisement, which is coarse-grained and blocks entire worker connections.
+  - Flink credit-based flow control:
+      Each downstream operator advertises available buffer credits to its upstream producers.
+      Upstream operators transmit records only when positive credits exist.
+      When credits reach zero, upstream transmission halts immediately, propagating backpressure upstream without dropped packets.
 
-const backpressure = `Problem: Operator B is slower than Operator A → what happens?
+Diagnosing bottlenecks in the Flink Web UI:
+  Source: 100% busy (backpressured while waiting for downstream credits).
+  Map: 50% busy (healthy throughput).
+  Window Aggregation: 100% busy (the primary processing bottleneck).
+  Sink: 20% busy (waiting on aggregation output).
 
-Push-based systems (Spark micro-batch): buffer grows → OOM
-TCP-based: backpressure propagates via TCP but slow and imprecise
+Remediation strategies:
+  Increase the parallelism of the bottlenecked operator, optimize window aggregation state size, or allocate additional CPU and memory resources to the affected TaskManagers.`;
 
-Flink's credit-based system:
-  Each downstream operator advertises CREDITS (available buffer space) to upstream
-  Upstream sends data ONLY if it has credits
-  No credits → upstream stops sending → backpressure propagates instantly
-  
-  Visualization in Flink Web UI:
-    Source: 100% busy (back-pressured — waiting for credits)
-    Map: 50% busy (OK)
-    Window Agg: 100% busy (← THE BOTTLENECK)
-    Sink: 20% busy
-    
-  Fix the bottleneck: increase parallelism of Window Agg, optimize aggregation logic,
-  or increase resources (memory/CPU) for that operator`;
-
-const rescaling = `Scenario: Job running with parallelism=8, need to scale to parallelism=16
+const rescaling = `Scenario: Job running with parallelism=8, scaling up to parallelism=16:
 
 1. Trigger savepoint: POST /jobs/{id}/savepoints
-2. Cancel job
-3. Modify job: set parallelism=16
-4. Submit job from savepoint: POST /jars/{id}/run?savepointPath=s3://...
+2. Cancel job gracefully
+3. Modify job submission configuration: set parallelism=16
+4. Submit job from savepoint: POST /jars/{id}/run?savepointPath=s3://checkpoints/savepoint-01
 
 How state is redistributed:
-  Flink uses KEY GROUPS (128 by default)
+  Flink uses KEY GROUPS (configured to 128 by default).
   
   Parallelism=8: each subtask owns 16 key groups
     Subtask 0: key groups 0-15
@@ -350,114 +345,157 @@ How state is redistributed:
     ...
   
   Parallelism=16: each subtask owns 8 key groups
-    Subtask 0: key groups 0-7   (subset of old subtask 0's state)
-    Subtask 1: key groups 8-15  (other subset of old subtask 0's state)
+    Subtask 0: key groups 0-7   (subset of previous subtask 0 state)
+    Subtask 1: key groups 8-15  (remaining subset of previous subtask 0 state)
     ...
 
-  Key groups are the unit of state redistribution
-  max_parallelism (key groups) is set at job creation and CANNOT change
-  → Always set max_parallelism high enough (e.g., 128 or 256)`;
+  Key groups serve as the atomic unit of state redistribution across workers.
+  max_parallelism determines the total number of key groups and cannot be modified after job creation.
+  Always configure max_parallelism sufficiently high at startup (such as 128 or 256) to ensure future scale-out capability.
+
+  Operational note on downtime:
+    A conventional cancel-and-restore workflow from a savepoint incurs minimal planned downtime while task slots re-provision and state re-hydrates.
+    Achieving true zero-downtime scaling or upgrades requires running parallel blue-green jobs and cutting over downstream consumer traffic once state catch-up completes.`;
 
 const antiPatterns = `1. Using processing time when event time is available
-   → Non-deterministic results, wrong window assignment for late events
+   Causes non-deterministic results and incorrect window assignments when events arrive out of order.
 
-2. Not setting max_parallelism
-   → Defaults to 128; if you later need parallelism=200, you can't rescale
+2. Not setting max_parallelism at job creation
+   Defaults to 128 key groups. If the workload later requires a parallelism of 200, rescaling becomes impossible without reprocessing history.
 
-3. Storing large objects in ValueState (instead of MapState)
-   → Every access deserializes the ENTIRE object (use MapState for maps)
+3. Storing large composite objects in ValueState instead of MapState
+   Every read or write deserializes the entire object. Use MapState to mutate individual nested keys efficiently.
 
 4. Not enabling incremental checkpoints with RocksDB
-   → 100 GB state → 100 GB checkpoint every minute → S3 bill explodes
-   → Incremental: only 1-5 GB of changed SST files per checkpoint
+   A 100 GB state uploads 100 GB to S3 every minute, causing storage costs and network bandwidth to surge. Incremental snapshots upload only 1-5 GB of newly created SST files.
 
-5. KeyBy on high-cardinality field without understanding skew
-   → One key has 90% of events → one subtask does 90% of work → bottleneck
-   → Fix: pre-aggregate before keyBy, or salt the key
+5. Applying keyBy on a high-cardinality field without accounting for key skew
+   If a single hot key receives 90% of events, a single subtask performs 90% of the work and starves the cluster. Invoking rebalance() before keyBy() does not resolve this because keyBy() immediately re-hashes records back to the same subtask. Mitigate genuine hot keys using local pre-aggregation, sub-key sharding, or key salting (appending random prefixes or shard identifiers), explicitly running a second aggregation stage to combine the salted partial results into the final logical key.
 
-6. Ignoring backpressure
-   → "Job is running fine" but sink is 100% busy → latency is minutes, not seconds
-   → Always check Flink Web UI backpressure tab`;
-
-
+6. Ignoring backpressure signals in operational dashboards
+   The job appears healthy because throughput matches ingress, but the sink is 100% saturated and buffering data, driving processing latency from milliseconds to minutes. Always monitor the Flink Web UI backpressure indicators.`;
 
 const windowTypes = `Window type determines how events are grouped for aggregation:
 
 Tumbling Window (non-overlapping, fixed size):
   |──── 1min ────|──── 1min ────|──── 1min ────|
-  Events in window [0-60s] → aggregated and emitted at T=60s
+  Events in window [0-60s] are aggregated and emitted at T=60s.
   
-  Use case: "Revenue per minute", "Error count per 5 minutes"
+  Use case: Revenue per minute, error counts per 5-minute interval.
   Properties:
-    - Each event belongs to exactly ONE window
-    - Simplest, lowest memory overhead
-    - No double-counting
+    - Each event belongs to exactly one window interval.
+    - Generally requires less concurrent window state than overlapping sliding windows because state is cleared upon window evaluation (plus allowed lateness).
+    - Window assignment semantics avoid double-counting across window intervals when configured correctly without unhandled late-data retractions.
 
-Sliding Window (overlapping):
+Sliding Window (overlapping, fixed size):
   |──── 5min ────|
        |──── 5min ────|
             |──── 5min ────|
-  Window size=5min, slide=1min → every minute emits last 5 minutes
+  Window size = 5 minutes, slide = 1 minute: emits the last 5 minutes of data every minute.
   
-  Use case: "Moving average CPU over last 5 minutes"
+  Use case: Moving average of CPU load over the last 5 minutes.
   Properties:
-    - Each event belongs to (window_size / slide) windows
-    - Higher memory: 5x vs tumbling for above example
-    - Smoother results (less "edge effects")
+    - Each event belongs to (window_size / slide) windows (5 concurrent windows in this example).
+    - Concurrent window state can scale roughly with (window_size / slide) (5x in straightforward implementations), though actual memory depends on pre-aggregation, state representation, triggers, and cleanup policies.
+    - Yields smoother rolling trends with minimal boundary edge effects.
 
-Session Window (activity-based, variable size):
+Session Window (activity-based, dynamic size):
   User activity: [click]--5s--[click]--2s--[click]  (20s gap)  [click]--1s--[click]
-  Session 1: 3 events (gap < 10s threshold)
-  Session 2: 2 events (new session after 20s inactivity)
+  Session 1: 3 events (gap between events is less than the 10s threshold).
+  Session 2: 2 events (new session opens after 20s of inactivity).
   
-  Use case: "User session duration", "Burst detection"
+  Use case: User session duration, burst activity detection.
   Properties:
-    - Window closes after N seconds of inactivity (gap threshold)
-    - Variable size: short sessions = small windows, long activity = big windows
-    - Cannot pre-allocate memory (unbounded session length)
+    - Closes after N seconds of observed inactivity (gap threshold).
+    - Dynamic size: brief interactions produce short windows, while continuous activity expands window duration.
+    - Cannot pre-allocate fixed memory due to unbounded session durations.
 
 Late data handling across window types:
-  Watermark: "all events with timestamp < watermark are guaranteed to have arrived"
-  Allowed lateness: keep window state for extra N minutes after watermark passes
-  Side output: truly late events (beyond allowed lateness) → separate stream for audit
+  Watermark: a monotonically advancing event-time progress signal indicating that the pipeline considers events up to the watermark threshold complete enough to trigger window evaluation.
+  Allowed lateness: retains window state for an additional grace period after the watermark passes.
+  Side output: routes late events arriving after allowed lateness into a separate stream for auditing and batch reconciliation.
   
-  Reality: set watermark = current_time - 5min for 99th percentile on-time delivery
-  Cost: results delayed by 5 minutes; trade off latency vs completeness`;
+  Production setting: choose a bounded-out-of-orderness tolerance such as 5 minutes based on the observed event-delay distribution, where the watermark advances approximately as max observed event time minus that tolerance (exact tolerance is workload-dependent and derived from observed lateness percentiles vs latency SLO requirements).
+  Trade-off: results are delayed by the chosen tolerance to prioritize higher data completeness over immediacy, though records exceeding that bound still require late-data handling.`;
 
-const exactlyOnceCost = `Exactly-Once guarantees come with real performance costs:
+const exactlyOnceCost = `Exactly-once guarantees introduce measurable operational trade-offs:
 
-At-Least-Once (default, simpler):
-  - Checkpoint only input offsets
-  - On failure: replay from checkpoint → some events re-processed
-  - Sink may receive duplicate writes → must be idempotent
-  - Throughput: baseline (0% overhead)
+At-Least-Once (default, lower overhead):
+  - Checkpoints persist source partition offsets and whatever operator state is required for failure recovery, but omit barrier alignment coordination. Operators process records immediately without waiting for alignment across input channels.
+  - On failure, replay from checkpoint and unaligned channel state can cause in-flight records or downstream side effects to be processed more than once.
+  - Sinks receive duplicate writes and must implement idempotent deduplication.
+  - Throughput runs at baseline performance with near-zero barrier alignment wait time.
 
-Exactly-Once (Flink + idempotent sinks):
-  - 2-phase commit protocol between Flink and sink
-  - Flink checkpoints: pause processing, flush in-flight to stable storage
-  - On recovery: replay only uncommitted checkpoint window
-  - Overhead: 5-15% throughput reduction (checkpoint frequency dependent)
+Exactly-Once (Flink barrier snapshot + transactional sinks):
+  - Two-phase commit protocol coordinates Flink checkpoints with transactional sinks.
+  - Flink checkpoints align barriers and flush in-flight buffers to persistent storage.
+  - On recovery, the pipeline replays only uncommitted records within the failed checkpoint epoch.
+  - Introduces measurable overhead that depends on checkpoint frequency, state size, transaction and sink behavior, and workload characteristics.
   - Checkpoint interval trade-off:
-      Short (1s): low duplicate exposure on failure, high overhead
-      Long (10s): low overhead, up to 10s of events re-processed on failure
+      Short (1 second): minimal reprocessing on failure, but higher CPU and storage coordination overhead.
+      Long (10 seconds): lower background overhead, but up to 10 seconds of records must replay during recovery.
 
-End-to-end exactly-once requirements:
-  Source must be replayable (Kafka: yes; HTTP webhook: no)
-  Processing must be deterministic (no random(), no current_time() in logic)
-  Sink must support transactions OR be naturally idempotent:
-    Idempotent: Elasticsearch (doc ID), Redis (SET key), S3 (object key overwrite)
-    Transactional: PostgreSQL (2PC with Flink JDBC connector), Kafka (txn producer)
-    NOT idempotent: sending emails, triggering webhooks, incrementing counters
+End-to-end exactly-once prerequisites:
+  1. Source must be replayable (such as Apache Kafka or AWS Kinesis, whereas raw HTTP webhooks are non-replayable).
+  2. Stream transformations must be deterministic (avoid random generators or wall-clock timestamps in business logic).
+  3. Sink must support two-phase transactions or native idempotency:
+     - Idempotent sinks: Elasticsearch (deterministic document ID), Redis (SET key), PostgreSQL (idempotent upserts via INSERT ... ON CONFLICT DO UPDATE).
+     - Transactional sinks: Kafka (transactional producer with two-phase commit), Amazon S3 (checkpoint-coordinated committer/FileSink protocol), PostgreSQL (two-phase commit via XA/JDBC where supported).
+     - Non-idempotent sinks: raw SMTP email dispatch, unkeyed HTTP webhooks, blind counter increments.
 
-When to NOT pay for exactly-once:
-  - Metrics/dashboards: ±0.1% error is acceptable
-  - Log analytics: duplicate log line = minor annoyance
-  - ML feature computation: small drift in training data is okay
+When to avoid exactly-once overhead:
+  - Real-time operational dashboards where a ±0.1% variance is acceptable.
+  - High-volume log analytics where occasional duplicate lines cause no operational harm.
+  - Machine learning feature extraction where minor data drift does not degrade model inferences.
 
 When exactly-once is mandatory:
-  - Financial event aggregation (sum of transactions)
-  - Inventory decrement events
-  - Billing / metering pipelines`;
+  - Financial ledger aggregation and account balance calculations.
+  - Inventory reservation and decrement streams.
+  - Telecom billing and cloud resource metering pipelines.`;
+
+const streamPipelineTypes = `// Illustrative platform-level streaming contract (for conceptual architecture modeling, distinct from Flink's Java DataStream SDK)
+// Stream execution topology configuration
+export interface StreamExecutionConfig {
+  jobName: string;
+  parallelism: number;
+  checkpointIntervalMs: number;
+  checkpointMode: "EXACTLY_ONCE" | "AT_LEAST_ONCE";
+  minPauseBetweenCheckpointsMs: number;
+  stateBackend: "EmbeddedRocksDB" | "HashMap";
+}
+
+// Event-time watermark extraction strategy
+export interface WatermarkStrategy<T> {
+  maxOutOfOrdernessMs: number;
+  extractTimestamp: (event: T) => number;
+  idleTimeoutMs?: number;
+}
+
+// Windowing definition across streaming events
+export interface WindowDefinition {
+  type: "tumbling" | "sliding" | "session" | "global";
+  sizeMs: number;
+  slideMs?: number;
+  sessionGapMs?: number;
+  allowedLatenessMs?: number;
+}
+
+// Streaming pipeline operator contract
+export interface StreamOperator<TInput, TOutput> {
+  filter(predicate: (event: TInput) => boolean): StreamOperator<TInput, TInput>;
+  keyBy<TKey>(keySelector: (event: TInput) => TKey): KeyedStreamOperator<TKey, TInput>;
+  map<TNext>(mapper: (event: TInput) => TNext): StreamOperator<TInput, TNext>;
+  sink(destination: string, semantic: "EXACTLY_ONCE" | "AT_LEAST_ONCE"): void;
+}
+
+export interface KeyedStreamOperator<TKey, TValue> {
+  window(definition: WindowDefinition): WindowedStreamOperator<TKey, TValue>;
+}
+
+export interface WindowedStreamOperator<TKey, TValue> {
+  aggregate<TResult>(aggregator: (accumulator: TResult, event: TValue) => TResult): StreamOperator<TValue, TResult>;
+  sideOutputLateData(tag: string): WindowedStreamOperator<TKey, TValue>;
+}`;
 
 const dataStreamApi = `// Fraud detection: flag users with >5 failed payments in 10 minutes
 StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
@@ -466,12 +504,23 @@ env.setStateBackend(new EmbeddedRocksDBStateBackend());
 env.enableCheckpointing(60_000, CheckpointingMode.EXACTLY_ONCE);
 env.getCheckpointConfig().setMinPauseBetweenCheckpoints(30_000);
 
-DataStream<PaymentEvent> events = env
-    .addSource(new FlinkKafkaConsumer<>("payment-events", schema, kafkaProps))
-    .assignTimestampsAndWatermarks(
-        WatermarkStrategy.<PaymentEvent>forBoundedOutOfOrderness(Duration.ofSeconds(5))
-            .withTimestampAssigner((event, ts) -> event.getTimestamp())
-    );
+KafkaSource<PaymentEvent> source = KafkaSource.<PaymentEvent>builder()
+    .setBootstrapServers("kafka-broker:9092")
+    .setTopics("payment-events")
+    .setGroupId("fraud-detection-group")
+    .setStartingOffsets(OffsetsInitializer.earliest())
+    .setValueOnlyDeserializer(new PaymentEventDeserializationSchema())
+    .build();
+
+WatermarkStrategy<PaymentEvent> watermarkStrategy = WatermarkStrategy
+    .<PaymentEvent>forBoundedOutOfOrderness(Duration.ofSeconds(5))
+    .withTimestampAssigner((event, ts) -> event.getTimestamp());
+
+DataStream<PaymentEvent> events = env.fromSource(
+    source,
+    watermarkStrategy,
+    "KafkaSource"
+);
 
 DataStream<FraudAlert> alerts = events
     .filter(e -> e.getStatus().equals("FAILED"))
@@ -481,19 +530,35 @@ DataStream<FraudAlert> alerts = events
     .filter(count -> count.getValue() > 5)
     .map(count -> new FraudAlert(count.getUserId(), count.getValue()));
 
-alerts.addSink(new FlinkKafkaProducer<>("fraud-alerts", alertSchema, kafkaProps,
-    FlinkKafkaProducer.Semantic.EXACTLY_ONCE));
+KafkaSink<FraudAlert> sink = KafkaSink.<FraudAlert>builder()
+    .setBootstrapServers("kafka-broker:9092")
+    .setRecordSerializer(
+        KafkaRecordSerializationSchema.builder()
+            .setTopic("fraud-alerts")
+            .setValueSerializationSchema(new AlertSerializationSchema())
+            .build()
+    )
+    .setDeliveryGuarantee(DeliveryGuarantee.EXACTLY_ONCE)
+    .setTransactionalIdPrefix("fraud-alerts-sink")
+    .build();
+
+alerts.sinkTo(sink);
 
 env.execute("Fraud Detection Job");`;
 
-const flinkSql = `-- Same fraud detection in SQL
+const flinkSql = `-- Fraud detection using sliding HOP window in SQL
 CREATE TABLE payment_events (
     user_id STRING,
     amount DECIMAL(10,2),
     status STRING,
     event_time TIMESTAMP(3),
     WATERMARK FOR event_time AS event_time - INTERVAL '5' SECOND
-) WITH ('connector' = 'kafka', 'topic' = 'payment-events', ...);
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'payment-events',
+    'properties.bootstrap.servers' = 'kafka:9092',
+    'format' = 'json'
+);
 
 SELECT user_id, COUNT(*) AS fail_count
 FROM payment_events
@@ -501,32 +566,49 @@ WHERE status = 'FAILED'
 GROUP BY user_id, HOP(event_time, INTERVAL '1' MINUTE, INTERVAL '10' MINUTE)
 HAVING COUNT(*) > 5;`;
 
-const restManagementApi = `POST /jars/upload                       → Upload job JAR
-POST /jars/{jar-id}/run                 → Submit job
-GET  /jobs                              → List all jobs
-GET  /jobs/{job-id}                     → Job status + metrics
-POST /jobs/{job-id}/savepoints          → Trigger savepoint
-PATCH /jobs/{job-id}                    → Cancel job
-GET  /jobs/{job-id}/checkpoints         → Checkpoint history
-GET  /taskmanagers                      → List TaskManagers + resources`;
+const restManagementApi = `POST /jars/upload HTTP/1.1
+# Upload compiled job JAR to the cluster dispatcher
 
-const rocksdbStructure = `Per TaskManager, per keyed operator:
+POST /jars/{jar_id}/run?savepointPath=s3://checkpoints/savepoint-01&parallelism=16 HTTP/1.1
+# Submit and execute job graph with optional savepoint restore
+
+GET /jobs HTTP/1.1
+# List all active, completed, and failed jobs
+
+GET /jobs/{job_id} HTTP/1.1
+# Retrieve runtime execution graph status, vertex metrics, and backpressure
+
+POST /jobs/{job_id}/savepoints HTTP/1.1
+# Trigger an asynchronous savepoint to durable object storage
+
+PATCH /jobs/{job_id} HTTP/1.1
+# Gracefully cancel or drain a running stream processing job
+
+GET /jobs/{job_id}/checkpoints HTTP/1.1
+# Retrieve checkpoint history, alignment durations, and snapshot sizes
+
+GET /taskmanagers HTTP/1.1
+# List registered TaskManager worker instances and available task slots`;
+
+const rocksdbStructure = `Per TaskManager, per keyed operator directory layout:
 
 /tmp/flink-state/job-abc123/op-window-agg/
-  ├── 000042.sst    (Sorted String Table — immutable, sorted key-value pairs)
+  ├── 000042.sst    (Sorted String Table: immutable, sorted key-value pairs)
   ├── 000043.sst
   ├── 000044.sst
   ├── MANIFEST      (tracks which SST files are current)
   ├── WAL           (write-ahead log for crash recovery)
   └── OPTIONS       (RocksDB configuration)
 
-Key format:   [key_group (2 bytes)] [key_namespace] [user_key]
-Value format: [serialized state value]
+Conceptual binary key layout:   [key_group (2 bytes)] [key_namespace] [user_key]
+Conceptual binary value layout: [serialized state value]
+(Note: Illustrated as a conceptual layout, where exact internal byte prefixing, namespace delimiters, and serializers depend on Flink runtime version and TypeInformation configuration.)
 
-Key groups: Flink pre-assigns key ranges to task slots
-  Slot 0: key_groups 0-31
-  Slot 1: key_groups 32-63
-  → Enables rescaling: redistribute key groups across slots`;
+Key groups: Keys are deterministically mapped to key groups (conceptually modeled as hash(key) % max_parallelism, implemented via Flink's Murmur3/key-group assignment logic).
+  Each parallel subtask owns a set/range of key groups:
+    Subtask 0: key_groups 0-31
+    Subtask 1: key_groups 32-63
+  Rescaling: redistributes key groups among subtasks without re-hashing records`;
 
 const checkpointMetadata = `{
   "checkpoint_id": 42,
@@ -539,237 +621,270 @@ const checkpointMetadata = `{
     {
       "operator_id": "source-kafka",
       "subtask_states": [
-        {"subtask": 0, "offset": {"partition-0": 5000150, "partition-1": 4200300}},
-        {"subtask": 1, "offset": {"partition-2": 3100200, "partition-3": 2800100}}
+        { "subtask": 0, "offset": { "partition-0": 5000150, "partition-1": 4200300 } },
+        { "subtask": 1, "offset": { "partition-2": 3100200, "partition-3": 2800100 } }
       ]
     },
     {
       "operator_id": "window-aggregate",
       "subtask_states": [
-        {"subtask": 0, "state_handle": "s3://checkpoints/job-abc/chk-42/tm-1/sst-files/"},
-        {"subtask": 1, "state_handle": "s3://checkpoints/job-abc/chk-42/tm-2/sst-files/"}
+        { "subtask": 0, "state_handle": "s3://checkpoints/job-abc/chk-42/tm-1/sst-files/" },
+        { "subtask": 1, "state_handle": "s3://checkpoints/job-abc/chk-42/tm-2/sst-files/" }
       ]
     }
   ]
 }`;
 
-const exampleConnectorTopics = `Example fraud-detection job (matches diagram sinks):
+const exampleConnectorTopics = `# Source topic configuration
+source_topic:
+  name: payment-events
+  partitions: 128 # Partitioned by user_id for per-user ordering in session windows
+  event_fields:
+    - event_id
+    - user_id
+    - amount
+    - merchant_id
+    - timestamp
 
-Source topic: payment-events
-  Partitions: 128 (partition by user_id — per-user ordering for session windows)
-  Event fields: { event_id, user_id, amount, merchant_id, timestamp }
+# Sink destinations matching architecture diagram
+sink_destinations:
+  fraud-alerts:
+    target: Kafka (partitioned by user_id for real-time alert consumers)
+  fraud-scores:
+    target: Elasticsearch (analyst search dashboard)
+  daily-aggregates:
+    target: ClickHouse (OLAP rollups)
+  flagged-users:
+    target: PostgreSQL (serving database for blocklist API)
+  raw-archive:
+    target: S3 / Parquet (data lake bounded batch sink)
 
-Sink topics:
-  fraud-alerts     → Kafka (partition by user_id) — real-time alert consumers
-  fraud-scores     → Elasticsearch — analyst search dashboard
-  daily-aggregates → ClickHouse — OLAP rollups
-  flagged-users    → PostgreSQL — serving DB for blocklist API
-  raw-archive      → S3 / Parquet — data lake (bounded batch sink)
+# Source partition count and operator parallelism alignment:
+# Kafka partitioning by user_id preserves per-user ordering at the Kafka-source level.
+# Matching 128 Kafka partitions with parallelism 128 simplifies capacity planning and prevents source-side worker imbalance.
+# However, Flink keyBy(user_id) independently maps keys to Flink key groups and downstream subtasks.
+# Therefore, a keyed network repartition/shuffle can still occur even when Kafka partitions and Flink parallelism match numerically.`;
 
-Partition alignment: source partition count should match keyed operator parallelism
-  (128 partitions → parallelism 128 on KeyBy(user_id) → no cross-partition shuffle)`;
-
-const offsetTracking = `Flink does NOT use Kafka's __consumer_offsets topic for exactly-once.
+const offsetTracking = `Flink does not use Kafka internal __consumer_offsets topic for exactly-once processing.
 
 Instead:
-  Kafka offsets stored IN Flink's checkpoint state
-  On checkpoint: record {partition → offset} as part of operator state
-  On recovery: seek Kafka consumer to checkpointed offsets
-  → Offsets and operator state are atomically consistent
-  → This is HOW exactly-once works end-to-end`;
+  1. Kafka partition offsets are stored directly in Flink checkpoint state.
+  2. During checkpointing, the operator snapshots partition-to-offset mappings alongside keyed state.
+  3. During recovery, Flink seeks Kafka consumers directly to the checkpointed offsets.
+  4. Offsets and operator state remain atomically consistent because both commit within the same snapshot epoch.
+  5. This atomic snapshot mechanism guarantees exactly-once stateful processing and recovery within Flink.
+  6. It does not automatically guarantee external exactly-once side effects, as true end-to-end guarantees require downstream transactional sinks (such as Kafka two-phase commit) or idempotent write patterns (such as PostgreSQL upserts) to ensure external consumers observe exactly-once or effectively-once results.`;
 
-const monitoringMetrics = `CRITICAL metrics:
-  - checkpointDuration: if growing → state too large or S3 slow
-  - lastCheckpointSize: trending up → state leak?
-  - numRecordsInPerSecond / numRecordsOutPerSecond: throughput health
-  - currentInputWatermark: if stuck → source is not producing events
-  - busyTimeMsPerSecond per operator: >900 = saturated
-  - backPressuredTimeMsPerSecond: >0 = bottleneck detected
+const monitoringMetrics = `critical_metrics:
+  checkpointDuration:
+    description: Alert if trending upward, indicating excessive state size or S3 throttling
+  lastCheckpointSize:
+    description: Alert if growing unbounded, signaling state retention leaks
+  numRecordsInPerSecond:
+    description: Monitors raw ingress event velocity
+  numRecordsOutPerSecond:
+    description: Monitors sink egress throughput
+  currentInputWatermark:
+    description: Stalled values indicate upstream source delays or paused partitions
+  busyTimeMsPerSecond:
+    description: Values exceeding 900ms per second indicate subtask CPU saturation
+  backPressuredTimeMsPerSecond:
+    description: Values greater than zero identify downstream processing bottlenecks
 
-WARNING metrics:
-  - numLateRecordsDropped: late data being discarded
-  - numberOfFailedCheckpoints: checkpoint health
-  - fullRestarts: job crash + recovery count
-  - managed memory usage: approaching limit?
+warning_metrics:
+  numLateRecordsDropped:
+    description: Tracks events discarded after exceeding allowed lateness
+  numberOfFailedCheckpoints:
+    description: Tracks consecutive snapshot failures against durable storage
+  fullRestarts:
+    description: Monitors worker crash and recovery frequency
+  managedMemoryUsage:
+    description: Tracks RocksDB off-heap cache and buffer pool consumption
 
-Alert rules:
-  checkpoint_duration_p99 > 2 × checkpoint_interval → danger
-  consumer_lag (Kafka source) growing → processing can't keep up
-  watermark_lag > 5 minutes → source delay or stalled partition`;
+alert_rules:
+  checkpoint_duration_p99:
+    condition: "> 2 * checkpoint_interval"
+    severity: critical
+  consumer_lag:
+    condition: "increasing monotonically over 5 minutes"
+    severity: high
+  watermark_lag:
+    condition: "> 5 minutes"
+    severity: high`;
 
 export const content: ProblemContent = {
   slug: "16-distributed-stream-processing",
-      stars: 4,
+  stars: 4,
   category: "data-analytics",
   difficulty: "medium",
-  companies: ["Netflix","Uber","LinkedIn","Stripe"],
-  relatedConcepts: ["18-kafka-architecture-and-guarantees","20-stream-processing-basics","17-message-queues-fundamentals","07-cap-theorem-and-consistency-models"],
+  companies: ["Netflix", "Uber", "LinkedIn", "Stripe"],
+  relatedConcepts: ["18-kafka-architecture-and-guarantees", "20-stream-processing-basics", "17-message-queues-fundamentals", "07-cap-theorem-and-consistency-models"],
   seniorDepth: {
-  "slug": "16-distributed-stream-processing",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Draw the Flink cluster (JobManager, TaskManagers, RocksDB state) between Kafka sources and sinks. State 50M events/sec ingest and why checkpointing is the fault-tolerance backbone.",
-    "arch50": "Add event-time watermarks, tumbling/sliding/session windows, and exactly-once via two-phase Kafka commit. Tie 50 TB keyed state to RocksDB compaction and checkpoint interval trade-offs.",
-    "arch75": "Staff: partition skew at 10× traffic, savepoint upgrades without downtime, CEP for fraud patterns, and offline batch reconciliation for events beyond allowed lateness."
-  },
-  "preamble": {
-    "prompt": "Design a distributed stream processing platform (Apache Flink) that ingests 50M events/sec, runs stateful windowed aggregations, and delivers results to Kafka, Elasticsearch, and ClickHouse with sub-second latency.",
-    "clarifyingQuestions": [
+    "slug": "16-distributed-stream-processing",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Draw the Flink cluster (JobManager, TaskManagers, RocksDB state) between Kafka sources and sinks. State 50M events/sec ingest and why checkpointing is the fault-tolerance backbone.",
+      "arch50": "Add event-time watermarks, tumbling, sliding, and session windows, alongside exactly-once delivery via two-phase Kafka commits. Tie 50 TB keyed state to RocksDB compaction and checkpoint interval trade-offs.",
+      "arch75": "Staff: address partition skew at 10× traffic, controlled stateful upgrades with minimal planned downtime via savepoints (or blue-green dual-job cutover for zero-downtime), CEP for fraud patterns, and offline batch reconciliation for events beyond allowed lateness."
+    },
+    "preamble": {
+      "prompt": "Design a distributed stream processing platform (Apache Flink) that ingests 50M events/sec, runs stateful windowed aggregations, and delivers results to Kafka, Elasticsearch, and ClickHouse with sub-second latency.",
+      "clarifyingQuestions": [
+        {
+          "question": "Do we need true exactly-once end-to-end, or is at-least-once with idempotent sinks acceptable?",
+          "why": "Exactly-once requires transactional Kafka sinks and idempotent writes, which introduces additional latency. While analytics dashboards often tolerate at-least-once delivery, billing counters strictly require exactly-once processing."
+        },
+        {
+          "question": "How do we handle late-arriving events: drop them, route to side-outputs, or update within allowed lateness?",
+          "why": "At 50M events/sec, retaining unbounded late data balloons RocksDB state. Allowed lateness of 1 to 5 minutes is a concrete cost trade-off."
+        },
+        {
+          "question": "What is the checkpoint interval vs recovery time budget?",
+          "why": "With 50 TB of keyed state, assuming roughly 1% of aggregate state is newly materialized or modified during that interval, each checkpoint cycle writes approximately 500 GB incrementally to S3. Setting the interval too short prevents checkpoints from completing, whereas setting it too long increases the amount of source data that may need to be replayed from the last completed checkpoint."
+        },
+        {
+          "question": "How many stateful jobs and what keyed state per job?",
+          "why": "500 jobs × 100 GB = 50 TB total aggregate state. While 2,000 TaskManagers (8 cores, 32 GB each) serves as an illustrative capacity assumption for this scenario, actual sizing depends on CPU, managed memory, local state and disk capacity, network bandwidth, state distribution, checkpoint throughput, and operational headroom."
+        }
+      ],
+      "inScope": [
+        "Windowing (tumbling, sliding, session)",
+        "Watermarks & late data",
+        "Exactly-once in Flink/Spark",
+        "Stateful operators",
+        "Checkpointing",
+        "Capacity estimation with shown math"
+      ],
+      "outOfScope": [
+        "Batch ETL warehouse design (Spark offline)",
+        "Exactly-once Kafka broker internals",
+        "ML feature store unless ranking is in scope"
+      ],
+      "assumptions": [
+        "50M events/sec ingest (500-byte avg), 500 stateful jobs, 50 TB total keyed state in RocksDB",
+        "Checkpoint every 60 seconds to S3 with a recovery RTO target under 5 minutes",
+        "Event-time processing with 2-minute allowed lateness for late events",
+        "2,000 TaskManagers (8 cores, 32 GB each) plus 3 JobManagers in HA quorum"
+      ]
+    },
+    "probes": [
       {
-        "question": "Do we need true exactly-once end-to-end, or is at-least-once with idempotent sinks acceptable?",
-        "why": "Exactly-once requires transactional Kafka sinks and idempotent writes — adds latency. Analytics dashboards often tolerate at-least-once; billing counters cannot."
+        "question": "Walk me through tumbling, sliding, and session windows.",
+        "answer": "Event-time windows group records by timestamp rather than processing time. Tumbling windows represent fixed, non-overlapping buckets, such as counting clicks per 1-minute interval. Sliding windows overlap, where a 5-minute window sliding every 1 minute provides a rolling average. Session windows close after an observed gap of inactivity, such as 30 seconds of quiet ending a session. All three store intermediate aggregates in RocksDB keyed state and emit when the watermark crosses the window boundary. At 50M events/sec, tumbling windows are the most economical with one emit per key per window, whereas session windows retain state longest and require aggressive TTL cleanup.",
+        "level": "senior"
       },
       {
-        "question": "How do we handle late-arriving events — drop, side-output, or update within allowed lateness?",
-        "why": "At 50M events/sec, retaining unbounded late data balloons RocksDB state. Allowed lateness of 1–5 minutes is a concrete cost trade-off."
+        "question": "How do watermarks handle out-of-order and late events?",
+        "answer": "Watermarks bound how far event time can lag behind processing time. Each source partition emits watermarks monotonically, and upstream operators merge them by taking the minimum value across input channels. When the watermark passes windowEnd, the window result fires. Late events arriving within allowedLateness (such as 2 minutes) update the existing window, whereas records arriving beyond that threshold route to a side output for offline reconciliation. Idle sources must invoke markIdle() or downstream windows will stall indefinitely. Alert rules should trigger whenever watermark lag exceeds 5 minutes because that condition signals a stalled partition or source delay.",
+        "level": "senior"
       },
       {
-        "question": "What is the checkpoint interval vs recovery time budget?",
-        "why": "50 TB of keyed state means each checkpoint cycle writes ~500 GB incremental to S3. Interval too short and checkpoints never complete; too long and recovery replays hours of Kafka."
+        "question": "How do you achieve exactly-once processing end to end?",
+        "answer": "Flink checkpoints coordinate source Kafka offsets and operator state atomically, providing exactly-once consistency for internal stateful processing and recovery. However, internal checkpointing does not automatically guarantee external side effects. True end-to-end exactly-once strictly depends on downstream sink semantics. For Kafka sinks, Flink participates in a two-phase commit (2PC) protocol, pre-committing on checkpoint barrier arrival and finalizing upon coordinator acknowledgment. For storage systems like PostgreSQL, applications implement idempotent write patterns (such as INSERT ... ON CONFLICT DO UPDATE using deterministic business keys) to achieve effectively-once external semantics. Transactional 2PC introduces measurable overhead depending on checkpoint interval, state volume, and sink write coordination, making it reserved for billing ledgers while high-volume analytics dashboards utilize at-least-once with idempotent sinks.",
+        "level": "senior"
       },
       {
-        "question": "How many stateful jobs and what keyed state per job?",
-        "why": "500 jobs × 100 GB = 50 TB total state. This drives TaskManager sizing (2,000 nodes × 32 GB) and network shuffle bandwidth (~10 GB/sec)."
+        "question": "How do stateful operators scale with 50 TB of keyed state?",
+        "answer": "Keys are deterministically mapped to key groups, and each parallel subtask owns a range of key groups. While Kafka sources read 1:1 from partitions to preserve per-user ordering, downstream keyBy() distributes records across Flink key groups regardless of Kafka partition counts. RocksDB stores large keyed state on local NVMe SSDs while the JVM heap holds lightweight counters. When rescaling across workers, savepoint restore redistributes key groups among subtasks. Configuring a TTL on window state prevents unbounded growth, ensuring that a 1-hour tumbling window with 2-minute allowed lateness retains at most 62 minutes of state per key. At 500 jobs processing 100 GB each for 50 TB total state, compaction IOPS on local disks becomes the primary bottleneck before CPU exhaustion.",
+        "level": "staff"
+      },
+      {
+        "question": "How does checkpointing work and what happens on failure?",
+        "answer": "The JobManager injects aligned barriers through the operator DAG. When all operators acknowledge a barrier, keyed state and input offsets snapshot to S3 atomically. On TaskManager failure, the job restarts from the last completed checkpoint, with a target RTO under 5 minutes and typical illustrative recovery taking approximately 30 to 120 seconds depending on TaskManager provisioning, RocksDB SST restoration, and event replay from Kafka (note that 30 to 120 seconds is an illustrative operational estimate rather than a universal guarantee). Savepoints provide manually triggered snapshots that enable controlled stateful upgrades with minimal planned downtime. Assuming roughly 1% state churn across 50 TB of aggregate state, incremental checkpoints write approximately 500 GB per cycle. If checkpoint duration exceeds the interval, recovery never catches up. You should tune RocksDB incremental checkpointing and trigger alerts when checkpoint_duration_p99 exceeds twice the checkpoint interval.",
+        "level": "staff"
+      },
+      {
+        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "answer": "Consumer lag and state backend size degrade first when partition skew leaves hot keys processing 10× events while other workers remain idle. Checkpoint duration can then exceed the interval, preventing recovery from catching up. Note that rebalance() before keyBy() does not solve a hot logical key because keyBy() immediately re-hashes records back to the same subtask. To mitigate genuine hot keys, implement two-stage aggregation with salted keys or local mini-batch pre-aggregation (reconstructing final logical keys in a second stage), redesign partitioning keys where domain semantics allow, increase parallelism on downstream operators, tune RocksDB compaction threads, and alert on p99 consumer lag before violating SLO targets.",
+        "level": "senior"
       }
     ],
-    "inScope": [
-      "Windowing (tumbling, sliding, session)",
-      "Watermarks & late data",
-      "Exactly-once in Flink/Spark",
-      "Stateful operators",
-      "Checkpointing",
-      "Capacity estimation with shown math"
+    "evolution": [
+      {
+        "phase": "Phase 1: Single Kafka consumer (under 10K events/sec)",
+        "description": "A simple consumer group with in-memory counters handles basic map, filter, and aggregation operations without Flink overhead, allowing the team to ship fast and validate business logic.",
+        "components": [
+          "Kafka consumer group",
+          "In-memory keyed counters",
+          "Periodic flush to PostgreSQL",
+          "Grafana dashboards"
+        ],
+        "trigger": "Stateful windows require event-time ordering and consumer lag exceeds 60 seconds at 50K events/sec"
+      },
+      {
+        "phase": "Phase 2: Flink cluster (10K to 5M events/sec)",
+        "description": "Deploy Flink with RocksDB state backend, aligned checkpoints, and watermarks. Split into JobManager HA and TaskManager fleet, connecting Kafka sources and sinks with at-least-once delivery.",
+        "components": [
+          "Flink JobManager (HA with ZooKeeper)",
+          "TaskManagers with RocksDB state",
+          "S3 checkpoint storage",
+          "Kafka source/sink connectors",
+          "Flink SQL for analyst queries"
+        ],
+        "trigger": "Keyed state exceeds JVM heap limits, checkpoint duration exceeds interval budgets, and billing sinks require end-to-end exactly-once guarantees"
+      },
+      {
+        "phase": "Phase 3: Platform scale (5M to 50M events/sec)",
+        "description": "Scale to 2,000 TaskManagers processing 50M events/sec with 50 TB keyed state. Employ savepoints for controlled stateful upgrades with minimal planned downtime (or blue-green dual-job cutover for zero-downtime requirements), CEP for fraud detection, and Spark batch jobs to reconcile late events beyond allowed lateness.",
+        "components": [
+          "Auto-scaling TaskManager pool",
+          "Two-phase commit Kafka sink (exactly-once)",
+          "CEP pattern library (fraud, anomaly)",
+          "Spark offline reconciliation",
+          "Multi-AZ checkpoint replication"
+        ],
+        "trigger": "Partition skew leaves hot keys running at 10× event rates, and 50 TB of state causes checkpoint cycles to exceed 60 seconds without incremental snapshots"
+      }
     ],
-    "outOfScope": [
-      "Batch ETL warehouse design (Spark offline)",
-      "Exactly-once Kafka broker internals",
-      "ML feature store (#99) unless ranking is in scope"
-    ],
-    "assumptions": [
-      "50M events/sec ingest (500-byte avg), 500 stateful jobs, 50 TB total keyed state in RocksDB",
-      "Checkpoint every 60 seconds to S3; recovery RTO under 5 minutes",
-      "Event-time processing with 2-minute allowed lateness for late events",
-      "2,000 TaskManagers (8 cores, 32 GB each) plus 3 JobManagers in HA quorum"
-    ]
-  },
-  "probes": [
-    {
-      "question": "Walk me through tumbling, sliding, and session windows.",
-      "answer": "Event-time windows group records by timestamp, not processing time. Tumbling windows are fixed, non-overlapping buckets (e.g., count clicks per 1-minute interval). Sliding windows overlap: a 5-minute window sliding every 1 minute gives a moving average. Session windows close after a gap of inactivity (e.g., 30 seconds between events ends the session). All three store aggregates in RocksDB keyed state and emit when the watermark crosses the window end. At 50M events/sec, tumbling is cheapest (one emit per key per window); session windows retain state longest and need TTL cleanup.",
-      "level": "senior"
-    },
-    {
-      "question": "How do watermarks handle out-of-order and late events?",
-      "answer": "Watermarks bound how far event time can lag behind processing time. Each source partition emits watermarks monotonically; upstream operators merge them by taking the minimum. When watermark ≥ windowEnd, the window result fires. Late events within allowedLateness (e.g., 2 minutes) update the window; events beyond that route to a side output for offline reconciliation. Idle sources must call markIdle() or downstream windows stall forever. Alert on watermark lag exceeding 5 minutes — that signals a stalled partition or source delay.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you achieve exactly-once processing end to end?",
-      "answer": "Flink checkpoints snapshot keyed state and Kafka offsets atomically. On failure, the job restarts from the last completed checkpoint and replays from the saved offset. For end-to-end exactly-once, the Kafka sink uses two-phase commit: pre-commit on checkpoint, commit on checkpoint complete. Sinks must be idempotent (upsert by event_id) as a safety net. At 50M events/sec, exactly-once adds ~10% overhead versus at-least-once — reserve it for billing counters, use at-least-once + idempotent writes for analytics dashboards.",
-      "level": "senior"
-    },
-    {
-      "question": "How do stateful operators scale with 50 TB of keyed state?",
-      "answer": "Partition state by key so each TaskManager subtask owns a disjoint key range (aligned with Kafka partition affinity). RocksDB stores large keyed state on local NVMe; heap holds small counters. On rescale (add/remove TaskManagers), savepoint restore redistributes state. TTL on window state prevents unbounded growth — a 1-hour tumbling window with 2-minute allowed lateness retains at most 62 minutes of state per key. At 500 jobs × 100 GB = 50 TB, compaction IOPS on local disks becomes the bottleneck before CPU.",
-      "level": "staff"
-    },
-    {
-      "question": "How does checkpointing work and what happens on failure?",
-      "answer": "The JobManager injects aligned barriers through the operator DAG. When all operators acknowledge a barrier, keyed state and input offsets snapshot to S3 atomically. On TaskManager failure, the job restarts from the last completed checkpoint — typically 30–60 seconds of reprocessing. Savepoints (manual checkpoints) enable code upgrades with state schema migration. At 50 TB state, incremental checkpoints write ~500 GB per cycle; if checkpoint duration exceeds the interval, recovery never catches up. Tune RocksDB incremental checkpointing and alert on checkpoint_duration_p99 > 2× interval.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
-      "level": "senior"
+    "operational": {
+      "slos": [
+        {
+          "metric": "End-to-end processing latency (event-time to sink for windowed aggregations)",
+          "target": "< 5 seconds p99",
+          "rationale": "Non-windowed/per-operator processing achieves sub-100ms latency, while windowed event-time end-to-end latency additionally depends on watermark progression and window closure waiting time"
+        },
+        {
+          "metric": "Checkpoint completion within interval",
+          "target": "< 60 seconds (matching checkpoint interval)",
+          "rationale": "Assuming roughly 1% state churn writing ~500 GB incrementally per cycle from 50 TB state, exceeding the checkpoint interval means recovery never catches up"
+        },
+        {
+          "metric": "Kafka consumer lag",
+          "target": "< 30 seconds p99",
+          "rationale": "Growing lag signals processing cannot keep pace with 50M events/sec ingest"
+        },
+        {
+          "metric": "Job availability (no unplanned downtime)",
+          "target": "99.9%",
+          "rationale": "Checkpoint-based recovery restarts from the last completed snapshot, while planned maintenance relies on savepoint upgrades"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Checkpoint duration exceeds interval (50 TB state backlog)",
+          "detection": "Alert fires when checkpoint_duration_p99 > 2 × checkpoint_interval, accompanied by incomplete checkpoints accumulating in S3",
+          "mitigation": "Enable incremental checkpoints, increase RocksDB compaction threads, reduce state TTL on windows, and temporarily increase the interval to 120 seconds"
+        },
+        {
+          "scenario": "Partition skew where one Kafka partition or logical key receives 10× events",
+          "detection": "Per-partition consumer lag diverges and a single TaskManager CPU reaches 100% while others remain idle",
+          "mitigation": "At the Kafka layer, redesign message keys or repartition topics. At the Flink layer, note that rebalance() before keyBy() cannot solve a hot logical key, so implement two-stage aggregation with key salting and a second-stage merge, deploy local pre-aggregators, increase downstream operator parallelism, and tune RocksDB compaction threads"
+        },
+        {
+          "scenario": "Watermark stall from idle source partition",
+          "detection": "Downstream windows fail to fire while watermark lag exceeds 5 minutes on a specific partition",
+          "mitigation": "Enable idle source watermark advancement using markIdle(), inject periodic heartbeat events, and route stalled events to side outputs for operational review"
+        }
+      ],
+      "costDrivers": [
+        "TaskManager compute: 2,000 nodes × 8 cores × 32 GB, representing the dominant cost factor at 50M events/sec",
+        "S3 checkpoint storage: ~10 TB retained snapshots with 7-day lifecycle",
+        "Inter-operator network shuffle: ~10 GB/sec cluster-wide during peak windows",
+        "RocksDB compaction IOPS on NVMe local disks per TaskManager"
+      ],
+      "multiRegion": "Run Flink jobs in a single primary region close to Kafka brokers to avoid cross-region shuffle latency. Asynchronously replicate durable checkpoint state artifacts and metadata (or an explicitly designed recovery snapshot) to a secondary region for disaster recovery. Failover restores from an appropriate replicated recovery checkpoint and replays from corresponding Kafka source offsets (accepting an illustrative reprocessing gap of several minutes as an operational trade-off). Savepoints remain reserved primarily for planned lifecycle operations, schema migrations, and controlled upgrades."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Single Kafka consumer (under 10K events/sec)",
-      "description": "A simple consumer group with in-memory counters handles basic map/filter/aggregate. No Flink overhead — ship fast and prove the business logic.",
-      "components": [
-        "Kafka consumer group",
-        "In-memory keyed counters",
-        "Periodic flush to PostgreSQL",
-        "Grafana dashboards"
-      ],
-      "trigger": "Stateful windows need event-time ordering; consumer lag exceeds 60s at 50K events/sec"
-    },
-    {
-      "phase": "Phase 2 — Flink cluster (10K to 5M events/sec)",
-      "description": "Deploy Flink with RocksDB state backend, aligned checkpoints, and watermarks. Split into JobManager HA + TaskManager fleet. Connect Kafka sources and sinks with at-least-once delivery.",
-      "components": [
-        "Flink JobManager (HA with ZooKeeper)",
-        "TaskManagers with RocksDB state",
-        "S3 checkpoint storage",
-        "Kafka source/sink connectors",
-        "Flink SQL for analyst queries"
-      ],
-      "trigger": "Keyed state exceeds JVM heap; checkpoint duration exceeds interval; need exactly-once to billing sinks"
-    },
-    {
-      "phase": "Phase 3 — Platform scale (5M to 50M events/sec)",
-      "description": "2,000 TaskManagers processing 50M events/sec with 50 TB keyed state. Savepoints for zero-downtime upgrades, CEP for fraud detection, and Spark batch jobs reconcile late events beyond allowed lateness.",
-      "components": [
-        "Auto-scaling TaskManager pool",
-        "Two-phase commit Kafka sink (exactly-once)",
-        "CEP pattern library (fraud, anomaly)",
-        "Spark offline reconciliation",
-        "Multi-AZ checkpoint replication"
-      ],
-      "trigger": "Partition skew leaves hot keys at 10× event rate; 50 TB state makes checkpoint cycle exceed 60s without incremental snapshots"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "End-to-end processing latency (event-time to sink)",
-        "target": "< 5 seconds p99",
-        "rationale": "At 50M events/sec, sub-second per-operator latency with watermark wait for window close"
-      },
-      {
-        "metric": "Checkpoint completion within interval",
-        "target": "< 60 seconds (matching checkpoint interval)",
-        "rationale": "50 TB state writes ~500 GB incremental per cycle; exceeding interval means recovery never catches up"
-      },
-      {
-        "metric": "Kafka consumer lag",
-        "target": "< 30 seconds p99",
-        "rationale": "Growing lag signals processing cannot keep pace with 50M events/sec ingest"
-      },
-      {
-        "metric": "Job availability (no unplanned downtime)",
-        "target": "99.9%",
-        "rationale": "Checkpoint-based recovery restarts from last completed snapshot; budget for savepoint upgrades"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "Checkpoint duration exceeds interval (50 TB state backlog)",
-        "detection": "checkpoint_duration_p99 > 2 × checkpoint_interval alert; incomplete checkpoints piling in S3",
-        "mitigation": "Enable incremental checkpoints; increase RocksDB compaction threads; reduce state TTL on windows; temporarily increase interval to 120s"
-      },
-      {
-        "scenario": "Partition skew — one Kafka partition receives 10× events",
-        "detection": "Per-partition consumer lag divergence; single TaskManager CPU at 100% while others idle",
-        "mitigation": "Rebalance Kafka partitions by key; increase parallelism on hot operator; custom partitioner to spread hot keys"
-      },
-      {
-        "scenario": "Watermark stall from idle source partition",
-        "detection": "Downstream windows never fire; watermark lag > 5 minutes on one partition",
-        "mitigation": "Enable idle source watermark advancement (markIdle); inject heartbeat events; side-output stalled events for manual review"
-      }
-    ],
-    "costDrivers": [
-      "TaskManager compute: 2,000 nodes × 8 cores × 32 GB — dominant at 50M events/sec",
-      "S3 checkpoint storage: ~10 TB retained snapshots with 7-day lifecycle",
-      "Inter-operator network shuffle: ~10 GB/sec cluster-wide during peak windows",
-      "RocksDB compaction IOPS on NVMe local disks per TaskManager"
-    ],
-    "multiRegion": "Run Flink jobs in a single primary region close to Kafka brokers to avoid cross-region shuffle latency. Replicate checkpoint artifacts to a secondary region for DR. Failover means restoring from savepoint in the DR region — accept minutes of reprocessing from last checkpoint offset."
-  }
-} as any,
+  } as any,
   title: "Design a Distributed Stream Processing System (Apache Flink)",
   order: 16,
   sections: [
@@ -781,18 +896,18 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer about event sources, windowed aggregations, and delivery guarantees (at-least-once vs exactly-once). Whether you expose Flink SQL or only the DataStream API is a common scope pivot.</p>
           <ul>
-          <li>Process unbounded (infinite) event streams in real-time with sub-second latency</li>
-          <li>Support <strong>windowed aggregations</strong>: tumbling, sliding, session, and global windows</li>
-          <li>Handle <strong>event-time semantics</strong> with watermarks for out-of-order data</li>
-          <li>Provide <strong>exactly-once processing</strong> guarantees even across failures</li>
-          <li>Support <strong>stateful operators</strong>: keyed state (per-key counters, aggregates, ML features) persisted durably</li>
-          <li>Stream-to-stream <strong>joins</strong>: join two event streams on a key within a time window</li>
-          <li>Stream-to-table <strong>enrichment joins</strong>: enrich streaming events with slowly-changing dimension data</li>
-          <li>SQL interface for analysts (Flink SQL) alongside programmatic DataStream API for engineers</li>
-          <li>Connectors to sources (Kafka, Kinesis, files) and sinks (Kafka, Elasticsearch, PostgreSQL, S3, ClickHouse)</li>
-          <li>Savepoints: manually triggered consistent snapshots for version upgrades and job migration</li>
-          <li>Backpressure handling: slow operators should not cause data loss</li>
-        </ul>
+            <li>Process unbounded (infinite) event streams in real-time with sub-second per-operator processing latency</li>
+            <li>Support <strong>windowed aggregations</strong>: tumbling, sliding, session, and global windows</li>
+            <li>Handle <strong>event-time semantics</strong> with watermarks for out-of-order data</li>
+            <li>Support <strong>flexible delivery semantics</strong>: offer at-least-once as the high-throughput baseline for telemetry and analytics, while supporting end-to-end exactly-once (via two-phase commit or idempotent sinks) for billing, inventory, and ledger workloads where duplicate side effects are unacceptable</li>
+            <li>Support <strong>stateful operators</strong>: keyed state (per-key counters, aggregates, ML features) persisted durably</li>
+            <li>Stream-to-stream <strong>joins</strong>: join two event streams on a key within a time window</li>
+            <li>Stream-to-table <strong>enrichment joins</strong>: enrich streaming events with slowly-changing dimension data</li>
+            <li>SQL interface for analysts (Flink SQL) alongside programmatic DataStream API for engineers</li>
+            <li>Connectors to sources (Kafka, Kinesis, files) and sinks (Kafka, Elasticsearch, PostgreSQL, S3, ClickHouse)</li>
+            <li>Savepoints: manually triggered consistent snapshots for version upgrades and job migration</li>
+            <li>Backpressure handling: slow operators should not cause data loss</li>
+          </ul>
         </>
       ),
     },
@@ -802,17 +917,17 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about exactly-once semantics and checkpoint recovery on this problem. Watermarks and event-time processing are where senior candidates separate themselves — flag that early.</p>
+          <p>Your interviewer will focus heavily on exactly-once semantics and checkpoint recovery for this problem. Watermarks and event-time processing represent critical areas where senior candidates demonstrate architectural depth, so be sure to highlight them early in the discussion.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Event-to-output in &lt; 100ms (p99) for real-time use cases</li>
-          <li><strong>High Throughput</strong>: 10M+ events/sec per job; cluster handles 100M+ events/sec</li>
-          <li><strong>Exactly-Once</strong>: No duplicates, no data loss: even during TaskManager crashes</li>
-          <li><strong>Scalability</strong>: Horizontal scaling: add TaskManagers to increase parallelism</li>
-          <li><strong>Fault Tolerance</strong>: Automatic recovery from TaskManager failures within seconds</li>
-          <li><strong>Stateful at Scale</strong>: Support TB-scale keyed state per job (via RocksDB)</li>
-          <li><strong>Elastic Scaling</strong>: Scale up/down without losing state (reactive mode)</li>
-          <li><strong>Backpressure Handling</strong>: Credit-based flow control: no data loss under slow consumers</li>
-        </ul>
+            <li><strong>Low Latency</strong>: Sub-100ms (p99) operator and non-windowed processing latency for streaming filters and stateless transformations, while windowed event-time end-to-end delivery additionally depends on watermark progression and allowed lateness (&lt; 5s p99 scenario operational SLO)</li>
+            <li><strong>High Throughput</strong>: 10M+ events/sec per job, while the cluster handles 100M+ events/sec</li>
+            <li><strong>Delivery Semantics</strong>: Configurable per pipeline—at-least-once baseline for high-volume analytics, and end-to-end exactly-once (or effectively-once via idempotent upserts) for financial and audit ledgers to guarantee zero duplicate side effects</li>
+            <li><strong>Scalability</strong>: Horizontal scaling by adding TaskManagers to increase parallelism</li>
+            <li><strong>Fault Tolerance &amp; RTO</strong>: Automatic recovery from TaskManager failures with a target RTO &lt; 5 minutes, and typical illustrative recovery taking approximately 30–120 seconds depending on state size, container startup, and replay</li>
+            <li><strong>Stateful at Scale</strong>: Terabyte-scale keyed state per job backed by RocksDB</li>
+            <li><strong>Elastic Scaling</strong>: Dynamic scale up and scale down without losing state via reactive mode</li>
+            <li><strong>Backpressure Handling</strong>: Credit-based flow control preventing buffer overflow and dropped data under slow consumers</li>
+          </ul>
         </>
       ),
     },
@@ -822,7 +937,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-        <p>Run this math before you set parallelism. Events per second and keyed state size tell you how many TaskManagers you need and whether RocksDB is mandatory.</p>
+          <p>Run this math before you set parallelism. Events per second and keyed state size tell you how many TaskManagers you need and whether RocksDB is mandatory.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -834,7 +949,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mb-3">
-            <p className="text-sm text-muted">In the room: ask about delivery guarantees upfront — at-least-once is simpler; exactly-once changes your checkpoint and sink design.</p>
+            <p className="text-sm text-muted">In the interview: clarify delivery guarantees upfront because at-least-once delivery is simpler, whereas end-to-end exactly-once fundamentally alters your checkpointing and sink design.</p>
           </div>
           <p>
             Walk your interviewer through the diagram by data flow. Events enter from Kafka, get partitioned by key, and flow through a DAG of stateful operators.
@@ -855,50 +970,50 @@ export const content: ProblemContent = {
             Next we walk through each box on the diagram. Start with cluster coordination, then processing semantics, then fault tolerance.
           </p>
           <section>
-            <p>The JobManager coordinates the entire cluster — single point of coordination, not of data processing.</p>
             <h3>JobManager: The Brain</h3>
+            <p>The JobManager coordinates the entire cluster as a centralized coordinator for state and execution without bottlenecking the data path (conceptual internal coordinator architecture):</p>
             <CodeBlock language="text" code={jmDesc} />
           </section>
 
           <section>
-            <p>TaskManagers do the actual work — each hosts operator subtasks and local RocksDB state.</p>
             <h3>TaskManager: The Muscle</h3>
+            <p>TaskManagers execute the data pipeline directly where each worker process hosts operator subtasks alongside local RocksDB state.</p>
             <CodeBlock language="text" code={tmDesc} />
           </section>
 
           <section>
-            <p>Operator chaining cuts network hops between lightweight transforms — mention it when discussing latency.</p>
             <h3>Operator Chaining (Key Optimization)</h3>
+            <p>Operator chaining eliminates network serialization between lightweight transformations, significantly reducing end-to-end processing latency.</p>
             <CodeBlock language="text" code={operatorChaining} />
           </section>
 
           <section>
-            <p>This is where aggregation happens — exact vs approximate is the key decision.</p>
             <h3>Windowing (The Heart of Stream Processing)</h3>
+            <p>Windowing defines how continuous event streams group into discrete buckets, balancing exactness against memory consumption.</p>
             <CodeBlock language="text" code={windowing} />
           </section>
 
           <section>
-            <p>Event time vs processing time is the conceptual fork — your watermark strategy follows from this choice.</p>
             <h3>Event Time vs Processing Time vs Ingestion Time</h3>
+            <p>Choosing between event time, ingestion time, and processing time determines determinism during replays and shapes the required watermark strategy.</p>
             <CodeBlock language="text" code={eventTimeVsProcessing} />
           </section>
 
           <section>
-            <p>Watermarks are the hardest concept — spend time here if your interviewer signals senior depth.</p>
             <h3>Watermarks & Late Data (The Hardest Concept)</h3>
+            <p>Watermarks track progress in event time, allowing streaming operators to close windows deterministically despite network delays and out-of-order arrivals.</p>
             <CodeBlock language="text" code={watermarks} />
           </section>
 
           <section>
-            <p>Stream processing aggregates events into queryable state.</p>
             <h3>State Management (What Makes Flink Special)</h3>
+            <p>State management allows operators to accumulate context across events, backing high-scale aggregations with RocksDB and off-heap memory.</p>
             <CodeBlock language="text" code={stateManagement} />
           </section>
 
           <section>
-            <p>Checkpointing is how Flink delivers exactly-once — walk through barrier alignment and state snapshots.</p>
-            <h3>Checkpointing: Exactly-Once Guarantee (Deep Dive)</h3>
+            <h3>Checkpointing: Exactly-Once State Consistency (Deep Dive)</h3>
+            <p>Checkpointing adapts the Chandy-Lamport distributed snapshot algorithm through stream barrier alignment to guarantee consistent internal state recovery without stopping processing.</p>
             <CodeBlock language="text" code={checkpointing} />
           </section>
         </div>
@@ -910,18 +1025,26 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>These are operator-facing APIs — sketch job submission and savepoint endpoints so the interviewer sees how teams manage running jobs.</p>
+          <p>These operator-facing interfaces include pipeline definitions, declarative queries, and administrative REST endpoints that showcase how production teams manage running streaming jobs.</p>
+          <section>
+            <h3>Stream Processing Pipeline Contract (TypeScript)</h3>
+            <p>Illustrative platform-level contract modeling pipeline topologies, watermark policies, and windowed stream transformations (conceptual contract for architectural discussion, distinct from Flink&apos;s Java DataStream SDK):</p>
+            <CodeBlock language="typescript" code={streamPipelineTypes} />
+          </section>
           <section>
             <h3>DataStream API (Java)</h3>
+            <p>Fraud detection pipeline aggregating payment failures across sliding event-time windows:</p>
             <CodeBlock language="java" code={dataStreamApi} />
           </section>
           <section>
             <h3>Flink SQL</h3>
+            <p>Declarative streaming aggregation using sliding HOP windows and event-time watermarks:</p>
             <CodeBlock language="sql" code={flinkSql} />
           </section>
           <section>
             <h3>Job Management REST API</h3>
-            <CodeBlock language="text" code={restManagementApi} />
+            <p>HTTP endpoints exposed by the JobManager dispatcher for lifecycle and state control:</p>
+            <CodeBlock language="http" code={restManagementApi} />
           </section>
         </div>
       ),
@@ -932,21 +1055,25 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>There is no traditional schema here — explain how Kafka offsets, RocksDB state, and checkpoint metadata fit together.</p>
+          <p>Stream processing architectures do not rely on traditional relational tables. Instead, explain how Kafka offsets, RocksDB key-group storage, and checkpoint metadata coordinate to guarantee persistence.</p>
           <section>
             <h3>State Backend: RocksDB Internal Structure</h3>
+            <p>Local directory hierarchy and conceptual binary key layout used by RocksDB to store keyed state on NVMe storage (illustrative internal architecture):</p>
             <CodeBlock language="text" code={rocksdbStructure} />
           </section>
           <section>
             <h3>Checkpoint Metadata</h3>
+            <p>Illustrative manifest schema serialized to durable S3 storage upon successful checkpoint completion (conceptual representation):</p>
             <CodeBlock language="json" code={checkpointMetadata} />
           </section>
           <section>
             <h3>Example Job: Source & Sink Topics</h3>
-            <CodeBlock language="text" code={exampleConnectorTopics} />
+            <p>Topic topology and partition alignments connecting streaming ingestion to downstream datastores:</p>
+            <CodeBlock language="yaml" code={exampleConnectorTopics} />
           </section>
           <section>
             <h3>Kafka Source Offset Tracking</h3>
+            <p>Atomic coordination mechanism between Kafka consumer offsets and checkpointed state:</p>
             <CodeBlock language="text" code={offsetTracking} />
           </section>
         </div>
@@ -959,16 +1086,22 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Checkpoint failures, backpressure, and state recovery after worker crash are core topics.</p>
-          <ContentTable
-            headers={["Concern", "Solution"]}
-            rows={ftTableRows}
-          />
+          <section>
+            <h3>Fault-Tolerance Failure Matrix</h3>
+            <p>Recovery strategies and operational safeguards across infrastructure failures and data anomalies:</p>
+            <ContentTable
+              headers={["Concern", "Solution"]}
+              rows={ftTableRows}
+            />
+          </section>
           <section>
             <h3>Recovery Flow (Detailed)</h3>
+            <p>Step-by-step sequence executed by the JobManager when a TaskManager node fails:</p>
             <CodeBlock language="text" code={recoveryFlow} />
           </section>
           <section>
             <h3>Exactly-Once Sinks (The Last Mile)</h3>
+            <p>Protocols required across downstream datastores to ensure end-to-end exactly-once semantics:</p>
             <CodeBlock language="text" code={exactlyOnceSinks} />
           </section>
         </div>
@@ -980,18 +1113,19 @@ export const content: ProblemContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p>CEP patterns, side outputs, and dynamic scaling are senior follow-ups.</p>
+          <p>Complex event processing patterns, side outputs, and dynamic scaling are senior follow-ups.</p>
           <section>
             <h3>Flink vs Spark Structured Streaming vs Kafka Streams</h3>
+            <p>Detailed comparison of processing paradigms, state capacity, and runtime cluster overhead across popular engines:</p>
             <ContentTable
               headers={["Aspect", "Flink", "Spark Structured Streaming", "Kafka Streams"]}
               rows={[
                 { aspect: "Processing model", flink: "True streaming (event-at-a-time)", spark: "Micro-batch (100ms+ intervals)", kafka: "True streaming (event-at-a-time)" },
-                { aspect: "Latency", flink: "< 100ms", spark: "> 100ms (batch interval)", kafka: "< 10ms" },
+                { aspect: "Latency", flink: "True streaming execution suitable for millisecond-scale workloads (chaining and commit dependent)", spark: "Micro-batch latency dependent on trigger/batch interval (sub-second to seconds)", kafka: "Embedded event-at-a-time processing capable of low-latency delivery (poll and batch dependent)" },
                 { aspect: "State management", flink: "RocksDB (TB-scale, incremental checkpoints)", spark: "State store (limited)", kafka: "RocksDB (embedded)" },
-                { aspect: "Exactly-once", flink: "Barrier-based (Chandy-Lamport)", spark: "Micro-batch atomicity", kafka: "Kafka transactions" },
+                { aspect: "Exactly-once", flink: "State consistency via checkpoints, while end-to-end guarantees depend on sink semantics", spark: "Depends on source, checkpointing, query, and sink semantics", kafka: "Via Kafka transactions when EOS is configured" },
                 { aspect: "Windowing", flink: "Rich (tumbling, sliding, session, custom)", spark: "Tumbling, sliding (limited session)", kafka: "Tumbling, sliding, session" },
-                { aspect: "Event time", flink: "First-class (watermarks, late data)", spark: "Supported (watermarks)", kafka: "Supported" },
+                { aspect: "Event time", flink: "First-class (watermarks, late data)", spark: "Supported (watermarks)", kafka: "Timestamp/stream-time based (no watermarks)" },
                 { aspect: "Deployment", flink: "Standalone, YARN, K8s", spark: "Spark cluster (YARN, K8s)", kafka: "Embedded in app (no cluster)" },
                 { aspect: "SQL support", flink: "Flink SQL (full SQL)", spark: "Spark SQL (mature)", kafka: "KSQL / ksqlDB" },
                 { aspect: "Best for", flink: "Complex event processing, large state", spark: "Batch + stream unification", kafka: "Simple stream processing inside services" },
@@ -1002,29 +1136,56 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Backpressure: Credit-Based Flow Control</h3>
+            <p>Credit-based buffer allocation preventing memory exhaustion during throughput spikes:</p>
             <CodeBlock language="text" code={backpressure} />
           </section>
 
           <section>
             <h3>Rescaling (Changing Parallelism Without Data Loss)</h3>
+            <p>Redistributing key groups across an expanded or contracted TaskManager fleet:</p>
             <CodeBlock language="text" code={rescaling} />
           </section>
 
           <section>
             <h3>Production Monitoring</h3>
-            <CodeBlock language="text" code={monitoringMetrics} />
+            <p>Critical operational indicators and alert thresholds for cluster health:</p>
+            <CodeBlock language="yaml" code={monitoringMetrics} />
           </section>
 
           <section>
             <h3>Common Anti-Patterns</h3>
+            <p>Frequent architectural mistakes encountered in production stream processing deployments:</p>
             <CodeBlock language="text" code={antiPatterns} />
           </section>
 
           <section>
-            <h3>Related problems</h3>
+            <h3>Related Problems</h3>
             <p>
-              Flink patterns here apply to analytics in <strong>#38 User Analytics Pipeline</strong> and fraud windows in
-              <strong> #75 Fraud Detection</strong>. Kafka fundamentals are in concept <strong>#18 Kafka Architecture</strong>.
+              Stream processing patterns explored here apply directly to event analytics pipelines in{" "}
+              <Link prefetch={false} href="/system-design/problems/38-user-analytics-pipeline" className="content-internal-link">
+                User Analytics Pipeline
+              </Link>{" "}
+              and sliding-window fraud evaluation in{" "}
+              <Link prefetch={false} href="/system-design/problems/75-fraud-detection-system" className="content-internal-link">
+                Fraud Detection System
+              </Link>
+              . Foundational messaging, state distribution, and storage primitives connect to{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">
+                Kafka Architecture and Guarantees
+              </Link>
+              ,{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">
+                Stream Processing Basics
+              </Link>
+              ,{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">
+                Message Queues Fundamentals
+              </Link>
+              , and{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">
+                CAP Theorem and Consistency Models
+              </Link>
+              .
             </p>
           </section>
 
@@ -1032,22 +1193,22 @@ export const content: ProblemContent = {
             <h3>Interview Walkthrough</h3>
             <ul>
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip RocksDB internals unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Event-time vs processing-time + watermarks (5 min)</li>
-                <li>at-least-once vs exactly-once + idempotent sinks (7 min)</li>
-                <li>tumbling/sliding/session windows with one example each (8 min)</li>
-                <li>checkpointing sketch (5 min)</li>
-              </ul>
-            </li>
-              <li>Open with event-time vs processing-time — watermarks and late-arriving data are the first depth signal interviewers expect.</li>
-              <li>Draw source → Kafka → stream processor → sink and label which stages need at-least-once vs exactly-once semantics.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip RocksDB internals unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Event-time vs processing-time + watermarks (5 min)</li>
+                  <li>at-least-once vs exactly-once + idempotent sinks (7 min)</li>
+                  <li>tumbling/sliding/session windows with one example each (8 min)</li>
+                  <li>checkpointing sketch (5 min)</li>
+                </ul>
+              </li>
+              <li>Open with the distinction between event time and processing time, because explaining watermarks and late-arriving data provides the primary signal of senior-level depth.</li>
+              <li>Diagram the end-to-end data flow from source to Kafka, through the stream processor, and into downstream sinks, clearly labeling where at-least-once versus exactly-once semantics are required.</li>
               <li>Explain checkpointing and idempotent sinks as the practical path to exactly-once without two-phase commit everywhere.</li>
               <li>Compare tumbling, sliding, and session windows with a concrete use case for each (billing, metrics, user sessions).</li>
               <li>Mention backpressure and credit-based flow control when downstream sinks (DB, API) cannot keep pace with ingress.</li>
               <li>Cover state store sizing with RocksDB and changelog topics for fault-tolerant keyed state.</li>
-              <li>Common pitfall: treating stream processing as batch-with-smaller-files — unbounded state and out-of-order events need explicit handling.</li>
+              <li>Avoid the common pitfall of treating stream processing as micro-batching with smaller files, and explicitly address how to handle unbounded state accumulation and out-of-order event streams.</li>
             </ul>
           </section>
         </div>
@@ -1062,6 +1223,7 @@ export const content: ProblemContent = {
           <p>Your interviewer will push on framework choice and delivery semantics. Walk through Flink vs Spark Streaming and state what you&apos;d pick for sub-100ms event processing.</p>
           <section>
             <h3>Flink vs Kafka Streams vs Spark Structured Streaming</h3>
+            <p>Evaluating stream processing engines based on deployment topologies, state backing models, and latency guarantees:</p>
             <ContentTable
               headers={["Dimension", "Apache Flink", "Kafka Streams", "Spark Structured Streaming"]}
               rows={[
@@ -1080,20 +1242,20 @@ export const content: ProblemContent = {
                 {
                   Dimension: "Event-time processing",
                   "Apache Flink": "First-class (watermarks, out-of-order handling)",
-                  "Kafka Streams": "Limited (wall clock timestamps mainly)",
+                  "Kafka Streams": "Timestamp and stream-time based, supporting event-time windows without using Flink-style watermarks",
                   "Spark Structured Streaming": "Event-time via watermarks (added in Spark 2.1)"
                 },
                 {
                   Dimension: "Exactly-once",
-                  "Apache Flink": "✅ Native (Chandy-Lamport checkpoints)",
-                  "Kafka Streams": "✅ Via Kafka txns",
-                  "Spark Structured Streaming": "✅ Via write-ahead log"
+                  "Apache Flink": "State consistency via checkpoints, where end-to-end guarantees depend on sink semantics",
+                  "Kafka Streams": "Via Kafka transactions when EOS is configured",
+                  "Spark Structured Streaming": "Depends on source, checkpointing, query, and sink semantics"
                 },
                 {
                   Dimension: "Latency",
-                  "Apache Flink": "Milliseconds (true streaming)",
-                  "Kafka Streams": "Milliseconds (true streaming)",
-                  "Spark Structured Streaming": "Seconds (micro-batch) (default 1s trigger)"
+                  "Apache Flink": "True streaming execution suitable for millisecond-scale workloads (chaining and commit dependent)",
+                  "Kafka Streams": "Embedded event-at-a-time processing capable of low-latency delivery (poll and batch dependent)",
+                  "Spark Structured Streaming": "Micro-batch latency dependent on trigger and batch intervals ranging from sub-second to seconds, whereas continuous processing has distinct operational constraints"
                 },
                 {
                   Dimension: "Operational complexity",
@@ -1105,29 +1267,31 @@ export const content: ProblemContent = {
             />
 
             <div className="stack-sm" style={{ marginTop: "1.5rem" }}>
-              <h4>Best for:</h4>
+              <h4>Best For:</h4>
               <ul>
-                <li><strong>Apache Flink</strong>: Complex CEP, large stateful joins, millisecond latency SLAs</li>
-                <li><strong>Kafka Streams</strong>: Simple per-event enrichment, filter, transform within Kafka ecosystem</li>
-                <li><strong>Spark Structured Streaming</strong>: Teams already using Spark; mix of batch + streaming (Lambda architecture)</li>
+                <li><strong>Apache Flink</strong>: Best suited for complex event processing, large stateful stream joins, and millisecond latency SLAs.</li>
+                <li><strong>Kafka Streams</strong>: Ideal for lightweight per-event enrichment, filtering, and microservices embedded directly within the Kafka ecosystem.</li>
+                <li><strong>Spark Structured Streaming</strong>: Optimal for engineering teams already maintaining Spark clusters who require unified batch and streaming pipelines.</li>
               </ul>
 
               <h4>Decision Framework:</h4>
               <ul>
-                <li>If latency <strong>&gt; 1 second</strong> is acceptable and team knows Spark → use <strong>Spark Structured</strong>.</li>
-                <li>If latency must be <strong>&lt; 100ms</strong> and complex stateful logic is needed → use <strong>Flink</strong>.</li>
-                <li>If processing is simple and you want <strong>no new cluster</strong> to manage → use <strong>Kafka Streams</strong>.</li>
+                <li>Consider <strong>Spark Structured Streaming</strong> when batch and stream processing unification and existing Spark operational expertise outweigh ultra-low-latency streaming requirements.</li>
+                <li>Prefer <strong>Apache Flink</strong> when complex stateful processing, rich event-time watermark semantics, large-scale state management, or sub-second streaming latency requirements make its model advantageous.</li>
+                <li>Prefer <strong>Kafka Streams</strong> when lightweight stream transformations embedded directly within Kafka-centric microservices and operational simplicity without a dedicated cluster are the priorities.</li>
               </ul>
             </div>
           </section>
 
           <section>
             <h3>Tumbling vs Sliding vs Session Windows</h3>
+            <p>Architectural breakdown of time-windowing models, memory footprints, and late-arrival handling rules:</p>
             <CodeBlock language="text" code={windowTypes} />
           </section>
 
           <section>
             <h3>Exactly-Once in Stream Processing: Cost vs. Necessity</h3>
+            <p>Performance overhead, failure recovery guarantees, and business justification across processing semantics:</p>
             <CodeBlock language="text" code={exactlyOnceCost} />
           </section>
         </div>

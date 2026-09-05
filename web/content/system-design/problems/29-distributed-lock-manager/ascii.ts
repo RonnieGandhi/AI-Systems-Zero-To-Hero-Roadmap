@@ -1,15 +1,44 @@
 export const architectureAscii = `
-Client A              Lock Store (Redis)              Client B
-   │                           │                           │
-   │── SET lock:X A NX EX 30 ─►│  Key: lock:X              │
-   │◄── OK (token=42) ─────────│  Val: A:uuid  TTL=30s     │
-   │                           │                           │
-   │   (A holds lock)          │── SET lock:X B NX EX 30 ─►│
-   │                           │◄── nil (lock busy) ───────│
-   │                           │                           │
-   │── write to DB ───────────────────────────────────────►│ Protected
-   │   (fencing_token=42)      │                           │ Resource
-   │                           │                           │ rejects stale
-   │── DEL lock:X (Lua) ──────►│                           │ token < max
-   │                           │                           │
+                         ┌───────────────────────────────┐
+                         │       Lock Manager            │
+                         │ Redis SET NX / Redlock /      │
+                         │ etcd lease / ZooKeeper znode  │
+                         └───────────────┬───────────────┘
+                                         │
+                         grant lock + fencing token
+                                         │
+        ┌────────────────────────────────┼────────────────────────────────┐
+        │                                │                                │
+┌───────▼───────┐                ┌───────▼────────┐                ┌──────▼────────┐
+│   Client A    │                │ Protected      │                │   Client B    │
+│               │                │ Resource       │                │               │
+│ owner=A       │                │ DB / Storage   │                │ owner=B       │
+│ token=42      │                │                │                │               │
+└───────┬───────┘                │ stores max     │                └───────┬───────┘
+        │                        │ fencing_token  │                        │
+        │ SET lock:X A NX EX 30  │                │                        │
+        ├───────────────────────►│                │                        │
+        │◄──── grant token=42 ───┤                │                        │
+        │                        │                │                        │
+        │       write(token=42)  │                │                        │
+        ├───────────────────────►│ ACCEPT         │                        │
+        │                        │                │                        │
+        │lease expires / A pauses│                │  B acquires lock       │
+        │                        │                │◄──── token=43 ─────────┤
+        │                        │                │                        │
+        │                        │                │  write(token=43)       │
+        │                        │◄───────────────┤ ACCEPT                 │
+        │                        │                │                        │
+        │ wakes and writes       │                │                        │
+        ├───────────────────────►│ REJECT         │                        │
+        │ token=42               │ 42 < 43        │                        │
+        │                        │ stale holder   │                        │
+        │                        │                │                        │
+        │ conditional release    │                │                        │
+        ├───────────────────────►│                │                        │
+        │  verify lock token     │                │                        │
+        │                        │                │                        │
+        │ IMPORTANT: fencing is enforced by the protected resource,        │
+        │ not by the lock service alone.                                   │
+        └──────────────────────────────────────────────────────────────────┘
 `;

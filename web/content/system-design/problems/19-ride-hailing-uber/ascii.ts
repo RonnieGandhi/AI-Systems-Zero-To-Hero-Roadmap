@@ -1,94 +1,145 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                        │
-│                                                                        │
-│  ┌──────────────────────┐              ┌─────────────────────┐         │
-│  │  Rider App           │              │  Driver App         │         │
-│  │  • Request ride      │              │  • GPS stream (4s)  │         │
-│  │  • Track driver      │              │  • Accept/decline   │         │
-│  │  • Rate + pay        │              │  • Navigation       │         │
-│  └──────────┬───────────┘              └──────────┬──────────┘         │
-│             │ REST + WebSocket                    │ WebSocket (loc)    │
-└─────────────│─────────────────────────────────────│────────────────────┘
-              │                                     │
-┌─────────────▼─────────────────────────────────────▼─────────────────────┐
-│                         API Gateway                                     │
-│  Auth (JWT), rate limiting, geo-routing to nearest DC                   │
-└─────────────┬──────────────┬──────────────────────┬─────────────────────┘
-              │              │                      │
-┌─────────────▼────┐  ┌──────▼──────────┐   ┌───────▼────────────────┐
-│  Ride Service    │  │ Location        │   │ Matching Service       │
-│  (Trip State     │  │ Service         │   │                        │
-│   Machine)       │  │                 │   │ 1. Query geo-index for │
-│                  │  │ • Ingest 500K   │   │    nearby drivers      │
-│  States:         │  │   GPS updates/s │   │ 2. Filter: available,  │
-│  requested →     │  │ • Update in-mem │   │    correct vehicle type│
-│  matched →       │  │   geospatial    │   │ 3. Rank by ETA +       │
-│  driver_en_route→│  │   index         │   │    rating + acceptance │
-│  arrived →       │  │ • Publish to    │   │ 4. Send request to top │
-│  in_trip →       │  │   driver-       │   │    driver (15s timeout)│
-│  completed →     │  │   location      │   │ 5. Decline → next      │
-│  payment_done    │  │   topic         │   │    candidate           │
-│                  │  │                 │   │ 6. Accept → create trip│
-│  Compensation:   │  └────────┬────────┘   │                        │
-│  cancel → refund │           │            │ Distributed lock:      │
-│  dispute → review│  ┌────────▼────────┐   │ SET driver:lock:{id}   │
-│                  │  │ Geospatial      │   │ NX EX 30               │
-│                  │  │ Index           │   │ (prevent double-match) │
-└────────┬─────────┘  │                 │   └───────────┬────────────┘
-         │            │ In-Memory:      │               │
-         │            │ QuadTree / H3   │               │ fare quote
-         │            │ (2M drivers ×   │   ┌───────────▼────────────┐
-         │            │  64B = 128 MB)  │   │ Pricing Service        │
-         │            │ Per-city shard  │   │ • Surge: demand/supply │
-         │            └─────────────────┘   │   per H3 cell (30s)    │
-         │                                  │ • Calls Map Service    │
-         │                                  │   for ETA + fare calc  │
-         │                                  └────────────────────────┘
-         │
-         ├──────────────────────┬───────────────────────┐
-         │                      │                       │
-┌────────▼──────┐  ┌────────────▼──────┐  ┌─────────────▼──────┐
-│ Payment       │  │ Notification      │  │ Map / Route        │
-│ Service       │  │ Service           │  │ Service            │
-│               │  │                   │  │                    │
-│ • Charge rider│  │ • Push: "Driver   │  │ • OSRM / Google    │
-│   at trip end │  │   arriving in 3m" │  │   Maps Directions  │
-│ • Pay driver  │  │ • SMS:trip receipt│  │ • ETA computation  │
-│   weekly      │  │ • Rider ↔ Driver  │  │ • Live traffic     │
-│ • Stripe/PSP  │  │   match notifs    │  │   from driver GPS  │
-│ • Refunds     │  │ • APNs + FCM      │  │   data aggregation │
-│ • Split fare  │  │                   │  │                    │
-└───────────────┘  └───────────────────┘  └────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                                      CLIENTS                                           │
+│                                                                                        │
+│  ┌────────────────────────┐                         ┌────────────────────────┐         │
+│  │       Rider App        │                         │      Driver App        │         │
+│  │                        │                         │                        │         │
+│  │ • Request ride         │                         │ • GPS stream (4s)      │         │
+│  │ • Track driver         │                         │ • Accept / decline     │         │
+│  │ • Rate + pay           │                         │ • Navigation           │         │
+│  └───────────┬────────────┘                         └──────────┬─────────────┘         │
+│              │ REST + WebSocket                                │ WebSocket (GPS)       │
+└──────────────│─────────────────────────────────────────────────│───────────────────────┘
+               │                                                 │
+┌──────────────▼─────────────────────────────────────────────────▼───────────────────────┐
+│                                      API GATEWAY                                       │
+│                     Auth (JWT), rate limiting, geo-routing                             │
+│                          to the local market / region                                  │
+└──────────────┬──────────────────────┬───────────────────────────────┬──────────────────┘
+               │                      │                               │
+      ┌────────▼─────────┐   ┌────────▼──────────┐          ┌─────────▼──────────────┐
+      │   Ride Service   │   │ Location Service  │          │   Matching Service     │
+      │                  │   │                   │          │                        │
+      │ Trip State       │   │ • Ingest 500K     │          │ 1. Query H3 index      │
+      │ Machine          │   │   GPS updates/s   │          │    for nearby drivers  │
+      │                  │   │ • Validate session│          │ 2. Filter availability │
+      │ REQUESTED        │   │   and sequence    │          │    and vehicle type    │
+      │ MATCHED          │   │ • Update in-memory│          │ 3. Rank by ETA, rating │
+      │ DRIVER_EN_ROUTE  │   │   H3 cell index   │          │    and acceptance      │
+      │ ARRIVED          │   │ • Publish driver  │          │ 4. Offer with 15s      │
+      │ IN_TRIP          │   │   location events │          │    acceptance timeout  │
+      │ COMPLETED        │   │   to Kafka        │          │ 5. Decline / timeout   │
+      │ PAYMENT_DONE     │   └────────┬──────────┘          │    → next candidate    │
+      │                  │            │                     │ 6. Accept → atomically │
+      │ Durable state in │    ┌───────▼────────┐            │    claim trip + driver │
+      │ PostgreSQL       │    │ H3 Geospatial  │            │                        │
+      │                  │    │ Index          │            │ Assignment guard:      │
+      │ Transactional    │    │                │            │ Redis NX lock reduces  │
+      │ outbox for       │    │ Redis per-city │            │ contention, then the   │
+      │ trip events      │    │ H3 cell sets + │            │ PostgreSQL conditional │
+      │                  │    │ driver state   │            │ update is authoritative│
+      │ Cancellation /   │    └────────────────┘            └───────────┬────────────┘
+      │ dispute policy   │                                              │
+      └────────┬─────────┘                                              │ fare inputs
+               │                                                        │
+               │                                                ┌───────▼─────────────┐
+               │                                                │  Pricing Service    │
+               │                                                │ • Surge from local  │
+               │                                                │   demand / supply   │
+               │                                                │ • Recalculate every │
+               │                                                │   30 seconds        │
+               │                                                │ • Uses Map Service  │
+               │                                                │   for ETA / routes  │
+               │                                                └─────────┬───────────┘
+               │                                                          │
+               │                                  Matching + Pricing      │
+               │                                  query ETA / routes      │
+               │                                                          │
+               │                                                ┌─────────▼────────────┐
+               │                                                │ Map / Route Service  │
+               │                                                │ • OSRM / Valhalla /  │
+               │                                                │   external directions│
+               │                                                │ • Pickup + trip ETA  │
+               │                                                │ • Live traffic from  │
+               │                                                │   GPS telemetry      │
+               │                                                │ • 60s ETA cache      │
+               │                                                └──────────────────────┘
+               │
+               │ trip state changes
+               ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                                      KAFKA                                             │
+│                                                                                        │
+│ driver_location        trip_events          payment_events       push_notifications    │
+│ partitioned by         partitioned by       partitioned by       downstream topic      │
+│ driver_id              trip_id             trip_id                                     │
+│                                                                                        │
+│ Independent consumer groups:                                                           │
+│ • Trip Tracking    • ETA / Flink      • Fraud / GPS spoofing                           │
+│ • Payment          • Finance          • Notification   • Analytics                     │
+└──────────────┬──────────────────────┬───────────────────────┬──────────────────────────┘
+               │                      │                       │
+               │ trip_events          │ payment_events        │ driver_location
+               │                      │                       │
+      ┌────────▼─────────┐   ┌────────▼──────────┐   ┌────────▼────────────────────┐
+      │ Notification     │   │ Finance /         │   │ Tracking / ETA / Fraud /    │
+      │ Service          │   │ Payment Consumers │   │ Analytics                   │
+      │                  │   │                   │   │                             │
+      │ • Driver arrival │   │ • Payment event   │   │ • Trip tracking             │
+      │ • Trip start     │   │   processing      │   │ • ETA traffic model         │
+      │ • Payment receipt│   │ • Finance ledger  │   │ • GPS spoofing / fraud      │
+      │ • APNs + FCM     │   │   updates         │   │ • Analytics / warehouse     │
+      │   + SMS          │   │                   │   │                             │
+      └──────────────────┘   └───────────────────┘   └─────────────────────────────┘
 
-┌─────────────────────────────────────────────────────────┐
-│                         DATA LAYER                      │
-│                                                         │
-│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐ │
-│  │ PostgreSQL   │   │    Redis     │   │   Kafka      │ │
-│  │              │   │              │   │              │ │
-│  │ • trips      │   │ • Driver loc │   │ • driver-    │ │
-│  │ • users      │   │   (GeoSet)   │   │   location   │ │
-│  │ • payments   │   │ • Session    │   │ • trip-events│ │
-│  │ • driver     │   │ • Surge      │   │ • payment-   │ │
-│  │   profiles   │   │   cache per  │   │   events     │ │
-│  │ • vehicles   │   │   H3 cell    │   │ • push-notif │ │
-│  │ • regions    │   │ • Driver     │   │              │ │
-│  │              │   │   lock       │   │ → Analytics  │ │
-│  │              │   │   (match     │   │ → Fraud      │ │
-│  │              │   │   guard)     │   │ → ETA model  │ │
-│  └──────────────┘   └──────────────┘   └──────────────┘ │
-└─────────────────────────────────────────────────────────┘
+             Payment Service consumes COMPLETED and publishes payment_events
+                                      │
+                                      ▼
+                              ┌──────────────────┐
+                              │    Ride Service  │
+                              │   PAYMENT_DONE   │
+                              │ after confirmed  │
+                              │    settlement    │
+                              └──────────────────┘
+
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│                                    DATA LAYER                                        │
+│                                                                                      │
+│ ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  ┌────────────────┐ │
+│ │   PostgreSQL     │  │      Redis       │  │    Cassandra     │  │     Kafka      │ │
+│ │                  │  │                  │  │                  │  │                │ │
+│ │ • Trips          │  │ • H3 cell sets   │  │ • Historical     │  │ • Driver       │ │
+│ │ • Payments       │  │ • Driver state   │  │   trip trail     │  │   location     │ │
+│ │ • Driver profiles│  │ • Surge cache    │  │ • 30-day TTL     │  │ • Trip events  │ │
+│ │ • Vehicles       │  │ • ETA cache      │  │                  │  │ • Payment      │ │
+│ │ • Regions        │  │ • Driver lock    │  │ PK: trip_id      │  │   events       │ │
+│ │                  │  │                  │  │ CK: timestamp    │  │ • Push events  │ │
+│ │ Source of truth  │  │ Low-latency      │  │ Historical       │  │                │ │
+│ │ for trip state   │  │ serving state    │  │ location data    │  │ → Tracking     │ │
+│ │ + transaction    │  │                  │  │                  │  │ → ETA / Fraud  │ │
+│ │   outbox         │  │                  │  │                  │  │ → Analytics    │ │
+│ └──────────────────┘  └──────────────────┘  └──────────────────┘  └────────────────┘ │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 `;
 
 export const tripStateAscii = `
-REQUESTED → MATCHED → DRIVER_EN_ROUTE → ARRIVED → IN_TRIP → COMPLETED → PAYMENT_DONE
-     │          │           │              │          │          │
-     └─CANCEL───└───CANCEL──└───CANCEL─────└──CANCEL──│          │
-         ↓          ↓           ↓              ↓      │          │
-     refund_100% refund_100% refund_100%  cancel_fee  │     ┌────▼────┐
-                                          ($5)        │     │ DISPUTE │
-                                                      │     └─────────┘
-                                                  NO_CANCEL
-                                                  (safety only)
+REQUESTED ─────────→ MATCHED ─────────→ DRIVER_EN_ROUTE ─────────→ ARRIVED
+    │                   │                       │                       │
+    └── CANCEL          └── CANCEL              └── CANCEL              │
+          ↓                   ↓                       ↓                 │
+     cancel/refund      cancel/refund           cancel_fee              │
+                                                                        ▼
+                                                                      IN_TRIP
+                                                                        │
+                                                                        ▼
+                                                                     COMPLETED
+                                                                        │
+                                                    ┌───────────────────┴─────────────┐
+                                                    │                                 │
+                                                    ▼                                 ▼
+                                             PAYMENT_DONE                       DISPUTE / REVIEW
+
+Normal cancellation is supported only before IN_TRIP.
+Safety or emergency handling remains a separate path after the trip begins.
 `;

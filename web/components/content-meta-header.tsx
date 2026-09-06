@@ -45,9 +45,6 @@ export function ContentMetaHeader({
 
       {creationDate && (
         <>
-          <span className="content-meta-header-dot" aria-hidden="true">
-            •
-          </span>
           <span className="content-meta-header-segment">
             <svg
               xmlns="http://www.w3.org/2000/svg"

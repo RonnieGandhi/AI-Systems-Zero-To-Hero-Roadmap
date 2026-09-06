@@ -36,12 +36,12 @@ export function ContentMetaHeader({
       className="content-meta-header group"
       aria-label={`${author}${creationDate ? ` · ${creationDate}` : ""}${readTime ? ` · ${readTime} min read` : ""} — view LinkedIn profile`}
     >
-      /* {author && (
+      {/* {author && (
         <span className="content-meta-header-segment content-meta-header-author">
           <LinkedInIcon className="content-meta-header-icon shrink-0" />
           <span>{author}</span>
         </span>
-      )} */
+      )} */}
 
       {creationDate && (
         <>

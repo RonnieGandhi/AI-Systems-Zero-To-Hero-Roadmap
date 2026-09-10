@@ -1,126 +1,142 @@
 export const architectureAscii = `
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Client Request: GET /recommendations             │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │
-                            ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                  Recommendation API Service                          │
-│  (Orchestrates the pipeline, caches results)                         │
-└───────┬──────────────────────────────────────────────────────────────┘
-        │
-        │  Step 1: Fetch user profile + recent activity
-        ▼
-┌───────────────────────────────────────┐
-│         Feature Store (Redis)         │
-│                                       │
-│  user:{uid}:profile                   │
-│  = {embedding_128d, interests,        │
-│     country, age_group, language,     │
-│     last_50_watched, last_10_liked}   │
-│                                       │
-│  item:{iid}:features                  │
-│  = {embedding_128d, genre, tags,      │
-│     avg_completion_rate, like_rate,   │
-│     recency_score, popularity}        │
-└───────────────────┬───────────────────┘
-                    │
-        ┌───────────▼───────────┐
-        │                       │
-        ▼                       ▼
-┌───────────────────┐  ┌───────────────────────────────────────────┐
-│ Candidate         │  │        Candidate Generation               │
-│ Sources           │  │        (Recall Stage — ~50ms)             │
-│                   │  │                                           │
-│ 1. Collaborative  │  │  Each source returns ~3K candidates:      │
-│    Filtering      │  │                                           │
-│    (ANN search:   │  │  Source 1: "Users like you watched..."    │
-│     user emb →    │  │  → ANN search in item embedding space     │
-│     nearest item  │  │  → HNSW index (Faiss/Milvus/Pinecone)     │
-│     embeddings)   │  │  → dot_product(user_emb, item_emb)        │
-│                   │  │  → 3K items in ~10ms                      │
-│ 2. Content-based  │  │                                           │
-│    (similar to    │  │  Source 2: "Similar to recently watched"  │
-│     recently      │  │  → For each of last 5 watched items,      │
-│     watched)      │  │    find 200 similar items (ANN search)    │
-│                   │  │  → 1K items                               │
-│ 3. Popular /      │  │                                           │
-│    Trending       │  │  Source 3: "Trending in your region"      │
-│    (by region)    │  │  → Pre-computed daily, cached in Redis    │
-│                   │  │  → 500 items                              │
-│ 4. Editor picks / │  │                                           │
-│    curated lists  │  │  Source 4: "New releases in your genres"  │
-│                   │  │  → 500 items                              │
-│ 5. Exploration    │  │                                           │
-│    (random from   │  │  Source 5: Random exploration             │
-│     underexposed  │  │  → 200 items from low-exposure pool       │
-│     items)        │  │                                           │
-└───────────────────┘  │  Union + dedup → ~5K unique candidates    │
-                       └───────────────────┬───────────────────────┘
-                                           │
-                                           ▼
-                       ┌───────────────────────────────────────────┐
-                       │     Ranking Model (Precision — ~100ms)    │
-                       │                                           │
-                       │  Input per (user, item) pair:             │
-                       │    user_features (64 dims)                │
-                       │    item_features (64 dims)                │
-                       │    context: {time_of_day, device,         │
-                       │              day_of_week, session_depth}  │
-                       │    cross_features: {user×item interaction │
-                       │              history if any}              │
-                       │                                           │
-                       │  Model: Deep Neural Network (DNN)         │
-                       │    or Transformer-based (BERT4Rec)        │
-                       │                                           │
-                       │  Output:                                  │
-                       │    P(watch_complete)  × w1                │
-                       │    P(like)            × w2                │
-                       │    P(share)           × w3                │
-                       │    P(subscribe)       × w4                │
-                       │    Score = weighted sum                   │
-                       │                                           │
-                       │  GPU inference on TensorFlow Serving      │
-                       │  Batch: score 5K items in one forward pass│
-                       │  → Top 500 ranked items                   │
-                       └───────────────────┬───────────────────────┘
-                                           │
-                                           ▼
-                       ┌───────────────────────────────────────────┐
-                       │     Re-Ranking (Business Rules — ~10ms)   │
-                       │                                           │
-                       │  1. De-duplicate creators (max 2 per)     │
-                       │  2. Genre/category diversity              │
-                       │     (not all horror, not all comedy)      │
-                       │  3. Freshness boost (new items get        │
-                       │     guaranteed exposure in top 50)        │
-                       │  4. Already-watched filter                │
-                       │     (Redis SET watched:{uid})             │
-                       │  5. Brand safety / content policy         │
-                       │  6. Sponsored content insertion (ad slots)│
-                       │  7. A/B test variant selection            │
-                       │                                           │
-                       │  → Final 100 items for this session       │
-                       └───────────────────┬───────────────────────┘
-                                           │
-                                           ▼
-                       ┌───────────────────────────────────────────┐
-                       │     Response Cache (Redis)                │
-                       │  feed:{uid} = [item_ids] (TTL: 30 min)    │
-                       │  Return first 20 to client                │
-                       │  Subsequent pages: pop next 20 from cache │
-                       └───────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                              CLIENT REQUEST:  GET /recommendations                               │
+│                   viewer identity | surface | context | count | opaque cursor                    │
+└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
+                                                  ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                    RECOMMENDATION API SERVICE                                    │
+│                                                                                                  │
+│  Orchestrates the serving path, assigns request / experiment context, and enforces the           │
+│  online latency budget (< 100 ms p95, < 200 ms p99 end to end).                                  │
+└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
+                                                  │ fetch hot features + cached candidates
+                             ┌────────────────────┴──────────────────────────────┐
+                             │                                                   │
+                             ▼                                                   ▼
+┌────────────────────────────────────────────────────────┐    ┌────────────────────────────────────┐
+│              ONLINE FEATURE STORE (Redis)              │    │    PRECOMPUTED CANDIDATE CACHE     │
+│                   read target < 5 ms                   │    │                                    │
+│                                                        │    │ recommendation_candidates:{uid}    │
+│ user:{uid}:embedding    128d vector, 512 B             │    │ ~500 items, TTL 30 min             │
+│ user:{uid}:history      last 100 interacted item IDs   │    │                                    │
+│ user:{uid}:profile      region / language / age band   │    │ Acceleration + fallback only,      │
+│ recent_items:{uid}      dedup set, TTL 30d             │    │ never the response source of truth │
+│ item:{iid}:embedding    hot catalog items only         │    │                                    │
+│ item:{iid}:stats        rolling CVR / ATC / view counts│    │                                    │
+└────────────────────────────┬───────────────────────────┘    └──────────────────┬─────────────────┘
+                             │                                                   │
+                             └────────────────────┬──────────────────────────────┘
+                                                  │ context + features
+                                                  ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                  CANDIDATE GENERATION / RECALL                                   │
+│                          ~3,000 recalled  →  ~500 selected for ranking                           │
+│                                                                                                  │
+│  1. Two-tower ANN       user embedding → HNSW / Faiss, < 10 ms at the index layer                │
+│  2. Similar item        recently viewed items → related catalog items                            │
+│  3. Popular / trending  regional and category popularity                                         │
+│  4. Curated / new       editor picks, new items, category or brand matches                       │
+│  5. Exploration         underexposed catalog items                                               │
+│                                                                                                  │
+│  Union sources → deduplicate → cheap eligibility prefilter (region, category, policy)            │
+│  Budget: ~30 ms end to end for this stage                                                        │
+└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
+                                                  │ ~500 eligible candidates
+                                                  ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                          RANKING MODEL                                           │
+│                                  ~500 candidates → scored list                                   │
+│                                                                                                  │
+│  Features: user + item + context + user × item cross features (~200 per pair)                    │
+│  Model:    XGBoost / LightGBM / DCN / DNN, depending on the serving design                       │
+│  Execution: batched feature fetch (~20 ms) + batched inference                                   │
+│                                                                                                  │
+│  Budget: ~40 ms. Separate GPU benchmark scores 5,000 items in ~50 ms.                            │
+└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
+                                                  │ scored candidates
+                                                  ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                           RE-RANKING + BUSINESS CONSTRAINTS   (~10 ms)                           │
+│                                                                                                  │
+│  1. Deduplicate repeated items and creators                                                      │
+│  2. Category, brand, price diversity (<= 3 consecutive, <= 40% one category)                     │
+│  3. Allocate exploration slots, typically 10% to 15% of positions                                │
+│  4. Freshness / exposure boost for new items when qualified traffic exists                       │
+│  5. Filter recently interacted items using recent_items:{uid}                                    │
+│  6. Apply policy and content eligibility rules                                                   │
+│  7. Select experiment variant, attach modelVersion + requestId                                   │
+└─────────────────────────────────────────────────┬────────────────────────────────────────────────┘
+                                                  │ authoritative eligibility check
+                                                  ▼
+            ┌──────────────────────────────────────────────────────────────────────────┐
+            │                    AUTHORITATIVE CATALOG / INVENTORY                     │
+            │                                                                          │
+            │ Current stock, price, region, policy, and catalog active status          │
+            │                                                                          │
+            │ Recommendation eligibility is not purchase authority: checkout must      │
+            │ revalidate stock and price at order time.                                │
+            └────────────────────────────────────┬─────────────────────────────────────┘
+                                                 │ validated candidates
+                                                 ▼
+            ┌──────────────────────────────────────────────────────────────────────────┐
+            │                                 RESPONSE                                 │
+            │                                                                          │
+            │ Top 20 items + nextCursor + requestId + modelVersion + experimentId?     │
+            │                                                                          │
+            │ Cursor is opaque and bound to viewer, surface, and serving snapshot.     │
+            │ Items failing the eligibility check are backfilled from a validated pool.│
+            └──────────────────────────────────────────────────────────────────────────┘
 
-┌─────────────────────────────────────────────────────────────────────┐
-│                    Offline Training Pipeline                        │
-│                                                                     │
-│  Kafka (user-events) → Spark ETL → Feature Engineering              │
-│  → Training Data (S3 Parquet) → Model Training (GPU cluster)        │
-│  → Model Validation (offline metrics: NDCG, recall@K)               │
-│  → Model Registry → Canary Deploy → TF Serving                      │
-│                                                                     │
-│  Daily: retrain embedding model (collaborative filtering)           │
-│  Weekly: retrain ranking DNN                                        │
-│  Real-time: update user features in Redis (via Flink from Kafka)    │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                    REAL TIME FEATURE PIPELINE                                    │
+│                                                                                                  │
+│  User events ──► Kafka topic user-events (256 partitions, key = user_id)                         │
+│       │                                                                                          │
+│       ▼                                                                                          │
+│  Apache Flink                                                                                    │
+│       │                                                                                          │
+│       ├──► session + recent-view features ──► Redis          (freshness < 1 min)                 │
+│       ├──► rolling category / item aggregates ──► Redis       (< 30 min)                         │
+│       └──► event_id dedup (atomic Lua) + checkpoint / replay safety                              │
+│                                                                                                  │
+│  Batch tier: demographics and long term aggregates refreshed daily via Spark.                    │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                   OFFLINE TRAINING + INDEXING                                    │
+│                                                                                                  │
+│  Kafka user-events                                                                               │
+│       │                                                                                          │
+│       ├──► Spark ETL ──► S3 Parquet ──► feature generation ──► model training                    │
+│       │                                       │                                                  │
+│       │                                       ├─ point-in-time feature reconstruction            │
+│       │                                       ├─ Recall@K / NDCG@20 / calibration                │
+│       │                                       └─ slice, leakage, and policy checks               │
+│       │                                                                                          │
+│       └──► daily embedding refresh (two-tower user + item vectors)                               │
+│                                                                                                  │
+│  Catalog metadata ──► item embeddings ──► ANN index build                                        │
+│                                              │                                                   │
+│                                              ├─ nightly full rebuild                             │
+│                                              ├─ incremental inserts / updates                    │
+│                                              ├─ tombstones for removed items                     │
+│                                              └─ atomic version swap + rollback                   │
+│                                                                                                  │
+│  Model Registry ──► shadow validation ──► canary ──► production                                  │
+│  Retrieval model version and ANN index version are validated, and rolled back, as a pair.        │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                   EXPERIMENTATION + TELEMETRY                                    │
+│                                                                                                  │
+│  Deterministic assignment: hash(experimentId + user_id | session_id) % 100                       │
+│       └──► experimentId + modelVersion attached to every response                                │
+│  Impression logging: position + propensity + requestId + impressionId                            │
+│  Interaction events ──► Kafka ──► offline analysis + online guardrails                           │
+│  Integrity: sample ratio mismatch, assignment stickiness, bot exclusion,                         │
+│             complete exposure logging, sequential testing controls                               │
+│                                                                                                  │
+│  Primary: conversion rate     Guardrails: retention, diversity, coverage                         │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
 `;

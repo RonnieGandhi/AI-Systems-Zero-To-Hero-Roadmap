@@ -1,146 +1,165 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────────┐
-│                   Client (Mobile/Desktop/Web)                          │
-│                                                                        │
-│  Heartbeat Logic:                                                      │
-│  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │ • App open → send {type: "status", status: "online"}             │  │
-│  │ • Every 30s (desktop) / 60s (mobile) → ping frame heartbeat      │  │
-│  │ • App background → send {type: "status", status: "away"}         │  │
-│  │ • App close → send {type: "status", status: "offline"}           │  │
-│  │ • Force kill → no event sent → server TTL handles it (60-120s)   │  │
-│  │ • 5 min no touch/scroll → client sends "away" automatically      │  │
-│  └──────────────────────────────────────────────────────────────────┘  │
-│                                                                        │
-│  Receive Presence Updates:                                             │
-│  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │ • Only subscribe for friends currently visible on screen         │  │
-│  │   (chat list, conversation header, friend list)                  │  │
-│  │ • On navigate to chat with Bob → subscribe to Bob's presence     │  │
-│  │ • On navigate away → unsubscribe from Bob                        │  │
-│  │ • Updates received via existing WebSocket connection             │  │
-│  └──────────────────────────────────────────────────────────────────┘  │
-└───────────────────────┬────────────────────────────────────────────────┘
-                        │ WebSocket (persistent connection)
-                        ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                  WebSocket Gateway Cluster                             │
-│                                                                        │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐       ┌──────────┐           │
-│  │ WS Srv 1 │  │ WS Srv 2 │  │ WS Srv 3 │  ...  │ WS Srv N │           │
-│  │ 100K conn│  │ 100K conn│  │ 100K conn│       │ 100K conn│           │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘       └────┬─────┘           │
-│       │             │             │                  │                 │
-│  Each server maintains local connection map:                           │
-│  { user_id → WebSocket_conn_reference }                                │
-│                                                                        │
-│  Connection routing (WHERE is user connected?):                        │
-│  Redis Hash: ws_location:{user_id} → "ws-server-3:port"                │
-│  Set on connect, deleted on disconnect                                 │
-│  Used by Fan-Out Service to route presence pushes                      │
-└───────────────────────┬────────────────────────────────────────────────┘
-                        │
-         ┌──────────────┼─────────────────────┐
-         │              │                     │
-  ┌──────▼──────┐ ┌─────▼───────┐  ┌──────────▼───────────┐
-  │ Heartbeat   │ │ Presence    │  │ Subscription         │
-  │ Processor   │ │ Query       │  │ Manager              │
-  │             │ │ Service     │  │                      │
-  │ Receives    │ │             │  │ Manages who is       │
-  │ 6.7M pings  │ │ "Is Alice   │  │ subscribed to whose  │
-  │ /sec        │ │  online?"   │  │ presence changes     │
-  │             │ │             │  │                      │
-  │ For each:   │ │ Batch API:  │  │ On subscribe:        │
-  │ SET presence│ │ check 50    │  │ SADD presence_subs:  │
-  │ :{uid}:     │ │ user_ids in │  │   {target} {subber}  │
-  │ {device}    │ │ one call    │  │                      │
-  │ "online"    │ │ (pipeline)  │  │ On unsubscribe:      │
-  │ EX 60       │ │             │  │ SREM                 │
-  │             │ │             │  │                      │
-  │ Detect      │ │ Privacy     │  │ On target status     │
-  │ status      │ │ filter:     │  │ change → notify only │
-  │ CHANGE:     │ │ check perms │  │ subscribers          │
-  │ was offline │ │ before      │  │                      │
-  │ now online  │ │ returning   │  │ Cleanup: unsubscribe │
-  │ → fan-out   │ │ presence    │  │ on WS disconnect     │
-  │ trigger     │ │             │  │                      │
-  └──────┬──────┘ └─────────────┘  └──────────────────────┘
-         │
-  ┌──────▼───────────────────────────────────────────────────────┐
-  │                    Redis Cluster                             │
-  │                                                              │
-  │  ┌─────────────────────────────────────────────────────────┐ │
-  │  │ Presence State (per user per device):                   │ │
-  │  │   presence:{uid}:mobile  = "online"   TTL: 120s         │ │
-  │  │   presence:{uid}:desktop = "online"   TTL: 60s          │ │
-  │  │   presence:{uid}:web     = "away"     TTL: 60s          │ │
-  │  └─────────────────────────────────────────────────────────┘ │
-  │                                                              │
-  │  ┌─────────────────────────────────────────────────────────┐ │
-  │  │ Aggregated Status:                                      │ │
-  │  │   presence_agg:{uid} = Hash {                           │ │
-  │  │     status: "online",                                   │ │
-  │  │     last_active: 1710412800,                            │ │
-  │  │     devices: "mobile,desktop"                           │ │
-  │  │   }  TTL: 120s                                          │ │
-  │  └─────────────────────────────────────────────────────────┘ │
-  │                                                              │
-  │  ┌─────────────────────────────────────────────────────────┐ │
-  │  │ Subscription Sets:                                      │ │
-  │  │   presence_subs:{uid} = SET of user_ids wanting updates │ │
-  │  │   Example: presence_subs:alice = {bob, carol}           │ │
-  │  │   (Bob and Carol have Alice's chat open)                │ │
-  │  └─────────────────────────────────────────────────────────┘ │
-  │                                                              │
-  │  ┌─────────────────────────────────────────────────────────┐ │
-  │  │ WebSocket Location Routing:                             │ │
-  │  │   ws_location:{uid} = "ws-server-3:8080"                │ │
-  │  │   (Which WS server holds this user's connection)        │ │
-  │  └─────────────────────────────────────────────────────────┘ │
-  │                                                              │
-  │  ┌─────────────────────────────────────────────────────────┐ │
-  │  │ Typing Indicator (ephemeral):                           │ │
-  │  │   typing:{conversation_id}:{uid} = "1"  TTL: 5s         │ │
-  │  │   Auto-expires if user stops typing                     │ │
-  │  └─────────────────────────────────────────────────────────┘ │
-  └──────────────────────┬───────────────────────────────────────┘
-                         │
-  ┌──────────────────────▼────────────────────────────────────────┐
-  │              Fan-Out / Notification Service                   │
-  │                                                               │
-  │  Triggered on status CHANGE (online↔offline, online↔away):    │
-  │                                                               │
-  │  1. Read subscribers: SMEMBERS presence_subs:{uid}            │
-  │     → [bob, carol] (only users with chat/list open)           │
-  │                                                               │
-  │  2. For each subscriber:                                      │
-  │     a. Read ws_location:{subscriber} → "ws-server-7:8080"     │
-  │     b. Send inter-server message to ws-server-7:              │
-  │        {type: "presence_update", user: uid, status: "offline"}│
-  │     c. ws-server-7 pushes to subscriber's WebSocket           │
-  │                                                               │
-  │  3. Batching optimization:                                    │
-  │     Collect all presence changes in 3-second window           │
-  │     Send ONE message per subscriber with all changes:         │
-  │     {updates: [{uid: "alice", status: "offline"},             │
-  │                {uid: "dave", status: "online"}]}              │
-  │                                                               │
-  │  Inter-server communication:                                  │
-  │     Option A: Redis Pub/Sub (channel per WS server)           │
-  │     Option B: gRPC between WS servers (lower latency)         │
-  │     Option C: Shared message bus (Kafka — but adds latency)   │
-  │     Recommended: Redis Pub/Sub (already in stack)             │
-  └───────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                 CLIENT  (mobile / desktop / web)                                 │
+│                                                                                                  │
+│  Heartbeat and activity logic                                                                    │
+│  ┌────────────────────────────────────────────────────────────────────────────────────────────┐  │
+│  │ • Connect or resume → open WebSocket, register device, send first heartbeat                │  │
+│  │ • Every 30s → heartbeat {device_id, connection_id, activity_state}                         │  │
+│  │ • Inactive for 5 min → report activityState = idle                                         │  │
+│  │ • Graceful close → best-effort close signal only                                           │  │
+│  │ • Force kill or abrupt loss → no event at all, so the server TTL decides                   │  │
+│  │ • Server receipt time is authoritative for lease refresh and expiry                        │  │
+│  └────────────────────────────────────────────────────────────────────────────────────────────┘  │
+│                                                                                                  │
+│  Receiving presence updates                                                                      │
+│  ┌────────────────────────────────────────────────────────────────────────────────────────────┐  │
+│  │ • Subscribe only to contacts currently visible or in an open chat                          │  │
+│  │ • Re-subscribe as the viewport or active conversation changes                              │  │
+│  │ • Updates arrive on the existing WebSocket connection                                      │  │
+│  │ • Each update carries {status, revision, timestamp}                                        │  │
+│  │ • Apply only a greater revision, and refresh from Redis on a detected gap                  │  │
+│  └────────────────────────────────────────────────────────────────────────────────────────────┘  │
+└────────────────────────────────────────────────┬─────────────────────────────────────────────────┘
+                                                 │ WebSocket (persistent connection)
+                                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                    WEBSOCKET GATEWAY CLUSTER                                     │
+│                                                                                                  │
+│  ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐    │
+│  │ WS Srv 1         │    │ WS Srv 2         │    │ WS Srv 3         │    │ WS Srv N         │    │
+│  │ ~100K conn*      │    │ ~100K conn*      │    │ ~100K conn*      │    │ ~100K conn*      │    │
+│  └──────────────────┘    └──────────────────┘    └──────────────────┘    └──────────────────┘    │
+│                                                                                                  │
+│  Local connection map:  (user_id, device_id) → active WebSocket connection                       │
+│                                                                                                  │
+│  Connection routing registry (Redis):                                                            │
+│    ws_location:{uid}:{device_id} → {server_id, device_type, connection_id}                       │
+│    • Written on connect, refreshed on every heartbeat                                            │
+│    • Disconnect deletes it only if connection_id still matches                                   │
+│    • TTL 60s clears stale locations after a gateway crash                                        │
+│                                                                                                  │
+│  * Illustrative connection density assumption                                                    │
+└──────────────┬─────────────────────────────────┬─────────────────────────────────┬───────────────┘
+               │                                 │                                 │
+               ▼                                 ▼                                 ▼
+┌──────────────────────────────┐  ┌──────────────────────────────┐  ┌──────────────────────────────┐
+│ Heartbeat Processor          │  │ Presence Query Service       │  │ Subscription Manager         │
+│                              │  │                              │  │                              │
+│ • ~6.7M heartbeats/s         │  │ • Batch API, ≤ 50 user_ids   │  │ • Tracks active observers    │
+│ • Refresh device lease       │  │   per call, pipelined        │  │ • subscribe → ZADD           │
+│ • Refresh ws_location        │  │ • Privacy + block checks     │  │   presence_subs:{target}     │
+│ • Recompute account state    │  │   before every read          │  │ • score = refresh time       │
+│   only when it changes       │  │ • p99 < 50 ms for 50 users   │  │ • Stale members pruned       │
+│ • Bump revision on change    │  │ • Redis miss or outage       │  │   by score                   │
+│ • Expiry events + repair     │  │   → status unknown           │  │ • Status change → fan out    │
+│   sweep for missed expiry    │  │                              │  │   to active subscribers      │
+└──────────────┬───────────────┘  └──────────────┬───────────────┘  └──────────────┬───────────────┘
+               │                                 │                                 │
+               └─────────────────────────────────┼─────────────────────────────────┘
+                                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                          REDIS CLUSTER                                           │
+│                                                                                                  │
+│  Sharded by {uid}. The 20+ shard figure is an illustrative capacity target.                      │
+│  Keys touched by one Lua script share the {uid} hash tag, so they land on one slot.              │
+│                                                                                                  │
+│  ┌────────────────────────────────────────────┐  ┌────────────────────────────────────────────┐  │
+│  │ Per-Device Presence Lease                  │  │ Registered Devices                         │  │
+│  │                                            │  │                                            │  │
+│  │ presence:{uid}:{device_id} = online | away │  │ user_devices:{uid} = SET {device_id, ...}  │  │
+│  │ TTL 60s base, or 75-90s hardened mobile    │  │ Written on connect                         │  │
+│  │ Refreshed by SETEX on each heartbeat       │  │ Repair drops IDs whose lease key is gone   │  │
+│  └────────────────────────────────────────────┘  └────────────────────────────────────────────┘  │
+│                                                                                                  │
+│  ┌────────────────────────────────────────────┐  ┌────────────────────────────────────────────┐  │
+│  │ Derived Account Presence                   │  │ Presence Subscriptions                     │  │
+│  │                                            │  │                                            │  │
+│  │ presence:{uid} = {status, last_active,     │  │ presence_subs:{uid} = ZSET                 │  │
+│  │                   revision}                │  │ member = subscriber_id                     │  │
+│  │ online   if any device is online           │  │ score  = last refresh timestamp            │  │
+│  │ away     if devices remain, none online    │  │ Pruned by score to bound membership        │  │
+│  │ offline  only when no device key remains   │  │                                            │  │
+│  └────────────────────────────────────────────┘  └────────────────────────────────────────────┘  │
+│                                                                                                  │
+│  ┌────────────────────────────────────────────┐  ┌────────────────────────────────────────────┐  │
+│  │ WebSocket Location                         │  │ Privacy + Relationship Cache               │  │
+│  │                                            │  │                                            │  │
+│  │ ws_location:{uid}:{device_id} = HASH       │  │ privacy:{uid} = rules + version            │  │
+│  │ {server_id, device_type, connection_id}    │  │ presence_hidden:{uid} = SET blocked ids    │  │
+│  │ TTL 60s, refreshed by heartbeat            │  │ Durable source of truth lives elsewhere    │  │
+│  └────────────────────────────────────────────┘  └────────────────────────────────────────────┘  │
+│                                                                                                  │
+│  ┌────────────────────────────────────────────┐  ┌────────────────────────────────────────────┐  │
+│  │ Typing Indicator                           │  │ Expiry Detection                           │  │
+│  │                                            │  │                                            │  │
+│  │ typing:{conversation_id}:{uid} = 1, TTL 5s │  │ Expiry notifications are best effort       │  │
+│  │ Client throttles to one signal per 3s      │  │ Periodic repair sweep reconciles misses    │  │
+│  │ Ephemeral: never written to a database     │  │ Detector re-aggregates devices atomically  │  │
+│  └────────────────────────────────────────────┘  └────────────────────────────────────────────┘  │
+│                                                                                                  │
+│  Capacity: ~6.7M heartbeats/s → ~13.4M baseline key refresh writes/s                             │
+│            (device lease + ws_location both refreshed per heartbeat)                             │
+│  Degraded read: return unknown rather than a misleading offline.                                 │
+└────────────────────────────────────────────────┬─────────────────────────────────────────────────┘
+                                                 │ account-level status change only
+                                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                  FAN-OUT / NOTIFICATION SERVICE                                  │
+│                                                                                                  │
+│  Trigger: account status change only (online / away / offline)                                   │
+│                                                                                                  │
+│  Volume:  2M changes/s × 500 friends       = 1B naive pushes/s                                   │
+│           online-only filter               → ~100 recipients                                     │
+│           open-chat filter                 → ~15 recipients ≈ 30M attempts/s                     │
+│           coalescing                       → ~15 pushes per change (33× cut)                     │
+│                                                                                                  │
+│  1. ZRANGEBYSCORE presence_subs:{uid} <active_cutoff> +inf                                       │
+│     and drop members scoring below the cutoff                                                    │
+│  2. Re-check privacy and block rules before dispatch                                             │
+│  3. For each active subscriber device:                                                           │
+│       a. read ws_location:{subscriber}:{device_id}                                               │
+│       b. deduplicate destinations per gateway                                                    │
+│       c. publish to that gateway's Redis Pub/Sub channel                                         │
+│       d. gateway pushes {userId, status, revision, timestamp} locally                            │
+│  4. Coalesce for up to 5s, flushing earlier so network and processing                            │
+│     time still fit inside the propagation SLO:                                                   │
+│       {updates: [{uid:"alice", status:"offline", revision:43},                                   │
+│                  {uid:"dave",  status:"online",  revision:91}]}                                  │
+│                                                                                                  │
+│  Pub/Sub is a latency optimization, not the source of truth. A missed push                       │
+│  is repaired by re-reading current state from Redis.                                             │
+│  Celebrity guard: >100K followers → rate limit + pull on view.                                   │
+└────────────────────────────────────────────────┬─────────────────────────────────────────────────┘
+                                                 │ online → offline transition (async)
+                                                 ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                CASSANDRA  (PERSISTENT LAST SEEN)                                 │
+│                                                                                                  │
+│  Written only on the account-level online → offline transition:                                  │
+│    UPSERT last_seen (user_id, last_active, last_active_device,                                   │
+│                      transition_revision)                                                        │
+│                                                                                                  │
+│  • Asynchronous, off the heartbeat path                                                          │
+│  • transition_revision stops a delayed worker overwriting newer state                            │
+│  • The expiry detector or a durable queue supplies the transition when                           │
+│    stronger delivery guarantees are needed                                                       │
+│                                                                                                  │
+│  Offline read path:                                                                              │
+│    no active device key in Redis → SELECT last_active FROM last_seen                             │
+│    → privacy check → return a raw UTC timestamp, which the client localizes                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
 
-  ┌────────────────────────────────────────────────────────────────┐
-  │              Cassandra (Persistent Last Seen)                  │
-  │                                                                │
-  │  On going offline → write last_active to Cassandra:            │
-  │    INSERT INTO last_seen (user_id, last_active, device)        │
-  │    VALUES (uid, now(), 'mobile');                              │
-  │                                                                │
-  │  Query: when user opens chat with someone who is offline       │
-  │    SELECT last_active FROM last_seen WHERE user_id = ?         │
-  │    → "Last seen today at 2:30 PM"                              │
-  └────────────────────────────────────────────────────────────────┘
+MULTI-REGION
+────────────────────────────────────────────────────────────────────────────────────────────────────
+• Repeat the gateway + Redis stack per region while keeping connection registries region-local.
+• Cross-region presence: regional fan out, pull on chat open, or optional gossip.
+• Scope the 5s propagation SLO to the region unless the product needs a global SLO.
+
+DETECTION VS PROPAGATION BUDGETS
+────────────────────────────────────────────────────────────────────────────────────────────────────
+• 30s heartbeat + 60s TTL bounds abrupt-disconnect detection at roughly 60s after the
+  last successful heartbeat, plus expiry processing and scheduling delay.
+• The optional 75-90s mobile TTL profile raises that bound.
+• The 5s SLO applies only after a status change has been detected.
 `;

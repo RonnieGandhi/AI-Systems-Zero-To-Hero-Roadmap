@@ -11,115 +11,110 @@ export const architectureAscii = `
 │  │  Compressor  │  │  Compressor  │  │  Compressor  │  │  Compressor  │       │
 │  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘       │
 │         │                 │                 │                 │               │
-│         └──────────┬──────┘                 └────────┬────────┘               │
-│                    │    Direct to partition leader   │                        │
-│                    │    (no proxy / gateway)         │                        │
-└────────────────────│─────────────────────────────────│────────────────────────┘
-                     │                                 │
-                     │                                 │
-                     │                                 │
-┌────────────────────│─────────────────────────────────│─────────────────────────────┐
-│                    │     KAFKA CLUSTER               │                             │
-│                    │                                 │                             │
-│  ┌─────────────────▼─────────────────────────────────▼──────────────────────┐      │
-│  │                     CONTROLLER (KRaft Quorum)                            │      │
-│  │                                                                          │      │
-│  │  Active Controller (Leader of __cluster_metadata partition)              │      │
-│  │  ┌────────────────────────────────────────────────────────────────┐      │      │
-│  │  │  Metadata:                                                     │      │      │
-│  │  │  - Topic → partition list                                      │      │      │
-│  │  │  - Partition → {leader_broker, ISR[], replicas[], epoch}       │      │      │
-│  │  │  - Broker → {host, port, rack, status, capacity}               │      │      │
-│  │  │  - Consumer group → {members, partition assignments}           │      │      │
-│  │  │                                                                │      │      │
-│  │  │  Responsibilities:                                             │      │      │
-│  │  │  - Leader election when broker fails                           │      │      │
-│  │  │  - Partition reassignment (on broker add/remove)               │      │      │
-│  │  │  - ISR updates (add/remove followers from ISR)                 │      │      │
-│  │  │  - Topic creation/deletion                                     │      │      │
-│  │  │  - Quota enforcement decisions                                 │      │      │
-│  │  └────────────────────────────────────────────────────────────────┘      │      │
-│  │                                                                          │      │
-│  │  Standby Controllers: Broker-2, Broker-5 (Raft followers, hot standby)   │      │
-│  └──────────────────────────────────────────────────────────────────────────┘      │
-│                                                                                    │
-│  ┌───── RACK A (AZ-1) ──────┐  ┌───── RACK B (AZ-2) ──────┐  ┌── RACK C (AZ-3) ──┐ │
-│  │                          │  │                          │  │                   │ │
-│  │  ┌────────────────────┐  │  │  ┌────────────────────┐  │  │  ┌─────────────┐  │ │
-│  │  │    Broker 1        │  │  │  │    Broker 2        │  │  │  │  Broker 3   │  │ │
-│  │  │                    │  │  │  │                    │  │  │  │             │  │ │
-│  │  │  Partition 0 (L)   │  │  │  │  Partition 0 (F)   │  │  │  │  Part 0 (F) │  │ │
-│  │  │  Partition 3 (F)   │  │  │  │  Partition 1 (L)   │  │  │  │  Part 1 (F) │  │ │
-│  │  │  Partition 5 (L)   │  │  │  │  Partition 4 (L)   │  │  │  │  Part 2 (L) │  │ │
-│  │  │  Partition 7 (F)   │  │  │  │  Partition 6 (F)   │  │  │  │  Part 3 (L) │  │ │
-│  │  │                    │  │  │  │                    │  │  │  │  Part 5 (F) │  │ │
-│  │  │  ┌──────────────┐  │  │  │  │  ┌──────────────┐  │  │  │  │  Part 7 (L) │  │ │
-│  │  │  │ Segment Files│  │  │  │  │  │ Segment Files│  │  │  │  │             │  │ │
-│  │  │  │ .log .idx    │  │  │  │  │  │ .log .idx    │  │  │  │  │ ┌─────────┐ │  │ │
-│  │  │  │ .timeindex   │  │  │  │  │  │ .timeindex   │  │  │  │  │ │Segments │ │  │ │
-│  │  │  │              │  │  │  │  │  │              │  │  │  │  │ │.log .idx│ │  │ │
-│  │  │  │              │  │  │  │  │  │              │  │  │  │  │ │         │ │  │ │
-│  │  │  │ Page Cache   │  │  │  │  │  │ Page Cache   │  │  │  │  │ │ P.C.    │ │  │ │
-│  │  │  └──────────────┘  │  │  │  │  └──────────────┘  │  │  │  │ └─────────┘ │  │ │
-│  │  │                    │  │  │  │                    │  │  │  │             │  │ │
-│  │  │  Network: 25 GbE   │  │  │  │  Network: 25 GbE   │  │  │  │  25 GbE     │  │ │
-│  │  │  Disk: 12x NVMe    │  │  │  │  Disk: 12x NVMe    │  │  │  │  12x NVMe   │  │ │
-│  │  │  RAM: 256 GB       │  │  │  │  RAM: 256 GB       │  │  │  │  256 GB     │  │ │
-│  │  │  (mostly pagecache)│  │  │  │  (mostly pagecache)│  │  │  │             │  │ │
-│  │  └────────────────────┘  │  │  └────────────────────┘  │  │  └─────────────┘  │ │
-│  │                          │  │                          │  │                   │ │
-│  │  ┌────────────────────┐  │  │  ┌────────────────────┐  │  │  ┌─────────────┐  │ │
-│  │  │    Broker 4        │  │  │  │    Broker 5        │  │  │  │  Broker 6   │  │ │
-│  │  │    ...             │  │  │  │    ...             │  │  │  │  ...        │  │ │
-│  │  └────────────────────┘  │  │  └────────────────────┘  │  │  └─────────────┘  │ │
-│  └──────────────────────────┘  └──────────────────────────┘  └───────────────────┘ │ 
-│                                                                                    │
-│  ┌──────────────────────────────────────────────────────────────────────────┐      │
-│  │  Internal Topics (managed by Kafka)                                      │      │
-│  │                                                                          │      │
-│  │  __consumer_offsets (50 partitions) — Consumer group offset tracking     │      │
-│  │  __transaction_state (50 partitions) — Transaction coordinator state     │      │
-│  │  __cluster_metadata (1 partition) — KRaft metadata log                   │      │
-│  └──────────────────────────────────────────────────────────────────────────┘      │
-│                                                                                    │
-└────────────────────────────────────────────────────────────────────────────────────┘
-                     │
-                     │
-┌────────────────────│───────────────────────────────────────────────────────────┐
-│                    │     CONSUMER LAYER                                        │
-│                    │                                                           │
-│  ┌─────────────────▼──────────────────────────────────────────────────────┐    │
-│  │  Consumer Group A (3 consumers, processing order-events, 6 partitions) │    │
-│  │                                                                        │    │
-│  │  Consumer-A1: P0, P1  ←── Each consumer owns specific partitions       │    │
-│  │  Consumer-A2: P2, P3  ←── Partition ownership is exclusive             │    │
-│  │  Consumer-A3: P4, P5  ←── Rebalanced if consumer joins/leaves          │    │
-│  │                                                                        │    │
-│  │  Offset tracking: each consumer commits (partition, offset) to         │    │
-│  │  __consumer_offsets topic periodically or after processing batch       │    │
-│  └────────────────────────────────────────────────────────────────────────┘    │
-│                                                                                │
-│  ┌────────────────────────────────────────────────────────────────────────┐    │
-│  │  Consumer Group B (independent — reads SAME topic from offset 0)       │    │
-│  │  Consumer Group C (Kafka Streams app — read + transform + write)       │    │
-│  │  Consumer Group D (Flink job — real-time aggregation)                  │    │
-│  └────────────────────────────────────────────────────────────────────────┘    │
-│                                                                                │
-└────────────────────────────────────────────────────────────────────────────────┘
+│         └─────────────────┼─────────────────┼─────────────────┘               │
+│                           │                                                   │
+│  Metadata: producer asks a bootstrap broker for current partition metadata    │
+│  Data path: produce request goes directly to the current partition leader     │
+│                           │                                                   │
+└───────────────────────────│───────────────────────────────────────────────────┘
+                            │
+                            │
+┌───────────────────────────▼──────────────────────────────────────────────────────┐
+│                              KAFKA CLUSTER                                       │
+│                                                                                  │
+│  ┌────────────────────────────────────────────────────────────────────────────┐  │
+│  │                    CONTROLLER PLANE (KRaft)                                │  │
+│  │                                                                            │  │
+│  │  Active Controller = leader of the KRaft metadata quorum                   │  │
+│  │                                                                            │  │
+│  │  Metadata:                                                                 │  │
+│  │  • Topic and partition metadata                                            │  │
+│  │  • Partition leaders, replicas, ISR, and epochs                            │  │
+│  │  • Broker identity, rack, status, and capacity                             │  │
+│  │                                                                            │  │
+│  │  Responsibilities:                                                         │  │
+│  │  • Broker failure leader election                                          │  │
+│  │  • Partition reassignment and replica movement                             │  │
+│  │  • ISR changes and topic lifecycle                                         │  │
+│  │                                                                            │  │
+│  │  Controllers: C1, C2, C3 (dedicated KRaft nodes for critical prod.)        │  │
+│  │  Kafka brokers serve client metadata using this controller state.          │  │
+│  └────────────────────────────────────────────────────────────────────────────┘  │
+│                                                                                  │
+│  Client produce and fetch traffic terminates on partition leaders                │
+│  Illustrative replica placement below shows P0-P2 with RF=3 across AZs.          │
+│                                                                                  │
+│  ┌───── RACK A (AZ-1) ─────┐  ┌───── RACK B (AZ-2) ─────┐  ┌── RACK C (AZ-3) ──┐ │
+│  │  ┌───────────────────┐  │  │  ┌───────────────────┐  │  │  ┌─────────────┐  │ │
+│  │  │    Broker 1       │  │  │  │    Broker 2       │  │  │  │  Broker 3   │  │ │
+│  │  │                   │  │  │  │                   │  │  │  │             │  │ │
+│  │  │  Partition 0 (L)  │  │  │  │  Partition 0 (F)  │  │  │  │  Part 0 (F) │  │ │
+│  │  │  Partition 1 (F)  │  │  │  │  Partition 1 (L)  │  │  │  │  Part 1 (F) │  │ │
+│  │  │  Partition 2 (F)  │  │  │  │  Partition 2 (F)  │  │  │  │  Part 2 (L) │  │ │
+│  │  │                   │  │  │  │                   │  │  │  │             │  │ │
+│  │  │  Segment files    │  │  │  │  Segment files    │  │  │  │  Segments   │  │ │
+│  │  │  .log .index      │  │  │  │  .log .index      │  │  │  │  .log .index│  │ │
+│  │  │  .timeindex       │  │  │  │  .timeindex       │  │  │  │  .timeindex │  │ │
+│  │  │  Page cache       │  │  │  │  Page cache       │  │  │  │  Page cache │  │ │
+│  │  │                   │  │  │  │                   │  │  │  │             │  │ │
+│  │  │  Network: 25 GbE  │  │  │  │  Network: 25 GbE  │  │  │  │  25 GbE     │  │ │
+│  │  │  Disk: 12 TB NVMe │  │  │  │  Disk: 12 TB NVMe │  │  │  │  12 TB NVMe │  │ │
+│  │  │  RAM: 256 GB      │  │  │  │  RAM: 256 GB      │  │  │  │  256 GB     │  │ │
+│  │  └───────────────────┘  │  │  └───────────────────┘  │  │  └─────────────┘  │ │
+│  │  Broker 4 ...           │  │  Broker 5 ...           │  │  Broker 6 ...     │ │
+│  └─────────────────────────┘  └─────────────────────────┘  └───────────────────┘ │
+│                                                                                  │
+│  Production planning: ~375 brokers keeps average replica assignments near ~4,000 │
+│  per broker, while ~303 is the storage-only minimum for the baseline model.      │
+│                                                                                  │
+│  ┌──────────────────────────────────────────────────────────────────────────┐    │
+│  │  Internal Kafka State                                                    │    │
+│  │                                                                          │    │
+│  │  __consumer_offsets (50 partitions) → committed recovery offsets         │    │
+│  │  __transaction_state (50 partitions) → transaction coordinator state     │    │
+│  │  __cluster_metadata (1 partition) → KRaft metadata log                   │    │
+│  └──────────────────────────────────────────────────────────────────────────┘    │
+│                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────┘
+                            │
+                            │
+┌───────────────────────────▼──────────────────────────────────────────────────────┐
+│                              CONSUMER LAYER                                      │
+│                                                                                  │
+│  ┌────────────────────────────────────────────────────────────────────────────┐  │
+│  │ Consumer Group A (3 consumers, order-events, 6 illustrative partitions)    │  │
+│  │                                                                            │  │
+│  │ Consumer-A1: P0, P1  ←── exclusive partition ownership                     │  │
+│  │ Consumer-A2: P2, P3  ←── one active consumer per partition in this group   │  │
+│  │ Consumer-A3: P4, P5  ←── rebalanced if group membership changes            │  │
+│  │                                                                            │  │
+│  │ Group Coordinator (broker): manages membership, assignments, and commits   │  │
+│  │ Offset tracking: commits recovery offsets to __consumer_offsets            │  │
+│  │ according to the configured commit policy                                  │  │
+│  └────────────────────────────────────────────────────────────────────────────┘  │
+│                                                                                  │
+│  ┌────────────────────────────────────────────────────────────────────────────┐  │
+│  │ Consumer Group B: independent offsets on the same topic                    │  │
+│  │ Consumer Group C: Kafka Streams application for read, transform, write     │  │
+│  │ Consumer Group D: Flink application for streaming aggregation              │  │
+│  └────────────────────────────────────────────────────────────────────────────┘  │
+│                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────┘
 
-                           OPTIONAL ECOSYSTEM
-┌───────────────────────────────────────────────────────────────────────────────┐
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐       │
-│  │ Schema       │  │ Kafka        │  │ MirrorMaker2 │  │ Kafka        │       │
-│  │ Registry     │  │ Connect      │  │ (Cross-DC    │  │ REST Proxy   │       │
-│  │              │  │              │  │  replication)│  │              │       │
-│  │ - Avro/Proto │  │ - Source:    │  │              │  │ - HTTP →     │       │
-│  │   schemas    │  │   MySQL CDC  │  │ - Active-    │  │   Kafka for  │       │
-│  │ - Compat     │  │   S3, etc    │  │   passive    │  │   non-JVM    │       │
-│  │   checks     │  │ - Sink:      │  │ - Active-    │  │   clients    │       │
-│  │ - Versioning │  │   ES, HDFS   │  │   active     │  │              │       │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘       │
-└───────────────────────────────────────────────────────────────────────────────┘
+                    OPTIONAL ECOSYSTEM
+┌─────────────────────────────────────────────────────────┐
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐   │
+│  │ Schema       │  │ Kafka        │  │ MirrorMaker2 │   │
+│  │ Registry     │  │ Connect      │  │ Cross-region │   │
+│  │              │  │              │  │ replication  │   │
+│  │ • Avro/Proto │  │ • Debezium   │  │              │   │
+│  │   schemas    │  │   CDC source │  │ • Primary →  │   │
+│  │ • Compat     │  │ • ES/Open-   │  │   DR region  │   │
+│  │   checks     │  │   Search sink│  │ • Async      │   │
+│  │ • Versioning │  │ • S3/GCS     │  │   replication│   │
+│  │              │  │   archival   │  │              │   │
+│  └──────────────┘  └──────────────┘  └──────────────┘   │
+└─────────────────────────────────────────────────────────┘
 `;
 
 export const producerWritePathAscii = `
@@ -127,12 +122,15 @@ Producer.send(topic="orders", key="user_123", value=orderJson):
 
   ┌─ PRODUCER (Client-side) ──────────────────────────────────────┐
   │                                                               │
+  │  0. Fetch topic metadata if needed from a bootstrap broker    │
+  │     (metadata is backed by the KRaft controller quorum)       │
   │  1. Serialize: key → bytes, value → bytes (Avro/JSON/Proto)   │
-  │  2. Partition: hash(key) % numPartitions → partition 7        │
+  │  2. Partition: route the record by its key → partition 7      │
   │  3. Batch: add to in-memory batch buffer for partition 7      │
-  │     (accumulate until batch.size=16KB or linger.ms=5ms)       │
-  │  4. Compress: compress batch with lz4 (3-5× reduction)        │
-  │  5. Send: TCP request to leader of partition 7 (Broker 2)     │
+  │     (illustrative tuning: batch.size=64KB or linger.ms=10ms)  │
+  │  4. Compress: compress batch with lz4                         │
+  │     (compression ratio depends on payload)                    │
+  │  5. Send: TCP request to leader of partition 7 (Broker 3)     │
   │                                                               │
   └────────────────────────────┬──────────────────────────────────┘
                                │
@@ -143,10 +141,10 @@ Producer.send(topic="orders", key="user_123", value=orderJson):
   │  7. Assign offsets: next sequential offsets for each message  │
   │  8. Append to active segment's .log file (sequential write)   │
   │  9. Update .index and .timeindex entries                      │
-  │  10. Wait for followers to replicate (if acks=all):           │
-  │      Follower on Broker 5 fetches → appends → ACKs            │
-  │      Follower on Broker 3 fetches → appends → ACKs            │
-  │  11. Advance High Watermark                                   │
+  │  10. If acks=all, wait for every current ISR replica to       │
+  │      append the record before acknowledging the produce call  │
+  │  11. Advance High Watermark when the replication condition    │
+  │      is satisfied                                             │
   │  12. Send ProduceResponse to producer (success + offset)      │
   │                                                               │
   └───────────────────────────────────────────────────────────────┘
@@ -156,19 +154,19 @@ export const recordBatchFormatAscii = `
 ┌──────────────────────────────────────────────────────────────────┐
 │  Record Batch Header (61 bytes fixed)                            │
 │  ┌────────────────────────────────────────────────────────────┐  │
-│  │ Base Offset (8 bytes) — first offset in this batch         │  │
+│  │ Base Offset (8 bytes): first offset in this batch          │  │
 │  │ Batch Length (4 bytes)                                     │  │
 │  │ Partition Leader Epoch (4 bytes)                           │  │
-│  │ Magic (1 byte) — record format version (currently 2)       │  │
-│  │ CRC32 (4 bytes) — checksum of remaining bytes              │  │
-│  │ Attributes (2 bytes) — compression, timestamp type,        │  │
+│  │ Magic (1 byte): record format version (currently 2)        │  │
+│  │ CRC32 (4 bytes): checksum of remaining bytes               │  │
+│  │ Attributes (2 bytes): compression, timestamp type,         │  │
 │  │                        transactional, control batch        │  │
 │  │ Last Offset Delta (4 bytes)                                │  │
 │  │ Base Timestamp (8 bytes)                                   │  │
 │  │ Max Timestamp (8 bytes)                                    │  │
-│  │ Producer ID (8 bytes) — for idempotent/transactional       │  │
+│  │ Producer ID (8 bytes): for idempotent/transactional        │  │
 │  │ Producer Epoch (2 bytes)                                   │  │
-│  │ Base Sequence (4 bytes) — for dedup                        │  │
+│  │ Base Sequence (4 bytes): for dedup                         │  │
 │  │ Records Count (4 bytes)                                    │  │
 │  └────────────────────────────────────────────────────────────┘  │
 │                                                                  │
@@ -191,18 +189,23 @@ Consumer.poll(timeout=100ms):
 
   ┌─ CONSUMER (Client-side) ──────────────────────────────────────┐
   │                                                               │
-  │  1. For each assigned partition, send FetchRequest to leader: │
-  │     {partition: 7, offset: 5000100, max_bytes: 1MB}           │
+  │  1. For each assigned partition, send FetchRequest to its     │
+  │     current partition leader:                                 │
+  │     {partition: 5, fetch_offset: 5000100, max_bytes: 1MB}     │
   │  2. Leader reads from log:                                    │
-  │     - Recent data → page cache HIT (zero disk I/O)            │
-  │     - Old data → disk read (sequential, still fast)           │
-  │  3. Leader sends response via zero-copy (sendfile)            │
+  │     - Recent data → page cache hit when available             │
+  │     - Older data → sequential disk read when not cached       │
+  │  3. Leader sends fetch response through the broker network    │
   │  4. Consumer deserializes messages                            │
   │  5. Consumer processes messages (application logic)           │
-  │  6. Consumer commits offset:                                  │
-  │     Option A: auto-commit (every 5s) — at-least-once          │
-  │     Option B: manual commit after processing — at-least-once  │
-  │     Option C: commit BEFORE processing — at-most-once         │
+  │  6. Consumer commits the NEXT offset to process:              │
+  │     Option A: auto-commit periodically → semantics depend on  │
+  │                commit timing and processing. Early commit can │
+  │                lose records. Late commit can cause duplicates.│
+  │     Option B: manual commit AFTER processing → at-least-once  │
+  │     Option C: commit BEFORE processing → at-most-once         │
+  │  7. Consumer may reset offsets by timestamp or explicit       │
+  │     offset for replay and recovery                            │
   │                                                               │
   └───────────────────────────────────────────────────────────────┘
 `;

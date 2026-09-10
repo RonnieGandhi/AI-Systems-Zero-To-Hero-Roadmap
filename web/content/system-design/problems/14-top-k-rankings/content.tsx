@@ -666,7 +666,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: ask whether rankings must be exact or approximate, because that single requirement dictates the entire aggregation layer architecture.</p>
           </div>
           <p>

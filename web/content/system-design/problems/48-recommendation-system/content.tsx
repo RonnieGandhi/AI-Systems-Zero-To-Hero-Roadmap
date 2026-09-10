@@ -705,7 +705,7 @@ export const content: ProblemContent = {
           <p>
             Recommendation systems solve a multi stage retrieval and ranking problem rather than scoring every catalog item on demand. When scoping the architecture with an interviewer, confirm the candidate generation boundaries, ranking criteria, cold start expectations, and explore-versus-exploit diversity requirements.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, introduce the multi stage funnel early, highlighting approximate nearest neighbor retrieval in roughly 10 milliseconds followed by a representative 40 millisecond ranking target over approximately 500 candidates. The separate 50 millisecond GPU benchmark covers a larger 5,000 item scoring batch, so the figures describe different capacity targets.
             </p>
@@ -792,7 +792,7 @@ export const content: ProblemContent = {
             <p>
               User and item embeddings are trained offline, while catalog vectors are indexed in a vector store using FAISS and HNSW. Recommendations are served through a retrieve then rank pipeline backed by Redis for active user features and candidate caching. The candidate pool can combine two tower ANN retrieval with popularity, content based, similar item, or policy driven candidate sources before deduplication and ranking. Authoritative catalog and inventory systems provide current item metadata, price, stock, and eligibility signals at serving time. The synchronous read path avoids scoring the full catalog, instead recalling hundreds of candidates and ranking dozens within the stated latency targets.
             </p>
-            <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
               <p className="text-sm text-muted">
                 If an interviewer asks about collaborative filtering, clarify that matrix factorization operates as an offline retrieval or feature generation step, while online serving relies on approximate nearest neighbor retrieval followed by a scoring ranker and business eligibility checks.
               </p>

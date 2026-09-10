@@ -426,7 +426,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview strategy: Frame the fan-out trade-off before drawing service boxes. Explain how an adaptive hybrid model isolates high-follower accounts from standard creator pipelines to eliminate write amplification storms while maintaining fast feed generation.
             </p>

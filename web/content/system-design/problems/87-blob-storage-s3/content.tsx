@@ -42,72 +42,72 @@ export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
   category: "storage",
   difficulty: "hard",
-  companies: ["AWS","Google","Microsoft","Backblaze"],
-  relatedConcepts: ["21-storage-types-block-file-object","24-distributed-file-systems-gfs-hdfs","27-merkle-tree","31-system-design-interview-patterns"],
+  companies: ["AWS", "Google", "Microsoft", "Backblaze"],
+  relatedConcepts: ["21-storage-types-block-file-object", "24-distributed-file-systems-gfs-hdfs", "27-merkle-tree", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "87-blob-storage-s3",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Metadata last (strong read-after-write). Data replicated before metadata commit.",
-    "arch50": "100T+ objects, 100M+ req/sec, 10M writes/sec. Multipart for large objects.",
-    "arch75": "Erasure coding for cold tier, garbage collection, pre-signed URLs, placement service."
-  },
-  "preamble": {
-    "prompt": "Design an S3-style blob storage system storing 100+ trillion objects at exabyte scale, serving 100M+ requests/sec with 11-nines durability and strong read-after-write consistency.",
-    "clarifyingQuestions": [
-      { "question": "Consistency model — strong read-after-write or eventual?", "why": "S3 guarantees strong read-after-write; eventual is cheaper but breaks PUT-then-GET workflows." },
-      { "question": "Replication (3× full copies) or erasure coding (6+3) for durability?", "why": "Replication = 3× storage cost; erasure coding = 1.5× but slower recovery." },
-      { "question": "Max object size and multipart threshold?", "why": "5 TB max with multipart; threshold at 100 MB drives upload API design." },
-      { "question": "Pre-signed URLs for direct client upload — in scope?", "why": "Offloads 10M writes/sec from API gateway to data nodes directly." }
+    "slug": "87-blob-storage-s3",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Metadata last (strong read-after-write). Data replicated before metadata commit.",
+      "arch50": "100T+ objects, 100M+ req/sec, 10M writes/sec. Multipart for large objects.",
+      "arch75": "Erasure coding for cold tier, garbage collection, pre-signed URLs, placement service."
+    },
+    "preamble": {
+      "prompt": "Design an S3-style blob storage system storing 100+ trillion objects at exabyte scale, serving 100M+ requests/sec with 11-nines durability and strong read-after-write consistency.",
+      "clarifyingQuestions": [
+        { "question": "Consistency model — strong read-after-write or eventual?", "why": "S3 guarantees strong read-after-write; eventual is cheaper but breaks PUT-then-GET workflows." },
+        { "question": "Replication (3× full copies) or erasure coding (6+3) for durability?", "why": "Replication = 3× storage cost; erasure coding = 1.5× but slower recovery." },
+        { "question": "Max object size and multipart threshold?", "why": "5 TB max with multipart; threshold at 100 MB drives upload API design." },
+        { "question": "Pre-signed URLs for direct client upload — in scope?", "why": "Offloads 10M writes/sec from API gateway to data nodes directly." }
+      ],
+      "inScope": [
+        "Object metadata store",
+        "Erasure coding vs replication",
+        "Multipart upload",
+        "Garbage collection",
+        "Pre-signed URLs",
+        "Consistency model (strong read-after-write)"
+      ],
+      "outOfScope": [
+        "Client desktop/mobile app implementation",
+        "End-user file preview rendering for every format",
+        "Building raw block storage hardware"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for blob storage s3 in the first 5 minutes",
+        "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Object metadata store?", "answer": "Invariant: PUT then GET always returns what was written. Metadata KV store (DynamoDB-style) keyed by (bucket, key). Write path: replicate data to 3 nodes first, then write metadata last — if metadata write fails, orphan data GC'd later. 100T objects × 1 KB metadata = 100 PB metadata. Shard by bucket prefix. Alert on metadata write latency p99 > 50ms.", "level": "senior" },
+      { "question": "How would you design erasure coding vs replication?", "answer": "Invariant: 11-nines durability without 3× storage cost for cold data. Hot tier: 3× replication (RF=3, cross-AZ). Cold tier (> 30 days): erasure coding 6+3 (1.5× overhead, survives 3 node failures). Placement service assigns data nodes. Recovery: reconstruct from 6 data shards. 10M writes/sec mostly hot; lifecycle policy transitions to EC.", "level": "senior" },
+      { "question": "How would you design multipart upload?", "answer": "Invariant: upload 5 TB objects reliably over unreliable networks. Initiate → upload parts (100 MB each, parallel) → complete with ETag list. Incomplete uploads GC'd after 7 days. Pre-allocate parts on data nodes. At 10M writes/sec, ~1% are multipart (large files). Coordinator tracks part ETags in metadata store.", "level": "senior" },
+      { "question": "How would you design garbage collection?", "answer": "Invariant: deleted objects don't consume storage indefinitely. Delete = metadata tombstone immediately; data nodes mark chunks for GC. Background GC scanner walks data nodes, checks metadata for orphaned chunks. Versioned buckets: delete marker hides object; GC after retention period. Orphan detection from failed metadata writes. Alert on storage reclamation lag > 48h.", "level": "staff" },
+      { "question": "How would you design pre-signed URLs?", "answer": "Invariant: clients upload/download directly to data nodes without proxying through API. HMAC-SHA256 signed URL with expiry (15 min default), permissions (PUT/GET), and content-type constraint. Client PUTs directly to data node; node validates signature. Offloads 10M writes/sec from API gateway. Alternative (proxy all traffic) requires 10× API gateway capacity.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Metadata store hot partitions — a viral bucket gets 10× traffic on single shard. Fix: scatter bucket keys with hash prefix (bucket/a3f9/key), auto-split hot shards, cache metadata for frequently accessed objects. Alert on single-shard RPS > 10K.", "level": "senior" }
     ],
-    "inScope": [
-      "Object metadata store",
-      "Erasure coding vs replication",
-      "Multipart upload",
-      "Garbage collection",
-      "Pre-signed URLs",
-      "Consistency model (strong read-after-write)"
+    "evolution": [
+      { "phase": "Phase 1 — Single-region object store", "description": "Metadata KV + replicated data nodes. PUT/GET/DELETE. 3× replication.", "components": ["Metadata KV store", "Data nodes (RF=3)", "API gateway", "Placement service"], "trigger": "Storage exceeds single-region capacity or durability requirements increase" },
+      { "phase": "Phase 2 — Scale to S3-level", "description": "100M req/sec, multipart upload, pre-signed URLs, versioning. Erasure coding for cold tier.", "components": ["Multipart coordinator", "Pre-signed URL service", "Lifecycle policies", "Erasure coding pipeline"], "trigger": "Storage cost unsustainable with 3× replication for cold data" },
+      { "phase": "Phase 3 — Global storage", "description": "Cross-region replication, strong consistency via metadata ordering, GC at exabyte scale.", "components": ["Cross-region replication", "Global metadata federation", "Distributed GC", "Storage analytics"], "trigger": "Multi-region durability or compliance data residency" }
     ],
-    "outOfScope": [
-      "Client desktop/mobile app implementation",
-      "End-user file preview rendering for every format",
-      "Building raw block storage hardware"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for blob storage s3 in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    { "question": "How would you design Object metadata store?", "answer": "Invariant: PUT then GET always returns what was written. Metadata KV store (DynamoDB-style) keyed by (bucket, key). Write path: replicate data to 3 nodes first, then write metadata last — if metadata write fails, orphan data GC'd later. 100T objects × 1 KB metadata = 100 PB metadata. Shard by bucket prefix. Alert on metadata write latency p99 > 50ms.", "level": "senior" },
-    { "question": "How would you design erasure coding vs replication?", "answer": "Invariant: 11-nines durability without 3× storage cost for cold data. Hot tier: 3× replication (RF=3, cross-AZ). Cold tier (> 30 days): erasure coding 6+3 (1.5× overhead, survives 3 node failures). Placement service assigns data nodes. Recovery: reconstruct from 6 data shards. 10M writes/sec mostly hot; lifecycle policy transitions to EC.", "level": "senior" },
-    { "question": "How would you design multipart upload?", "answer": "Invariant: upload 5 TB objects reliably over unreliable networks. Initiate → upload parts (100 MB each, parallel) → complete with ETag list. Incomplete uploads GC'd after 7 days. Pre-allocate parts on data nodes. At 10M writes/sec, ~1% are multipart (large files). Coordinator tracks part ETags in metadata store.", "level": "senior" },
-    { "question": "How would you design garbage collection?", "answer": "Invariant: deleted objects don't consume storage indefinitely. Delete = metadata tombstone immediately; data nodes mark chunks for GC. Background GC scanner walks data nodes, checks metadata for orphaned chunks. Versioned buckets: delete marker hides object; GC after retention period. Orphan detection from failed metadata writes. Alert on storage reclamation lag > 48h.", "level": "staff" },
-    { "question": "How would you design pre-signed URLs?", "answer": "Invariant: clients upload/download directly to data nodes without proxying through API. HMAC-SHA256 signed URL with expiry (15 min default), permissions (PUT/GET), and content-type constraint. Client PUTs directly to data node; node validates signature. Offloads 10M writes/sec from API gateway. Alternative (proxy all traffic) requires 10× API gateway capacity.", "level": "staff" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Metadata store hot partitions — a viral bucket gets 10× traffic on single shard. Fix: scatter bucket keys with hash prefix (bucket/a3f9/key), auto-split hot shards, cache metadata for frequently accessed objects. Alert on single-shard RPS > 10K.", "level": "senior" }
-  ],
-  "evolution": [
-    { "phase": "Phase 1 — Single-region object store", "description": "Metadata KV + replicated data nodes. PUT/GET/DELETE. 3× replication.", "components": ["Metadata KV store", "Data nodes (RF=3)", "API gateway", "Placement service"], "trigger": "Storage exceeds single-region capacity or durability requirements increase" },
-    { "phase": "Phase 2 — Scale to S3-level", "description": "100M req/sec, multipart upload, pre-signed URLs, versioning. Erasure coding for cold tier.", "components": ["Multipart coordinator", "Pre-signed URL service", "Lifecycle policies", "Erasure coding pipeline"], "trigger": "Storage cost unsustainable with 3× replication for cold data" },
-    { "phase": "Phase 3 — Global storage", "description": "Cross-region replication, strong consistency via metadata ordering, GC at exabyte scale.", "components": ["Cross-region replication", "Global metadata federation", "Distributed GC", "Storage analytics"], "trigger": "Multi-region durability or compliance data residency" }
-  ],
-  "operational": {
-    "slos": [
-      { "metric": "PUT/GET latency p99", "target": "< 100ms", "rationale": "100M req/sec; metadata lookup + data node read" },
-      { "metric": "Durability", "target": "99.999999999% (11 nines)", "rationale": "RF=3 cross-AZ + erasure coding for cold; industry standard for object storage" },
-      { "metric": "Read-after-write consistency", "target": "100%", "rationale": "Metadata written after data replication; GET after PUT always succeeds" },
-      { "metric": "GC reclamation lag", "target": "< 48 hours", "rationale": "Deleted objects should not accumulate storage cost" }
-    ],
-    "incidents": [
-      { "scenario": "Data node failure with under-replicated chunks", "detection": "Replication factor < 3 for chunks; node health check failure", "mitigation": "Re-replicate from surviving replicas immediately; placement service reassigns chunks; alert if RF < 2" },
-      { "scenario": "Metadata store shard overload (hot bucket)", "detection": "Single shard p99 > 200ms; throttling errors on hot prefix", "mitigation": "Auto-split shard; advise client to use hash prefix in keys; enable metadata cache for hot objects" },
-      { "scenario": "Orphan data accumulation from failed writes", "detection": "Storage growth exceeds ingestion rate; GC scanner finds unmatched chunks", "mitigation": "Accelerate GC scanner; identify failing write pattern; metadata reconciliation job" }
-    ],
-    "costDrivers": ["Storage (exabytes at 3× replication for hot tier)", "Data node hardware (disk + network)", "Cross-region replication bandwidth", "Metadata store (100 PB at 1 KB/object)"],
-    "multiRegion": "Data replicated within region (RF=3 cross-AZ). Cross-region replication async for disaster recovery. Metadata authoritative per region; global namespace via federation. Pre-signed URLs scoped to regional endpoint."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "PUT/GET latency p99", "target": "< 100ms", "rationale": "100M req/sec; metadata lookup + data node read" },
+        { "metric": "Durability", "target": "99.999999999% (11 nines)", "rationale": "RF=3 cross-AZ + erasure coding for cold; industry standard for object storage" },
+        { "metric": "Read-after-write consistency", "target": "100%", "rationale": "Metadata written after data replication; GET after PUT always succeeds" },
+        { "metric": "GC reclamation lag", "target": "< 48 hours", "rationale": "Deleted objects should not accumulate storage cost" }
+      ],
+      "incidents": [
+        { "scenario": "Data node failure with under-replicated chunks", "detection": "Replication factor < 3 for chunks; node health check failure", "mitigation": "Re-replicate from surviving replicas immediately; placement service reassigns chunks; alert if RF < 2" },
+        { "scenario": "Metadata store shard overload (hot bucket)", "detection": "Single shard p99 > 200ms; throttling errors on hot prefix", "mitigation": "Auto-split shard; advise client to use hash prefix in keys; enable metadata cache for hot objects" },
+        { "scenario": "Orphan data accumulation from failed writes", "detection": "Storage growth exceeds ingestion rate; GC scanner finds unmatched chunks", "mitigation": "Accelerate GC scanner; identify failing write pattern; metadata reconciliation job" }
+      ],
+      "costDrivers": ["Storage (exabytes at 3× replication for hot tier)", "Data node hardware (disk + network)", "Cross-region replication bandwidth", "Metadata store (100 PB at 1 KB/object)"],
+      "multiRegion": "Data replicated within region (RF=3 cross-AZ). Cross-region replication async for disaster recovery. Metadata authoritative per region; global namespace via federation. Pre-signed URLs scoped to regional endpoint."
+    }
+  } as any,
   title: "Design a Blob Storage System (like S3)",
   order: 87,
   sections: [
@@ -119,17 +119,17 @@ export const content: ProblemContent = {
         <>
           <p>Start by confirming object size range and consistency model with your interviewer. Ask about multipart uploads, versioning, lifecycle tiers, and pre-signed URL requirements.</p>
           <ul>
-          <li>Upload objects (blobs) of any size (1 byte to 5 TB) via PUT</li>
-          <li>Download objects via GET with support for range requests (partial downloads)</li>
-          <li>Delete objects (immediate metadata removal, lazy storage reclamation)</li>
-          <li>List objects in a bucket with prefix filtering and pagination</li>
-          <li>Multipart upload: upload large objects in parts, assemble on completion</li>
-          <li>Versioning: maintain multiple versions of the same object key</li>
-          <li>Object metadata: custom key-value headers, content-type, content-encoding</li>
-          <li>Access control: per-bucket and per-object ACLs, IAM policies</li>
-          <li>Pre-signed URLs: generate time-limited URLs for upload/download without credentials</li>
-          <li>Lifecycle policies: auto-transition to cheaper storage tiers, auto-delete after N days</li>
-        </ul>
+            <li>Upload objects (blobs) of any size (1 byte to 5 TB) via PUT</li>
+            <li>Download objects via GET with support for range requests (partial downloads)</li>
+            <li>Delete objects (immediate metadata removal, lazy storage reclamation)</li>
+            <li>List objects in a bucket with prefix filtering and pagination</li>
+            <li>Multipart upload: upload large objects in parts, assemble on completion</li>
+            <li>Versioning: maintain multiple versions of the same object key</li>
+            <li>Object metadata: custom key-value headers, content-type, content-encoding</li>
+            <li>Access control: per-bucket and per-object ACLs, IAM policies</li>
+            <li>Pre-signed URLs: generate time-limited URLs for upload/download without credentials</li>
+            <li>Lifecycle policies: auto-transition to cheaper storage tiers, auto-delete after N days</li>
+          </ul>
         </>
       ),
     },
@@ -141,14 +141,14 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about 11-nines durability and metadata-last write ordering. Strong read-after-write consistency means metadata is committed only after all replicas acknowledge — call that out early.</p>
           <ul>
-          <li><strong>Durability</strong>: 99.999999999% (11 nines): virtually never lose data</li>
-          <li><strong>Availability</strong>: 99.99% for reads, 99.9% for writes</li>
-          <li><strong>Scalability</strong>: Exabytes of storage, millions of objects per bucket</li>
-          <li><strong>Throughput</strong>: 100K+ requests/sec per bucket, multi-Gbps per object</li>
-          <li><strong>Consistency</strong>: Strong read-after-write consistency</li>
-          <li><strong>Low Latency</strong>: First-byte in &lt; 100ms for most objects</li>
-          <li><strong>Cost Efficiency</strong>: Tiered storage (hot, warm, cold, archive)</li>
-        </ul>
+            <li><strong>Durability</strong>: 99.999999999% (11 nines): virtually never lose data</li>
+            <li><strong>Availability</strong>: 99.99% for reads, 99.9% for writes</li>
+            <li><strong>Scalability</strong>: Exabytes of storage, millions of objects per bucket</li>
+            <li><strong>Throughput</strong>: 100K+ requests/sec per bucket, multi-Gbps per object</li>
+            <li><strong>Consistency</strong>: Strong read-after-write consistency</li>
+            <li><strong>Low Latency</strong>: First-byte in &lt; 100ms for most objects</li>
+            <li><strong>Cost Efficiency</strong>: Tiered storage (hot, warm, cold, archive)</li>
+          </ul>
         </>
       ),
     },
@@ -180,7 +180,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: write path order matters — replicate data to three nodes and verify checksums BEFORE writing metadata for strong read-after-write.</p>
           </div>
 
@@ -374,18 +374,18 @@ POST   /api/presign
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Split metadata store from blob data nodes (5 min)</li>
-                <li>Write path: replicate data before metadata commit (6 min)</li>
-                <li>Multipart upload for objects &gt; 5 GB (5 min)</li>
-                <li>Erasure coding (RS 10+4) for cold/archive tiers (5 min)</li>
-                <li>Background scrubbing compares replica checksums (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Split metadata store from blob data nodes (5 min)</li>
+                  <li>Write path: replicate data before metadata commit (6 min)</li>
+                  <li>Multipart upload for objects &gt; 5 GB (5 min)</li>
+                  <li>Erasure coding (RS 10+4) for cold/archive tiers (5 min)</li>
+                  <li>Background scrubbing compares replica checksums (4 min)</li>
+                </ul>
+              </li>
               <li>Split metadata store (bucket, key, version, replica locations) from blob data (append-only volumes on data nodes) — the defining architectural boundary.</li>
               <li>Write path order matters: stream data to 3 replicas and verify checksums FIRST, write metadata LAST — this is how strong read-after-write consistency is achieved.</li>
               <li>Multipart upload for objects &gt; 5 GB: upload parts independently, complete assembles metadata only with no data copy.</li>

@@ -48,170 +48,170 @@ export const content: ProblemContent = {
   slug: "75-fraud-detection-system",
   category: "machine-learning",
   difficulty: "hard",
-  companies: ["Stripe","PayPal","Coinbase","Robinhood","Block"],
-  relatedConcepts: ["20-stream-processing-basics","17-message-queues-fundamentals","07-cap-theorem-and-consistency-models","31-system-design-interview-patterns"],
+  companies: ["Stripe", "PayPal", "Coinbase", "Robinhood", "Block"],
+  relatedConcepts: ["20-stream-processing-basics", "17-message-queues-fundamentals", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "75-fraud-detection-system",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Rules-first (< 10ms) then ML score (< 20ms) then graph enrichment async. Total budget < 100ms in payment path.",
-    "arch50": "Feature store: Redis for real-time velocity, offline store for training. Ensemble: block / review / allow tiers.",
-    "arch75": "False positive management, weekly retrain, graph ring detection, fail-open vs fail-close by txn value."
-  },
-  "preamble": {
-    "prompt": "Design a fraud detection system that scores every payment transaction in under 100ms, combining rules and ML, with a human review queue for borderline cases.",
-    "clarifyingQuestions": [
+    "slug": "75-fraud-detection-system",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Rules-first (< 10ms) then ML score (< 20ms) then graph enrichment async. Total budget < 100ms in payment path.",
+      "arch50": "Feature store: Redis for real-time velocity, offline store for training. Ensemble: block / review / allow tiers.",
+      "arch75": "False positive management, weekly retrain, graph ring detection, fail-open vs fail-close by txn value."
+    },
+    "preamble": {
+      "prompt": "Design a fraud detection system that scores every payment transaction in under 100ms, combining rules and ML, with a human review queue for borderline cases.",
+      "clarifyingQuestions": [
+        {
+          "question": "Fail-open or fail-close when fraud service is down?",
+          "why": "Fail-open loses money; fail-close blocks revenue. Tier by txn amount: allow < $20, decline > $500."
+        },
+        {
+          "question": "Precision vs recall trade-off?",
+          "why": "95% fraud recall target but < 5% false positive — blocking legit users costs more than some fraud."
+        },
+        {
+          "question": "Real-time features vs batch features?",
+          "why": "200 features per txn; velocity and device fingerprint need < 30ms from Redis; historical aggregates can be stale."
+        },
+        {
+          "question": "Graph-based ring detection in sync path?",
+          "why": "Connected-component analysis is async; sync path uses precomputed graph features from nightly batch."
+        }
+      ],
+      "inScope": [
+        "Real-time feature computation",
+        "Rule engine + ML ensemble",
+        "Graph-based fraud ring detection",
+        "Case management and analyst feedback",
+        "Model retraining pipeline"
+      ],
+      "outOfScope": [
+        "Payment gateway design",
+        "SAR regulatory filing workflow",
+        "GNN training infrastructure"
+      ],
+      "assumptions": [
+        "50K transactions scored/sec",
+        "< 100ms total decision latency (30ms features + 20ms ML + 10ms rules)",
+        "~0.5% fraud rate; ~50K manual review cases/day"
+      ]
+    },
+    "probes": [
       {
-        "question": "Fail-open or fail-close when fraud service is down?",
-        "why": "Fail-open loses money; fail-close blocks revenue. Tier by txn amount: allow < $20, decline > $500."
+        "question": "How would you design real-time feature computation?",
+        "answer": "On each txn, fetch ~200 features: Redis ZSET velocity (txns in last 5 min), device fingerprint match, amount vs user historical p95, merchant category risk score. Feature store serves precomputed aggregates (30-day spend, chargeback rate) from offline store with 24h staleness flag. Budget 30ms — parallel fetch with timeout; missing features reduce ML confidence and route to review. At 50K/sec, shard Redis by user_id.",
+        "level": "senior"
       },
       {
-        "question": "Precision vs recall trade-off?",
-        "why": "95% fraud recall target but < 5% false positive — blocking legit users costs more than some fraud."
+        "question": "How would you design the rule engine + ML ensemble?",
+        "answer": "Tier 1 rules (< 10ms): hard blocks on velocity, geo-impossibility, known bad BIN. Tier 2 ML (< 20ms): gradient boosted model outputs score 0–1. Thresholds: > 0.9 auto-block, 0.5–0.9 review queue, < 0.5 allow. Rules override ML on known patterns (new attack signature deployed in hours vs weekly retrain). Circuit breaker: if ML inference errors, rules-only mode.",
+        "level": "senior"
       },
       {
-        "question": "Real-time features vs batch features?",
-        "why": "200 features per txn; velocity and device fingerprint need < 30ms from Redis; historical aggregates can be stale."
+        "question": "How would you design graph-based fraud rings?",
+        "answer": "Nightly batch builds graph: edges between users sharing device_id, card fingerprint, shipping address, IP /24. Connected components with > 5 nodes and high chargeback rate flagged as rings. Precompute ring_score feature for sync path. Real-time: new txn linking two known-fraud nodes → instant block. Alternative (sync graph traversal) exceeds 100ms at 50K QPS.",
+        "level": "senior"
       },
       {
-        "question": "Graph-based ring detection in sync path?",
-        "why": "Connected-component analysis is async; sync path uses precomputed graph features from nightly batch."
+        "question": "How would you design false positive management?",
+        "answer": "Monitor auto-block rate — alert if > 2× 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
+        "level": "staff"
+      },
+      {
+        "question": "How would you design the model retraining pipeline?",
+        "answer": "Weekly batch: export labeled txns (fraud confirmed + analyst decisions) from data warehouse. Train GBDT with point-in-time correct features from offline store. Offline eval: precision/recall at thresholds. Shadow mode 3 days comparing scores. Canary 1% traffic. Auto-rollback if auto-block rate spikes. Interim: ops deploy new rules within hours for emerging patterns.",
+        "level": "staff"
+      },
+      {
+        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "answer": "Feature store Redis hot keys on popular merchants (every txn fetches merchant features). ML inference GPU pool saturation. Fix: replicate merchant features locally, batch inference (score 32 txns per GPU call), scale horizontally with model replicas behind load balancer.",
+        "level": "senior"
       }
     ],
-    "inScope": [
-      "Real-time feature computation",
-      "Rule engine + ML ensemble",
-      "Graph-based fraud ring detection",
-      "Case management and analyst feedback",
-      "Model retraining pipeline"
+    "evolution": [
+      {
+        "phase": "Phase 1 — Rules only",
+        "description": "Configurable velocity and amount rules in Redis. Manual review queue in PostgreSQL. No ML.",
+        "components": [
+          "Rule engine",
+          "Redis velocity ZSETs",
+          "Analyst review UI",
+          "Block/allow API"
+        ],
+        "trigger": "Novel fraud patterns bypass static rules weekly"
+      },
+      {
+        "phase": "Phase 2 — ML ensemble + feature store",
+        "description": "GBDT model with 200 features. Online Redis + offline Parquet feature store. 50K scores/sec.",
+        "components": [
+          "Feature pipeline (Flink)",
+          "Model serving (GPU)",
+          "Weekly retrain pipeline",
+          "Shadow deploy"
+        ],
+        "trigger": "False positive rate exceeds 5% or graph rings undetected"
+      },
+      {
+        "phase": "Phase 3 — Graph intelligence + adaptive thresholds",
+        "description": "Nightly graph batch for ring detection. Per-merchant dynamic thresholds. Analyst feedback loop < 7 days to model.",
+        "components": [
+          "Graph batch (Neo4j/Spark)",
+          "Dynamic thresholds",
+          "Multi-channel scoring (login, promo)",
+          "Fail-open/fail-close policy engine"
+        ],
+        "trigger": "Coordinated ring attack causes > $1M loss in 24h"
+      }
     ],
-    "outOfScope": [
-      "Payment gateway design",
-      "SAR regulatory filing workflow",
-      "GNN training infrastructure"
-    ],
-    "assumptions": [
-      "50K transactions scored/sec",
-      "< 100ms total decision latency (30ms features + 20ms ML + 10ms rules)",
-      "~0.5% fraud rate; ~50K manual review cases/day"
-    ]
-  },
-  "probes": [
-    {
-      "question": "How would you design real-time feature computation?",
-      "answer": "On each txn, fetch ~200 features: Redis ZSET velocity (txns in last 5 min), device fingerprint match, amount vs user historical p95, merchant category risk score. Feature store serves precomputed aggregates (30-day spend, chargeback rate) from offline store with 24h staleness flag. Budget 30ms — parallel fetch with timeout; missing features reduce ML confidence and route to review. At 50K/sec, shard Redis by user_id.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design the rule engine + ML ensemble?",
-      "answer": "Tier 1 rules (< 10ms): hard blocks on velocity, geo-impossibility, known bad BIN. Tier 2 ML (< 20ms): gradient boosted model outputs score 0–1. Thresholds: > 0.9 auto-block, 0.5–0.9 review queue, < 0.5 allow. Rules override ML on known patterns (new attack signature deployed in hours vs weekly retrain). Circuit breaker: if ML inference errors, rules-only mode.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design graph-based fraud rings?",
-      "answer": "Nightly batch builds graph: edges between users sharing device_id, card fingerprint, shipping address, IP /24. Connected components with > 5 nodes and high chargeback rate flagged as rings. Precompute ring_score feature for sync path. Real-time: new txn linking two known-fraud nodes → instant block. Alternative (sync graph traversal) exceeds 100ms at 50K QPS.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design false positive management?",
-      "answer": "Monitor auto-block rate — alert if > 2× 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design the model retraining pipeline?",
-      "answer": "Weekly batch: export labeled txns (fraud confirmed + analyst decisions) from data warehouse. Train GBDT with point-in-time correct features from offline store. Offline eval: precision/recall at thresholds. Shadow mode 3 days comparing scores. Canary 1% traffic. Auto-rollback if auto-block rate spikes. Interim: ops deploy new rules within hours for emerging patterns.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Feature store Redis hot keys on popular merchants (every txn fetches merchant features). ML inference GPU pool saturation. Fix: replicate merchant features locally, batch inference (score 32 txns per GPU call), scale horizontally with model replicas behind load balancer.",
-      "level": "senior"
+    "operational": {
+      "slos": [
+        {
+          "metric": "Fraud decision p99",
+          "target": "< 100ms",
+          "rationale": "In payment critical path; 50K txns/sec"
+        },
+        {
+          "metric": "Fraud recall",
+          "target": "> 95%",
+          "rationale": "~0.5% fraud rate; missed fraud is direct loss"
+        },
+        {
+          "metric": "False positive rate",
+          "target": "< 5%",
+          "rationale": "Blocked legit users churn; balance against recall"
+        },
+        {
+          "metric": "Review queue SLA",
+          "target": "< 4 hours for medium-risk",
+          "rationale": "50K cases/day; backlog blocks legitimate high-value txns"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "ML model causes false positive spike",
+          "detection": "Auto-block rate > 2× baseline within 1 hour of deploy",
+          "mitigation": "Automatic rollback to previous model; switch to rules-only; analyst war room for unblock queue"
+        },
+        {
+          "scenario": "Feature store Redis down",
+          "detection": "Feature fetch timeout > 30ms; elevated review queue volume",
+          "mitigation": "Degrade to rules-only with reduced confidence; increase review threshold; fail-open < $20"
+        },
+        {
+          "scenario": "New fraud ring undetected for 48h",
+          "detection": "Chargeback rate spike on merchant cluster",
+          "mitigation": "Emergency rule block on shared device/IP pattern; accelerate graph recompute; post-mortem on feature gap"
+        }
+      ],
+      "costDrivers": [
+        "GPU inference fleet at 50K scores/sec",
+        "Feature store Redis memory (velocity ZSETs per active user)",
+        "Analyst headcount for 50K review cases/day",
+        "Offline training compute (weekly full retrain)"
+      ],
+      "multiRegion": "Score locally in payment region for latency. Feature store replicated per region; graph batch centralized with daily export. Model versions pinned globally — deploy via canary per region."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Rules only",
-      "description": "Configurable velocity and amount rules in Redis. Manual review queue in PostgreSQL. No ML.",
-      "components": [
-        "Rule engine",
-        "Redis velocity ZSETs",
-        "Analyst review UI",
-        "Block/allow API"
-      ],
-      "trigger": "Novel fraud patterns bypass static rules weekly"
-    },
-    {
-      "phase": "Phase 2 — ML ensemble + feature store",
-      "description": "GBDT model with 200 features. Online Redis + offline Parquet feature store. 50K scores/sec.",
-      "components": [
-        "Feature pipeline (Flink)",
-        "Model serving (GPU)",
-        "Weekly retrain pipeline",
-        "Shadow deploy"
-      ],
-      "trigger": "False positive rate exceeds 5% or graph rings undetected"
-    },
-    {
-      "phase": "Phase 3 — Graph intelligence + adaptive thresholds",
-      "description": "Nightly graph batch for ring detection. Per-merchant dynamic thresholds. Analyst feedback loop < 7 days to model.",
-      "components": [
-        "Graph batch (Neo4j/Spark)",
-        "Dynamic thresholds",
-        "Multi-channel scoring (login, promo)",
-        "Fail-open/fail-close policy engine"
-      ],
-      "trigger": "Coordinated ring attack causes > $1M loss in 24h"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Fraud decision p99",
-        "target": "< 100ms",
-        "rationale": "In payment critical path; 50K txns/sec"
-      },
-      {
-        "metric": "Fraud recall",
-        "target": "> 95%",
-        "rationale": "~0.5% fraud rate; missed fraud is direct loss"
-      },
-      {
-        "metric": "False positive rate",
-        "target": "< 5%",
-        "rationale": "Blocked legit users churn; balance against recall"
-      },
-      {
-        "metric": "Review queue SLA",
-        "target": "< 4 hours for medium-risk",
-        "rationale": "50K cases/day; backlog blocks legitimate high-value txns"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "ML model causes false positive spike",
-        "detection": "Auto-block rate > 2× baseline within 1 hour of deploy",
-        "mitigation": "Automatic rollback to previous model; switch to rules-only; analyst war room for unblock queue"
-      },
-      {
-        "scenario": "Feature store Redis down",
-        "detection": "Feature fetch timeout > 30ms; elevated review queue volume",
-        "mitigation": "Degrade to rules-only with reduced confidence; increase review threshold; fail-open < $20"
-      },
-      {
-        "scenario": "New fraud ring undetected for 48h",
-        "detection": "Chargeback rate spike on merchant cluster",
-        "mitigation": "Emergency rule block on shared device/IP pattern; accelerate graph recompute; post-mortem on feature gap"
-      }
-    ],
-    "costDrivers": [
-      "GPU inference fleet at 50K scores/sec",
-      "Feature store Redis memory (velocity ZSETs per active user)",
-      "Analyst headcount for 50K review cases/day",
-      "Offline training compute (weekly full retrain)"
-    ],
-    "multiRegion": "Score locally in payment region for latency. Feature store replicated per region; graph batch centralized with daily export. Model versions pinned globally — deploy via canary per region."
-  }
-} as any,
+  } as any,
   title: "Design a Fraud Detection System",
   order: 75,
   sections: [
@@ -223,15 +223,15 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer which fraud channels are in scope — payments only, or also account creation, login, and promo abuse. Confirm whether ML scoring or rule-based velocity checks are expected for this round.</p>
           <ul>
-          <li><strong>Real-time scoring</strong>: Score every transaction/event for fraud risk in &lt; 100 ms</li>
-          <li><strong>Rule engine</strong>: Configurable rules (velocity checks, amount limits, geo-anomalies)</li>
-          <li><strong>ML models</strong>: Machine learning models for pattern detection (supervised + unsupervised)</li>
-          <li><strong>Case management</strong>: Queue suspicious events for human analyst review</li>
-          <li><strong>Block/allow decisions</strong>: Auto-block high-risk, auto-allow low-risk, manual review for medium</li>
-          <li><strong>Feature store</strong>: Real-time and historical features (user behavior, device fingerprint, transaction patterns)</li>
-          <li><strong>Feedback loop</strong>: Analyst decisions feed back into ML model training</li>
-          <li><strong>Multi-channel</strong>: Detect fraud across payments, account creation, login, promo abuse</li>
-        </ul>
+            <li><strong>Real-time scoring</strong>: Score every transaction/event for fraud risk in &lt; 100 ms</li>
+            <li><strong>Rule engine</strong>: Configurable rules (velocity checks, amount limits, geo-anomalies)</li>
+            <li><strong>ML models</strong>: Machine learning models for pattern detection (supervised + unsupervised)</li>
+            <li><strong>Case management</strong>: Queue suspicious events for human analyst review</li>
+            <li><strong>Block/allow decisions</strong>: Auto-block high-risk, auto-allow low-risk, manual review for medium</li>
+            <li><strong>Feature store</strong>: Real-time and historical features (user behavior, device fingerprint, transaction patterns)</li>
+            <li><strong>Feedback loop</strong>: Analyst decisions feed back into ML model training</li>
+            <li><strong>Multi-channel</strong>: Detect fraud across payments, account creation, login, promo abuse</li>
+          </ul>
         </>
       ),
     },
@@ -243,13 +243,13 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about the recall vs precision tradeoff on the payment critical path. Call out the 100 ms budget and what happens when the fraud service is down — fail-open or fail-closed is a product decision.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Fraud decision in &lt; 100 ms (in transaction critical path)</li>
-          <li><strong>High Recall</strong>: Catch &gt; 95% of fraud (false negatives are costly)</li>
-          <li><strong>Acceptable Precision</strong>: False positive rate &lt; 5% (blocking legitimate users is costly too)</li>
-          <li><strong>Scale</strong>: 50K+ transactions/sec scoring</li>
-          <li><strong>Availability</strong>: 99.99%: fraud system down means either blocking all or allowing all</li>
-          <li><strong>Adaptability</strong>: New fraud patterns detected and rules deployed within hours</li>
-        </ul>
+            <li><strong>Low Latency</strong>: Fraud decision in &lt; 100 ms (in transaction critical path)</li>
+            <li><strong>High Recall</strong>: Catch &gt; 95% of fraud (false negatives are costly)</li>
+            <li><strong>Acceptable Precision</strong>: False positive rate &lt; 5% (blocking legitimate users is costly too)</li>
+            <li><strong>Scale</strong>: 50K+ transactions/sec scoring</li>
+            <li><strong>Availability</strong>: 99.99%: fraud system down means either blocking all or allowing all</li>
+            <li><strong>Adaptability</strong>: New fraud patterns detected and rules deployed within hours</li>
+          </ul>
         </>
       ),
     },
@@ -270,7 +270,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: draw sync scoring (&lt;50ms on auth path) separately from nightly batch graph analysis — mule rings need both lanes.</p>
           </div>
 
@@ -452,18 +452,18 @@ CREATE TABLE fraud_cases (
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Latency budget: scoring must complete in &lt;50 ms (5 min)</li>
-                <li>Tiered pipeline: rules first, ML second (6 min)</li>
-                <li>Flink-updated velocity counters in Redis feature store (5 min)</li>
-                <li>Hybrid fail-open/fail-close by transaction amount (5 min)</li>
-                <li>Offline GNN batch pipeline for fraud rings (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Latency budget: scoring must complete in &lt;50 ms (5 min)</li>
+                  <li>Tiered pipeline: rules first, ML second (6 min)</li>
+                  <li>Flink-updated velocity counters in Redis feature store (5 min)</li>
+                  <li>Hybrid fail-open/fail-close by transaction amount (5 min)</li>
+                  <li>Offline GNN batch pipeline for fraud rings (4 min)</li>
+                </ul>
+              </li>
               <li>Frame as a latency-budget problem: scoring must complete in &lt;50 ms — rules first (deterministic, explainable), ML second (novel patterns).</li>
               <li>Walk through the tiered pipeline: rule engine blocks known patterns instantly → feature store lookup → ML model score → decision (allow/review/decline).</li>
               <li>Explain feature freshness: Flink-updated velocity counters in Redis with staleness detection that biases toward REVIEW when features lag.</li>

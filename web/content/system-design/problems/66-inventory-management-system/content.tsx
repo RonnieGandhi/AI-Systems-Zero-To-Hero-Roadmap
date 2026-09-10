@@ -165,56 +165,56 @@ export const content: ProblemContent = {
   slug: "66-inventory-management-system",
   category: "commerce-marketplace",
   difficulty: "hard",
-  companies: ["Amazon","Walmart","Shopify","Target"],
-  relatedConcepts: ["07-cap-theorem-and-consistency-models","11-distributed-transactions-2pc-vs-saga","06-sql-vs-nosql","31-system-design-interview-patterns"],
+  companies: ["Amazon", "Walmart", "Shopify", "Target"],
+  relatedConcepts: ["07-cap-theorem-and-consistency-models", "11-distributed-transactions-2pc-vs-saga", "06-sql-vs-nosql", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "66-inventory-management-system",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "available vs reserved vs sellable; reserve TTL; PostgreSQL truth + Redis cache.",
-    "arch50": "Flash sale Redis DECR path at 500K ops/sec; reconciliation job.",
-    "arch75": "Staff: 200K stock checks/sec read path, oversell prevention, idempotent reserve/confirm saga."
-  },
-  "preamble": {
-    "prompt": "Design inventory management for e-commerce: track stock per SKU per warehouse, support reservations during checkout, prevent overselling, and handle flash-sale spikes.",
-    "clarifyingQuestions": [
-      {"question": "Read vs write QPS?", "why": "200K stock checks/sec vs 10K reservations/sec — cache the read path."},
-      {"question": "Flash sale peak?", "why": "500K ops/sec on hot SKU needs Redis atomic path, not PostgreSQL row locks."},
-      {"question": "Reservation TTL?", "why": "10-min checkout hold with expiry releases stock automatically."},
-      {"question": "Oversell tolerance?", "why": "Zero — CHECK constraints and atomic DECR."}
+    "slug": "66-inventory-management-system",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "available vs reserved vs sellable; reserve TTL; PostgreSQL truth + Redis cache.",
+      "arch50": "Flash sale Redis DECR path at 500K ops/sec; reconciliation job.",
+      "arch75": "Staff: 200K stock checks/sec read path, oversell prevention, idempotent reserve/confirm saga."
+    },
+    "preamble": {
+      "prompt": "Design inventory management for e-commerce: track stock per SKU per warehouse, support reservations during checkout, prevent overselling, and handle flash-sale spikes.",
+      "clarifyingQuestions": [
+        { "question": "Read vs write QPS?", "why": "200K stock checks/sec vs 10K reservations/sec — cache the read path." },
+        { "question": "Flash sale peak?", "why": "500K ops/sec on hot SKU needs Redis atomic path, not PostgreSQL row locks." },
+        { "question": "Reservation TTL?", "why": "10-min checkout hold with expiry releases stock automatically." },
+        { "question": "Oversell tolerance?", "why": "Zero — CHECK constraints and atomic DECR." }
+      ],
+      "inScope": ["Stock check API", "Reserve / confirm / release", "Warehouse-level inventory", "Flash sale mode", "Audit log", "Low-stock alerts"],
+      "outOfScope": ["WMS pick/pack", "Supplier procurement", "Cart (#67)"],
+      "assumptions": ["500M SKU-warehouse rows, 200K checks/sec, 500K flash ops/sec peak, zero oversell"]
+    },
+    "probes": [
+      { "question": "available vs reserved vs sellable?", "answer": "available = physical on shelf. reserved = held for active checkout reservations. sellable = available - reserved. Stock check returns sellable from Redis cache stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior" },
+      { "question": "Two-phase reserve pattern?", "answer": "Reserve: PostgreSQL transaction increments reserved, idempotency key prevents duplicate. Redis cache decremented. TTL 600s. Confirm: move reserved to permanent decrement on order placed. Release/expiry: cron every 1 min returns reserved to available. CHECK reserved <= available.", "level": "senior" },
+      { "question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot handle it. Pre-load flash_stock:{sale}:{sku} in Redis. Lua DECR atomic; remaining < 0 undo. Async batch sync to PostgreSQL post-sale. Normal catalog stays on PG + Redis cache.", "level": "senior" },
+      { "question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL is truth. Reconciliation every 5 min: read PG sellable, fix Redis if >0.1% drift. Alert on flash SKU mismatch after sale ends.", "level": "staff" },
+      { "question": "Idempotent reserve?", "answer": "Idempotency-Key header → Redis idempotency:{key} stores response 24h. Retry returns same reservation_id without double-reserve.", "level": "senior" },
+      { "question": "200K stock checks/sec?", "answer": "Redis MGET on stock keys — sub-ms. PostgreSQL only on cache miss (<5%). 500M rows × 200B = 100 GB fits sharded PG or regional warehouses.", "level": "senior" }
     ],
-    "inScope": ["Stock check API", "Reserve / confirm / release", "Warehouse-level inventory", "Flash sale mode", "Audit log", "Low-stock alerts"],
-    "outOfScope": ["WMS pick/pack", "Supplier procurement", "Cart (#67)"],
-    "assumptions": ["500M SKU-warehouse rows, 200K checks/sec, 500K flash ops/sec peak, zero oversell"]
-  },
-  "probes": [
-    {"question": "available vs reserved vs sellable?", "answer": "available = physical on shelf. reserved = held for active checkout reservations. sellable = available - reserved. Stock check returns sellable from Redis cache stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior"},
-    {"question": "Two-phase reserve pattern?", "answer": "Reserve: PostgreSQL transaction increments reserved, idempotency key prevents duplicate. Redis cache decremented. TTL 600s. Confirm: move reserved to permanent decrement on order placed. Release/expiry: cron every 1 min returns reserved to available. CHECK reserved <= available.", "level": "senior"},
-    {"question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot handle it. Pre-load flash_stock:{sale}:{sku} in Redis. Lua DECR atomic; remaining < 0 undo. Async batch sync to PostgreSQL post-sale. Normal catalog stays on PG + Redis cache.", "level": "senior"},
-    {"question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL is truth. Reconciliation every 5 min: read PG sellable, fix Redis if >0.1% drift. Alert on flash SKU mismatch after sale ends.", "level": "staff"},
-    {"question": "Idempotent reserve?", "answer": "Idempotency-Key header → Redis idempotency:{key} stores response 24h. Retry returns same reservation_id without double-reserve.", "level": "senior"},
-    {"question": "200K stock checks/sec?", "answer": "Redis MGET on stock keys — sub-ms. PostgreSQL only on cache miss (<5%). 500M rows × 200B = 100 GB fits sharded PG or regional warehouses.", "level": "senior"}
-  ],
-  "evolution": [
-    {"phase": "Phase 1 — PostgreSQL only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown"},
-    {"phase": "Phase 2 — Redis cache + reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec"},
-    {"phase": "Phase 3 — Flash Redis path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events"}
-  ],
-  "operational": {
-    "slos": [
-      {"metric": "Stock check p99", "target": "< 10 ms", "rationale": "Product page load"},
-      {"metric": "Reserve p99", "target": "< 50 ms", "rationale": "Checkout path"},
-      {"metric": "Oversell rate", "target": "0", "rationale": "Legal and CX disaster"}
+    "evolution": [
+      { "phase": "Phase 1 — PostgreSQL only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown" },
+      { "phase": "Phase 2 — Redis cache + reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec" },
+      { "phase": "Phase 3 — Flash Redis path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events" }
     ],
-    "incidents": [
-      {"scenario": "Reservation leak", "detection": "sellable trending to 0 with no sales", "mitigation": "Expiry cron; manual release"},
-      {"scenario": "Flash oversell", "detection": "PG < 0 after sync", "mitigation": "Halt sale; honor orders to count; refund rest"},
-      {"scenario": "Redis failover", "detection": "Cache miss storm", "mitigation": "Rebuild from PG; rate limit checks"}
-    ],
-    "costDrivers": ["Redis cluster for flash", "PostgreSQL 100 GB + IOPS", "Kafka stock events"],
-    "multiRegion": "Inventory regional per warehouse; no cross-region reserve without transfer workflow."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Stock check p99", "target": "< 10 ms", "rationale": "Product page load" },
+        { "metric": "Reserve p99", "target": "< 50 ms", "rationale": "Checkout path" },
+        { "metric": "Oversell rate", "target": "0", "rationale": "Legal and CX disaster" }
+      ],
+      "incidents": [
+        { "scenario": "Reservation leak", "detection": "sellable trending to 0 with no sales", "mitigation": "Expiry cron; manual release" },
+        { "scenario": "Flash oversell", "detection": "PG < 0 after sync", "mitigation": "Halt sale; honor orders to count; refund rest" },
+        { "scenario": "Redis failover", "detection": "Cache miss storm", "mitigation": "Rebuild from PG; rate limit checks" }
+      ],
+      "costDrivers": ["Redis cluster for flash", "PostgreSQL 100 GB + IOPS", "Kafka stock events"],
+      "multiRegion": "Inventory regional per warehouse; no cross-region reserve without transfer workflow."
+    }
+  } as any,
   title: "Design an Inventory Management System",
   order: 66,
   sections: [
@@ -226,17 +226,17 @@ export const content: ProblemContent = {
         <>
           <p>Start by confirming what inventory guarantees the business needs. Ask whether you must prevent overselling at all costs, how multi-warehouse allocation works, and whether flash-sale spikes are in scope for this round.</p>
           <ul>
-          <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
-          <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
-          <li><strong>Stock decrement</strong>: Atomically reduce stock on confirmed purchase; prevent overselling</li>
-          <li><strong>Multi-warehouse</strong>: Track inventory per warehouse/fulfillment center with inter-warehouse transfers</li>
-          <li><strong>Replenishment alerts</strong>: Notify when stock falls below reorder point (low-stock threshold)</li>
-          <li><strong>Batch updates</strong>: Bulk ingest from suppliers, warehouse scans, POS systems</li>
-          <li><strong>Stock adjustments</strong>: Manual adjustments for damage, theft, counting discrepancies</li>
-          <li><strong>Inventory holds</strong>: Reserve stock for flash sales, bundles, pre-orders before they go live</li>
-          <li><strong>Multi-channel sync</strong>: Sync available stock across website, mobile app, marketplace (Amazon, eBay), and physical stores</li>
-          <li><strong>Audit trail</strong>: Immutable log of every stock change with reason, actor, and timestamp</li>
-        </ul>
+            <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
+            <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
+            <li><strong>Stock decrement</strong>: Atomically reduce stock on confirmed purchase; prevent overselling</li>
+            <li><strong>Multi-warehouse</strong>: Track inventory per warehouse/fulfillment center with inter-warehouse transfers</li>
+            <li><strong>Replenishment alerts</strong>: Notify when stock falls below reorder point (low-stock threshold)</li>
+            <li><strong>Batch updates</strong>: Bulk ingest from suppliers, warehouse scans, POS systems</li>
+            <li><strong>Stock adjustments</strong>: Manual adjustments for damage, theft, counting discrepancies</li>
+            <li><strong>Inventory holds</strong>: Reserve stock for flash sales, bundles, pre-orders before they go live</li>
+            <li><strong>Multi-channel sync</strong>: Sync available stock across website, mobile app, marketplace (Amazon, eBay), and physical stores</li>
+            <li><strong>Audit trail</strong>: Immutable log of every stock change with reason, actor, and timestamp</li>
+          </ul>
         </>
       ),
     },
@@ -248,14 +248,14 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about consistency and overselling prevention here. Call out the two-phase reserve/confirm pattern early — it separates fast checkout from durable ledger writes.</p>
           <ul>
-          <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate: overselling is unacceptable</li>
-          <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
-          <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
-          <li><strong>Availability</strong>: 99.99%: inventory service is in the critical path for every checkout</li>
-          <li><strong>Durability</strong>: Stock data never lost; every mutation is logged</li>
-          <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
-          <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
-        </ul>
+            <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate: overselling is unacceptable</li>
+            <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
+            <li><strong>High Throughput</strong>: Handle 100K+ stock operations/sec during flash sales</li>
+            <li><strong>Availability</strong>: 99.99%: inventory service is in the critical path for every checkout</li>
+            <li><strong>Durability</strong>: Stock data never lost; every mutation is logged</li>
+            <li><strong>Idempotency</strong>: Duplicate requests (network retries) must not double-decrement stock</li>
+            <li><strong>Scalability</strong>: 100M+ SKUs across 1,000+ warehouses</li>
+          </ul>
         </>
       ),
     },
@@ -276,7 +276,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: lead with reserve-then-confirm two-phase checkout — overselling is the failure mode they will probe hardest.</p>
           </div>
 
@@ -382,15 +382,15 @@ Split shipment:
         <div className="stack-md">
           <section>
             <>
-          <h4>Check Stock</h4>
-          <CodeBlock code={checkStockApi} />
-          <h4>Reserve Stock</h4>
-          <CodeBlock code={reserveStockApi} />
-          <h4>Confirm Reservation</h4>
-          <CodeBlock code={confirmReservationApi} />
-          <h4>Bulk Stock Update</h4>
-          <CodeBlock code={bulkUpdateApi} />
-        </>
+              <h4>Check Stock</h4>
+              <CodeBlock code={checkStockApi} />
+              <h4>Reserve Stock</h4>
+              <CodeBlock code={reserveStockApi} />
+              <h4>Confirm Reservation</h4>
+              <CodeBlock code={confirmReservationApi} />
+              <h4>Bulk Stock Update</h4>
+              <CodeBlock code={bulkUpdateApi} />
+            </>
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -429,18 +429,18 @@ Split shipment:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Reserve → confirm → release lifecycle (5 min)</li>
-                <li>PostgreSQL source of truth with SELECT FOR UPDATE (6 min)</li>
-                <li>Hot-SKU path: Redis atomic counters for flash sales (5 min)</li>
-                <li>Multi-channel sync via Kafka stock-change events (5 min)</li>
-                <li>Safety buffer: channel pause when stock drops below 5 (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Reserve → confirm → release lifecycle (5 min)</li>
+                  <li>PostgreSQL source of truth with SELECT FOR UPDATE (6 min)</li>
+                  <li>Hot-SKU path: Redis atomic counters for flash sales (5 min)</li>
+                  <li>Multi-channel sync via Kafka stock-change events (5 min)</li>
+                  <li>Safety buffer: channel pause when stock drops below 5 (4 min)</li>
+                </ul>
+              </li>
               <li>Start with the reserve → confirm → release lifecycle — inventory must never go negative and checkout must be atomic.</li>
               <li>Explain PostgreSQL as source of truth with <code>SELECT ... FOR UPDATE</code> and CHECK constraints on available/reserved columns.</li>
               <li>Cover the hot-SKU path: Redis fronts flash-sale writes with Lua atomic decrement, PostgreSQL updated asynchronously for durability.</li>

@@ -438,7 +438,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Start by asking about moderation and ordering requirements. Confirm that the system needs comment posting, real time delivery to viewers, pagination for late joiners, spam filtering, and a decision on whether threaded replies are in scope.</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: ask whether deleted comments must disappear from all clients instantly or can lag briefly.</p>
           </div>
           <ul>

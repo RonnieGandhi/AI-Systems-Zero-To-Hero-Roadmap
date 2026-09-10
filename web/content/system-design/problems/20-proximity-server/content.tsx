@@ -538,7 +538,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: clarify nearby places versus nearby friends upfront, because friends require real time location writes whereas place listings are predominantly read-only.
             </p>

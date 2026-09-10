@@ -562,7 +562,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Scope live reactions with your interviewer by discussing real time broadcasting, per user deduplication, and whether floating emoji animations are required for this round.</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview setting, distinguish this real time streaming problem from <Link prefetch={false} href="/system-design/problems/42-like-count-high-profile" className="content-internal-link">Like Count for High-Profile Posts</Link>, because live viewer broadcast latency takes precedence over audit grade transactional accuracy.</p>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel mb-4">
@@ -625,7 +625,7 @@ export const content: ProblemContent = {
           <p>
             Clients submit reaction mutations over HTTP POST, while WebSocket carries the live count deltas back to viewers. The Reaction Service validates each mutation, publishes the accepted event to Kafka, and returns the acknowledgement without waiting for Cassandra or WebSocket broadcast. The hot path therefore avoids relational database latency and avoids a Redis plus Kafka dual write. Shard aggregators consume Kafka, apply atomic Redis state transitions, and form partial deltas in 500ms windows. A merge stage combines those partials into one logical content window and pushes frames to WebSocket gateways through Redis Pub/Sub. Cassandra persists the accepted current reaction state and rebuildable aggregate counters asynchronously every 5 seconds.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview setting, emphasize that viewers need 500ms batched deltas rather than individual reaction pushes, stating this throughput mismatch before drawing component boxes.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />

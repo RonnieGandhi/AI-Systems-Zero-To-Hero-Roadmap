@@ -627,7 +627,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview setting, separate directory metadata (file tree, versions, permissions) from blob storage (content addressed chunks) before detailing the synchronization protocol.
             </p>

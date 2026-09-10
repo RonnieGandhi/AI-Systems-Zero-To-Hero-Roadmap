@@ -334,7 +334,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview strategy: State your CAP Theorem alignment upfront. Emphasize that the system implements a masterless AP architecture with tunable quorums rather than centralized single-leader transactions.
             </p>

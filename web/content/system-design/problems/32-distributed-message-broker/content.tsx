@@ -668,7 +668,7 @@ export const content: ProblemContent = {
             </Link>
             . Confirm publish and subscribe capabilities with partitions, consumer groups, offset tracking, replay, delivery semantics, and the retention window with your interviewer.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: delivery semantics (at-most, at-least, or exactly once) and when you commit offsets are the first deep probes.</p>
           </div>
           <ul>
@@ -733,7 +733,7 @@ export const content: ProblemContent = {
             </Link>
             , messages are retained durably for days and can be replayed by resetting consumer offsets. Partition count sets the maximum parallelism per consumer group. The combination of acks=all and min.insync.replicas trades write availability for durability when brokers fail.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: when asked about exactly once processing, describe the combination of an idempotent producer and transactional consume-process-produce loops, and distinguish Kafka to Kafka processing from external side effects.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />

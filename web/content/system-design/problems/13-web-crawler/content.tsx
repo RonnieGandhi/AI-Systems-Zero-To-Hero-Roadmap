@@ -81,12 +81,12 @@ consumer_groups:
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "13-web-crawler",
-      stars: 4,
+  stars: 4,
   category: "data-analytics",
   difficulty: "medium",
-  companies: ["Google","Microsoft","Yahoo"],
+  companies: ["Google", "Microsoft", "Yahoo"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["17-message-queues-fundamentals","05-consistent-hashing","24-distributed-file-systems-gfs-hdfs","31-system-design-interview-patterns"],
+  relatedConcepts: ["17-message-queues-fundamentals", "05-consistent-hashing", "24-distributed-file-systems-gfs-hdfs", "31-system-design-interview-patterns"],
   seniorDepth: {
     slug: "13-web-crawler",
     targetLevel: "senior",
@@ -266,15 +266,15 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer about seed URLs, politeness requirements, and deduplication scope. Distributed crawl vs single-machine and JavaScript rendering are the usual scope pivots.</p>
           <ul>
-          <li>Crawl the web starting from a set of seed URLs</li>
-          <li>Discover new URLs by extracting links from crawled pages</li>
-          <li>Download and store web page content for indexing</li>
-          <li>Respect robots.txt directives (politeness)</li>
-          <li>Handle URL deduplication (don't crawl the same page twice)</li>
-          <li>Support recrawling to detect updated content</li>
-          <li>Prioritize important/popular pages for crawling first</li>
-          <li>Handle different content types (HTML, PDF, images, etc.)</li>
-        </ul>
+            <li>Crawl the web starting from a set of seed URLs</li>
+            <li>Discover new URLs by extracting links from crawled pages</li>
+            <li>Download and store web page content for indexing</li>
+            <li>Respect robots.txt directives (politeness)</li>
+            <li>Handle URL deduplication (don't crawl the same page twice)</li>
+            <li>Support recrawling to detect updated content</li>
+            <li>Prioritize important/popular pages for crawling first</li>
+            <li>Handle different content types (HTML, PDF, images, etc.)</li>
+          </ul>
         </>
       ),
     },
@@ -303,7 +303,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-        <p>Run this math before sizing the worker fleet. Pages per day and average page size determine bandwidth and storage, while the frontier size drives whether an in-memory queue is even possible.</p>
+          <p>Run this math before sizing the worker fleet. Pages per day and average page size determine bandwidth and storage, while the frontier size drives whether an in-memory queue is even possible.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -314,7 +314,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: ask about politeness defaults early because naive parallel crawling gets you blocked and is an instant red flag.</p>
           </div>
           <p>
@@ -766,7 +766,7 @@ hash_functions: 7`}
             <h3>URL Frontier: Priority + Politeness Architecture</h3>
             <p>The URL Frontier acts as the central scheduler and is built as a two-tier system: <strong>Front Queues (Priority)</strong> and <strong>Back Queues (Politeness)</strong>. Together they balance finding the most important pages early while respecting domain rate limits.</p>
             <AsciiDiagram diagram={priorityPolitenessAscii} />
-            
+
             <h4>1. Front Queues (Priority Allocation):</h4>
             <ul>
               <li>URLs are classified into multiple priority levels from critical to low:
@@ -801,7 +801,7 @@ hash_functions: 7`}
               <li><strong>Worker Loop:</strong> Worker threads scan the back queues to find domains where <code>next_fetch_time ≤ now()</code>, dequeue one URL, issue the HTTP fetch, and set the next available window.</li>
             </ul>
           </section>
-          
+
           <section>
             <h3>Crawl Execution Flow: One URL End-to-End</h3>
             <p>Processing a single target URL (e.g., <code>https://example.com/products/shoes</code>) follows a strictly ordered synchronous timeline to maximize efficiency while validating constraints:</p>
@@ -870,7 +870,7 @@ hash_functions: 7`}
           <section>
             <h3>Distributed Coordination: Domain-Sharded Architecture</h3>
             <p>In a large-scale system with ~2,500 concurrent fetch workers across 100 nodes, coordinating which worker crawls which domain is critical to prevent politeness rate violations and high locking overheads.</p>
-            
+
             <h4>The Shared Frontier Concurrency Problem:</h4>
             <ul>
               <li>If multiple workers query a single centralized queue of URLs, they might fetch from the same domain at the exact same moment.</li>
@@ -953,7 +953,7 @@ hash_functions: 7`}
           <section>
             <h3>URL Normalization: Why It Matters</h3>
             <p>Websites often serve the exact same page content across multiple distinct URL formats. Normalization prevents wasting network and storage bandwidth on redundant crawls.</p>
-            
+
             <h4>The Redundancy Problem:</h4>
             <p>Without normalization, the following 7 URLs would be treated as completely different entities, causing the crawler to fetch the same page 7 separate times (wasted bandwidth):</p>
             <ul>
@@ -965,7 +965,7 @@ hash_functions: 7`}
               <li><code>http://example.com/page</code> (normalizes protocol scheme)</li>
               <li><code>https://example.com/./page/../page</code> (resolves relative path segments)</li>
             </ul>
-            
+
             <h4>Normalization Hierarchy: Safe Rules vs Configurable Heuristics:</h4>
             <p>The normalization pipeline distinguishes universally semantics-preserving rules from policy-dependent canonicalization heuristics:</p>
             <ul>

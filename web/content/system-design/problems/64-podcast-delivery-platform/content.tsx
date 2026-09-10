@@ -204,57 +204,57 @@ export const content: ProblemContent = {
   slug: "64-podcast-delivery-platform",
   category: "media-streaming",
   difficulty: "medium",
-  companies: ["Spotify","Apple","Google"],
+  companies: ["Spotify", "Apple", "Google"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["16-cdn-and-edge-delivery","17-message-queues-fundamentals","12-caching-patterns-and-invalidation","31-system-design-interview-patterns"],
+  relatedConcepts: ["16-cdn-and-edge-delivery", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "64-podcast-delivery-platform",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Upload → transcode MP3/AAC/Opus → CDN + RSS enclosure URL. Playback progress in DB.",
-    "arch50": "Add dynamic ad insertion (DAI) HLS, offline download URLs, 500M downloads/day CDN math.",
-    "arch75": "Staff: 5 PB catalog, 640 Gbps concurrent streams, RSS aggregator traffic, multi-CDN 25 PB/day download."
-  },
-  "preamble": {
-    "prompt": "Design a podcast platform like Spotify/Apple Podcasts: creators upload episodes, listeners stream or download, RSS feeds syndicate to aggregators, with subscriptions and playback sync.",
-    "clarifyingQuestions": [
-      {"question": "Stream vs download ratio?", "why": "500M downloads/day × 50 MB = 25 PB/day CDN — dominates cost."},
-      {"question": "RSS compatibility required?", "why": "Public rss_feed_url must stay stable; enclosure URLs point to CDN."},
-      {"question": "Dynamic ad insertion?", "why": "DAI adds per-user m3u8 manifest; separate from static MP3."},
-      {"question": "Offline listening?", "why": "Signed download URLs with expiry vs open RSS enclosures."}
+    "slug": "64-podcast-delivery-platform",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Upload → transcode MP3/AAC/Opus → CDN + RSS enclosure URL. Playback progress in DB.",
+      "arch50": "Add dynamic ad insertion (DAI) HLS, offline download URLs, 500M downloads/day CDN math.",
+      "arch75": "Staff: 5 PB catalog, 640 Gbps concurrent streams, RSS aggregator traffic, multi-CDN 25 PB/day download."
+    },
+    "preamble": {
+      "prompt": "Design a podcast platform like Spotify/Apple Podcasts: creators upload episodes, listeners stream or download, RSS feeds syndicate to aggregators, with subscriptions and playback sync.",
+      "clarifyingQuestions": [
+        { "question": "Stream vs download ratio?", "why": "500M downloads/day × 50 MB = 25 PB/day CDN — dominates cost." },
+        { "question": "RSS compatibility required?", "why": "Public rss_feed_url must stay stable; enclosure URLs point to CDN." },
+        { "question": "Dynamic ad insertion?", "why": "DAI adds per-user m3u8 manifest; separate from static MP3." },
+        { "question": "Offline listening?", "why": "Signed download URLs with expiry vs open RSS enclosures." }
+      ],
+      "inScope": ["Episode upload + processing", "Multi-format transcode", "CDN streaming/download", "RSS feeds", "Subscriptions + home feed", "Playback progress sync"],
+      "outOfScope": ["Music catalog licensing", "Podcast discovery ML (#65)", "Live podcast streaming"],
+      "assumptions": ["30M DAU, 5M concurrent streams, 100K new episodes/day, 5 PB total catalog"]
+    },
+    "probes": [
+      { "question": "Episode processing pipeline?", "answer": "Upload raw WAV/MP3 to S3 → Kafka episode-uploaded → transcode MP3 128k, AAC, Opus → waveform + chapters JSON → UPDATE episodes status=published → purge CDN → ping RSS subscribers (webhook). Async; creator sees processing state.", "level": "senior" },
+      { "question": "Why 25 PB/day download bandwidth?", "answer": "500M downloads × 50 MB = 25 PB/day — mostly Apple Podcasts/Google aggregators pulling full files. CDN cache + byte-range requests. RSS ETag/If-None-Match cuts repeat bytes. Stream path 5M × 128 kbps = 640 Gbps — smaller than download syndication.", "level": "senior" },
+      { "question": "RSS feed design?", "answer": "Stable rss_feed_url per show. Items reference CDN enclosure URL with length and type. Max TTL 15 min on feed XML; purge on publish. podcast:chapters and itunes:duration tags. Aggregators poll aggressively — feed is read-heavy, not compute-heavy.", "level": "senior" },
+      { "question": "Playback progress sync?", "answer": "POST /playback/progress every 30s from client. Upsert user_episode_progress. Home feed joins progress for resume. Offline: client buffers locally, sync on reconnect. Conflict: latest timestamp wins.", "level": "staff" },
+      { "question": "Dynamic ad insertion?", "answer": "Ad breaks in episode metadata → DAI service stitches ads into HLS playlist per user segment. Failure degrades to ad-free stream — better than no audio. Separate CDN path from static MP3 download.", "level": "staff" },
+      { "question": "5 PB catalog storage tiers?", "answer": "Hot recent episodes S3 Standard; catalog >1yr Glacier Instant Retrieval. Transcodes are regenerable from original kept 11-nines. Original never deleted per creator contract.", "level": "senior" }
     ],
-    "inScope": ["Episode upload + processing", "Multi-format transcode", "CDN streaming/download", "RSS feeds", "Subscriptions + home feed", "Playback progress sync"],
-    "outOfScope": ["Music catalog licensing", "Podcast discovery ML (#65)", "Live podcast streaming"],
-    "assumptions": ["30M DAU, 5M concurrent streams, 100K new episodes/day, 5 PB total catalog"]
-  },
-  "probes": [
-    {"question": "Episode processing pipeline?", "answer": "Upload raw WAV/MP3 to S3 → Kafka episode-uploaded → transcode MP3 128k, AAC, Opus → waveform + chapters JSON → UPDATE episodes status=published → purge CDN → ping RSS subscribers (webhook). Async; creator sees processing state.", "level": "senior"},
-    {"question": "Why 25 PB/day download bandwidth?", "answer": "500M downloads × 50 MB = 25 PB/day — mostly Apple Podcasts/Google aggregators pulling full files. CDN cache + byte-range requests. RSS ETag/If-None-Match cuts repeat bytes. Stream path 5M × 128 kbps = 640 Gbps — smaller than download syndication.", "level": "senior"},
-    {"question": "RSS feed design?", "answer": "Stable rss_feed_url per show. Items reference CDN enclosure URL with length and type. Max TTL 15 min on feed XML; purge on publish. podcast:chapters and itunes:duration tags. Aggregators poll aggressively — feed is read-heavy, not compute-heavy.", "level": "senior"},
-    {"question": "Playback progress sync?", "answer": "POST /playback/progress every 30s from client. Upsert user_episode_progress. Home feed joins progress for resume. Offline: client buffers locally, sync on reconnect. Conflict: latest timestamp wins.", "level": "staff"},
-    {"question": "Dynamic ad insertion?", "answer": "Ad breaks in episode metadata → DAI service stitches ads into HLS playlist per user segment. Failure degrades to ad-free stream — better than no audio. Separate CDN path from static MP3 download.", "level": "staff"},
-    {"question": "5 PB catalog storage tiers?", "answer": "Hot recent episodes S3 Standard; catalog >1yr Glacier Instant Retrieval. Transcodes are regenerable from original kept 11-nines. Original never deleted per creator contract.", "level": "senior"}
-  ],
-  "evolution": [
-    {"phase": "Phase 1 — Single CDN + PostgreSQL", "description": "Upload, transcode MP3, RSS XML generated on read.", "components": ["S3", "PostgreSQL", "CDN"], "trigger": "RSS poll melts DB; 100K episodes/day"},
-    {"phase": "Phase 2 — Async pipeline + cached RSS", "description": "Kafka processing, Redis RSS cache, multi-format audio.", "components": ["Kafka", "Redis RSS", "AAC/Opus"], "trigger": "5M concurrent streams"},
-    {"phase": "Phase 3 — DAI + multi-CDN", "description": "Dynamic ads, multi-CDN failover, offline signed downloads, ClickHouse analytics.", "components": ["DAI service", "Multi-CDN", "ClickHouse plays"], "trigger": "25 PB/day download bill"}
-  ],
-  "operational": {
-    "slos": [
-      {"metric": "Stream start", "target": "< 2 s", "rationale": "302 to CDN"},
-      {"metric": "Episode publish processing", "target": "< 10 min", "rationale": "Scheduled publish window"},
-      {"metric": "RSS availability", "target": "99.99%", "rationale": "Aggregator poll failures drop rankings"}
+    "evolution": [
+      { "phase": "Phase 1 — Single CDN + PostgreSQL", "description": "Upload, transcode MP3, RSS XML generated on read.", "components": ["S3", "PostgreSQL", "CDN"], "trigger": "RSS poll melts DB; 100K episodes/day" },
+      { "phase": "Phase 2 — Async pipeline + cached RSS", "description": "Kafka processing, Redis RSS cache, multi-format audio.", "components": ["Kafka", "Redis RSS", "AAC/Opus"], "trigger": "5M concurrent streams" },
+      { "phase": "Phase 3 — DAI + multi-CDN", "description": "Dynamic ads, multi-CDN failover, offline signed downloads, ClickHouse analytics.", "components": ["DAI service", "Multi-CDN", "ClickHouse plays"], "trigger": "25 PB/day download bill" }
     ],
-    "incidents": [
-      {"scenario": "CDN failure", "detection": "502 on stream", "mitigation": "DNS failover second CDN < 30s"},
-      {"scenario": "Stale RSS after publish", "detection": "Aggregators miss episode", "mitigation": "Purge feed cache; ping hubs"},
-      {"scenario": "DAI failure", "detection": "Ad stitch errors", "mitigation": "Serve ad-free stream"}
-    ],
-    "costDrivers": ["CDN download 25 PB/day", "Stream 640 Gbps", "S3 5 PB + 5 TB/day new"],
-    "multiRegion": "CDN global; origin regional. RSS and metadata replicated."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Stream start", "target": "< 2 s", "rationale": "302 to CDN" },
+        { "metric": "Episode publish processing", "target": "< 10 min", "rationale": "Scheduled publish window" },
+        { "metric": "RSS availability", "target": "99.99%", "rationale": "Aggregator poll failures drop rankings" }
+      ],
+      "incidents": [
+        { "scenario": "CDN failure", "detection": "502 on stream", "mitigation": "DNS failover second CDN < 30s" },
+        { "scenario": "Stale RSS after publish", "detection": "Aggregators miss episode", "mitigation": "Purge feed cache; ping hubs" },
+        { "scenario": "DAI failure", "detection": "Ad stitch errors", "mitigation": "Serve ad-free stream" }
+      ],
+      "costDrivers": ["CDN download 25 PB/day", "Stream 640 Gbps", "S3 5 PB + 5 TB/day new"],
+      "multiRegion": "CDN global; origin regional. RSS and metadata replicated."
+    }
+  } as any,
   title: "Design a Podcast Delivery Platform",
   order: 64,
   sections: [
@@ -266,17 +266,17 @@ export const content: ProblemContent = {
         <>
           <p>Start by confirming RSS syndication scope with your interviewer — external aggregators poll your feeds, so stable enclosure URLs and download bandwidth dominate cost.</p>
           <ul>
-          <li><strong>Upload podcasts</strong>: Creators upload audio episodes with metadata (title, description, show notes, chapters)</li>
-          <li><strong>Streaming playback</strong>: Stream episodes with seeking, speed control (0.5×–3×), skip silence</li>
-          <li><strong>Downloading</strong>: Offline download for listening without internet</li>
-          <li><strong>RSS feed</strong>: Generate and serve RSS/Atom feeds for distribution to Apple Podcasts, Spotify, etc.</li>
-          <li><strong>Show management</strong>: Create shows (series), manage episodes, schedule future releases</li>
-          <li><strong>Discovery</strong>: Browse by category, charts (top podcasts), search, recommendations</li>
-          <li><strong>Subscriptions</strong>: Users subscribe to shows; new episodes appear in their feed</li>
-          <li><strong>Playback state</strong>: Sync playback position across devices (resume where you left off)</li>
-          <li><strong>Analytics</strong>: Download counts, listener demographics, retention graphs per episode</li>
-          <li><strong>Monetization</strong>: Dynamic ad insertion (pre-roll, mid-roll, post-roll), premium subscriptions</li>
-        </ul>
+            <li><strong>Upload podcasts</strong>: Creators upload audio episodes with metadata (title, description, show notes, chapters)</li>
+            <li><strong>Streaming playback</strong>: Stream episodes with seeking, speed control (0.5×–3×), skip silence</li>
+            <li><strong>Downloading</strong>: Offline download for listening without internet</li>
+            <li><strong>RSS feed</strong>: Generate and serve RSS/Atom feeds for distribution to Apple Podcasts, Spotify, etc.</li>
+            <li><strong>Show management</strong>: Create shows (series), manage episodes, schedule future releases</li>
+            <li><strong>Discovery</strong>: Browse by category, charts (top podcasts), search, recommendations</li>
+            <li><strong>Subscriptions</strong>: Users subscribe to shows; new episodes appear in their feed</li>
+            <li><strong>Playback state</strong>: Sync playback position across devices (resume where you left off)</li>
+            <li><strong>Analytics</strong>: Download counts, listener demographics, retention graphs per episode</li>
+            <li><strong>Monetization</strong>: Dynamic ad insertion (pre-roll, mid-roll, post-roll), premium subscriptions</li>
+          </ul>
         </>
       ),
     },
@@ -288,15 +288,15 @@ export const content: ProblemContent = {
         <>
           <p>Playback start under 2 seconds globally is your headline NFR — it forces CDN-cached audio and pre-transcoded bitrates. RSS compliance matters because a malformed feed breaks distribution to every external platform at once.</p>
           <ul>
-          <li><strong>Playback Start</strong>: Audio begins playing within 2 seconds globally</li>
-          <li><strong>Availability</strong>: 99.99%: listeners can always play episodes</li>
-          <li><strong>Durability</strong>: Audio files never lost</li>
-          <li><strong>Scalability</strong>: 5M+ podcast shows, 100M+ episodes, 100M+ active listeners/month</li>
-          <li><strong>Global</strong>: Low-latency playback worldwide via CDN</li>
-          <li><strong>Bandwidth Efficiency</strong>: Adaptive bitrate; compressed audio formats (Opus, AAC)</li>
-          <li><strong>Analytics Accuracy</strong>: Download/listen counts accurate within ±1%</li>
-          <li><strong>RSS Compliance</strong>: Valid RSS 2.0 with iTunes podcast extensions</li>
-        </ul>
+            <li><strong>Playback Start</strong>: Audio begins playing within 2 seconds globally</li>
+            <li><strong>Availability</strong>: 99.99%: listeners can always play episodes</li>
+            <li><strong>Durability</strong>: Audio files never lost</li>
+            <li><strong>Scalability</strong>: 5M+ podcast shows, 100M+ episodes, 100M+ active listeners/month</li>
+            <li><strong>Global</strong>: Low-latency playback worldwide via CDN</li>
+            <li><strong>Bandwidth Efficiency</strong>: Adaptive bitrate; compressed audio formats (Opus, AAC)</li>
+            <li><strong>Analytics Accuracy</strong>: Download/listen counts accurate within ±1%</li>
+            <li><strong>RSS Compliance</strong>: Valid RSS 2.0 with iTunes podcast extensions</li>
+          </ul>
         </>
       ),
     },
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: call out that RSS download syndication (25 PB/day) dominates streaming bandwidth — aggregators pull full files, not byte-range streams.</p>
           </div>
 
@@ -549,18 +549,18 @@ Topic: ad-events             (ad impressions — monetization statistics)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Upload → transcode MP3/AAC/Opus → CDN + RSS enclosure (5 min)</li>
-                <li>RSS feed design: stable URL, ETag, aggregator polling storm (6 min)</li>
-                <li>Playback progress sync across devices (5 min)</li>
-                <li>Download bandwidth math: 500M × 50 MB = 25 PB/day (5 min)</li>
-                <li>Dynamic ad insertion as optional staff add-on (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Upload → transcode MP3/AAC/Opus → CDN + RSS enclosure (5 min)</li>
+                  <li>RSS feed design: stable URL, ETag, aggregator polling storm (6 min)</li>
+                  <li>Playback progress sync across devices (5 min)</li>
+                  <li>Download bandwidth math: 500M × 50 MB = 25 PB/day (5 min)</li>
+                  <li>Dynamic ad insertion as optional staff add-on (4 min)</li>
+                </ul>
+              </li>
               <li>Lead with delivery model: RSS feeds for aggregator compatibility plus direct streaming for native apps — two paths, one origin.</li>
               <li>Explain CDN edge caching with 15-minute TTL and ETag/If-None-Match so 90% of aggregator polls return 304 without hitting origin.</li>
               <li>Cover WebSub push to eliminate the hourly RSS polling thundering herd that spikes origin to 55K req/sec.</li>

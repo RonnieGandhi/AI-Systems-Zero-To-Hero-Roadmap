@@ -106,161 +106,161 @@ export const content: ProblemContent = {
   slug: "53-mentions-tagging-system",
   category: "social",
   difficulty: "medium",
-  companies: ["Meta","Twitter","Slack","LinkedIn"],
-  relatedConcepts: ["10-indexing-and-query-optimization","17-message-queues-fundamentals","12-caching-patterns-and-invalidation","31-system-design-interview-patterns"],
+  companies: ["Meta", "Twitter", "Slack", "LinkedIn"],
+  relatedConcepts: ["10-indexing-and-query-optimization", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "53-mentions-tagging-system",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Parse @mentions on publish, write reverse index, async notify via Kafka. Quantify 400M mention events/day and 50K autocomplete QPS.",
-    "arch50": "Privacy/block checks before notify, photo tag coordinates, Redis autocomplete trie, idempotent mention dedup.",
-    "arch75": "Staff: celebrity mention storms, mention spam detection, cross-content-type indexing (posts, comments, stories)."
-  },
-  "preamble": {
-    "prompt": "Design a mentions and tagging system like Instagram or Twitter. Users @mention others in posts and comments, tag people in photos, get autocomplete suggestions, and receive notifications.",
-    "clarifyingQuestions": [
+    "slug": "53-mentions-tagging-system",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Parse @mentions on publish, write reverse index, async notify via Kafka. Quantify 400M mention events/day and 50K autocomplete QPS.",
+      "arch50": "Privacy/block checks before notify, photo tag coordinates, Redis autocomplete trie, idempotent mention dedup.",
+      "arch75": "Staff: celebrity mention storms, mention spam detection, cross-content-type indexing (posts, comments, stories)."
+    },
+    "preamble": {
+      "prompt": "Design a mentions and tagging system like Instagram or Twitter. Users @mention others in posts and comments, tag people in photos, get autocomplete suggestions, and receive notifications.",
+      "clarifyingQuestions": [
+        {
+          "question": "Text mentions only, or photo coordinate tags too?",
+          "why": "Photo tags need (x,y) position storage and a different notification UX than text @mentions."
+        },
+        {
+          "question": "Must blocked users be prevented from mentioning?",
+          "why": "Privacy check runs before insert and before notification fan-out."
+        },
+        {
+          "question": "Autocomplete latency target?",
+          "why": "50K QPS at < 50ms requires prefix trie in Redis, not DB LIKE queries."
+        },
+        {
+          "question": "Sync or async notifications?",
+          "why": "Post publish must return fast; mention notifications are Kafka consumers."
+        }
+      ],
+      "inScope": [
+        "@-mention parsing and indexing",
+        "Reverse index (mentions inbox)",
+        "Notification trigger via Kafka",
+        "Privacy and block list checks",
+        "Username autocomplete",
+        "Photo coordinate tagging"
+      ],
+      "outOfScope": [
+        "Full ML ranking model training pipeline",
+        "Direct messaging / chat (#07)",
+        "Ad insertion and monetization"
+      ],
+      "assumptions": [
+        "400M mention events/day (~4.6K/sec), 50K autocomplete QPS",
+        "Post publish p99 < 200ms; notifications async within 30s",
+        "Username lookup < 50ms via Redis trie"
+      ]
+    },
+    "probes": [
       {
-        "question": "Text mentions only, or photo coordinate tags too?",
-        "why": "Photo tags need (x,y) position storage and a different notification UX than text @mentions."
+        "question": "How do you parse @mentions from post text?",
+        "answer": "Regex tokenize on publish: /@([a-zA-Z0-9_]{1,30})/g. Resolve each username to user_id via Redis hash username→id (O(1)). Invalid usernames silently skipped. Store mention rows indexed by (mentioned_user, created_at DESC). Dedup: UNIQUE(content_id, mentioned_user). Parse is sync on publish; notifications async via Kafka mention-events topic.",
+        "level": "senior"
       },
       {
-        "question": "Must blocked users be prevented from mentioning?",
-        "why": "Privacy check runs before insert and before notification fan-out."
+        "question": "How does the reverse index power the mentions inbox?",
+        "answer": "mentions(mentioned_user, created_at, content_id, mentioned_by) — query by mentioned_user. GET /mentions paginates 20/page via index scan. At 400M events/day, shard by mentioned_user % 64. Cache unread count: mention_count:{user_id} INCR on new mention.",
+        "level": "senior"
       },
       {
-        "question": "Autocomplete latency target?",
-        "why": "50K QPS at < 50ms requires prefix trie in Redis, not DB LIKE queries."
+        "question": "50K autocomplete QPS at < 50ms — how?",
+        "answer": "Redis sorted set keyed by username prefix: ZRANGEBYLEX usernames [al [am LIMIT 10 — sub-5ms. Warm trie on signup/rename. Fallback to Elasticsearch ngram for fuzzy match. Rate limit 100 req/min per user to prevent enumeration.",
+        "level": "senior"
       },
       {
-        "question": "Sync or async notifications?",
-        "why": "Post publish must return fast; mention notifications are Kafka consumers."
+        "question": "What privacy checks run before notifying?",
+        "answer": "Before insert: is mentioned_user blocking mentioned_by? Is mentioner's account private and mentioned_user not a follower? Before notify: re-check block. Photo tags: tagged user can remove tag (status='removed'). Failed privacy = mention stored but notification suppressed.",
+        "level": "senior"
+      },
+      {
+        "question": "Celebrity gets 10K mentions in a minute — what breaks?",
+        "answer": "Notification fan-out queue backs up; push provider rate limits. Mitigations: batch notifications ('50 people mentioned you'), digest mode for high-mention accounts, rate-limit to 1 per 5 min per source. Auto-enable digest above 100 mentions/min.",
+        "level": "staff"
+      },
+      {
+        "question": "How do photo coordinate tags differ from text mentions?",
+        "answer": "Photo tag stores (tag_x, tag_y) as normalized 0-1 floats. Notification: 'Alice tagged you in a photo.' Same mentions table with mention_type='photo_tag'. Tagged user can untag without deleting the photo.",
+        "level": "staff"
+      },
+      {
+        "question": "What happens when a user edits a post and changes @mentions?",
+        "answer": "Re-parse on PATCH, diff old vs new mention sets. Added users get new rows + Kafka notify; removed users get status='removed' without a second notification. UNIQUE(content_id, mentioned_user) prevents duplicates on re-save. Cap edits at 5/post/hour to block mention-spam loops. Store user_id not username so renames do not break historical links.",
+        "level": "staff"
       }
     ],
-    "inScope": [
-      "@-mention parsing and indexing",
-      "Reverse index (mentions inbox)",
-      "Notification trigger via Kafka",
-      "Privacy and block list checks",
-      "Username autocomplete",
-      "Photo coordinate tagging"
+    "evolution": [
+      {
+        "phase": "Phase 1 — Sync parse + notify in monolith",
+        "description": "Parse mentions in post handler, insert rows, send push inline. Works until publish latency exceeds 200ms.",
+        "components": ["Monolith post service", "MySQL mentions table", "Sync push"],
+        "trigger": "Publish p99 > 500ms during viral post"
+      },
+      {
+        "phase": "Phase 2 — Async notifications + Redis autocomplete",
+        "description": "Sync: parse + insert + Kafka event. Async consumer sends push. Redis trie for autocomplete. Block list checked pre-insert.",
+        "components": ["Kafka mention-events", "Notification consumer", "Redis autocomplete trie", "Privacy service"],
+        "trigger": "50K autocomplete QPS; DB LIKE queries timeout"
+      },
+      {
+        "phase": "Phase 3 — Scale + anti-abuse",
+        "description": "Sharded mentions table. Batched/digest notifications for celebrities. Mention spam ML scoring.",
+        "components": ["Sharded mentions DB", "Digest notifications", "Spam scorer"],
+        "trigger": "Coordinated mention spam attack"
+      }
     ],
-    "outOfScope": [
-      "Full ML ranking model training pipeline",
-      "Direct messaging / chat (#07)",
-      "Ad insertion and monetization"
-    ],
-    "assumptions": [
-      "400M mention events/day (~4.6K/sec), 50K autocomplete QPS",
-      "Post publish p99 < 200ms; notifications async within 30s",
-      "Username lookup < 50ms via Redis trie"
-    ]
-  },
-  "probes": [
-    {
-      "question": "How do you parse @mentions from post text?",
-      "answer": "Regex tokenize on publish: /@([a-zA-Z0-9_]{1,30})/g. Resolve each username to user_id via Redis hash username→id (O(1)). Invalid usernames silently skipped. Store mention rows indexed by (mentioned_user, created_at DESC). Dedup: UNIQUE(content_id, mentioned_user). Parse is sync on publish; notifications async via Kafka mention-events topic.",
-      "level": "senior"
-    },
-    {
-      "question": "How does the reverse index power the mentions inbox?",
-      "answer": "mentions(mentioned_user, created_at, content_id, mentioned_by) — query by mentioned_user. GET /mentions paginates 20/page via index scan. At 400M events/day, shard by mentioned_user % 64. Cache unread count: mention_count:{user_id} INCR on new mention.",
-      "level": "senior"
-    },
-    {
-      "question": "50K autocomplete QPS at < 50ms — how?",
-      "answer": "Redis sorted set keyed by username prefix: ZRANGEBYLEX usernames [al [am LIMIT 10 — sub-5ms. Warm trie on signup/rename. Fallback to Elasticsearch ngram for fuzzy match. Rate limit 100 req/min per user to prevent enumeration.",
-      "level": "senior"
-    },
-    {
-      "question": "What privacy checks run before notifying?",
-      "answer": "Before insert: is mentioned_user blocking mentioned_by? Is mentioner's account private and mentioned_user not a follower? Before notify: re-check block. Photo tags: tagged user can remove tag (status='removed'). Failed privacy = mention stored but notification suppressed.",
-      "level": "senior"
-    },
-    {
-      "question": "Celebrity gets 10K mentions in a minute — what breaks?",
-      "answer": "Notification fan-out queue backs up; push provider rate limits. Mitigations: batch notifications ('50 people mentioned you'), digest mode for high-mention accounts, rate-limit to 1 per 5 min per source. Auto-enable digest above 100 mentions/min.",
-      "level": "staff"
-    },
-    {
-      "question": "How do photo coordinate tags differ from text mentions?",
-      "answer": "Photo tag stores (tag_x, tag_y) as normalized 0-1 floats. Notification: 'Alice tagged you in a photo.' Same mentions table with mention_type='photo_tag'. Tagged user can untag without deleting the photo.",
-      "level": "staff"
-    },
-    {
-      "question": "What happens when a user edits a post and changes @mentions?",
-      "answer": "Re-parse on PATCH, diff old vs new mention sets. Added users get new rows + Kafka notify; removed users get status='removed' without a second notification. UNIQUE(content_id, mentioned_user) prevents duplicates on re-save. Cap edits at 5/post/hour to block mention-spam loops. Store user_id not username so renames do not break historical links.",
-      "level": "staff"
+    "operational": {
+      "slos": [
+        {
+          "metric": "Post publish p99 (with mention parse)",
+          "target": "< 200ms",
+          "rationale": "Mention parsing is on the critical publish path"
+        },
+        {
+          "metric": "Autocomplete p99",
+          "target": "< 50ms",
+          "rationale": "Typeahead UX at 50K QPS"
+        },
+        {
+          "metric": "Notification delivery lag",
+          "target": "< 30s",
+          "rationale": "Async path; users expect timely mention alerts"
+        },
+        {
+          "metric": "Mention inbox query p99",
+          "target": "< 100ms",
+          "rationale": "Reverse index read on every mentions tab open"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Kafka consumer lag — mentions not notified",
+          "detection": "Consumer lag > 5 min; missing notification reports",
+          "mitigation": "Scale consumers; check DLQ; replay from offset"
+        },
+        {
+          "scenario": "Username enumeration via autocomplete",
+          "detection": "Single IP doing 10K prefix queries/min",
+          "mitigation": "Rate limit; require auth for autocomplete"
+        },
+        {
+          "scenario": "Duplicate notifications on Kafka replay",
+          "detection": "Users report 2-3 identical pushes for one mention",
+          "mitigation": "Idempotent notify keyed by (mentioned_user, content_id)"
+        }
+      ],
+      "costDrivers": [
+        "Mentions table: 400M rows/day × 200B = 80 GB/day",
+        "Push provider: scales with mention volume",
+        "Redis autocomplete trie: ~1.6 GB for 50M usernames",
+        "Kafka: 400M events/day"
+      ],
+      "multiRegion": "Mentions stored in mentioned_user's home region. Autocomplete trie replicated per region."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Sync parse + notify in monolith",
-      "description": "Parse mentions in post handler, insert rows, send push inline. Works until publish latency exceeds 200ms.",
-      "components": ["Monolith post service", "MySQL mentions table", "Sync push"],
-      "trigger": "Publish p99 > 500ms during viral post"
-    },
-    {
-      "phase": "Phase 2 — Async notifications + Redis autocomplete",
-      "description": "Sync: parse + insert + Kafka event. Async consumer sends push. Redis trie for autocomplete. Block list checked pre-insert.",
-      "components": ["Kafka mention-events", "Notification consumer", "Redis autocomplete trie", "Privacy service"],
-      "trigger": "50K autocomplete QPS; DB LIKE queries timeout"
-    },
-    {
-      "phase": "Phase 3 — Scale + anti-abuse",
-      "description": "Sharded mentions table. Batched/digest notifications for celebrities. Mention spam ML scoring.",
-      "components": ["Sharded mentions DB", "Digest notifications", "Spam scorer"],
-      "trigger": "Coordinated mention spam attack"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Post publish p99 (with mention parse)",
-        "target": "< 200ms",
-        "rationale": "Mention parsing is on the critical publish path"
-      },
-      {
-        "metric": "Autocomplete p99",
-        "target": "< 50ms",
-        "rationale": "Typeahead UX at 50K QPS"
-      },
-      {
-        "metric": "Notification delivery lag",
-        "target": "< 30s",
-        "rationale": "Async path; users expect timely mention alerts"
-      },
-      {
-        "metric": "Mention inbox query p99",
-        "target": "< 100ms",
-        "rationale": "Reverse index read on every mentions tab open"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "Kafka consumer lag — mentions not notified",
-        "detection": "Consumer lag > 5 min; missing notification reports",
-        "mitigation": "Scale consumers; check DLQ; replay from offset"
-      },
-      {
-        "scenario": "Username enumeration via autocomplete",
-        "detection": "Single IP doing 10K prefix queries/min",
-        "mitigation": "Rate limit; require auth for autocomplete"
-      },
-      {
-        "scenario": "Duplicate notifications on Kafka replay",
-        "detection": "Users report 2-3 identical pushes for one mention",
-        "mitigation": "Idempotent notify keyed by (mentioned_user, content_id)"
-      }
-    ],
-    "costDrivers": [
-      "Mentions table: 400M rows/day × 200B = 80 GB/day",
-      "Push provider: scales with mention volume",
-      "Redis autocomplete trie: ~1.6 GB for 50M usernames",
-      "Kafka: 400M events/day"
-    ],
-    "multiRegion": "Mentions stored in mentioned_user's home region. Autocomplete trie replicated per region."
-  }
-} as any,
+  } as any,
   title: "Design a Mentions & Tagging System",
   order: 53,
   sections: [
@@ -271,19 +271,19 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Confirm @mention parsing, notification delivery, and mention feed. You&apos;ll want text parsing, user lookup, async notification, and privacy (can strangers mention me?).</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: ask about edit-after-post — do mentions get re-parsed on edit?</p>
           </div>
           <ul>
-          <li><strong>Mention users</strong>: @username syntax in posts, comments, stories</li>
-          <li><strong>Tag in media</strong>: Tag users in photos/videos at specific positions</li>
-          <li><strong>Mention notifications</strong>: Notify mentioned users in real-time</li>
-          <li><strong>Mention feed</strong>: "Posts you're mentioned in" aggregated view</li>
-          <li><strong>Autocomplete</strong>: Suggest usernames as user types "@"</li>
-          <li><strong>Mention permissions</strong>: Control who can mention you</li>
-          <li><strong>Remove tags</strong>: Users can remove themselves from mentions</li>
-        </ul>
-      </>
+            <li><strong>Mention users</strong>: @username syntax in posts, comments, stories</li>
+            <li><strong>Tag in media</strong>: Tag users in photos/videos at specific positions</li>
+            <li><strong>Mention notifications</strong>: Notify mentioned users in real-time</li>
+            <li><strong>Mention feed</strong>: "Posts you're mentioned in" aggregated view</li>
+            <li><strong>Autocomplete</strong>: Suggest usernames as user types "@"</li>
+            <li><strong>Mention permissions</strong>: Control who can mention you</li>
+            <li><strong>Remove tags</strong>: Users can remove themselves from mentions</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -294,13 +294,13 @@ export const content: ProblemContent = {
         <>
           <p>Mention detection on post and notification delivery within seconds. Parsing must not block the post API.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Autocomplete in &lt; 100 ms</li>
-          <li><strong>Notification Speed</strong>: Notified within 5 seconds</li>
-          <li><strong>Scale</strong>: 100M+ mentions/day</li>
-          <li><strong>Accuracy</strong>: Handle dots, underscores in usernames</li>
-          <li><strong>Anti-Spam</strong>: Rate limiting on mentions</li>
-        </ul>
-      </>
+            <li><strong>Low Latency</strong>: Autocomplete in &lt; 100 ms</li>
+            <li><strong>Notification Speed</strong>: Notified within 5 seconds</li>
+            <li><strong>Scale</strong>: 100M+ mentions/day</li>
+            <li><strong>Accuracy</strong>: Handle dots, underscores in usernames</li>
+            <li><strong>Anti-Spam</strong>: Rate limiting on mentions</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -321,7 +321,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Parse @mentions at publish time on the write path, resolve against a username directory, write a reverse index for notification feeds, and enqueue async delivery via Kafka — autocomplete is a separate read-heavy prefix index (Redis ZSET), not a full scan.</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: group notifications per (user, post) — a viral thread with 50 tags should not send 50 separate pushes.</p>
           </div>
           <p>
@@ -499,18 +499,18 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Parse @mentions at write time with a tokenizer, not… (5 min)</li>
-                <li>Validate usernames against a user directory before… (6 min)</li>
-                <li>Build autocomplete with Redis sorted sets for prefix… (5 min)</li>
-                <li>Fire notifications asynchronously via Kafka (5 min)</li>
-                <li>Group notifications for the same (user, post) pair in… (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Parse @mentions at write time with a tokenizer, not… (5 min)</li>
+                  <li>Validate usernames against a user directory before… (6 min)</li>
+                  <li>Build autocomplete with Redis sorted sets for prefix… (5 min)</li>
+                  <li>Fire notifications asynchronously via Kafka (5 min)</li>
+                  <li>Group notifications for the same (user, post) pair in… (4 min)</li>
+                </ul>
+              </li>
               <li>Parse @mentions at write time with a tokenizer, not render time — store (post_id, mentioned_user_id, char_offset) in a separate mentions table.</li>
               <li>Validate usernames against a user directory before persisting — reject or queue mentions for deleted/renamed accounts.</li>
               <li>Build autocomplete with Redis sorted sets for prefix lookup (&lt;2ms); fall back to Elasticsearch for fuzzy matching on typos.</li>

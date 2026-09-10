@@ -121,17 +121,17 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer what flag types and targeting rules are in scope. Confirm kill-switch latency, percentage rollout, and whether SDK offline resilience is required.</p>
           <ul>
-          <li>Create, update, and delete feature flags (boolean, string, number, JSON variants)</li>
-          <li>Target flags by user ID, user attributes (country, plan, device), percentage rollout</li>
-          <li>Gradual rollout: 1% → 5% → 25% → 50% → 100% (with rollback at any point)</li>
-          <li>A/B testing integration: assign users to experiment variants deterministically</li>
-          <li>Kill switch: instantly disable a feature globally in &lt; 5 seconds</li>
-          <li>Flag dependencies: flag B requires flag A to be enabled</li>
-          <li>Audit log: who changed what flag, when, and why</li>
-          <li>SDK support: server-side (Java, Go, Python) and client-side (JS, iOS, Android)</li>
-          <li>Environment separation: dev, staging, prod with independent flag states</li>
-          <li>Scheduled flags: auto-enable at a specific time (launch events)</li>
-        </ul>
+            <li>Create, update, and delete feature flags (boolean, string, number, JSON variants)</li>
+            <li>Target flags by user ID, user attributes (country, plan, device), percentage rollout</li>
+            <li>Gradual rollout: 1% → 5% → 25% → 50% → 100% (with rollback at any point)</li>
+            <li>A/B testing integration: assign users to experiment variants deterministically</li>
+            <li>Kill switch: instantly disable a feature globally in &lt; 5 seconds</li>
+            <li>Flag dependencies: flag B requires flag A to be enabled</li>
+            <li>Audit log: who changed what flag, when, and why</li>
+            <li>SDK support: server-side (Java, Go, Python) and client-side (JS, iOS, Android)</li>
+            <li>Environment separation: dev, staging, prod with independent flag states</li>
+            <li>Scheduled flags: auto-enable at a specific time (launch events)</li>
+          </ul>
         </>
       ),
     },
@@ -143,13 +143,13 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about sub-microsecond local evaluation and kill-switch propagation under 5 seconds. Flag checks run on every request — they must never add a network hop on the hot path.</p>
           <ul>
-          <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1µs (local in-memory, no network call)</li>
-          <li><strong>High Availability</strong>: 99.999%: flag evaluation must never fail (default fallback)</li>
-          <li><strong>Consistency</strong>: Flag change propagated to all servers within 10 seconds</li>
-          <li><strong>Scalability</strong>: 10K+ flags, 1B+ evaluations/day</li>
-          <li><strong>Resilience</strong>: SDK works offline / when flag service is down (cached state)</li>
-          <li><strong>Zero Performance Impact</strong>: No measurable overhead in the hot path</li>
-        </ul>
+            <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1µs (local in-memory, no network call)</li>
+            <li><strong>High Availability</strong>: 99.999%: flag evaluation must never fail (default fallback)</li>
+            <li><strong>Consistency</strong>: Flag change propagated to all servers within 10 seconds</li>
+            <li><strong>Scalability</strong>: 10K+ flags, 1B+ evaluations/day</li>
+            <li><strong>Resilience</strong>: SDK works offline / when flag service is down (cached state)</li>
+            <li><strong>Zero Performance Impact</strong>: No measurable overhead in the hot path</li>
+          </ul>
         </>
       ),
     },
@@ -170,7 +170,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: SDK local evaluation in &lt;1ms — relay pushes config via SSE; never hit the database per flag check on the hot path.</p>
           </div>
 
@@ -352,10 +352,10 @@ SET flag_version:production 42`} />
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                <li>SDK local eval &lt; 1ms (8 min)</li>
-                <li>Config push via SSE from relay (9 min)</li>
-                <li>Disk cache survives relay restart (8 min)</li>
-              </ul>
+                  <li>SDK local eval &lt; 1ms (8 min)</li>
+                  <li>Config push via SSE from relay (9 min)</li>
+                  <li>Disk cache survives relay restart (8 min)</li>
+                </ul>
               </li>
               <li>Separate admin plane (flag definitions in PostgreSQL) from data plane (SDK local evaluation) — relay pushes snapshots; the hot path never hits the DB per request.</li>
               <li>Deterministic percentage rollout: <code>murmurhash3(flag_key + &quot;:&quot; + user_id) % 100</code> — monotonic increase means users never lose access when rollout expands from 25% to 50%.</li>

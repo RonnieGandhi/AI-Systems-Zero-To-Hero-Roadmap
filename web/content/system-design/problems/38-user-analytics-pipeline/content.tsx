@@ -599,7 +599,7 @@ export const content: ProblemContent = {
           <p>
             Clarify the event schema, data freshness targets, and reporting capabilities with your interviewer. The design requires client side event capture, high throughput ingestion, sessionization, and analytical dashboards for funnels and retention, confirming whether reporting requires real time streaming, batch processing, or both.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: ask whether they need per user funnels or only aggregate page views, because that distinction fundamentally changes storage engine selection and partition key strategy.
             </p>

@@ -446,7 +446,7 @@ export const content: ProblemContent = {
           <p>
             Open by clarifying the expected observability depth with the interviewer. Essential capabilities include span instrumentation, pipeline collection, correlation into end-to-end traces, and a waterfall search interface, while verifying whether automated service dependency graphs and latency anomaly alerts are within project scope.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: if asked to design Jaeger or Zipkin, verify early whether the interviewer prioritizes OpenTelemetry standard compliance, specific storage engines, and head versus tail sampling mechanics.
             </p>

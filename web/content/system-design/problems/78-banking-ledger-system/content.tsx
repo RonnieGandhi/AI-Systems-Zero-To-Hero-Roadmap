@@ -46,67 +46,67 @@ export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
   category: "fintech-payments",
   difficulty: "hard",
-  companies: ["Stripe","Block","PayPal","Revolut","JPMorgan Chase"],
+  companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga","07-cap-theorem-and-consistency-models","23-wal-and-data-durability","06-sql-vs-nosql"],
+  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "23-wal-and-data-durability", "06-sql-vs-nosql"],
   seniorDepth: {
-  "slug": "78-banking-ledger-system",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Append-only double-entry ledger. SUM(entries)=0 per currency. INSERT-only DB permissions.",
-    "arch50": "1B entries/day, 12K postings/sec. Balance snapshots for 100K reads/sec.",
-    "arch75": "7-year immutable retention, nightly reconciliation, cross-ledger settlement, 180 TB/year."
-  },
-  "preamble": {
-    "prompt": "Design a distributed banking ledger with double-entry bookkeeping, immutable audit trail, and 1 billion ledger entries per day.",
-    "clarifyingQuestions": [
-      {"question": "Balance as materialized column or computed from entries?", "why": "Computed is source of truth; snapshots trade storage for 100K balance queries/sec."},
-      {"question": "Can entries ever be updated or deleted?", "why": "Regulators require append-only; corrections are reversing entries."},
-      {"question": "Single currency or multi-currency?", "why": "Per-currency balancing: SUM(EUR debits)=SUM(EUR credits) independently."},
-      {"question": "Cross-ledger settlement between internal books?", "why": "Inter-company transfers need settlement account and T+1 reconciliation."}
+    "slug": "78-banking-ledger-system",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Append-only double-entry ledger. SUM(entries)=0 per currency. INSERT-only DB permissions.",
+      "arch50": "1B entries/day, 12K postings/sec. Balance snapshots for 100K reads/sec.",
+      "arch75": "7-year immutable retention, nightly reconciliation, cross-ledger settlement, 180 TB/year."
+    },
+    "preamble": {
+      "prompt": "Design a distributed banking ledger with double-entry bookkeeping, immutable audit trail, and 1 billion ledger entries per day.",
+      "clarifyingQuestions": [
+        { "question": "Balance as materialized column or computed from entries?", "why": "Computed is source of truth; snapshots trade storage for 100K balance queries/sec." },
+        { "question": "Can entries ever be updated or deleted?", "why": "Regulators require append-only; corrections are reversing entries." },
+        { "question": "Single currency or multi-currency?", "why": "Per-currency balancing: SUM(EUR debits)=SUM(EUR credits) independently." },
+        { "question": "Cross-ledger settlement between internal books?", "why": "Inter-company transfers need settlement account and T+1 reconciliation." }
+      ],
+      "inScope": ["Double-entry bookkeeping", "Immutable ledger", "ACID postings", "Balance snapshots", "Regulatory audit", "Cross-ledger settlement"],
+      "outOfScope": [
+        "Fraud ML",
+        "Customer mobile app",
+        "Building core banking from scratch",
+        "Consumer wallet UX flows (see problem #74 — top-up, P2P, KYC limits, merchant checkout)"
+      ],
+      "assumptions": [
+        "100M accounts, 1B entries/day, 12K postings/sec",
+        "7-year retention (~180 TB/year); append-only ledger with reversing entries only",
+        "99.99% on posting path; balance reads via snapshots at 100K/sec"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day × 500 bytes ≈ 500 GB/day.", "level": "senior" },
+      { "question": "How would you design the immutable append-only ledger?", "answer": "INSERT-only DB privileges; no UPDATE/DELETE. Corrections via reversing entries. Partition by month. WAL + sync replica. Entries are truth; balance is derived.", "level": "senior" },
+      { "question": "How would you design ACID at scale?", "answer": "All entries in one transaction — partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior" },
+      { "question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not Google Docs OT — this is materialized balance from ledger entries.", "level": "staff" },
+      { "question": "How would you design regulatory audit?", "answer": "7-year retention; cold archive after 90 days. Export API by account + date range. Daily trial balance proving SUM=0. INSERT-only enforced at DB role.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior" }
     ],
-    "inScope": ["Double-entry bookkeeping", "Immutable ledger", "ACID postings", "Balance snapshots", "Regulatory audit", "Cross-ledger settlement"],
-    "outOfScope": [
-      "Fraud ML",
-      "Customer mobile app",
-      "Building core banking from scratch",
-      "Consumer wallet UX flows (see problem #74 — top-up, P2P, KYC limits, merchant checkout)"
+    "evolution": [
+      { "phase": "Phase 1 — Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec" },
+      { "phase": "Phase 2 — Snapshots + partitions", "description": "Monthly partitions, balance snapshots, read replicas.", "components": ["Partitions", "Snapshots", "Read replicas", "Cold archive"], "trigger": "Cross-ledger settlement needed" },
+      { "phase": "Phase 3 — Sharded ledger", "description": "Shard by account_id. 7-year compliance archive.", "components": ["Sharding", "Settlement", "Audit export", "Glacier"], "trigger": "180 TB/year storage cost" }
     ],
-    "assumptions": [
-      "100M accounts, 1B entries/day, 12K postings/sec",
-      "7-year retention (~180 TB/year); append-only ledger with reversing entries only",
-      "99.99% on posting path; balance reads via snapshots at 100K/sec"
-    ]
-  },
-  "probes": [
-    {"question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day × 500 bytes ≈ 500 GB/day.", "level": "senior"},
-    {"question": "How would you design the immutable append-only ledger?", "answer": "INSERT-only DB privileges; no UPDATE/DELETE. Corrections via reversing entries. Partition by month. WAL + sync replica. Entries are truth; balance is derived.", "level": "senior"},
-    {"question": "How would you design ACID at scale?", "answer": "All entries in one transaction — partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior"},
-    {"question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not Google Docs OT — this is materialized balance from ledger entries.", "level": "staff"},
-    {"question": "How would you design regulatory audit?", "answer": "7-year retention; cold archive after 90 days. Export API by account + date range. Daily trial balance proving SUM=0. INSERT-only enforced at DB role.", "level": "staff"},
-    {"question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior"}
-  ],
-  "evolution": [
-    {"phase": "Phase 1 — Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec"},
-    {"phase": "Phase 2 — Snapshots + partitions", "description": "Monthly partitions, balance snapshots, read replicas.", "components": ["Partitions", "Snapshots", "Read replicas", "Cold archive"], "trigger": "Cross-ledger settlement needed"},
-    {"phase": "Phase 3 — Sharded ledger", "description": "Shard by account_id. 7-year compliance archive.", "components": ["Sharding", "Settlement", "Audit export", "Glacier"], "trigger": "180 TB/year storage cost"}
-  ],
-  "operational": {
-    "slos": [
-      {"metric": "Posting p99", "target": "< 50ms", "rationale": "12K postings/sec"},
-      {"metric": "Balance query p99", "target": "< 20ms", "rationale": "100K reads/sec via snapshot"},
-      {"metric": "Ledger integrity", "target": "SUM(entries)=0", "rationale": "Hourly reconciliation"},
-      {"metric": "Durability", "target": "Zero committed loss", "rationale": "Sync replication + WAL"}
-    ],
-    "incidents": [
-      {"scenario": "Partial posting", "detection": "SUM≠0 alert", "mitigation": "All-or-nothing transaction; reversing entry"},
-      {"scenario": "Balance drift", "detection": "Snapshot vs recompute mismatch", "mitigation": "Rebuild from entries"},
-      {"scenario": "Duplicate posting", "detection": "Duplicate idempotency_key", "mitigation": "UNIQUE returns cached result"}
-    ],
-    "costDrivers": ["180 TB/year retention", "Write IOPS on append-only", "Audit export compute", "Read replica fleet"],
-    "multiRegion": "Primary for postings. Read replicas per region. Async replication for analytics only."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Posting p99", "target": "< 50ms", "rationale": "12K postings/sec" },
+        { "metric": "Balance query p99", "target": "< 20ms", "rationale": "100K reads/sec via snapshot" },
+        { "metric": "Ledger integrity", "target": "SUM(entries)=0", "rationale": "Hourly reconciliation" },
+        { "metric": "Durability", "target": "Zero committed loss", "rationale": "Sync replication + WAL" }
+      ],
+      "incidents": [
+        { "scenario": "Partial posting", "detection": "SUM≠0 alert", "mitigation": "All-or-nothing transaction; reversing entry" },
+        { "scenario": "Balance drift", "detection": "Snapshot vs recompute mismatch", "mitigation": "Rebuild from entries" },
+        { "scenario": "Duplicate posting", "detection": "Duplicate idempotency_key", "mitigation": "UNIQUE returns cached result" }
+      ],
+      "costDrivers": ["180 TB/year retention", "Write IOPS on append-only", "Audit export compute", "Read replica fleet"],
+      "multiRegion": "Primary for postings. Read replicas per region. Async replication for analytics only."
+    }
+  } as any,
   title: "Design a Distributed Banking Ledger System",
   order: 78,
   sections: [
@@ -123,16 +123,16 @@ export const content: ProblemContent = {
             </p>
           </div>
           <p>Start by confirming whether you are designing institutional bookkeeping or a consumer wallet — this problem is ledger and compliance focused. Ask about chart of accounts, trial balance, and regulatory retention requirements.</p>
-        <ul>
-          <li><strong>Double-entry bookkeeping</strong>: Every transaction creates debit and credit entries that sum to zero</li>
-          <li><strong>Account management</strong>: Create accounts (checking, savings, loan, revenue, expense)</li>
-          <li><strong>Post transactions</strong>: Record financial transactions atomically</li>
-          <li><strong>Balance inquiry</strong>: Real-time balance for any account</li>
-          <li><strong>Statement generation</strong>: Account statement for any date range</li>
-          <li><strong>Reconciliation</strong>: Verify all entries balance (total debits = total credits)</li>
-          <li><strong>Multi-currency</strong>: Support transactions in multiple currencies with exchange rates</li>
-          <li><strong>Immutable audit trail</strong>: Entries cannot be modified or deleted, only corrected via reversals</li>
-        </ul>
+          <ul>
+            <li><strong>Double-entry bookkeeping</strong>: Every transaction creates debit and credit entries that sum to zero</li>
+            <li><strong>Account management</strong>: Create accounts (checking, savings, loan, revenue, expense)</li>
+            <li><strong>Post transactions</strong>: Record financial transactions atomically</li>
+            <li><strong>Balance inquiry</strong>: Real-time balance for any account</li>
+            <li><strong>Statement generation</strong>: Account statement for any date range</li>
+            <li><strong>Reconciliation</strong>: Verify all entries balance (total debits = total credits)</li>
+            <li><strong>Multi-currency</strong>: Support transactions in multiple currencies with exchange rates</li>
+            <li><strong>Immutable audit trail</strong>: Entries cannot be modified or deleted, only corrected via reversals</li>
+          </ul>
         </>
       ),
     },
@@ -144,13 +144,13 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about ACID posting and append-only immutability. State the double-entry invariant early — every transaction must balance to zero, and entries are never updated, only reversed.</p>
           <ul>
-          <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
-          <li><strong>Immutability</strong>: Ledger entries are append-only; no UPDATE or DELETE ever</li>
-          <li><strong>Effectively-once posting</strong>: Double-entry invariants + idempotency keys: duplicate requests return the same ledger entry</li>
-          <li><strong>Auditability</strong>: Complete history for regulatory compliance (7+ years retention)</li>
-          <li><strong>Scale</strong>: 1B+ ledger entries/day, 100M+ accounts</li>
-          <li><strong>Low Latency</strong>: Balance check &lt; 10 ms; posting &lt; 100 ms</li>
-        </ul>
+            <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
+            <li><strong>Immutability</strong>: Ledger entries are append-only; no UPDATE or DELETE ever</li>
+            <li><strong>Effectively-once posting</strong>: Double-entry invariants + idempotency keys: duplicate requests return the same ledger entry</li>
+            <li><strong>Auditability</strong>: Complete history for regulatory compliance (7+ years retention)</li>
+            <li><strong>Scale</strong>: 1B+ ledger entries/day, 100M+ accounts</li>
+            <li><strong>Low Latency</strong>: Balance check &lt; 10 ms; posting &lt; 100 ms</li>
+          </ul>
         </>
       ),
     },
@@ -171,7 +171,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: state the double-entry invariant first — every posting must balance; trial-balance reconciliation is the audit backbone.</p>
           </div>
 
@@ -396,16 +396,16 @@ CREATE TABLE account_balances (
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Append-only double-entry ledger (8 min)</li>
-                <li>SUM(entries)=0 per currency invariant (9 min)</li>
-                <li>INSERT-only DB permissions on ledger table (8 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Append-only double-entry ledger (8 min)</li>
+                  <li>SUM(entries)=0 per currency invariant (9 min)</li>
+                  <li>INSERT-only DB permissions on ledger table (8 min)</li>
+                </ul>
+              </li>
               <li>Lead with double-entry bookkeeping: every transaction produces balanced debit and credit entries — the sum of all entries is always zero.</li>
               <li>Differentiate from problem #74 (digital wallet): #74 is consumer flows; this article is institutional books — chart of accounts, trial balance, regulatory close, cross-ledger settlement.</li>
               <li>Explain append-only ledger_entries as immutable source of truth; account_balances is a derived cache updated in the same transaction.</li>

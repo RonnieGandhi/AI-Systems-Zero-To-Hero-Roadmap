@@ -523,7 +523,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               During an interview, clarify fail-open versus fail-closed expectations before finalizing your Redis design because payment and authentication endpoints typically require fail-closed handling.
             </p>

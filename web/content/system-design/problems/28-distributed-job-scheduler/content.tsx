@@ -414,7 +414,7 @@ Future jobs remain in the PostgreSQL durable store, while a rolling loader trans
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the interview, compare Redis sorted set timer buckets with hierarchical timing wheels before selecting the primary storage engine.</p>
           </div>
           <p>

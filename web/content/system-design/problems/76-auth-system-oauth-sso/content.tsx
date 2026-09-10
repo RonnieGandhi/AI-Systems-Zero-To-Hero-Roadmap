@@ -45,172 +45,172 @@ export const content: ProblemContent = {
   slug: "76-auth-system-oauth-sso",
   category: "security-trust",
   difficulty: "hard",
-  companies: ["Okta","Microsoft","Google","Auth0"],
+  companies: ["Okta", "Microsoft", "Google", "Auth0"],
   apiErrorDomains: ["auth"],
-  relatedConcepts: ["03-network-protocols-http-grpc-websocket-dns","07-cap-theorem-and-consistency-models","12-caching-patterns-and-invalidation","31-system-design-interview-patterns"],
+  relatedConcepts: ["03-network-protocols-http-grpc-websocket-dns", "07-cap-theorem-and-consistency-models", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "76-auth-system-oauth-sso",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Authorization code + PKCE for public clients. JWT validated at gateway (500K/sec). Login 50K/sec hits auth service.",
-    "arch50": "Refresh token rotation with reuse detection. JWKS key rotation monthly. Redis session store for revocation.",
-    "arch75": "SSO across apps (OIDC), RBAC in JWT claims + ABAC at service, MFA step-up, token revocation blast radius."
-  },
-  "preamble": {
-    "prompt": "Design an OAuth 2.0 / SSO authentication system for 1B users that issues tokens, supports single sign-on across apps, and validates 500K tokens per second at the API gateway.",
-    "clarifyingQuestions": [
+    "slug": "76-auth-system-oauth-sso",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Authorization code + PKCE for public clients. JWT validated at gateway (500K/sec). Login 50K/sec hits auth service.",
+      "arch50": "Refresh token rotation with reuse detection. JWKS key rotation monthly. Redis session store for revocation.",
+      "arch75": "SSO across apps (OIDC), RBAC in JWT claims + ABAC at service, MFA step-up, token revocation blast radius."
+    },
+    "preamble": {
+      "prompt": "Design an OAuth 2.0 / SSO authentication system for 1B users that issues tokens, supports single sign-on across apps, and validates 500K tokens per second at the API gateway.",
+      "clarifyingQuestions": [
+        {
+          "question": "Public clients (mobile/SPA) or confidential server apps only?",
+          "why": "PKCE mandatory for public clients; client_secret unsafe in mobile binaries."
+        },
+        {
+          "question": "Stateless JWT validation at gateway or server-side session lookup?",
+          "why": "JWT = 500K validations/sec without auth service; sessions = easier revocation."
+        },
+        {
+          "question": "Token revocation required before expiry?",
+          "why": "Short access TTL (15 min) + refresh rotation limits blast radius; Redis blocklist for emergency revoke."
+        },
+        {
+          "question": "SSO across multiple third-party apps (OIDC) or internal only?",
+          "why": "OIDC adds consent screen, redirect URI validation, and per-client scopes."
+        }
+      ],
+      "inScope": [
+        "OAuth 2.0 flows (authorization code, PKCE)",
+        "JWT lifecycle",
+        "Refresh token rotation",
+        "RBAC vs ABAC",
+        "Session management",
+        "Token revocation"
+      ],
+      "outOfScope": [
+        "Full HR employee directory / SCIM provisioning product",
+        "Hardware security module manufacturing",
+        "Building a social network on top"
+      ],
+      "assumptions": [
+        "1B users, 50K logins/sec, 500K token validations/sec at gateway",
+        "Access token TTL 15 min; refresh token 30 days with rotation",
+        "99.999% availability — auth outage blocks entire platform"
+      ]
+    },
+    "probes": [
       {
-        "question": "Public clients (mobile/SPA) or confidential server apps only?",
-        "why": "PKCE mandatory for public clients; client_secret unsafe in mobile binaries."
+        "question": "How would you design OAuth 2.0 flows (authorization code, PKCE)?",
+        "answer": "Server apps: authorization code flow with client_secret exchanged server-side. Public clients (mobile, SPA): authorization code + PKCE (code_verifier/code_challenge) — no secret in binary. Auth code TTL 60s, single use. State parameter prevents CSRF on redirect. At 50K logins/sec, auth code store in Redis with TTL. Never implicit flow for new apps (token in URL fragment).",
+        "level": "senior"
       },
       {
-        "question": "Stateless JWT validation at gateway or server-side session lookup?",
-        "why": "JWT = 500K validations/sec without auth service; sessions = easier revocation."
+        "question": "How would you design JWT lifecycle?",
+        "answer": "Access token: RS256 JWT, 15 min TTL, claims sub/exp/scope/aud. Gateway validates signature via JWKS endpoint (cached 1h, refreshed on kid miss). No PII in payload (base64 readable). RS256 over HS256 so any service can verify without shared secret. Monthly key rotation: new kid signs, old kid verifies-only for remaining TTL.",
+        "level": "senior"
       },
       {
-        "question": "Token revocation required before expiry?",
-        "why": "Short access TTL (15 min) + refresh rotation limits blast radius; Redis blocklist for emergency revoke."
+        "question": "How would you design refresh token rotation?",
+        "answer": "Opaque refresh token stored hashed in PostgreSQL. On refresh: issue new pair, invalidate old token. Reuse of old token (stolen token replay) revokes entire token family. Optional device binding via fingerprint claim. Refresh endpoint rate-limited 10/min per user. 10K refresh/sec at peak — shard refresh token table by user_id.",
+        "level": "senior"
       },
       {
-        "question": "SSO across multiple third-party apps (OIDC) or internal only?",
-        "why": "OIDC adds consent screen, redirect URI validation, and per-client scopes."
+        "question": "How would you design RBAC vs ABAC?",
+        "answer": "RBAC: roles → permissions embedded in JWT scope claim; gateway enforces coarse checks in < 1ms. ABAC: policy engine evaluates resource.owner == user.id at service layer; cache decision 60s. Hybrid: JWT carries roles for 90% of checks; ABAC for fine-grained (document-level). Staff pitfall: putting ABAC evaluation at gateway adds 500K policy evals/sec.",
+        "level": "staff"
+      },
+      {
+        "question": "How would you design token revocation?",
+        "answer": "Short access TTL limits exposure. Emergency revoke: add jti to Redis blocklist (TTL = remaining token life). Password change revokes all refresh tokens for user. Redis down: gateway falls back to JWT-only validation (accept stale tokens briefly) — document trade-off. Session-based apps: delete Redis session key for instant revoke.",
+        "level": "staff"
+      },
+      {
+        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "answer": "Login path PostgreSQL — password verify (Argon2) is CPU-heavy at 500K logins/sec peak. Token validation at gateway scales horizontally; login does not. Fix: rate limit login per IP, CAPTCHA after 3 failures, offload social login to IdP, bcrypt/Argon2 tuning with dedicated auth worker pool.",
+        "level": "senior"
       }
     ],
-    "inScope": [
-      "OAuth 2.0 flows (authorization code, PKCE)",
-      "JWT lifecycle",
-      "Refresh token rotation",
-      "RBAC vs ABAC",
-      "Session management",
-      "Token revocation"
+    "evolution": [
+      {
+        "phase": "Phase 1 — Monolith auth service",
+        "description": "PostgreSQL users, Redis sessions, JWT issuance. Gateway validates JWT locally. OAuth for 2–3 internal apps.",
+        "components": [
+          "Auth monolith",
+          "PostgreSQL + Redis",
+          "JWKS endpoint",
+          "Rate limiting"
+        ],
+        "trigger": "500K token validations/sec exceeds monolith"
+      },
+      {
+        "phase": "Phase 2 — Gateway validation + refresh rotation",
+        "description": "Stateless JWT validation at API gateway (500K/sec). Dedicated token service for login/refresh only. PKCE for mobile. MFA via TOTP/WebAuthn.",
+        "components": [
+          "API gateway JWKS cache",
+          "Token service",
+          "Refresh rotation + family revoke",
+          "MFA service"
+        ],
+        "trigger": "Enterprise customers need SSO (SAML/OIDC) across apps"
+      },
+      {
+        "phase": "Phase 3 — Multi-tenant IdP",
+        "description": "OIDC provider for third-party apps. Per-tenant RBAC. Global session revocation. HSM-backed signing keys. 99.999% multi-region active-passive.",
+        "components": [
+          "OIDC consent + client registry",
+          "HSM key management",
+          "Global revocation bus",
+          "Multi-region failover"
+        ],
+        "trigger": "Compliance requires FIPS 140-2 key storage"
+      }
     ],
-    "outOfScope": [
-      "Full HR employee directory / SCIM provisioning product",
-      "Hardware security module manufacturing",
-      "Building a social network on top"
-    ],
-    "assumptions": [
-      "1B users, 50K logins/sec, 500K token validations/sec at gateway",
-      "Access token TTL 15 min; refresh token 30 days with rotation",
-      "99.999% availability — auth outage blocks entire platform"
-    ]
-  },
-  "probes": [
-    {
-      "question": "How would you design OAuth 2.0 flows (authorization code, PKCE)?",
-      "answer": "Server apps: authorization code flow with client_secret exchanged server-side. Public clients (mobile, SPA): authorization code + PKCE (code_verifier/code_challenge) — no secret in binary. Auth code TTL 60s, single use. State parameter prevents CSRF on redirect. At 50K logins/sec, auth code store in Redis with TTL. Never implicit flow for new apps (token in URL fragment).",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design JWT lifecycle?",
-      "answer": "Access token: RS256 JWT, 15 min TTL, claims sub/exp/scope/aud. Gateway validates signature via JWKS endpoint (cached 1h, refreshed on kid miss). No PII in payload (base64 readable). RS256 over HS256 so any service can verify without shared secret. Monthly key rotation: new kid signs, old kid verifies-only for remaining TTL.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design refresh token rotation?",
-      "answer": "Opaque refresh token stored hashed in PostgreSQL. On refresh: issue new pair, invalidate old token. Reuse of old token (stolen token replay) revokes entire token family. Optional device binding via fingerprint claim. Refresh endpoint rate-limited 10/min per user. 10K refresh/sec at peak — shard refresh token table by user_id.",
-      "level": "senior"
-    },
-    {
-      "question": "How would you design RBAC vs ABAC?",
-      "answer": "RBAC: roles → permissions embedded in JWT scope claim; gateway enforces coarse checks in < 1ms. ABAC: policy engine evaluates resource.owner == user.id at service layer; cache decision 60s. Hybrid: JWT carries roles for 90% of checks; ABAC for fine-grained (document-level). Staff pitfall: putting ABAC evaluation at gateway adds 500K policy evals/sec.",
-      "level": "staff"
-    },
-    {
-      "question": "How would you design token revocation?",
-      "answer": "Short access TTL limits exposure. Emergency revoke: add jti to Redis blocklist (TTL = remaining token life). Password change revokes all refresh tokens for user. Redis down: gateway falls back to JWT-only validation (accept stale tokens briefly) — document trade-off. Session-based apps: delete Redis session key for instant revoke.",
-      "level": "staff"
-    },
-    {
-      "question": "What is the first thing that breaks as traffic grows 10×?",
-      "answer": "Login path PostgreSQL — password verify (Argon2) is CPU-heavy at 500K logins/sec peak. Token validation at gateway scales horizontally; login does not. Fix: rate limit login per IP, CAPTCHA after 3 failures, offload social login to IdP, bcrypt/Argon2 tuning with dedicated auth worker pool.",
-      "level": "senior"
+    "operational": {
+      "slos": [
+        {
+          "metric": "Token validation p99 (gateway)",
+          "target": "< 5ms",
+          "rationale": "500K validations/sec; on every API request"
+        },
+        {
+          "metric": "Login p99",
+          "target": "< 500ms",
+          "rationale": "50K logins/sec including Argon2 verify + MFA"
+        },
+        {
+          "metric": "Availability",
+          "target": "99.999%",
+          "rationale": "Auth down = entire platform down"
+        },
+        {
+          "metric": "Key rotation success",
+          "target": "Zero validation failures during rotation",
+          "rationale": "Overlapping JWKS kids during monthly rotation window"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Signing key compromise",
+          "detection": "Anomalous token issuance; security alert",
+          "mitigation": "Rotate kid immediately; old kid verify-only; force refresh for all users; audit token issuance logs"
+        },
+        {
+          "scenario": "Credential stuffing attack",
+          "detection": "Login failure rate 10× baseline; same IP many emails",
+          "mitigation": "Rate limit 5 attempts/15min per email; CAPTCHA; block IP; HaveIBeenPwned check on password"
+        },
+        {
+          "scenario": "Redis revocation store down",
+          "detection": "Redis health check fail; gateway skips blocklist",
+          "mitigation": "Fail-open on validation (document risk); shorten access TTL temporarily; restore Redis from replica"
+        }
+      ],
+      "costDrivers": [
+        "Argon2 CPU on login path (50K/sec peak)",
+        "Redis memory for 500M active sessions",
+        "HSM operations for signing at 10K token issuance/sec",
+        "MFA SMS costs (prefer TOTP/WebAuthn)"
+      ],
+      "multiRegion": "JWKS replicated globally; gateways validate locally. Login/refresh routed to nearest auth region with sticky sessions. Signing keys in primary region HSM; verify keys replicated. Revocation events broadcast via Kafka to all regions."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Monolith auth service",
-      "description": "PostgreSQL users, Redis sessions, JWT issuance. Gateway validates JWT locally. OAuth for 2–3 internal apps.",
-      "components": [
-        "Auth monolith",
-        "PostgreSQL + Redis",
-        "JWKS endpoint",
-        "Rate limiting"
-      ],
-      "trigger": "500K token validations/sec exceeds monolith"
-    },
-    {
-      "phase": "Phase 2 — Gateway validation + refresh rotation",
-      "description": "Stateless JWT validation at API gateway (500K/sec). Dedicated token service for login/refresh only. PKCE for mobile. MFA via TOTP/WebAuthn.",
-      "components": [
-        "API gateway JWKS cache",
-        "Token service",
-        "Refresh rotation + family revoke",
-        "MFA service"
-      ],
-      "trigger": "Enterprise customers need SSO (SAML/OIDC) across apps"
-    },
-    {
-      "phase": "Phase 3 — Multi-tenant IdP",
-      "description": "OIDC provider for third-party apps. Per-tenant RBAC. Global session revocation. HSM-backed signing keys. 99.999% multi-region active-passive.",
-      "components": [
-        "OIDC consent + client registry",
-        "HSM key management",
-        "Global revocation bus",
-        "Multi-region failover"
-      ],
-      "trigger": "Compliance requires FIPS 140-2 key storage"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Token validation p99 (gateway)",
-        "target": "< 5ms",
-        "rationale": "500K validations/sec; on every API request"
-      },
-      {
-        "metric": "Login p99",
-        "target": "< 500ms",
-        "rationale": "50K logins/sec including Argon2 verify + MFA"
-      },
-      {
-        "metric": "Availability",
-        "target": "99.999%",
-        "rationale": "Auth down = entire platform down"
-      },
-      {
-        "metric": "Key rotation success",
-        "target": "Zero validation failures during rotation",
-        "rationale": "Overlapping JWKS kids during monthly rotation window"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "Signing key compromise",
-        "detection": "Anomalous token issuance; security alert",
-        "mitigation": "Rotate kid immediately; old kid verify-only; force refresh for all users; audit token issuance logs"
-      },
-      {
-        "scenario": "Credential stuffing attack",
-        "detection": "Login failure rate 10× baseline; same IP many emails",
-        "mitigation": "Rate limit 5 attempts/15min per email; CAPTCHA; block IP; HaveIBeenPwned check on password"
-      },
-      {
-        "scenario": "Redis revocation store down",
-        "detection": "Redis health check fail; gateway skips blocklist",
-        "mitigation": "Fail-open on validation (document risk); shorten access TTL temporarily; restore Redis from replica"
-      }
-    ],
-    "costDrivers": [
-      "Argon2 CPU on login path (50K/sec peak)",
-      "Redis memory for 500M active sessions",
-      "HSM operations for signing at 10K token issuance/sec",
-      "MFA SMS costs (prefer TOTP/WebAuthn)"
-    ],
-    "multiRegion": "JWKS replicated globally; gateways validate locally. Login/refresh routed to nearest auth region with sticky sessions. Signing keys in primary region HSM; verify keys replicated. Revocation events broadcast via Kafka to all regions."
-  }
-} as any,
+  } as any,
   title: "Design an Authentication and Authorization System (OAuth 2.0/SSO)",
   order: 76,
   sections: [
@@ -222,15 +222,15 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer whether you are building an identity provider or integrating one. Confirm OAuth 2.0 flows, enterprise SAML SSO, and whether MFA is in scope for this round.</p>
           <ul>
-          <li><strong>User registration/login</strong>: Email+password, social login (Google, GitHub, Apple)</li>
-          <li><strong>OAuth 2.0 provider</strong>: Issue access/refresh tokens; support authorization code, PKCE, client credentials flows</li>
-          <li><strong>Single Sign-On (SSO)</strong>: Login once, access multiple applications (SAML 2.0 and OIDC)</li>
-          <li><strong>Multi-Factor Authentication (MFA)</strong>: TOTP, SMS OTP, WebAuthn/passkeys</li>
-          <li><strong>Role-Based Access Control (RBAC)</strong>: Users have roles; roles have permissions</li>
-          <li><strong>API key management</strong>: Issue, rotate, revoke API keys for machine-to-machine auth</li>
-          <li><strong>Session management</strong>: Active session list, revoke sessions, device tracking</li>
-          <li><strong>Password policies</strong>: Minimum strength, breach detection, forced rotation</li>
-        </ul>
+            <li><strong>User registration/login</strong>: Email+password, social login (Google, GitHub, Apple)</li>
+            <li><strong>OAuth 2.0 provider</strong>: Issue access/refresh tokens; support authorization code, PKCE, client credentials flows</li>
+            <li><strong>Single Sign-On (SSO)</strong>: Login once, access multiple applications (SAML 2.0 and OIDC)</li>
+            <li><strong>Multi-Factor Authentication (MFA)</strong>: TOTP, SMS OTP, WebAuthn/passkeys</li>
+            <li><strong>Role-Based Access Control (RBAC)</strong>: Users have roles; roles have permissions</li>
+            <li><strong>API key management</strong>: Issue, rotate, revoke API keys for machine-to-machine auth</li>
+            <li><strong>Session management</strong>: Active session list, revoke sessions, device tracking</li>
+            <li><strong>Password policies</strong>: Minimum strength, breach detection, forced rotation</li>
+          </ul>
         </>
       ),
     },
@@ -242,12 +242,12 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about token validation latency and five-nines availability. Auth down means the entire platform is down — call out stateless JWT validation under 5 ms early.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Token validation &lt; 5 ms (stateless JWT); login &lt; 500 ms</li>
-          <li><strong>High Availability</strong>: 99.999%: auth down = entire platform down</li>
-          <li><strong>Security</strong>: Bcrypt/Argon2 password hashing; token encryption; rate limiting on login</li>
-          <li><strong>Scale</strong>: 1B+ users, 500K+ auth requests/sec</li>
-          <li><strong>Compliance</strong>: SOC 2, GDPR (right to delete), PCI DSS for payment-adjacent</li>
-        </ul>
+            <li><strong>Low Latency</strong>: Token validation &lt; 5 ms (stateless JWT); login &lt; 500 ms</li>
+            <li><strong>High Availability</strong>: 99.999%: auth down = entire platform down</li>
+            <li><strong>Security</strong>: Bcrypt/Argon2 password hashing; token encryption; rate limiting on login</li>
+            <li><strong>Scale</strong>: 1B+ users, 500K+ auth requests/sec</li>
+            <li><strong>Compliance</strong>: SOC 2, GDPR (right to delete), PCI DSS for payment-adjacent</li>
+          </ul>
         </>
       ),
     },
@@ -268,7 +268,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: authorization code + PKCE for SPAs — never implicit flow; say refresh-token rotation detects compromise via reuse.</p>
           </div>
 
@@ -471,16 +471,16 @@ login_attempts:{email}       -> INT (max 5 per 15 min), TTL 900`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Authorization code + PKCE for public clients (8 min)</li>
-                <li>JWT validated at gateway (500K/sec) (9 min)</li>
-                <li>Login 50K/sec hits auth service (8 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Authorization code + PKCE for public clients (8 min)</li>
+                  <li>JWT validated at gateway (500K/sec) (9 min)</li>
+                  <li>Login 50K/sec hits auth service (8 min)</li>
+                </ul>
+              </li>
               <li>Start with OAuth 2.0 authorization code flow with PKCE for SPAs — never implicit flow, never store tokens in localStorage without rotation.</li>
               <li>Walk through SSO: central IdP issues JWT access tokens (15 min) + opaque refresh tokens (7 days) with rotation on every refresh.</li>
               <li>Explain refresh token rotation detecting reuse — an invalidated refresh token used again triggers revocation of all sessions (compromise signal).</li>

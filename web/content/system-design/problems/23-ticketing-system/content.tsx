@@ -293,7 +293,7 @@ Needs Virtual Queue to protect the transactional database.`} />
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: state your concurrency strategy for hot on-sales before drawing the seat map.</p>
           </div>
           <p>

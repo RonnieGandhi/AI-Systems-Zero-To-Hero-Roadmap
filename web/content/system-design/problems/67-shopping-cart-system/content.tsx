@@ -182,56 +182,56 @@ export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
   category: "commerce-marketplace",
   difficulty: "medium",
-  companies: ["Amazon","Walmart","Shopify","eBay"],
+  companies: ["Amazon", "Walmart", "Shopify", "eBay"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation","13-redis-patterns-for-interview-systems","07-cap-theorem-and-consistency-models","31-system-design-interview-patterns"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "67-shopping-cart-system",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Redis Hash per user cart, sub-ms reads, TTL 30 days, guest vs logged-in split.",
-    "arch50": "Lua merge on login, price_at_add vs checkout validation, async PG backup.",
-    "arch75": "Staff: 50M carts × 2 KB = 100 GB Redis, 50K peak ops/sec, abandonment Kafka emails."
-  },
-  "preamble": {
-    "prompt": "Design a shopping cart for e-commerce: add/update/remove items, guest and logged-in carts, merge on login, validate prices at checkout.",
-    "clarifyingQuestions": [
-      {"question": "Guest vs logged-in storage?", "why": "20M guest carts/day — localStorage + Redis vs 50M user carts in Redis."},
-      {"question": "Price at add vs at checkout?", "why": "price_at_add stored; checkout revalidates against catalog."},
-      {"question": "Cart durability?", "why": "Redis primary + async PG backup every 5 min for DR."},
-      {"question": "Peak cart ops/sec?", "why": "6K avg, 50K peak during sales drives Redis cluster sizing."}
+    "slug": "67-shopping-cart-system",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Redis Hash per user cart, sub-ms reads, TTL 30 days, guest vs logged-in split.",
+      "arch50": "Lua merge on login, price_at_add vs checkout validation, async PG backup.",
+      "arch75": "Staff: 50M carts × 2 KB = 100 GB Redis, 50K peak ops/sec, abandonment Kafka emails."
+    },
+    "preamble": {
+      "prompt": "Design a shopping cart for e-commerce: add/update/remove items, guest and logged-in carts, merge on login, validate prices at checkout.",
+      "clarifyingQuestions": [
+        { "question": "Guest vs logged-in storage?", "why": "20M guest carts/day — localStorage + Redis vs 50M user carts in Redis." },
+        { "question": "Price at add vs at checkout?", "why": "price_at_add stored; checkout revalidates against catalog." },
+        { "question": "Cart durability?", "why": "Redis primary + async PG backup every 5 min for DR." },
+        { "question": "Peak cart ops/sec?", "why": "6K avg, 50K peak during sales drives Redis cluster sizing." }
+      ],
+      "inScope": ["Add/update/remove items", "Guest cart", "Login merge", "Price validation", "Saved for later", "Abandonment events"],
+      "outOfScope": ["Inventory reserve (#66)", "Payment (#24)", "Recommendations"],
+      "assumptions": ["50M active carts, 6K ops/sec avg 50K peak, 100 GB Redis, 10% conversion"]
+    },
+    "probes": [
+      { "question": "Why Redis for logged-in carts?", "answer": "Cart read on every page view — PostgreSQL 10-50ms vs Redis <1ms. Hash cart:{user_id} field per SKU with JSON {qty, price_at_add, seller_id}. HSET idempotent. 50M × 2 KB = 100 GB — fits Redis Cluster with AOF.", "level": "senior" },
+      { "question": "Guest cart strategy?", "answer": "localStorage on client for zero server cost. Significant changes async backup to cart:guest-{session} Redis TTL 1 day. On login, merge into user cart via Lua script — max quantity for overlaps (Amazon pattern).", "level": "senior" },
+      { "question": "Price validation at checkout?", "answer": "Store price_at_add on HSET. Cart page batch_get_prices from catalog. price_changed flag if current lower (apply current) or higher (warn user). Checkout always charges current catalog price — cart is intent not contract.", "level": "senior" },
+      { "question": "Redis failure?", "answer": "Async PG snapshot every 5 min — rebuild Redis from cart_snapshots. Stale up to 5 min. Client localStorage last resort for guests.", "level": "staff" },
+      { "question": "Abandoned cart recovery?", "answer": "Kafka cart-events: no checkout 1 hr → email reminder. Suppress if purchased or cart < $10. 70% abandonment industry avg — drives revenue recovery.", "level": "staff" },
+      { "question": "50K peak ops/sec?", "answer": "Redis Cluster shards by user_id hash. cart_count:{user_id} INT for badge avoids HLEN. Lua merge atomic — no double-merge on concurrent login.", "level": "senior" }
     ],
-    "inScope": ["Add/update/remove items", "Guest cart", "Login merge", "Price validation", "Saved for later", "Abandonment events"],
-    "outOfScope": ["Inventory reserve (#66)", "Payment (#24)", "Recommendations"],
-    "assumptions": ["50M active carts, 6K ops/sec avg 50K peak, 100 GB Redis, 10% conversion"]
-  },
-  "probes": [
-    {"question": "Why Redis for logged-in carts?", "answer": "Cart read on every page view — PostgreSQL 10-50ms vs Redis <1ms. Hash cart:{user_id} field per SKU with JSON {qty, price_at_add, seller_id}. HSET idempotent. 50M × 2 KB = 100 GB — fits Redis Cluster with AOF.", "level": "senior"},
-    {"question": "Guest cart strategy?", "answer": "localStorage on client for zero server cost. Significant changes async backup to cart:guest-{session} Redis TTL 1 day. On login, merge into user cart via Lua script — max quantity for overlaps (Amazon pattern).", "level": "senior"},
-    {"question": "Price validation at checkout?", "answer": "Store price_at_add on HSET. Cart page batch_get_prices from catalog. price_changed flag if current lower (apply current) or higher (warn user). Checkout always charges current catalog price — cart is intent not contract.", "level": "senior"},
-    {"question": "Redis failure?", "answer": "Async PG snapshot every 5 min — rebuild Redis from cart_snapshots. Stale up to 5 min. Client localStorage last resort for guests.", "level": "staff"},
-    {"question": "Abandoned cart recovery?", "answer": "Kafka cart-events: no checkout 1 hr → email reminder. Suppress if purchased or cart < $10. 70% abandonment industry avg — drives revenue recovery.", "level": "staff"},
-    {"question": "50K peak ops/sec?", "answer": "Redis Cluster shards by user_id hash. cart_count:{user_id} INT for badge avoids HLEN. Lua merge atomic — no double-merge on concurrent login.", "level": "senior"}
-  ],
-  "evolution": [
-    {"phase": "Phase 1 — PostgreSQL session cart", "description": "Server-side session table.", "components": ["PostgreSQL"], "trigger": "Read bottleneck"},
-    {"phase": "Phase 2 — Redis + PG backup", "description": "Hash carts, async snapshot.", "components": ["Redis Cluster", "PG snapshots"], "trigger": "50M DAU"},
-    {"phase": "Phase 3 — Guest localStorage + abandonment", "description": "Client guest carts, Kafka abandonment pipeline.", "components": ["localStorage", "Kafka cart-events"], "trigger": "20M guest carts/day"}
-  ],
-  "operational": {
-    "slos": [
-      {"metric": "Cart read p99", "target": "< 5 ms", "rationale": "Every page load"},
-      {"metric": "Add to cart p99", "target": "< 20 ms", "rationale": "HSET + publish event"},
-      {"metric": "Data loss", "target": "< 5 min RPO", "rationale": "PG backup interval"}
+    "evolution": [
+      { "phase": "Phase 1 — PostgreSQL session cart", "description": "Server-side session table.", "components": ["PostgreSQL"], "trigger": "Read bottleneck" },
+      { "phase": "Phase 2 — Redis + PG backup", "description": "Hash carts, async snapshot.", "components": ["Redis Cluster", "PG snapshots"], "trigger": "50M DAU" },
+      { "phase": "Phase 3 — Guest localStorage + abandonment", "description": "Client guest carts, Kafka abandonment pipeline.", "components": ["localStorage", "Kafka cart-events"], "trigger": "20M guest carts/day" }
     ],
-    "incidents": [
-      {"scenario": "Redis cluster failover", "detection": "Elevated latency", "mitigation": "Rebuild from PG; serve degraded"},
-      {"scenario": "Merge race on login", "detection": "Duplicate SKU rows", "mitigation": "Lua script only path"}
-    ],
-    "costDrivers": ["Redis 100 GB RAM", "PG snapshot IOPS", "Abandonment email volume"],
-    "multiRegion": "Cart regional — user shops in home region; merge on global login complex — pin to account home region."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Cart read p99", "target": "< 5 ms", "rationale": "Every page load" },
+        { "metric": "Add to cart p99", "target": "< 20 ms", "rationale": "HSET + publish event" },
+        { "metric": "Data loss", "target": "< 5 min RPO", "rationale": "PG backup interval" }
+      ],
+      "incidents": [
+        { "scenario": "Redis cluster failover", "detection": "Elevated latency", "mitigation": "Rebuild from PG; serve degraded" },
+        { "scenario": "Merge race on login", "detection": "Duplicate SKU rows", "mitigation": "Lua script only path" }
+      ],
+      "costDrivers": ["Redis 100 GB RAM", "PG snapshot IOPS", "Abandonment email volume"],
+      "multiRegion": "Cart regional — user shops in home region; merge on global login complex — pin to account home region."
+    }
+  } as any,
   title: "Design a Shopping Cart System",
   order: 67,
   sections: [
@@ -243,17 +243,17 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer what belongs in scope. For a shopping cart, confirm guest vs logged-in behavior, cart merge on login, and whether checkout-time price validation is in-band for this round.</p>
           <ul>
-          <li><strong>Add / remove items</strong>: Add products with quantity; update quantity; remove items</li>
-          <li><strong>Persist cart across sessions</strong>: Logged-in user&apos;s cart survives app close, device switch</li>
-          <li><strong>Guest cart</strong>: Visitors can add items without login; merge cart on sign-in</li>
-          <li><strong>Price &amp; availability validation</strong>: Re-validate prices and stock at checkout (cart may sit for days)</li>
-          <li><strong>Saved for later</strong>: Move items from cart to &quot;Save for Later&quot; wishlist</li>
-          <li><strong>Cart expiry</strong>: Auto-remove items after configurable TTL (e.g., 30 days)</li>
-          <li><strong>Promotions</strong>: Apply coupons, show discounted prices, bundle discounts</li>
-          <li><strong>Multi-seller</strong>: Items from different sellers in one cart; show per-seller subtotals</li>
-          <li><strong>Shipping estimation</strong>: Show estimated delivery date and shipping cost per item</li>
-          <li><strong>Cart sharing</strong>: Share cart via link (gift registries, wishlists)</li>
-        </ul>
+            <li><strong>Add / remove items</strong>: Add products with quantity; update quantity; remove items</li>
+            <li><strong>Persist cart across sessions</strong>: Logged-in user&apos;s cart survives app close, device switch</li>
+            <li><strong>Guest cart</strong>: Visitors can add items without login; merge cart on sign-in</li>
+            <li><strong>Price &amp; availability validation</strong>: Re-validate prices and stock at checkout (cart may sit for days)</li>
+            <li><strong>Saved for later</strong>: Move items from cart to &quot;Save for Later&quot; wishlist</li>
+            <li><strong>Cart expiry</strong>: Auto-remove items after configurable TTL (e.g., 30 days)</li>
+            <li><strong>Promotions</strong>: Apply coupons, show discounted prices, bundle discounts</li>
+            <li><strong>Multi-seller</strong>: Items from different sellers in one cart; show per-seller subtotals</li>
+            <li><strong>Shipping estimation</strong>: Show estimated delivery date and shipping cost per item</li>
+            <li><strong>Cart sharing</strong>: Share cart via link (gift registries, wishlists)</li>
+          </ul>
         </>
       ),
     },
@@ -265,14 +265,14 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about low-latency cart mutations and cross-device consistency. Mention Redis early — it justifies sub-50 ms adds without session affinity.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Cart operations (add/remove/update) in &lt; 50 ms</li>
-          <li><strong>High Availability</strong>: 99.99%: cart failure = lost revenue</li>
-          <li><strong>Consistency</strong>: Cart state must be consistent across devices in real-time</li>
-          <li><strong>Scale</strong>: 100M+ DAU, 500M+ cart operations/day</li>
-          <li><strong>Durability</strong>: Cart data survives Redis restart (AOF persistence)</li>
-          <li><strong>Session affinity not required</strong>: Any API server can serve any cart (stateless)</li>
-          <li><strong>Idempotent</strong>: Duplicate &quot;add to cart&quot; requests don&apos;t double-add</li>
-        </ul>
+            <li><strong>Low Latency</strong>: Cart operations (add/remove/update) in &lt; 50 ms</li>
+            <li><strong>High Availability</strong>: 99.99%: cart failure = lost revenue</li>
+            <li><strong>Consistency</strong>: Cart state must be consistent across devices in real-time</li>
+            <li><strong>Scale</strong>: 100M+ DAU, 500M+ cart operations/day</li>
+            <li><strong>Durability</strong>: Cart data survives Redis restart (AOF persistence)</li>
+            <li><strong>Session affinity not required</strong>: Any API server can serve any cart (stateless)</li>
+            <li><strong>Idempotent</strong>: Duplicate &quot;add to cart&quot; requests don&apos;t double-add</li>
+          </ul>
         </>
       ),
     },
@@ -293,7 +293,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: mention guest-to-logged-in cart merge early — atomic Lua merge on login is a classic follow-up question.</p>
           </div>
 
@@ -383,17 +383,17 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <>
-          <h4>Add to Cart</h4>
-          <CodeBlock code={addToCartApi} />
-          <h4>Get Cart</h4>
-          <CodeBlock code={getCartApi} />
-          <h4>Update Item Quantity</h4>
-          <CodeBlock code={updateItemApi} />
-          <h4>Remove Item</h4>
-          <CodeBlock code={removeItemApi} />
-          <h4>Merge Guest Cart</h4>
-          <CodeBlock code={mergeCartApi} />
-        </>
+              <h4>Add to Cart</h4>
+              <CodeBlock code={addToCartApi} />
+              <h4>Get Cart</h4>
+              <CodeBlock code={getCartApi} />
+              <h4>Update Item Quantity</h4>
+              <CodeBlock code={updateItemApi} />
+              <h4>Remove Item</h4>
+              <CodeBlock code={removeItemApi} />
+              <h4>Merge Guest Cart</h4>
+              <CodeBlock code={mergeCartApi} />
+            </>
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -432,18 +432,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Cart as session-scoped Redis Hash with 30-day TTL (5 min)</li>
-                <li>Price-at-add semantics stored with each line item (6 min)</li>
-                <li>Guest carts (1-day TTL) and atomic merge on login (5 min)</li>
-                <li>Add/update/remove as O(1) Hash ops with version field (5 min)</li>
-                <li>Async PostgreSQL snapshots via Kafka for analytics (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Cart as session-scoped Redis Hash with 30-day TTL (5 min)</li>
+                  <li>Price-at-add semantics stored with each line item (6 min)</li>
+                  <li>Guest carts (1-day TTL) and atomic merge on login (5 min)</li>
+                  <li>Add/update/remove as O(1) Hash ops with version field (5 min)</li>
+                  <li>Async PostgreSQL snapshots via Kafka for analytics (4 min)</li>
+                </ul>
+              </li>
               <li>Frame the cart as a session-scoped, high-churn key-value store — Redis Hash per user with 30-day TTL refreshed on activity.</li>
               <li>Explain price-at-add semantics: store the price when the item enters the cart, then flag <code>price_changed</code> on read without silently updating totals.</li>
               <li>Cover guest carts with shorter TTL (1 day) and the merge flow on login — resolve quantity conflicts by summing or keeping higher qty.</li>

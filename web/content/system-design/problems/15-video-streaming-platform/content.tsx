@@ -324,12 +324,12 @@ const commonApiErrors = buildApiErrors(["queue"], [
 ]);
 export const content: ProblemContent = {
   slug: "15-video-streaming-platform",
-      stars: 4,
+  stars: 4,
   category: "media-streaming",
   difficulty: "medium",
-  companies: ["Netflix","Google","Amazon","Disney"],
+  companies: ["Netflix", "Google", "Amazon", "Disney"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["16-cdn-and-edge-delivery","03-network-protocols-http-grpc-websocket-dns","04-scaling-0-to-1m-users","31-system-design-interview-patterns"],
+  relatedConcepts: ["16-cdn-and-edge-delivery", "03-network-protocols-http-grpc-websocket-dns", "04-scaling-0-to-1m-users", "31-system-design-interview-patterns"],
   seniorDepth: {
     slug: "15-video-streaming-platform",
     targetLevel: "senior",
@@ -586,7 +586,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: clarify video-on-demand versus live streaming upfront, because live video introduces sub-5-second glass-to-glass latency constraints and real-time segment transcoding.
             </p>

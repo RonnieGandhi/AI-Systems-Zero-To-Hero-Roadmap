@@ -338,7 +338,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: default to cache-aside (lazy loading) unless your interviewer specifically requests write-through or write-behind semantics.
             </p>

@@ -46,72 +46,72 @@ export const content: ProblemContent = {
   slug: "91-multiplayer-game-backend",
   category: "realtime-systems",
   difficulty: "hard",
-  companies: ["Epic Games","Roblox","Riot Games","Valve"],
+  companies: ["Epic Games", "Roblox", "Riot Games", "Valve"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns","03-network-protocols-http-grpc-websocket-dns","07-cap-theorem-and-consistency-models","05-consistent-hashing"],
+  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "07-cap-theorem-and-consistency-models", "05-consistent-hashing"],
   seniorDepth: {
-  "slug": "91-multiplayer-game-backend",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "30 ticks/sec authoritative server. UDP for game state. Client-side prediction.",
-    "arch50": "10M concurrent players, 500K sessions, 300M state updates/sec. Spatial partitioning.",
-    "arch75": "Lag compensation, interest management, 1.5 TB/sec bandwidth, 50K game servers."
-  },
-  "preamble": {
-    "prompt": "Design a multiplayer game backend supporting 10M concurrent players across 500K game sessions at 30 ticks/sec, with 300M state updates/sec and client-side prediction for responsive gameplay.",
-    "clarifyingQuestions": [
-      { "question": "Authoritative server or peer-to-peer with host migration?", "why": "Server-authoritative prevents cheating but adds latency; P2P reduces latency but enables hacks." },
-      { "question": "Tick rate — 20, 30, or 60 ticks/sec?", "why": "30 ticks/sec = 33ms per tick; 60 doubles bandwidth (300M → 600M updates/sec)." },
-      { "question": "Game type — FPS (lag compensation critical) or turn-based (latency tolerant)?", "why": "FPS needs rollback lag compensation; MOBA needs interest management more than hit detection." },
-      { "question": "Max players per session — 10, 100, or 1000?", "why": "100 players × 30 ticks × state size drives bandwidth per game server." }
+    "slug": "91-multiplayer-game-backend",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "30 ticks/sec authoritative server. UDP for game state. Client-side prediction.",
+      "arch50": "10M concurrent players, 500K sessions, 300M state updates/sec. Spatial partitioning.",
+      "arch75": "Lag compensation, interest management, 1.5 TB/sec bandwidth, 50K game servers."
+    },
+    "preamble": {
+      "prompt": "Design a multiplayer game backend supporting 10M concurrent players across 500K game sessions at 30 ticks/sec, with 300M state updates/sec and client-side prediction for responsive gameplay.",
+      "clarifyingQuestions": [
+        { "question": "Authoritative server or peer-to-peer with host migration?", "why": "Server-authoritative prevents cheating but adds latency; P2P reduces latency but enables hacks." },
+        { "question": "Tick rate — 20, 30, or 60 ticks/sec?", "why": "30 ticks/sec = 33ms per tick; 60 doubles bandwidth (300M → 600M updates/sec)." },
+        { "question": "Game type — FPS (lag compensation critical) or turn-based (latency tolerant)?", "why": "FPS needs rollback lag compensation; MOBA needs interest management more than hit detection." },
+        { "question": "Max players per session — 10, 100, or 1000?", "why": "100 players × 30 ticks × state size drives bandwidth per game server." }
+      ],
+      "inScope": [
+        "Game loop tick rate",
+        "Client-side prediction",
+        "Server reconciliation",
+        "Lag compensation",
+        "Spatial partitioning (interest management)",
+        "UDP vs TCP"
+      ],
+      "outOfScope": [
+        "Detailed frontend/UI pixel implementation",
+        "Org structure, staffing, and hiring plan"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for multiplayer game backend in the first 5 minutes",
+        "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Game loop tick rate?", "answer": "Invariant: all players see consistent game state. Authoritative server runs fixed 30 ticks/sec (33ms per tick). Each tick: receive inputs → simulate physics → broadcast state delta to clients. 500K sessions × 30 ticks = 15M ticks/sec across 50K game servers (~300 ticks/sec per server). UDP for state updates (unreliable, latest-state-wins). Alert on tick drift > 2ms.", "level": "senior" },
+      { "question": "How would you design client-side prediction?", "answer": "Invariant: local input feels instant despite 50-100ms network RTT. Client applies input immediately to local state (predict). Server sends authoritative state each tick. On mismatch: rewind to server state, replay pending inputs. Prediction works for movement; server validates hits (lag compensation). Without prediction, 100ms RTT makes game feel sluggish.", "level": "senior" },
+      { "question": "How would you design server reconciliation?", "answer": "Invariant: server state is truth; client corrects smoothly. Server sends state snapshot every tick. Client compares predicted vs authoritative position. If delta > threshold: interpolate correction over 2-3 frames (not teleport). Reconciliation queue stores last N inputs for replay. At 30 ticks/sec, correction must complete within 66ms to avoid visible rubber-banding.", "level": "senior" },
+      { "question": "How would you design lag compensation?", "answer": "Invariant: high-ping player can hit low-ping player fairly. Server rewinds world state by shooter's latency when validating hit detection. Store position history for last 200ms per entity. On shot: check hit against historical positions at (now - shooter_RTT). Trade-off: favors shooter, can feel unfair to target. Essential for FPS at 10M concurrent players with variable latency.", "level": "staff" },
+      { "question": "How would you design spatial partitioning (interest management)?", "answer": "Invariant: players only receive updates for nearby entities. Grid/quadtree partitions world into cells. Player subscribes to entities in adjacent cells (view distance). 100-player session: instead of 100 × 99 = 9,900 state pairs, each player receives ~10-15 nearby entities. Reduces bandwidth from 1.5 TB/sec to ~150 GB/sec. Alert on entities per player > 50.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Game server CPU — 300M state updates/sec becomes 3B; physics simulation per tick exceeds 33ms budget. Fix: spatial partitioning reduces entities per tick, offload non-critical simulation (AI) to separate workers, scale from 50K to 500K game servers. Alert on tick duration p99 > 30ms.", "level": "senior" }
     ],
-    "inScope": [
-      "Game loop tick rate",
-      "Client-side prediction",
-      "Server reconciliation",
-      "Lag compensation",
-      "Spatial partitioning (interest management)",
-      "UDP vs TCP"
+    "evolution": [
+      { "phase": "Phase 1 — Listen server", "description": "One player hosts (P2P with host). Works for 2-4 players. No dedicated infrastructure.", "components": ["P2P networking", "Host migration on disconnect", "Basic state sync"], "trigger": "Cheating in P2P or sessions exceed 4 players" },
+      { "phase": "Phase 2 — Dedicated game servers", "description": "Authoritative server per session, 30 tick/sec, client prediction. Matchmaking + lobby. 500K sessions.", "components": ["Game server fleet (50K)", "Matchmaking service", "UDP state sync", "Client prediction"], "trigger": "10M concurrent players or bandwidth exceeds 100 GB/sec" },
+      { "phase": "Phase 3 — Global scale", "description": "Spatial partitioning, lag compensation, regional server allocation. 1.5 TB/sec bandwidth.", "components": ["Interest management (grid)", "Lag compensation", "Regional server pools", "Anti-cheat validation"], "trigger": "FPS hit detection complaints or cross-region latency > 150ms" }
     ],
-    "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for multiplayer game backend in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    { "question": "How would you design Game loop tick rate?", "answer": "Invariant: all players see consistent game state. Authoritative server runs fixed 30 ticks/sec (33ms per tick). Each tick: receive inputs → simulate physics → broadcast state delta to clients. 500K sessions × 30 ticks = 15M ticks/sec across 50K game servers (~300 ticks/sec per server). UDP for state updates (unreliable, latest-state-wins). Alert on tick drift > 2ms.", "level": "senior" },
-    { "question": "How would you design client-side prediction?", "answer": "Invariant: local input feels instant despite 50-100ms network RTT. Client applies input immediately to local state (predict). Server sends authoritative state each tick. On mismatch: rewind to server state, replay pending inputs. Prediction works for movement; server validates hits (lag compensation). Without prediction, 100ms RTT makes game feel sluggish.", "level": "senior" },
-    { "question": "How would you design server reconciliation?", "answer": "Invariant: server state is truth; client corrects smoothly. Server sends state snapshot every tick. Client compares predicted vs authoritative position. If delta > threshold: interpolate correction over 2-3 frames (not teleport). Reconciliation queue stores last N inputs for replay. At 30 ticks/sec, correction must complete within 66ms to avoid visible rubber-banding.", "level": "senior" },
-    { "question": "How would you design lag compensation?", "answer": "Invariant: high-ping player can hit low-ping player fairly. Server rewinds world state by shooter's latency when validating hit detection. Store position history for last 200ms per entity. On shot: check hit against historical positions at (now - shooter_RTT). Trade-off: favors shooter, can feel unfair to target. Essential for FPS at 10M concurrent players with variable latency.", "level": "staff" },
-    { "question": "How would you design spatial partitioning (interest management)?", "answer": "Invariant: players only receive updates for nearby entities. Grid/quadtree partitions world into cells. Player subscribes to entities in adjacent cells (view distance). 100-player session: instead of 100 × 99 = 9,900 state pairs, each player receives ~10-15 nearby entities. Reduces bandwidth from 1.5 TB/sec to ~150 GB/sec. Alert on entities per player > 50.", "level": "staff" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Game server CPU — 300M state updates/sec becomes 3B; physics simulation per tick exceeds 33ms budget. Fix: spatial partitioning reduces entities per tick, offload non-critical simulation (AI) to separate workers, scale from 50K to 500K game servers. Alert on tick duration p99 > 30ms.", "level": "senior" }
-  ],
-  "evolution": [
-    { "phase": "Phase 1 — Listen server", "description": "One player hosts (P2P with host). Works for 2-4 players. No dedicated infrastructure.", "components": ["P2P networking", "Host migration on disconnect", "Basic state sync"], "trigger": "Cheating in P2P or sessions exceed 4 players" },
-    { "phase": "Phase 2 — Dedicated game servers", "description": "Authoritative server per session, 30 tick/sec, client prediction. Matchmaking + lobby. 500K sessions.", "components": ["Game server fleet (50K)", "Matchmaking service", "UDP state sync", "Client prediction"], "trigger": "10M concurrent players or bandwidth exceeds 100 GB/sec" },
-    { "phase": "Phase 3 — Global scale", "description": "Spatial partitioning, lag compensation, regional server allocation. 1.5 TB/sec bandwidth.", "components": ["Interest management (grid)", "Lag compensation", "Regional server pools", "Anti-cheat validation"], "trigger": "FPS hit detection complaints or cross-region latency > 150ms" }
-  ],
-  "operational": {
-    "slos": [
-      { "metric": "Tick duration p99", "target": "< 33ms (30 ticks/sec)", "rationale": "Missed ticks cause stuttering; 500K sessions depend on consistent tick rate" },
-      { "metric": "State sync latency p99", "target": "< 100ms", "rationale": "Player RTT + server processing; above 150ms gameplay degrades" },
-      { "metric": "Matchmaking wait time p99", "target": "< 30 seconds", "rationale": "10M concurrent players; long waits cause churn" },
-      { "metric": "Session crash rate", "target": "< 0.1%", "rationale": "Game server crash = all players in session disconnected" }
-    ],
-    "incidents": [
-      { "scenario": "Game server tick overrun (physics too slow)", "detection": "Tick duration p99 > 33ms; players report stuttering", "mitigation": "Reduce entity count via interest management; simplify physics for overloaded servers; auto-migrate sessions to less loaded servers" },
-      { "scenario": "DDoS on game server UDP ports", "detection": "UDP packet rate spike; legitimate player disconnects", "mitigation": "Rate limit per source IP; move session to new server IP; anti-DDoS at network edge" },
-      { "scenario": "Matchmaking queue grows unbounded", "detection": "Queue depth > 5 min wait; insufficient game servers", "mitigation": "Auto-scale game server fleet; relax skill matching temporarily; alert on server utilization > 90%" }
-    ],
-    "costDrivers": ["Game server compute (50K servers × CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
-    "multiRegion": "Game servers allocated in region closest to players (matchmaking considers ping). Cross-region play only when player pool insufficient. State is session-local — no cross-region replication needed."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Tick duration p99", "target": "< 33ms (30 ticks/sec)", "rationale": "Missed ticks cause stuttering; 500K sessions depend on consistent tick rate" },
+        { "metric": "State sync latency p99", "target": "< 100ms", "rationale": "Player RTT + server processing; above 150ms gameplay degrades" },
+        { "metric": "Matchmaking wait time p99", "target": "< 30 seconds", "rationale": "10M concurrent players; long waits cause churn" },
+        { "metric": "Session crash rate", "target": "< 0.1%", "rationale": "Game server crash = all players in session disconnected" }
+      ],
+      "incidents": [
+        { "scenario": "Game server tick overrun (physics too slow)", "detection": "Tick duration p99 > 33ms; players report stuttering", "mitigation": "Reduce entity count via interest management; simplify physics for overloaded servers; auto-migrate sessions to less loaded servers" },
+        { "scenario": "DDoS on game server UDP ports", "detection": "UDP packet rate spike; legitimate player disconnects", "mitigation": "Rate limit per source IP; move session to new server IP; anti-DDoS at network edge" },
+        { "scenario": "Matchmaking queue grows unbounded", "detection": "Queue depth > 5 min wait; insufficient game servers", "mitigation": "Auto-scale game server fleet; relax skill matching temporarily; alert on server utilization > 90%" }
+      ],
+      "costDrivers": ["Game server compute (50K servers × CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
+      "multiRegion": "Game servers allocated in region closest to players (matchmaking considers ping). Cross-region play only when player pool insufficient. State is session-local — no cross-region replication needed."
+    }
+  } as any,
   title: "Design a Multiplayer Game Backend",
   order: 91,
   sections: [
@@ -123,17 +123,17 @@ export const content: ProblemContent = {
         <>
           <p>Clarify game type and session size before you draw anything — an FPS at 30 ticks/sec with lag compensation is a different architecture than a 4-player co-op lobby. Confirm whether matchmaking, persistence, and anti-cheat are in scope for this round.</p>
           <ul>
-          <li>Real-time game state synchronization (tick-based: 20-60 ticks/sec)</li>
-          <li>Matchmaking: group players of similar skill into game sessions</li>
-          <li>Lobby system: create/join rooms, invite friends, ready-up</li>
-          <li>Player input processing with server-authoritative validation (anti-cheat)</li>
-          <li>Game state persistence: save progress, inventory, stats</li>
-          <li>Leaderboard: global and seasonal rankings</li>
-          <li>In-game chat (text and voice)</li>
-          <li>Replay system: record and playback full game sessions</li>
-          <li>Spectator mode: watch live games with slight delay</li>
-          <li>Cross-platform play (PC, console, mobile)</li>
-        </ul>
+            <li>Real-time game state synchronization (tick-based: 20-60 ticks/sec)</li>
+            <li>Matchmaking: group players of similar skill into game sessions</li>
+            <li>Lobby system: create/join rooms, invite friends, ready-up</li>
+            <li>Player input processing with server-authoritative validation (anti-cheat)</li>
+            <li>Game state persistence: save progress, inventory, stats</li>
+            <li>Leaderboard: global and seasonal rankings</li>
+            <li>In-game chat (text and voice)</li>
+            <li>Replay system: record and playback full game sessions</li>
+            <li>Spectator mode: watch live games with slight delay</li>
+            <li>Cross-platform play (PC, console, mobile)</li>
+          </ul>
         </>
       ),
     },
@@ -145,13 +145,13 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will probe latency first — call out the tick budget (~33ms at 30 ticks/sec) and why UDP beats TCP for position updates before they ask. Server-authoritative consistency and anti-cheat are the other non-negotiables.</p>
           <ul>
-          <li><strong>Ultra-Low Latency</strong>: &lt; 50ms round-trip (ideally &lt; 20ms)</li>
-          <li><strong>Tick Rate</strong>: Server processes game state at 20-64 times per second</li>
-          <li><strong>High Availability</strong>: 99.9%: game server crash = game lost</li>
-          <li><strong>Consistency</strong>: Server is authoritative: all clients see same game state</li>
-          <li><strong>Scalability</strong>: 10M+ concurrent players, 500K+ sessions</li>
-          <li><strong>Anti-Cheat</strong>: Server validates all actions; client is untrusted</li>
-        </ul>
+            <li><strong>Ultra-Low Latency</strong>: &lt; 50ms round-trip (ideally &lt; 20ms)</li>
+            <li><strong>Tick Rate</strong>: Server processes game state at 20-64 times per second</li>
+            <li><strong>High Availability</strong>: 99.9%: game server crash = game lost</li>
+            <li><strong>Consistency</strong>: Server is authoritative: all clients see same game state</li>
+            <li><strong>Scalability</strong>: 10M+ concurrent players, 500K+ sessions</li>
+            <li><strong>Anti-Cheat</strong>: Server validates all actions; client is untrusted</li>
+          </ul>
         </>
       ),
     },
@@ -177,7 +177,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: clarify game type before drawing — FPS at 30 ticks/sec with lag compensation is a different architecture than turn-based lobby play.</p>
           </div>
 
@@ -375,16 +375,16 @@ Use UDP for: position updates, state snapshots (real-time, loss-tolerant)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>30 ticks/sec authoritative server (8 min)</li>
-                <li>UDP for game state; TCP for inventory/chat (9 min)</li>
-                <li>Client-side prediction with server reconciliation (8 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>30 ticks/sec authoritative server (8 min)</li>
+                  <li>UDP for game state; TCP for inventory/chat (9 min)</li>
+                  <li>Client-side prediction with server reconciliation (8 min)</li>
+                </ul>
+              </li>
               <li>Lead with server-authoritative design — the server owns physics, health, and inventory; clients send inputs, never state.</li>
               <li>UDP for position ticks (loss-tolerant, latest state wins); TCP for chat, inventory, and kill feed (must be reliable).</li>
               <li>Fixed tick loop with a strict budget (~33ms at 30 ticks/sec): receive → validate → simulate → snapshot → broadcast → record.</li>

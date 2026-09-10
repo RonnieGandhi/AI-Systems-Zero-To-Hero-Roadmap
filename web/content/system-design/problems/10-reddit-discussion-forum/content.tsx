@@ -738,7 +738,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, clarify hot, new, and top ranking upfront because each sort mode requires its own precomputed Redis sorted set. New ranking is strictly chronological by creation timestamp and does not require worker recomputation.
             </p>

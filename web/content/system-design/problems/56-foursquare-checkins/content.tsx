@@ -105,151 +105,151 @@ export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
   category: "geo-location",
   difficulty: "medium",
-  companies: ["Airbnb","Uber","Foursquare","Google"],
-  relatedConcepts: ["09-sharding-and-partitioning","06-sql-vs-nosql","12-caching-patterns-and-invalidation","31-system-design-interview-patterns"],
+  companies: ["Airbnb", "Uber", "Foursquare", "Google"],
+  relatedConcepts: ["09-sharding-and-partitioning", "06-sql-vs-nosql", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "56-foursquare-checkins",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Postgres for check-ins, ES for geo search, Kafka for async side effects. Draw check-in write path and mayorship Redis ZINCRBY. Anti-fraud: 200m radius + velocity.",
-    "arch50": "Kafka consumer idempotency, mayorship tie-breaking, ES vs PostGIS trade-off, CDC sync lag. Capacity: 115 writes/sec is trivial — focus on read path (10K search QPS).",
-    "arch75": "Staff: venue dedup ML pipeline, privacy-preserving location history, recommendation embedding freshness, and multi-city trending hot keys."
-  },
-  "preamble": {
-    "prompt": "Design a location-based check-in system like Foursquare. Users check in at venues, discover nearby places, get recommendations, earn mayorships, and see friends' activity.",
-    "clarifyingQuestions": [
+    "slug": "56-foursquare-checkins",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Postgres for check-ins, ES for geo search, Kafka for async side effects. Draw check-in write path and mayorship Redis ZINCRBY. Anti-fraud: 200m radius + velocity.",
+      "arch50": "Kafka consumer idempotency, mayorship tie-breaking, ES vs PostGIS trade-off, CDC sync lag. Capacity: 115 writes/sec is trivial — focus on read path (10K search QPS).",
+      "arch75": "Staff: venue dedup ML pipeline, privacy-preserving location history, recommendation embedding freshness, and multi-city trending hot keys."
+    },
+    "preamble": {
+      "prompt": "Design a location-based check-in system like Foursquare. Users check in at venues, discover nearby places, get recommendations, earn mayorships, and see friends' activity.",
+      "clarifyingQuestions": [
+        {
+          "question": "How strict is location verification?",
+          "why": "GPS spoofing vs user experience — 200m radius is industry standard; tighter causes false rejections indoors."
+        },
+        {
+          "question": "Real-time or async for mayorship and feed updates?",
+          "why": "Sync path must be < 200ms; gamification can lag seconds via Kafka consumers."
+        },
+        {
+          "question": "How do recommendations balance exploration vs exploitation?",
+          "why": "Pure CF creates filter bubbles; geo + context signals need ε-greedy exploration."
+        }
+      ],
+      "inScope": [
+        "Check-in with location validation",
+        "Nearby venue search (< 200ms)",
+        "Personalized recommendations",
+        "Mayorship gamification",
+        "Friend activity feed",
+        "Tips and venue pages"
+      ],
+      "outOfScope": [
+        "Full mapping/navigation (see problem #54)",
+        "Payment at venue",
+        "Venue owner dashboard"
+      ],
+      "assumptions": [
+        "100M venues, 15M DAU, 10M check-ins/day (~115/sec)",
+        "10K venue search QPS peak",
+        "Check-in sync path < 200ms; async side effects < 5s"
+      ]
+    },
+    "probes": [
       {
-        "question": "How strict is location verification?",
-        "why": "GPS spoofing vs user experience — 200m radius is industry standard; tighter causes false rejections indoors."
+        "question": "Why PostgreSQL for check-ins at 'only' 115 writes/sec?",
+        "answer": "115 writes/sec is trivial for Postgres, but the value is ACID (check-in + tip in one txn), PostGIS for admin geo queries, rich JOINs for analytics, and operational familiarity. DynamoDB loses multi-row transactions; Cassandra loses JOINs. Scale path: read replicas + ES for search + Redis for hot counts — not premature NoSQL. Staff trap: 'Postgres doesn't scale' — it scales to thousands of writes/sec with proper indexing.",
+        "level": "senior"
       },
       {
-        "question": "Real-time or async for mayorship and feed updates?",
-        "why": "Sync path must be < 200ms; gamification can lag seconds via Kafka consumers."
+        "question": "Elasticsearch vs PostGIS for nearby search at 10K QPS?",
+        "answer": "PostGIS: accurate ST_DWithin queries but ~100-500 QPS per shard without heavy tuning. ES geo_distance: inverted index + geohash grid → 10K+ QPS with category/rating filters. Trade-off: ES has ~1s CDC staleness from Postgres via Debezium — acceptable for search. PostGIS remains source of truth; ES is read-optimized projection. Fallback: route to PostGIS when ES down (degraded latency, not outage).",
+        "level": "senior"
       },
       {
-        "question": "How do recommendations balance exploration vs exploitation?",
-        "why": "Pure CF creates filter bubbles; geo + context signals need ε-greedy exploration."
+        "question": "Mayorship race: two users tie — who wins?",
+        "answer": "ZINCRBY is atomic per user, but tie at same count needs tie-breaker: earliest check-in timestamp wins. Implementation: composite score = count × 1e10 - timestamp (higher count wins; equal count → lower timestamp wins). Daily cron recomputes from Postgres for disputed venues (handles consumer lag > 24h or Redis eviction). Notify only on mayor CHANGE, not every check-in.",
+        "level": "senior"
+      },
+      {
+        "question": "How do you prevent GPS spoofing?",
+        "answer": "Layered: (1) Haversine distance < 200m from venue, (2) velocity check — last check-in > 500 km/h rejected, (3) rate limit 20 check-ins/hour, (4) device attestation (SafetyNet/Play Integrity) for high-value venues, (5) ML anomaly — user checks in NYC then London 10 min later. False positive handling: allow manual appeal with photo proof.",
+        "level": "staff"
+      },
+      {
+        "question": "Kafka check-in events — what if consumer is down for an hour?",
+        "answer": "Check-in record in Postgres is source of truth — user sees success. Stale: mayorship, trending, friend feed lag. Recovery: consumer catches up from offset; hourly cron reconciles mayor counts from Postgres; trending uses sliding window so old events naturally expire. Idempotent consumers: check-in_id dedup key prevents double ZINCRBY on replay.",
+        "level": "staff"
       }
     ],
-    "inScope": [
-      "Check-in with location validation",
-      "Nearby venue search (< 200ms)",
-      "Personalized recommendations",
-      "Mayorship gamification",
-      "Friend activity feed",
-      "Tips and venue pages"
+    "evolution": [
+      {
+        "phase": "Phase 1 — Monolith + PostGIS",
+        "description": "Single Postgres with PostGIS, sync mayorship update, no Kafka.",
+        "components": [
+          "PostgreSQL",
+          "PostGIS",
+          "Sync side effects"
+        ],
+        "trigger": "Search latency > 500ms or check-in response blocked by side effects"
+      },
+      {
+        "phase": "Phase 2 — ES + Kafka async",
+        "description": "Postgres source of truth, ES for search via CDC, Kafka consumers for feed/mayor/trending.",
+        "components": [
+          "PostgreSQL",
+          "Elasticsearch",
+          "Debezium CDC",
+          "Kafka",
+          "Redis"
+        ],
+        "trigger": "10K search QPS; mayorship races under concurrent check-ins"
+      },
+      {
+        "phase": "Phase 3 — ML recommendations",
+        "description": "128-dim embeddings, Redis rec cache, venue dedup ML, multi-city trending sharding.",
+        "components": [
+          "Spark embeddings",
+          "Redis rec cache",
+          "Dedup ML pipeline",
+          "Trending shards"
+        ],
+        "trigger": "Recommendation p99 > 500ms; filter bubble complaints"
+      }
     ],
-    "outOfScope": [
-      "Full mapping/navigation (see problem #54)",
-      "Payment at venue",
-      "Venue owner dashboard"
-    ],
-    "assumptions": [
-      "100M venues, 15M DAU, 10M check-ins/day (~115/sec)",
-      "10K venue search QPS peak",
-      "Check-in sync path < 200ms; async side effects < 5s"
-    ]
-  },
-  "probes": [
-    {
-      "question": "Why PostgreSQL for check-ins at 'only' 115 writes/sec?",
-      "answer": "115 writes/sec is trivial for Postgres, but the value is ACID (check-in + tip in one txn), PostGIS for admin geo queries, rich JOINs for analytics, and operational familiarity. DynamoDB loses multi-row transactions; Cassandra loses JOINs. Scale path: read replicas + ES for search + Redis for hot counts — not premature NoSQL. Staff trap: 'Postgres doesn't scale' — it scales to thousands of writes/sec with proper indexing.",
-      "level": "senior"
-    },
-    {
-      "question": "Elasticsearch vs PostGIS for nearby search at 10K QPS?",
-      "answer": "PostGIS: accurate ST_DWithin queries but ~100-500 QPS per shard without heavy tuning. ES geo_distance: inverted index + geohash grid → 10K+ QPS with category/rating filters. Trade-off: ES has ~1s CDC staleness from Postgres via Debezium — acceptable for search. PostGIS remains source of truth; ES is read-optimized projection. Fallback: route to PostGIS when ES down (degraded latency, not outage).",
-      "level": "senior"
-    },
-    {
-      "question": "Mayorship race: two users tie — who wins?",
-      "answer": "ZINCRBY is atomic per user, but tie at same count needs tie-breaker: earliest check-in timestamp wins. Implementation: composite score = count × 1e10 - timestamp (higher count wins; equal count → lower timestamp wins). Daily cron recomputes from Postgres for disputed venues (handles consumer lag > 24h or Redis eviction). Notify only on mayor CHANGE, not every check-in.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you prevent GPS spoofing?",
-      "answer": "Layered: (1) Haversine distance < 200m from venue, (2) velocity check — last check-in > 500 km/h rejected, (3) rate limit 20 check-ins/hour, (4) device attestation (SafetyNet/Play Integrity) for high-value venues, (5) ML anomaly — user checks in NYC then London 10 min later. False positive handling: allow manual appeal with photo proof.",
-      "level": "staff"
-    },
-    {
-      "question": "Kafka check-in events — what if consumer is down for an hour?",
-      "answer": "Check-in record in Postgres is source of truth — user sees success. Stale: mayorship, trending, friend feed lag. Recovery: consumer catches up from offset; hourly cron reconciles mayor counts from Postgres; trending uses sliding window so old events naturally expire. Idempotent consumers: check-in_id dedup key prevents double ZINCRBY on replay.",
-      "level": "staff"
+    "operational": {
+      "slos": [
+        {
+          "metric": "Check-in API p99",
+          "target": "< 200ms",
+          "rationale": "Sync path only — user waits for response"
+        },
+        {
+          "metric": "Venue search p99",
+          "target": "< 200ms",
+          "rationale": "ES geo query on critical discovery path"
+        },
+        {
+          "metric": "Mayorship update lag",
+          "target": "< 5s",
+          "rationale": "Async via Kafka — gamification can lag slightly"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "ES cluster yellow — search degraded",
+          "detection": "ES health API yellow; search p99 > 1s; error rate spike",
+          "mitigation": "Fallback to PostGIS with rate limit; scale ES data nodes; check Debezium CDC lag"
+        },
+        {
+          "scenario": "Trending venue hot key in Redis",
+          "detection": "Single Redis shard CPU > 90%; trending:{city} key latency spike",
+          "mitigation": "Shard by geohash prefix; local cache at API layer; sliding window decay"
+        }
+      ],
+      "costDrivers": [
+        "ES: 100M venues × 2KB doc = 200GB index + replicas",
+        "Postgres: 10M check-ins/day × 365 × 500B = ~1.8 TB/year",
+        "ML embedding compute: nightly Spark on 15M users × 128-dim"
+      ],
+      "multiRegion": "Venues are global; check-ins stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1 — Monolith + PostGIS",
-      "description": "Single Postgres with PostGIS, sync mayorship update, no Kafka.",
-      "components": [
-        "PostgreSQL",
-        "PostGIS",
-        "Sync side effects"
-      ],
-      "trigger": "Search latency > 500ms or check-in response blocked by side effects"
-    },
-    {
-      "phase": "Phase 2 — ES + Kafka async",
-      "description": "Postgres source of truth, ES for search via CDC, Kafka consumers for feed/mayor/trending.",
-      "components": [
-        "PostgreSQL",
-        "Elasticsearch",
-        "Debezium CDC",
-        "Kafka",
-        "Redis"
-      ],
-      "trigger": "10K search QPS; mayorship races under concurrent check-ins"
-    },
-    {
-      "phase": "Phase 3 — ML recommendations",
-      "description": "128-dim embeddings, Redis rec cache, venue dedup ML, multi-city trending sharding.",
-      "components": [
-        "Spark embeddings",
-        "Redis rec cache",
-        "Dedup ML pipeline",
-        "Trending shards"
-      ],
-      "trigger": "Recommendation p99 > 500ms; filter bubble complaints"
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Check-in API p99",
-        "target": "< 200ms",
-        "rationale": "Sync path only — user waits for response"
-      },
-      {
-        "metric": "Venue search p99",
-        "target": "< 200ms",
-        "rationale": "ES geo query on critical discovery path"
-      },
-      {
-        "metric": "Mayorship update lag",
-        "target": "< 5s",
-        "rationale": "Async via Kafka — gamification can lag slightly"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "ES cluster yellow — search degraded",
-        "detection": "ES health API yellow; search p99 > 1s; error rate spike",
-        "mitigation": "Fallback to PostGIS with rate limit; scale ES data nodes; check Debezium CDC lag"
-      },
-      {
-        "scenario": "Trending venue hot key in Redis",
-        "detection": "Single Redis shard CPU > 90%; trending:{city} key latency spike",
-        "mitigation": "Shard by geohash prefix; local cache at API layer; sliding window decay"
-      }
-    ],
-    "costDrivers": [
-      "ES: 100M venues × 2KB doc = 200GB index + replicas",
-      "Postgres: 10M check-ins/day × 365 × 500B = ~1.8 TB/year",
-      "ML embedding compute: nightly Spark on 15M users × 128-dim"
-    ],
-    "multiRegion": "Venues are global; check-ins stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
-  }
-} as any,
+  } as any,
   title: "Design Foursquare (Check-ins and Recommendations)",
   order: 56,
   sections: [
@@ -260,22 +260,22 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Focus check-in and nearby venue discovery. You&apos;ll want location-based check-in, friend feed, and venue recommendations — confirm tips/reviews scope.</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: ask check-in radius — 50m vs 500m changes fraud and UX.</p>
           </div>
           <ul>
-          <li><strong>Check-in</strong>: Users check in at venues with optional text/photo</li>
-          <li><strong>Venue discovery</strong>: Search nearby venues by category, distance, rating</li>
-          <li><strong>Recommendations</strong>: Personalized venue suggestions</li>
-          <li><strong>Venue pages</strong>: Rich profiles with photos, tips, hours, menu, ratings</li>
-          <li><strong>Tips</strong>: Users leave short tips/reviews</li>
-          <li><strong>Lists</strong>: Curated venue lists</li>
-          <li><strong>Friends</strong>: Social layer: see where friends checked in</li>
-          <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns "Mayor" status</li>
-          <li><strong>Trending</strong>: Show what's trending nearby right now</li>
-          <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
-        </ul>
-      </>
+            <li><strong>Check-in</strong>: Users check in at venues with optional text/photo</li>
+            <li><strong>Venue discovery</strong>: Search nearby venues by category, distance, rating</li>
+            <li><strong>Recommendations</strong>: Personalized venue suggestions</li>
+            <li><strong>Venue pages</strong>: Rich profiles with photos, tips, hours, menu, ratings</li>
+            <li><strong>Tips</strong>: Users leave short tips/reviews</li>
+            <li><strong>Lists</strong>: Curated venue lists</li>
+            <li><strong>Friends</strong>: Social layer: see where friends checked in</li>
+            <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns "Mayor" status</li>
+            <li><strong>Trending</strong>: Show what's trending nearby right now</li>
+            <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -286,15 +286,15 @@ export const content: ProblemContent = {
         <>
           <p>Check-in under a few hundred ms and nearby search under 500ms. Spatial queries are the core.</p>
           <ul>
-          <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
-          <li><strong>Location Accuracy</strong>: Relevant to user's exact location</li>
-          <li><strong>Scalability</strong>: 100M+ venues, 50M+ MAU, 10M+ check-ins/day</li>
-          <li><strong>Freshness</strong>: New venues appear in minutes; counts update in real-time</li>
-          <li><strong>Personalization</strong>: Recommendations improve with history</li>
-          <li><strong>Availability</strong>: 99.99%</li>
-          <li><strong>Privacy</strong>: Users control check-in visibility</li>
-        </ul>
-      </>
+            <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
+            <li><strong>Location Accuracy</strong>: Relevant to user's exact location</li>
+            <li><strong>Scalability</strong>: 100M+ venues, 50M+ MAU, 10M+ check-ins/day</li>
+            <li><strong>Freshness</strong>: New venues appear in minutes; counts update in real-time</li>
+            <li><strong>Personalization</strong>: Recommendations improve with history</li>
+            <li><strong>Availability</strong>: 99.99%</li>
+            <li><strong>Privacy</strong>: Users control check-in visibility</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
           <p>
             Check-ins are a write-heavy geo event with async fan-out. We validate proximity server-side, persist to Postgres, update mayorship counters in Redis, and push activity to friend feeds via Kafka — Elasticsearch powers &quot;nearby venues&quot; discovery.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: mayorship is a per-venue Redis ZSET — mention ZINCRBY and weekly reset when they ask about leaderboards.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />
@@ -474,18 +474,18 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Postgres for durable check-ins, Elasticsearch for geo venue search, Kafka for async side effects (5 min)</li>
-                <li>Walk check-in write path: radius validation → persist → mayorship ZINCRBY in Redis (6 min)</li>
-                <li>Anti-fraud: 200m geofence radius + velocity checks between consecutive check-ins (5 min)</li>
-                <li>Feed fan-out: push to friends&apos; activity streams asynchronously via Kafka consumers (5 min)</li>
-                <li>Staff only: venue dedup, leaderboards, and privacy controls on location history (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Postgres for durable check-ins, Elasticsearch for geo venue search, Kafka for async side effects (5 min)</li>
+                  <li>Walk check-in write path: radius validation → persist → mayorship ZINCRBY in Redis (6 min)</li>
+                  <li>Anti-fraud: 200m geofence radius + velocity checks between consecutive check-ins (5 min)</li>
+                  <li>Feed fan-out: push to friends&apos; activity streams asynchronously via Kafka consumers (5 min)</li>
+                  <li>Staff only: venue dedup, leaderboards, and privacy controls on location history (4 min)</li>
+                </ul>
+              </li>
               <li>Explain check-in flow: verify user near venue (geospatial radius) → write check-in → update feeds/leaderboards.</li>
               <li>Cover venue search via geospatial index + text search hybrid (Elasticsearch geo_query).</li>
               <li>Discuss duplicate check-in prevention (one per venue per day) with idempotent keys.</li>

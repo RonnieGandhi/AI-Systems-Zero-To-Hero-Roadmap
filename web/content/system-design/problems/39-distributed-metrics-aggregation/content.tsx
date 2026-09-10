@@ -366,7 +366,7 @@ export const content: ProblemContent = {
           <p>
             Distributed metrics aggregation systems model all incoming operational telemetry as multidimensional time series. Client applications and infrastructure hosts emit counters, gauges, and histograms, which the aggregation platform ingests, groups by arbitrary label sets, downsamples across time windows, and exposes through analytical query interfaces for dashboards and alerting rules.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, proactively highlight that unbounded labels such as user_id on every request will destabilize the time series database index before raw volume does.
             </p>
@@ -448,7 +448,7 @@ export const content: ProblemContent = {
           <p>
             Metrics flow from host agents or scrapers into ingestion distributors through the selected push or pull ingestion protocol. In the steady state, distributors route samples directly to clustered time series ingesters, whose active blocks are written to durable object storage. A regional Kafka buffer activates during storage backpressure or ingestion bursts. Edge pre aggregation and strict cardinality enforcement protect downstream storage engines from unconstrained index growth.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, distinguish this telemetry engine from a dashboard visualization product such as the{" "}
               <Link prefetch={false} href="/system-design/problems/40-realtime-dashboard-metrics" className="content-internal-link">

@@ -788,7 +788,7 @@ export const content: ProblemContent = {
           <p>
             Clarify the core definition of trending early in the discussion, distinguishing velocity growth from raw volume, establishing sliding window boundaries, and confirming regional granularity. Key architectural requirements include token and hashtag extraction, stateful sliding window counters, and a low latency ranked serving API.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview setting, clarify how the platform defines trending, because ranking first by total volume over the past hour requires an entirely different architecture from real time spike detection.
             </p>

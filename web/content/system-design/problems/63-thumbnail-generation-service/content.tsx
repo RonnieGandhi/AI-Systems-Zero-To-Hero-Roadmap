@@ -92,56 +92,56 @@ export const content: ProblemContent = {
   slug: "63-thumbnail-generation-service",
   category: "media-streaming",
   difficulty: "medium",
-  companies: ["Pinterest","Netflix","Dropbox","AWS"],
+  companies: ["Pinterest", "Netflix", "Dropbox", "AWS"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["17-message-queues-fundamentals","31-system-design-interview-patterns","12-caching-patterns-and-invalidation","21-storage-types-block-file-object"],
+  relatedConcepts: ["17-message-queues-fundamentals", "31-system-design-interview-patterns", "12-caching-patterns-and-invalidation", "21-storage-types-block-file-object"],
   seniorDepth: {
-  "slug": "63-thumbnail-generation-service",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Kafka on upload, FFmpeg frame extract, 5 candidates, WebP ladder, CDN immutable URLs.",
-    "arch50": "ML quality score picks default; sprite sheet + WebVTT for seek preview.",
-    "arch75": "Staff: 1.8M thumbs/hr idempotency, separate video/image queues, 864 GB/day storage."
-  },
-  "preamble": {
-    "prompt": "Design a thumbnail generation service: on video/image upload, produce default thumbs, candidate frames, sprite sheets, and animated previews for CDN-backed feeds.",
-    "clarifyingQuestions": [
-      {"question": "Video vs image upload ratio?", "why": "50K videos/hr need FFmpeg extract; 500K images/hr need resize only."},
-      {"question": "Who selects default thumbnail?", "why": "ML auto-pick vs creator manual changes UX and APIs."},
-      {"question": "Sprite sheet for seek scrubbing?", "why": "Extra FFmpeg pass + VTT per video."},
-      {"question": "Re-processing on same content_id?", "why": "Idempotent S3 keys prevent duplicate CDN objects."}
+    "slug": "63-thumbnail-generation-service",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Kafka on upload, FFmpeg frame extract, 5 candidates, WebP ladder, CDN immutable URLs.",
+      "arch50": "ML quality score picks default; sprite sheet + WebVTT for seek preview.",
+      "arch75": "Staff: 1.8M thumbs/hr idempotency, separate video/image queues, 864 GB/day storage."
+    },
+    "preamble": {
+      "prompt": "Design a thumbnail generation service: on video/image upload, produce default thumbs, candidate frames, sprite sheets, and animated previews for CDN-backed feeds.",
+      "clarifyingQuestions": [
+        { "question": "Video vs image upload ratio?", "why": "50K videos/hr need FFmpeg extract; 500K images/hr need resize only." },
+        { "question": "Who selects default thumbnail?", "why": "ML auto-pick vs creator manual changes UX and APIs." },
+        { "question": "Sprite sheet for seek scrubbing?", "why": "Extra FFmpeg pass + VTT per video." },
+        { "question": "Re-processing on same content_id?", "why": "Idempotent S3 keys prevent duplicate CDN objects." }
+      ],
+      "inScope": ["Async job queue", "Video frame extraction", "Image resize/WebP", "Sprite+VTT", "CDN cache", "Idempotent generation"],
+      "outOfScope": ["Full transcode (#60)", "Feed ranking", "Creator UI"],
+      "assumptions": ["1.8M thumbnails/hour, 20 KB avg, 864 GB/day, default ready < 60s"]
+    },
+    "probes": [
+      { "question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10/30/50/70/90% duration avoids black frames. Resize to 640×360 WebP. ML scores sharpness/faces → is_default on highest. ~8s CPU per video.", "level": "senior" },
+      { "question": "Idempotent generation?", "answer": "S3 thumbs/{content_id}/candidate_{n}.webp overwrites. DB UPSERT (content_id, variant_type). Skip if completed unless force=true.", "level": "senior" },
+      { "question": "Sprite sheet pipeline?", "answer": "1 frame/10s → composite 10×12 grid → WebVTT xywh tiles for player hover preview. ~15s extra FFmpeg, ~200 KB per sprite.", "level": "staff" },
+      { "question": "Daily storage/CDN?", "answer": "1.8M/hr × 24 × 20 KB ≈ 864 GB/day. CDN 100 Gbps for feed impressions. Cache-Control immutable 1 year.", "level": "senior" },
+      { "question": "Separate queues for video vs image?", "answer": "Video jobs CPU-heavy (~8s); image jobs ~200ms. 10:1 image volume — separate Kafka topics prevent image starvation behind video backlog.", "level": "senior" },
+      { "question": "Thumb lag behind transcode?", "answer": "API returns processing; placeholder in feed. Priority queue for large channels. Alert consumer lag > 120s.", "level": "staff" }
     ],
-    "inScope": ["Async job queue", "Video frame extraction", "Image resize/WebP", "Sprite+VTT", "CDN cache", "Idempotent generation"],
-    "outOfScope": ["Full transcode (#60)", "Feed ranking", "Creator UI"],
-    "assumptions": ["1.8M thumbnails/hour, 20 KB avg, 864 GB/day, default ready < 60s"]
-  },
-  "probes": [
-    {"question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10/30/50/70/90% duration avoids black frames. Resize to 640×360 WebP. ML scores sharpness/faces → is_default on highest. ~8s CPU per video.", "level": "senior"},
-    {"question": "Idempotent generation?", "answer": "S3 thumbs/{content_id}/candidate_{n}.webp overwrites. DB UPSERT (content_id, variant_type). Skip if completed unless force=true.", "level": "senior"},
-    {"question": "Sprite sheet pipeline?", "answer": "1 frame/10s → composite 10×12 grid → WebVTT xywh tiles for player hover preview. ~15s extra FFmpeg, ~200 KB per sprite.", "level": "staff"},
-    {"question": "Daily storage/CDN?", "answer": "1.8M/hr × 24 × 20 KB ≈ 864 GB/day. CDN 100 Gbps for feed impressions. Cache-Control immutable 1 year.", "level": "senior"},
-    {"question": "Separate queues for video vs image?", "answer": "Video jobs CPU-heavy (~8s); image jobs ~200ms. 10:1 image volume — separate Kafka topics prevent image starvation behind video backlog.", "level": "senior"},
-    {"question": "Thumb lag behind transcode?", "answer": "API returns processing; placeholder in feed. Priority queue for large channels. Alert consumer lag > 120s.", "level": "staff"}
-  ],
-  "evolution": [
-    {"phase": "Phase 1 — Inline FFmpeg", "description": "Upload API extracts synchronously.", "components": ["API", "FFmpeg"], "trigger": "Upload p99 > 5s"},
-    {"phase": "Phase 2 — Kafka workers", "description": "Async candidates + WebP ladder.", "components": ["Kafka", "Workers", "CDN"], "trigger": "1.8M/hour"},
-    {"phase": "Phase 3 — ML + sprites", "description": "Quality scorer, sprite/VTT, animated preview.", "components": ["ML scorer", "Sprite gen"], "trigger": "Seek preview feature"}
-  ],
-  "operational": {
-    "slos": [
-      {"metric": "Default thumb ready", "target": "< 60 s", "rationale": "Feed/search blocked without thumb"},
-      {"metric": "Job success", "target": "> 99.5%", "rationale": "Corrupt video → DLQ"},
-      {"metric": "CDN thumb p99", "target": "< 50 ms", "rationale": "Feed scroll loads many thumbs"}
+    "evolution": [
+      { "phase": "Phase 1 — Inline FFmpeg", "description": "Upload API extracts synchronously.", "components": ["API", "FFmpeg"], "trigger": "Upload p99 > 5s" },
+      { "phase": "Phase 2 — Kafka workers", "description": "Async candidates + WebP ladder.", "components": ["Kafka", "Workers", "CDN"], "trigger": "1.8M/hour" },
+      { "phase": "Phase 3 — ML + sprites", "description": "Quality scorer, sprite/VTT, animated preview.", "components": ["ML scorer", "Sprite gen"], "trigger": "Seek preview feature" }
     ],
-    "incidents": [
-      {"scenario": "FFmpeg OOM on 4K", "detection": "Worker restart loop", "mitigation": "Probe resolution; downscale first"},
-      {"scenario": "Bad ML model", "detection": "Blurry defaults", "mitigation": "Rollback; middle frame fallback"}
-    ],
-    "costDrivers": ["500 workers/sec peak CPU", "864 GB/day S3", "100 Gbps CDN"],
-    "multiRegion": "Process in upload region; CDN global."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Default thumb ready", "target": "< 60 s", "rationale": "Feed/search blocked without thumb" },
+        { "metric": "Job success", "target": "> 99.5%", "rationale": "Corrupt video → DLQ" },
+        { "metric": "CDN thumb p99", "target": "< 50 ms", "rationale": "Feed scroll loads many thumbs" }
+      ],
+      "incidents": [
+        { "scenario": "FFmpeg OOM on 4K", "detection": "Worker restart loop", "mitigation": "Probe resolution; downscale first" },
+        { "scenario": "Bad ML model", "detection": "Blurry defaults", "mitigation": "Rollback; middle frame fallback" }
+      ],
+      "costDrivers": ["500 workers/sec peak CPU", "864 GB/day S3", "100 Gbps CDN"],
+      "multiRegion": "Process in upload region; CDN global."
+    }
+  } as any,
   title: "Design a Thumbnail Generation Service",
   order: 63,
   sections: [
@@ -153,15 +153,15 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer whether thumbnails are pre-generated on upload or produced on-demand — that single decision drives queue sizing and CDN strategy.</p>
           <ul>
-          <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
-          <li><strong>Multiple sizes</strong>: Small 150×150, medium 300×200, large 640×360</li>
-          <li><strong>Video thumbnails</strong>: Extract the "best" frame using ML scoring</li>
-          <li><strong>Sprite sheets</strong>: Grid of thumbnails for video seek preview</li>
-          <li><strong>Custom thumbnails</strong>: Upload or select from candidates</li>
-          <li><strong>A/B test thumbnails</strong>: Serve variants, measure CTR</li>
-          <li><strong>Animated thumbnails</strong>: Short WebP preview on hover</li>
-          <li><strong>Format optimization</strong>: Serve WebP/AVIF with JPEG fallback</li>
-        </ul>
+            <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
+            <li><strong>Multiple sizes</strong>: Small 150×150, medium 300×200, large 640×360</li>
+            <li><strong>Video thumbnails</strong>: Extract the "best" frame using ML scoring</li>
+            <li><strong>Sprite sheets</strong>: Grid of thumbnails for video seek preview</li>
+            <li><strong>Custom thumbnails</strong>: Upload or select from candidates</li>
+            <li><strong>A/B test thumbnails</strong>: Serve variants, measure CTR</li>
+            <li><strong>Animated thumbnails</strong>: Short WebP preview on hover</li>
+            <li><strong>Format optimization</strong>: Serve WebP/AVIF with JPEG fallback</li>
+          </ul>
         </>
       ),
     },
@@ -173,13 +173,13 @@ export const content: ProblemContent = {
         <>
           <p>Thumbnails are immutable once generated — lean into CDN cacheability as your primary latency strategy. The 30-second generation SLA is a write-path concern; reads should be &lt;50ms from edge cache with content-addressed URLs.</p>
           <ul>
-          <li><strong>Speed</strong>: Thumbnails ready within 30 seconds of upload</li>
-          <li><strong>Quality</strong>: Visually appealing, representative frames</li>
-          <li><strong>Scale</strong>: Process 50K+ videos/hour and 500K+ images/hour</li>
-          <li><strong>Cacheability</strong>: Highly cacheable on CDN (immutable URLs)</li>
-          <li><strong>Cost Efficient</strong>: Avoid unnecessary regeneration</li>
-          <li><strong>Availability</strong>: 99.9%</li>
-        </ul>
+            <li><strong>Speed</strong>: Thumbnails ready within 30 seconds of upload</li>
+            <li><strong>Quality</strong>: Visually appealing, representative frames</li>
+            <li><strong>Scale</strong>: Process 50K+ videos/hour and 500K+ images/hour</li>
+            <li><strong>Cacheability</strong>: Highly cacheable on CDN (immutable URLs)</li>
+            <li><strong>Cost Efficient</strong>: Avoid unnecessary regeneration</li>
+            <li><strong>Availability</strong>: 99.9%</li>
+          </ul>
         </>
       ),
     },
@@ -200,7 +200,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: clarify pre-generate on upload vs on-demand — queue depth × processing time drives worker count, not peak read QPS.</p>
           </div>
 
@@ -331,18 +331,18 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Async job queue — upload triggers worker, client polls/webhooks (5 min)</li>
-                <li>FFmpeg input seeking at keyframes for frame extraction (6 min)</li>
-                <li>ML scoring to pick best representative frame (5 min)</li>
-                <li>Perceptual hashing to deduplicate near-identical thumbs (5 min)</li>
-                <li>Content-addressable storage keyed by hash bytes (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Async job queue — upload triggers worker, client polls/webhooks (5 min)</li>
+                  <li>FFmpeg input seeking at keyframes for frame extraction (6 min)</li>
+                  <li>ML scoring to pick best representative frame (5 min)</li>
+                  <li>Perceptual hashing to deduplicate near-identical thumbs (5 min)</li>
+                  <li>Content-addressable storage keyed by hash bytes (4 min)</li>
+                </ul>
+              </li>
               <li>Position thumbnails as a latency-sensitive async job triggered on video upload — the player needs a poster frame before transcoding finishes.</li>
               <li>Walk through candidate extraction: FFmpeg input seeking at strategic timestamps (intro skip, midpoint, action peaks).</li>
               <li>Explain ML scoring to pick the best frame — brightness, face detection, motion blur — with rule-based fallback if the model is down.</li>

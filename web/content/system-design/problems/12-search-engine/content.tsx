@@ -481,7 +481,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview setting, confirm whether personalization and ML reranking are in scope, because they add a feature store lookup directly onto the latency-critical hot path.
             </p>
@@ -830,14 +830,14 @@ export const content: ProblemContent = {
             </p>
             <AsciiDiagram diagram={queryExecutionFlowAscii} />
           </section>
-          
+
           <section>
             <h3>Scatter-Gather: Index Shard Coordination</h3>
             <p>
               Stateless query coordinators scatter queries to all document shards in parallel, presenting a major tail-latency challenge.
             </p>
             <AsciiDiagram diagram={scatterGatherAscii} />
-            
+
             <h4>The Tail Latency (Slow Shard) Problem</h4>
             <ul>
               <li>With 100 index shards, the aggregate query latency is bound by the slowest single shard.</li>
@@ -849,7 +849,7 @@ export const content: ProblemContent = {
               </li>
               <li>Without software-level mitigations, 63% of all user search queries would suffer from high tail latency.</li>
             </ul>
-            
+
             <h4>Technical Solutions</h4>
             <ol>
               <li><strong>Hedged Requests (Recommended):</strong> Send the query to the primary replica of an index shard. If that replica does not respond within 30 ms, dispatch an identical speculative request to a secondary replica. The coordinator accepts whichever replica responds first and cancels the outstanding request. This technique reduces tail latency substantially while incurring only an approximate 5% increase in total throughput load.</li>

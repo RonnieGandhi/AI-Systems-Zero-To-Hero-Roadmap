@@ -194,7 +194,7 @@ export const content: ProblemContent = {
           <p>
             Start by clarifying task queue semantics with your interviewer. RabbitMQ uses explicit acknowledgments and exchanges, while SQS uses receive, visibility, and delete operations. Both provide at least once processing patterns, dead letter handling, and buffering. Confirm whether priority, delay, ordering, and rich routing rules are in scope.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview, clarify whether the interviewer expects RabbitMQ or SQS task queue semantics versus Kafka append only log semantics, as this choice shapes the underlying storage engine.</p>
           </div>
           <ul>
@@ -261,7 +261,7 @@ export const content: ProblemContent = {
               { "Metric": "Storage (1-day backlog worst-case stress)", "Value": "5B × 2 KB = 10 TB (Transient Storage)" },
             ]}
           />
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               The 1.74 million in flight calculation is an aggregate stress case. A single SQS queue would exceed its default approximate 120,000 in flight message quota, so this workload requires queue sharding and capacity planning against service quotas. The 116 MB/s and 400 MB/s figures represent payload throughput before protocol overhead and broker replication traffic. RabbitMQ sizing depends on queue type, replication, message size, and broker resources.
             </p>
@@ -285,7 +285,7 @@ never scaling to petabytes of historical logs.`} />
           <p>
             For RabbitMQ, producer traffic reaches an exchange and then a named queue. For SQS, producers address a queue directly. Workers receive the task, process it, and acknowledge or delete it after successful completion. Unlike an append only log, the queue service actively tracks delivery state across producers, routing, durable queue storage, and worker pools.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview, treat combining at least once transport with consumer idempotency keys as a practical heuristic for roughly 95% of common task workloads, reserving heavy distributed transactions for workflows that truly require them.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />

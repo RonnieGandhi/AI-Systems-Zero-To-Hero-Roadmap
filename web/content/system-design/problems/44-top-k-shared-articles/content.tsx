@@ -563,7 +563,7 @@ export const content: ProblemContent = {
             </Link>
             , adapted specifically for tracking article shares across pane based windows and configurable leaderboard contexts. During requirements gathering, clarify the time windows, filtering dimensions by category and region, and whether share-count estimates within a 5% target are acceptable.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, cross-reference the{" "}
               <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">
@@ -624,7 +624,7 @@ export const content: ProblemContent = {
           <p>
             The ingestion architecture records incoming share events, applies deterministic URL normalization, aggregates 5 minute pane counts per article, region, and category, and derives 1h, 24h, 7d, and 30d leaderboards through stream processing. Flink maintains bounded candidate summaries per 5 minute pane and leaderboard context, merges candidates from the relevant recent panes, and refreshes Redis every 60 seconds. Redis lookup targets are under 5 milliseconds, while the Top-K API targets under 50 milliseconds at p99. ClickHouse remains off the critical path and stores the durable event history used for exact reconciliation and ad hoc analytics after viral spikes, canonicalization changes, or approximation drift.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, emphasize that deterministic URL normalization runs before stream aggregation, while shortener resolution can complete asynchronously and reconcile provisional article IDs so shares for the same article do not remain split across multiple keys.
             </p>

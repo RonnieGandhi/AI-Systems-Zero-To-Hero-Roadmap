@@ -781,7 +781,7 @@ export const content: ProblemContent = {
           <p>
             Establish alignment with the interviewer on the fundamental Q&A interactions, covering question submission, answer publishing, voting mechanisms, and personalized feed delivery. Clarify whether search discovery, automated moderation, and push notifications fall within initial scope, while emphasizing that statistical Wilson score ranking and search engine crawlability represent the defining architectural differentiators over a conventional forum.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview tip: Highlight Wilson score interval estimation for answer ranking early in the discussion because it distinguishes production quality ranking from naive upvote subtraction.
             </p>
@@ -850,7 +850,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview tip: Emphasize that search engine optimization requires server rendered HTML for public question pages, so canonical answers must never hide behind client only Single Page Application rendering.
             </p>

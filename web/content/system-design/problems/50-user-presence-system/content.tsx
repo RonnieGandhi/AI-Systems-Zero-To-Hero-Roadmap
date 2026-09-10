@@ -418,7 +418,7 @@ export const content: ProblemContent = {
           <p>
             Clarify online, offline, and away semantics alongside contact visibility rules. The system requires heartbeat status updates, active friend presence subscriptions, multi device aggregation, and granular privacy controls.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, note that users frequently close mobile applications without logging out explicitly. Key expiry in Redis via TTL serves as the primary mechanism to detect offline transitions.
             </p>
@@ -476,7 +476,7 @@ export const content: ProblemContent = {
           <p>
             Presence operates as a heartbeat driven architecture. Clients send periodic pings every 30 seconds, Redis records active user status keys with an explicit time to live expiration, and verified status changes fan out to subscribed friends over persistent WebSocket connections. Without coalescing and active window filtering, high volume account status changes could trigger massive push storms, making debounce buffering and fan out caps essential.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, distinguish between online, away, and offline states. Redis key expiration naturally resolves instances where mobile operating systems terminate background applications without a graceful disconnection handshake.
             </p>

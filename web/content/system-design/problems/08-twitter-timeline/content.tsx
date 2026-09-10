@@ -547,7 +547,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview strategy: Establish the celebrity fan-out threshold before designing data pipelines. A single misclassified high-follower account can generate tens of millions of redundant writes per tweet. Emphasize Cassandra CommitLog Change Data Capture (CDC) to bridge durable database commits to Kafka, removing the application-level dual-write failure window.
             </p>

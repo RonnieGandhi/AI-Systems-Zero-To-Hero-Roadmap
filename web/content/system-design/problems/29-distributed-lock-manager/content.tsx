@@ -259,7 +259,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: evaluate whether optimistic concurrency with version columns or database-level record locks beats a distributed lock manager, because external locks add significant operational complexity.</p>
           </div>
           <p>

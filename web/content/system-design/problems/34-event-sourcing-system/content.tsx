@@ -557,7 +557,7 @@ export const content: ProblemContent = {
           <p>
             When discussing requirements with your interviewer, establish the append only event write path first. Clarify event append semantics, state hydration through sequential replay, independent CQRS projections for read serving, and snapshot intervals to bound reconstruction costs. Confirm whether temporal point in time queries and schema upcasting fall within scope.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview setting, emphasize that when a read model projection bug ships to production, the immutable event log allows complete state reconstruction from offset zero.
             </p>
@@ -627,7 +627,7 @@ export const content: ProblemContent = {
           <p>
             The architecture establishes a strict separation between command processing on the write path and projection serving on the query path. The command handler validates business invariants against hydrated aggregate state, appends immutable events to the PostgreSQL event store using optimistic concurrency control, and streams committed changes to Kafka through Change Data Capture. Dedicated projection workers consume events from Kafka and materialize specialized read models across PostgreSQL, ClickHouse, and Redis. Periodic snapshots cap aggregate replay duration so that commands never replay thousands of historical events during execution.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, frame CQRS as an architectural necessity rather than an optimization because write optimized append logs cannot satisfy low latency multi-dimensional query patterns.
             </p>

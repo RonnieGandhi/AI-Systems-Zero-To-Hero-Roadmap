@@ -540,7 +540,7 @@ export const content: ProblemContent = {
           <p>
             Confirm 24 hour TTL and viewer list tracking constraints. The architecture must support story uploads, follower tray assembly, asynchronous view tracking, and automatic expiry, while clarifying requirements for permanent story highlights.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: ask whether viewer lists must be updated in real time or can tolerate slight lag, because real time writes introduce significant database load.
             </p>
@@ -599,7 +599,7 @@ export const content: ProblemContent = {
           <p>
             Stories are ephemeral media governed by a 24 hour product lifecycle. The upload workflow stores raw assets in object storage, indexes metadata with explicit expires_at timestamps and processing status, publishes a story ready event only after media processing and moderation succeed, serves follower trays from an in-memory timeline cache, and enforces logical expiry at read time while storage level TTL mechanisms in Amazon S3 and Apache Cassandra handle physical reclamation. Background sweepers remain a recovery mechanism rather than the primary deletion path.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: confirm whether viewer lists fall within primary scope because real time per viewer writes create immense database pressure, whereas batch processing or approximate counters absorb peak traffic gracefully.
             </p>

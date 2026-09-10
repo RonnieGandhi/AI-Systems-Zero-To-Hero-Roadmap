@@ -1039,7 +1039,7 @@ export const content: ProblemContent = {
             <p>
               The system manages the end to end incident lifecycle. It ingests alarms from monitoring backends, evaluates on call rotation schedules, enforces escalation policies, and dispatches multi channel notifications until an engineer acknowledges.
             </p>
-            <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+            <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
               <p className="text-sm text-muted">
                 Interview perspective: Highlighting alert fatigue and deduplication early is essential because firing hundreds of pages for a single root cause represents a major system design flaw.
               </p>

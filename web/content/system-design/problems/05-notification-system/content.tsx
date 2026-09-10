@@ -509,7 +509,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview strategy: Emphasize the synchronous and asynchronous split early. The ingress API returns a 202 Accepted status immediately after validating, checking deduplication, and enqueueing the message into Kafka. Returning 202 Accepted acknowledges durable acceptance for asynchronous processing rather than guaranteed or completed delivery to the end user.
             </p>

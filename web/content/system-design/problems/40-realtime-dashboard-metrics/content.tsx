@@ -636,7 +636,7 @@ export const content: ProblemContent = {
           <p>
             Clarify whether the real time target requires under one second streaming or sub-minute periodic refreshes. The platform combines live metric ingestion, rolling pre-aggregations, and WebSocket push updates to dashboard clients.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview setting, distinguish this product-focused visualization system from the underlying{" "}
               <Link prefetch={false} href="/system-design/problems/39-distributed-metrics-aggregation" className="content-internal-link">
@@ -699,7 +699,7 @@ export const content: ProblemContent = {
           <p>
             The dashboard platform consumes telemetry produced by an upstream metrics ingestion and aggregation layer. That upstream layer provides rolling 1-minute and 5-minute rollups, while this system focuses on interactive querying, caching, panel isolation, and WebSocket delivery of live deltas. Isolating the Query Proxy from the underlying time series databases ensures that when hundreds of engineers view the same high severity incident dashboard, cache hits and request coalescing prevent load multiplication against upstream Prometheus and ClickHouse clusters.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In an interview, explicitly clarify the required delivery cadence. Sub-second streaming requires stateful stream processors such as Apache Flink or Kafka Streams alongside active WebSocket distribution gateways, whereas 30-second cadence allows stateless HTTP polling against cached query proxies.
             </p>

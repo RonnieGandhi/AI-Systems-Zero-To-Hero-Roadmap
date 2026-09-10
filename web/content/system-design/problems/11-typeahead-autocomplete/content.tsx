@@ -67,175 +67,175 @@ dead_letter_queue:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "11-typeahead-autocomplete",
-      stars: 3,
+  stars: 3,
   category: "search",
   difficulty: "easy",
-  companies: ["Google","Microsoft","Amazon","Meta"],
+  companies: ["Google", "Microsoft", "Amazon", "Meta"],
   apiErrorDomains: ["search"],
-  relatedConcepts: ["10-indexing-and-query-optimization","26-bloom-filter","12-caching-patterns-and-invalidation","31-system-design-interview-patterns"],
+  relatedConcepts: ["10-indexing-and-query-optimization", "26-bloom-filter", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "11-typeahead-autocomplete",
-  "targetLevel": "senior",
-  "sheetGuidance": {
-    "arch25": "Latency is critical, requiring p99 under 50ms. Master trie indexing with precomputed top-10 candidates per prefix, explain how prefix sharding operates (canonical 6-shard baseline of ~50 GB each and fine-grained alternatives), and contrast with Elasticsearch. Show capacity math for query QPS against index update rates.",
-    "arch50": "Add personalization using recent searches boost, fuzzy matching for typos, and multi-tenant isolation.",
-    "arch75": "Staff level: sampling-based frequency estimation at scale, index rebuild without downtime, and adversarial query patterns."
-  },
-  "preamble": {
-    "prompt": "Design a typeahead/autocomplete system like Google Search suggestions or Amazon product search. As the user types, return the top 5-10 suggestions ranked by popularity within 50ms.",
-    "clarifyingQuestions": [
+    "slug": "11-typeahead-autocomplete",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Latency is critical, requiring p99 under 50ms. Master trie indexing with precomputed top-10 candidates per prefix, explain how prefix sharding operates (canonical 6-shard baseline of ~50 GB each and fine-grained alternatives), and contrast with Elasticsearch. Show capacity math for query QPS against index update rates.",
+      "arch50": "Add personalization using recent searches boost, fuzzy matching for typos, and multi-tenant isolation.",
+      "arch75": "Staff level: sampling-based frequency estimation at scale, index rebuild without downtime, and adversarial query patterns."
+    },
+    "preamble": {
+      "prompt": "Design a typeahead/autocomplete system like Google Search suggestions or Amazon product search. As the user types, return the top 5-10 suggestions ranked by popularity within 50ms.",
+      "clarifyingQuestions": [
+        {
+          "question": "What's the query volume and corpus size?",
+          "why": "A volume of ~350K average QPS (peaking at ~1.7M) with 100M terms fits within an in-memory sharded trie (6 shard tiers × ~50 GB each × 3 replicas = ~900 GB aggregate serving RAM), whereas 1B terms requires multi-character prefix sharding (such as 256 to 4,096 shards) and coordinated blue-green rebuilds."
+        },
+        {
+          "question": "Static corpus or dynamic (updates from user queries)?",
+          "why": "Dynamic corpora require streaming frequency updates, where maintaining a mutable trie in the serving path introduces lock contention and operational complexity, so we serve from an immutable snapshot with an hourly batch rebuild plus a 5-minute prefix-aware trending overlay."
+        },
+        {
+          "question": "Exact prefix match only, or fuzzy/typo tolerance?",
+          "why": "Fuzzy matching introduces edit-distance computation, which typically routes through a dedicated spell-check path rather than the latency-sensitive trie lookup."
+        },
+        {
+          "question": "Personalized suggestions or global top-K?",
+          "why": "Personalization adds user context to ranking as a secondary lookup stage evaluated after the initial prefix match."
+        }
+      ],
+      "inScope": [
+        "Prefix-based autocomplete with top-10 results (top-K generalized)",
+        "Trie or equivalent prefix index structure",
+        "Frequency-based ranking with approximate updates",
+        "Low-latency serving architecture (<50ms p99)",
+        "Prefix sharding for horizontal scale"
+      ],
+      "outOfScope": [
+        "Full web search results (only suggestions)",
+        "Natural language understanding / intent detection",
+        "Sophisticated multi-language morphology and algorithmic stemming (language and country-specific trie partitions and filtering are supported, but deep language-specific grammatical morphology is out of scope)",
+        "Frontend UI implementation"
+      ],
+      "assumptions": [
+        "~350K autocomplete QPS avg, ~1.7M peak (30B requests/day at 6 keystrokes/search)",
+        "Corpus: 100M unique terms/phrases, avg 20 chars",
+        "Top-K = 10 suggestions per prefix (canonical top-10 production configuration)",
+        "Index updates: ~350K query stream sampled at 1-in-10 generates updates for hourly batch rebuilds and 5-minute trending detection"
+      ]
+    },
+    "probes": [
       {
-        "question": "What's the query volume and corpus size?",
-        "why": "A volume of ~350K average QPS (peaking at ~1.7M) with 100M terms fits within an in-memory sharded trie (6 shard tiers × ~50 GB each × 3 replicas = ~900 GB aggregate serving RAM), whereas 1B terms requires multi-character prefix sharding (such as 256 to 4,096 shards) and coordinated blue-green rebuilds."
+        "question": "Trie with top-10 per node: how does it work and what is stored?",
+        "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K; top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms × average depth 10 × 10 entries × 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
+        "level": "senior"
       },
       {
-        "question": "Static corpus or dynamic (updates from user queries)?",
-        "why": "Dynamic corpora require streaming frequency updates, where maintaining a mutable trie in the serving path introduces lock contention and operational complexity, so we serve from an immutable snapshot with an hourly batch rebuild plus a 5-minute prefix-aware trending overlay."
+        "question": "How do you maintain top-10 per prefix under streaming query updates?",
+        "answer": "Updating the serving trie in place on every query is impractical because concurrent writes degrade lookup latency. Instead, the architecture combines immutable snapshots with a prefix-aware trending overlay. First, query logs stream into Kafka where Flink aggregates term frequencies in 5-minute sliding windows. Flink outputs frequency deltas and evaluates query velocity against a 24-hour baseline. High-velocity terms are pushed to Redis prefix buckets that populate an in-memory mutable Trending Trie on serving nodes every 5 minutes. Meanwhile, offline batch jobs aggregate full log history hourly to rebuild and publish the main immutable trie snapshot. For near-real-time frequency estimation, a Count-Min Sketch per prefix bucket estimates frequency without modifying the main trie, and the Space-Saving algorithm tracks approximate top-K streams per prefix bucket in Redis (~1 KB per active prefix). General suggestions in the core trie reflect hourly updates, while emerging terms appear within 5 minutes via the trending trie.",
+        "level": "staff"
       },
       {
-        "question": "Exact prefix match only, or fuzzy/typo tolerance?",
-        "why": "Fuzzy matching introduces edit-distance computation, which typically routes through a dedicated spell-check path rather than the latency-sensitive trie lookup."
+        "question": "Prefix sharding: how do you split the trie across machines?",
+        "answer": "The canonical baseline partitions the ~300 GB logical trie into 6 primary shard tiers of ~50 GB each, with 3 replicas per tier requiring ~900 GB aggregate serving RAM. A prefix router uses consistent hashing on the initial characters to route queries. To scale out further for larger vocabularies or extreme QPS, the system can adopt fine-grained prefix partitioning across 256 to 4,096 shards based on the first 2 to 3 characters. For example, an 'ap' shard owns all prefixes beginning with 'ap', keeping 'apple' and 'application' on the same shard. To resolve load imbalance where English letters like 's' and 't' generate heavy traffic, the system applies 3-character sharding on hot prefixes or scales hot shards with additional read replicas. Across 4,096 shards, 350K average QPS yields ~85 QPS per shard. Synchronous bounded spell correction with a 5 to 10 ms timeout handles zero-match fallbacks locally, avoiding expensive cross-shard joins in the hot path.",
+        "level": "senior"
       },
       {
-        "question": "Personalized suggestions or global top-K?",
-        "why": "Personalization adds user context to ranking as a secondary lookup stage evaluated after the initial prefix match."
+        "question": "Sampling at scale: how do you estimate term frequency without counting every query?",
+        "answer": "Apply deterministic or probabilistic 1-in-10 request sampling at the API gateway into the search-events Kafka topic (the canonical 1-in-10 baseline, configurable from 1-in-10 to 1-in-100 depending on traffic volume and accuracy targets). This is fixed-rate stream event sampling rather than reservoir sampling, ensuring predictable stream ingress rates. Flink aggregates these sampled counts and scales them by 10× (or the inverse sampling rate) to estimate global frequency. Sampling introduces estimation error, so the sampling rate is tuned against ranking-quality metrics and can be increased for low-frequency or high-accuracy workloads. Rare tail terms with frequencies below 10 queries per day are excluded from the index since autocomplete should avoid suggesting rare queries. A Bloom filter populated with materialized prefixes can reject prefixes that have no indexed descendants before routing to a trie shard. HyperLogLog structures estimate unique query counts per prefix at low memory cost to decide whether to materialize a prefix node. Production systems such as Google Search apply differential privacy noise to aggregated search logs, following this same sampling principle at scale.",
+        "level": "staff"
+      },
+      {
+        "question": "When a user types 'amzn', how do you handle abbreviations and aliases?",
+        "answer": "Maintain a dedicated alias map outside the trie structure, storing mappings such as 'amzn' to 'amazon' and 'fb' to 'facebook' inside a Redis hash that is evaluated before querying the trie. This mapping is populated through curated rules and mined from query reformulation logs where a user entered term X and subsequently selected term Y. The alias check introduces approximately 1ms of latency. In product search systems, SKU and brand aliases are indexed as distinct trie entries resolving to the same entity ID. Keep this resolution as a pre-lookup normalization stage rather than blending it directly into the trie. Similarly, synonym expansion such as linking 'laptop' to 'notebook' acts as a ranking boost rather than altering prefix matching.",
+        "level": "senior"
+      },
+      {
+        "question": "Index rebuild without downtime: how is this achieved?",
+        "answer": "Employ blue-green index deployments by building a new immutable trie snapshot on an offline cluster using a batch processing job (such as Spark for full corpus aggregation). Once built, automated validation confirms top prefixes match expected quality thresholds. Perform an atomic swap by downloading the new trie blob into an inactive double-buffered memory slot on each serving node, then swapping the active pointer. Old snapshots drain active requests for 5 minutes before being garbage collected. This achieves zero downtime and zero latency degradation. For incremental hourly updates, the pipeline can micro-rebuild affected subtrees or swap individual shard tier blobs independently. Version tags on each shard ensure that queries continue serving seamlessly even during brief transitional windows.",
+        "level": "staff"
       }
     ],
-    "inScope": [
-      "Prefix-based autocomplete with top-10 results (top-K generalized)",
-      "Trie or equivalent prefix index structure",
-      "Frequency-based ranking with approximate updates",
-      "Low-latency serving architecture (<50ms p99)",
-      "Prefix sharding for horizontal scale"
+    "evolution": [
+      {
+        "phase": "Phase 1: MVP with Single Trie in Memory",
+        "description": "A single server loads a pre-built trie snapshot from a nightly batch job, caching the top 10 completions per node and using Redis for hot prefixes such as 'a', 's', and 't' to serve 1,000 QPS.",
+        "components": [
+          "In-memory trie",
+          "Nightly batch builder",
+          "Redis hot-prefix cache"
+        ],
+        "trigger": "Memory consumption exceeds 64 GB or QPS exceeds 10K on a single host."
+      },
+      {
+        "phase": "Phase 2: Sharded Prefix Index",
+        "description": "The trie is partitioned into 6 canonical shard tiers of ~50 GB each with 3 replicas (~900 GB aggregate RAM), routed through consistent hashing on prefix ranges (with support for scaling out to 4,096 fine-grained prefix shards). Kafka and Flink process streaming frequency updates, while hourly batch rebuilds publish immutable snapshots alongside a 5-minute trending trie overlay.",
+        "components": [
+          "Sharded trie fleet",
+          "Prefix router",
+          "Kafka + Flink",
+          "Blue-green deploy"
+        ],
+        "trigger": "Personalization is required or the corpus expands to 1B terms."
+      },
+      {
+        "phase": "Phase 3: Personalized and Fuzzy Suggestions",
+        "description": "A two-stage pipeline retrieves top-10 candidates from the trie and trending overlay, then blends personalized suggestions from the user's recent searches stored in Redis sorted sets. Synchronous bounded fuzzy matching uses a SymSpell index with precomputed 1-edit neighbors under a strict 5 to 10 ms internal budget.",
+        "components": [
+          "Personalization layer",
+          "SymSpell fuzzy index",
+          "A/B testing",
+          "User history store"
+        ],
+        "trigger": "Multi-tenant SaaS requirements where each customer owns a corpus, or an SLA requiring sub-10ms p99 latency."
+      }
     ],
-    "outOfScope": [
-      "Full web search results (only suggestions)",
-      "Natural language understanding / intent detection",
-      "Sophisticated multi-language morphology and algorithmic stemming (language and country-specific trie partitions and filtering are supported, but deep language-specific grammatical morphology is out of scope)",
-      "Frontend UI implementation"
-    ],
-    "assumptions": [
-      "~350K autocomplete QPS avg, ~1.7M peak (30B requests/day at 6 keystrokes/search)",
-      "Corpus: 100M unique terms/phrases, avg 20 chars",
-      "Top-K = 10 suggestions per prefix (canonical top-10 production configuration)",
-      "Index updates: ~350K query stream sampled at 1-in-10 generates updates for hourly batch rebuilds and 5-minute trending detection"
-    ]
-  },
-  "probes": [
-    {
-      "question": "Trie with top-10 per node: how does it work and what is stored?",
-      "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K; top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms × average depth 10 × 10 entries × 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
-      "level": "senior"
-    },
-    {
-      "question": "How do you maintain top-10 per prefix under streaming query updates?",
-      "answer": "Updating the serving trie in place on every query is impractical because concurrent writes degrade lookup latency. Instead, the architecture combines immutable snapshots with a prefix-aware trending overlay. First, query logs stream into Kafka where Flink aggregates term frequencies in 5-minute sliding windows. Flink outputs frequency deltas and evaluates query velocity against a 24-hour baseline. High-velocity terms are pushed to Redis prefix buckets that populate an in-memory mutable Trending Trie on serving nodes every 5 minutes. Meanwhile, offline batch jobs aggregate full log history hourly to rebuild and publish the main immutable trie snapshot. For near-real-time frequency estimation, a Count-Min Sketch per prefix bucket estimates frequency without modifying the main trie, and the Space-Saving algorithm tracks approximate top-K streams per prefix bucket in Redis (~1 KB per active prefix). General suggestions in the core trie reflect hourly updates, while emerging terms appear within 5 minutes via the trending trie.",
-      "level": "staff"
-    },
-    {
-      "question": "Prefix sharding: how do you split the trie across machines?",
-      "answer": "The canonical baseline partitions the ~300 GB logical trie into 6 primary shard tiers of ~50 GB each, with 3 replicas per tier requiring ~900 GB aggregate serving RAM. A prefix router uses consistent hashing on the initial characters to route queries. To scale out further for larger vocabularies or extreme QPS, the system can adopt fine-grained prefix partitioning across 256 to 4,096 shards based on the first 2 to 3 characters. For example, an 'ap' shard owns all prefixes beginning with 'ap', keeping 'apple' and 'application' on the same shard. To resolve load imbalance where English letters like 's' and 't' generate heavy traffic, the system applies 3-character sharding on hot prefixes or scales hot shards with additional read replicas. Across 4,096 shards, 350K average QPS yields ~85 QPS per shard. Synchronous bounded spell correction with a 5 to 10 ms timeout handles zero-match fallbacks locally, avoiding expensive cross-shard joins in the hot path.",
-      "level": "senior"
-    },
-    {
-      "question": "Sampling at scale: how do you estimate term frequency without counting every query?",
-      "answer": "Apply deterministic or probabilistic 1-in-10 request sampling at the API gateway into the search-events Kafka topic (the canonical 1-in-10 baseline, configurable from 1-in-10 to 1-in-100 depending on traffic volume and accuracy targets). This is fixed-rate stream event sampling rather than reservoir sampling, ensuring predictable stream ingress rates. Flink aggregates these sampled counts and scales them by 10× (or the inverse sampling rate) to estimate global frequency. Sampling introduces estimation error, so the sampling rate is tuned against ranking-quality metrics and can be increased for low-frequency or high-accuracy workloads. Rare tail terms with frequencies below 10 queries per day are excluded from the index since autocomplete should avoid suggesting rare queries. A Bloom filter populated with materialized prefixes can reject prefixes that have no indexed descendants before routing to a trie shard. HyperLogLog structures estimate unique query counts per prefix at low memory cost to decide whether to materialize a prefix node. Production systems such as Google Search apply differential privacy noise to aggregated search logs, following this same sampling principle at scale.",
-      "level": "staff"
-    },
-    {
-      "question": "When a user types 'amzn', how do you handle abbreviations and aliases?",
-      "answer": "Maintain a dedicated alias map outside the trie structure, storing mappings such as 'amzn' to 'amazon' and 'fb' to 'facebook' inside a Redis hash that is evaluated before querying the trie. This mapping is populated through curated rules and mined from query reformulation logs where a user entered term X and subsequently selected term Y. The alias check introduces approximately 1ms of latency. In product search systems, SKU and brand aliases are indexed as distinct trie entries resolving to the same entity ID. Keep this resolution as a pre-lookup normalization stage rather than blending it directly into the trie. Similarly, synonym expansion such as linking 'laptop' to 'notebook' acts as a ranking boost rather than altering prefix matching.",
-      "level": "senior"
-    },
-    {
-      "question": "Index rebuild without downtime: how is this achieved?",
-      "answer": "Employ blue-green index deployments by building a new immutable trie snapshot on an offline cluster using a batch processing job (such as Spark for full corpus aggregation). Once built, automated validation confirms top prefixes match expected quality thresholds. Perform an atomic swap by downloading the new trie blob into an inactive double-buffered memory slot on each serving node, then swapping the active pointer. Old snapshots drain active requests for 5 minutes before being garbage collected. This achieves zero downtime and zero latency degradation. For incremental hourly updates, the pipeline can micro-rebuild affected subtrees or swap individual shard tier blobs independently. Version tags on each shard ensure that queries continue serving seamlessly even during brief transitional windows.",
-      "level": "staff"
+    "operational": {
+      "slos": [
+        {
+          "metric": "Autocomplete p99 latency",
+          "target": "< 50ms",
+          "rationale": "Fast typing requires immediate feedback so input does not feel sluggish"
+        },
+        {
+          "metric": "Autocomplete p50 latency",
+          "target": "< 10ms",
+          "rationale": "Most queries hit hot-prefix cache"
+        },
+        {
+          "metric": "Index freshness",
+          "target": "< 1 hour (core trie), < 5 min (trending overlay)",
+          "rationale": "Frequency updates don't need real-time"
+        },
+        {
+          "metric": "Availability",
+          "target": "99.99%",
+          "rationale": "Autocomplete appears on every search page, making any downtime immediately visible"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Hot prefix shard ('co' for COVID-related surge) overloaded",
+          "detection": "Shard 'co' p99 latency >200ms, CPU reaches 95%, while other shards operate normally",
+          "mitigation": "Perform emergency scaling of the 'co' shard to 10× replicas, enable CDN edge caching for the top-100 'co*' prefixes, and rate-limit autocomplete requests to 50 requests per second per IP as a circuit breaker."
+        },
+        {
+          "scenario": "Bad batch index deploys offensive suggestions",
+          "detection": "User reports and automated blocklist scans flag abusive terms in the top-10 suggestions",
+          "mitigation": "Execute an immediate rollback to the previous index version via blue-green swap within 30 seconds, add flagged terms to the post-trie blocklist filter, and isolate poisoned query log data in the frequency aggregation pipeline."
+        },
+        {
+          "scenario": "Flink aggregation lag causes stale trending suggestions",
+          "detection": "Known trending terms are absent from autocomplete while Flink consumer lag exceeds 2 hours (severe incident escalation threshold, following earlier warning alert at >30 minutes)",
+          "mitigation": "Bypass Flink by injecting critical trending terms through a manual override API backed by Redis prefix buckets with TTL, scale out Flink worker nodes, and allow the global index to lag temporarily while the Redis override covers the freshness gap."
+        }
+      ],
+      "costDrivers": [
+        "Trie shard fleet: Canonical baseline requires 6 shard tiers × ~50 GB each × 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer); alternative scaled-out enterprise fleets with 4,096 fine-grained shards × 3 replicas × 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
+        "Kafka query log ingestion: 350K QPS × 50 bytes = 17.5 MB/sec, representing modest network bandwidth",
+        "Batch rebuild compute: hourly and nightly batch jobs aggregating 100M terms",
+        "Personalization Redis: 300M users × 20 recent searches × 30 bytes ≈ 180 GB"
+      ],
+      "multiRegion": "The core trie index is read-only and replicated globally, allowing identical immutable snapshots to deploy across all regions. Cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region via GeoDNS. Query logs aggregate into a primary region for frequency calculation to prevent double-counting, while user personalization data remains localized within each region. Deployments coordinate globally so that all regions switch snapshot versions within a 5-minute window."
     }
-  ],
-  "evolution": [
-    {
-      "phase": "Phase 1: MVP with Single Trie in Memory",
-      "description": "A single server loads a pre-built trie snapshot from a nightly batch job, caching the top 10 completions per node and using Redis for hot prefixes such as 'a', 's', and 't' to serve 1,000 QPS.",
-      "components": [
-        "In-memory trie",
-        "Nightly batch builder",
-        "Redis hot-prefix cache"
-      ],
-      "trigger": "Memory consumption exceeds 64 GB or QPS exceeds 10K on a single host."
-    },
-    {
-      "phase": "Phase 2: Sharded Prefix Index",
-      "description": "The trie is partitioned into 6 canonical shard tiers of ~50 GB each with 3 replicas (~900 GB aggregate RAM), routed through consistent hashing on prefix ranges (with support for scaling out to 4,096 fine-grained prefix shards). Kafka and Flink process streaming frequency updates, while hourly batch rebuilds publish immutable snapshots alongside a 5-minute trending trie overlay.",
-      "components": [
-        "Sharded trie fleet",
-        "Prefix router",
-        "Kafka + Flink",
-        "Blue-green deploy"
-      ],
-      "trigger": "Personalization is required or the corpus expands to 1B terms."
-    },
-    {
-      "phase": "Phase 3: Personalized and Fuzzy Suggestions",
-      "description": "A two-stage pipeline retrieves top-10 candidates from the trie and trending overlay, then blends personalized suggestions from the user's recent searches stored in Redis sorted sets. Synchronous bounded fuzzy matching uses a SymSpell index with precomputed 1-edit neighbors under a strict 5 to 10 ms internal budget.",
-      "components": [
-        "Personalization layer",
-        "SymSpell fuzzy index",
-        "A/B testing",
-        "User history store"
-      ],
-      "trigger": "Multi-tenant SaaS requirements where each customer owns a corpus, or an SLA requiring sub-10ms p99 latency."
-    }
-  ],
-  "operational": {
-    "slos": [
-      {
-        "metric": "Autocomplete p99 latency",
-        "target": "< 50ms",
-        "rationale": "Fast typing requires immediate feedback so input does not feel sluggish"
-      },
-      {
-        "metric": "Autocomplete p50 latency",
-        "target": "< 10ms",
-        "rationale": "Most queries hit hot-prefix cache"
-      },
-      {
-        "metric": "Index freshness",
-        "target": "< 1 hour (core trie), < 5 min (trending overlay)",
-        "rationale": "Frequency updates don't need real-time"
-      },
-      {
-        "metric": "Availability",
-        "target": "99.99%",
-        "rationale": "Autocomplete appears on every search page, making any downtime immediately visible"
-      }
-    ],
-    "incidents": [
-      {
-        "scenario": "Hot prefix shard ('co' for COVID-related surge) overloaded",
-        "detection": "Shard 'co' p99 latency >200ms, CPU reaches 95%, while other shards operate normally",
-        "mitigation": "Perform emergency scaling of the 'co' shard to 10× replicas, enable CDN edge caching for the top-100 'co*' prefixes, and rate-limit autocomplete requests to 50 requests per second per IP as a circuit breaker."
-      },
-      {
-        "scenario": "Bad batch index deploys offensive suggestions",
-        "detection": "User reports and automated blocklist scans flag abusive terms in the top-10 suggestions",
-        "mitigation": "Execute an immediate rollback to the previous index version via blue-green swap within 30 seconds, add flagged terms to the post-trie blocklist filter, and isolate poisoned query log data in the frequency aggregation pipeline."
-      },
-      {
-        "scenario": "Flink aggregation lag causes stale trending suggestions",
-        "detection": "Known trending terms are absent from autocomplete while Flink consumer lag exceeds 2 hours (severe incident escalation threshold, following earlier warning alert at >30 minutes)",
-        "mitigation": "Bypass Flink by injecting critical trending terms through a manual override API backed by Redis prefix buckets with TTL, scale out Flink worker nodes, and allow the global index to lag temporarily while the Redis override covers the freshness gap."
-      }
-    ],
-    "costDrivers": [
-      "Trie shard fleet: Canonical baseline requires 6 shard tiers × ~50 GB each × 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer); alternative scaled-out enterprise fleets with 4,096 fine-grained shards × 3 replicas × 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
-      "Kafka query log ingestion: 350K QPS × 50 bytes = 17.5 MB/sec, representing modest network bandwidth",
-      "Batch rebuild compute: hourly and nightly batch jobs aggregating 100M terms",
-      "Personalization Redis: 300M users × 20 recent searches × 30 bytes ≈ 180 GB"
-    ],
-    "multiRegion": "The core trie index is read-only and replicated globally, allowing identical immutable snapshots to deploy across all regions. Cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region via GeoDNS. Query logs aggregate into a primary region for frequency calculation to prevent double-counting, while user personalization data remains localized within each region. Deployments coordinate globally so that all regions switch snapshot versions within a 5-minute window."
-  }
-} as any,
+  } as any,
   title: "Design Google Typeahead / Autocomplete",
   order: 11,
   sections: [
@@ -305,7 +305,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: state the latency budget before picking Elasticsearch, because a sub-50ms backend p99 requirement necessitates an in-memory trie with precomputed top-10 completions at each node.</p>
           </div>
           <p>

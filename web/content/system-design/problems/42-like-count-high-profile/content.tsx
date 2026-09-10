@@ -755,7 +755,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>Scope static post like counts at celebrity scale rather than live stream reactions, which are covered in the <Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">Live Likes &amp; Reactions</Link> problem. Clarify whether exact counts or ±1% approximations are acceptable for display.</p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview, Justin Bieber posting is the canonical hot key example, so bring it up if the interviewer remains vague.</p>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel mb-4">
@@ -816,7 +816,7 @@ export const content: ProblemContent = {
           <p>
             This system design focuses on static post likes, featuring tiered write paths for normal and viral posts, sharded counter keys, and dedicated read your writes consistency for the acting user. For live-stream reaction fan out with 500ms WebSocket deltas and animation sampling, refer to the <Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">Live Likes &amp; Reactions</Link> design.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In an interview setting, mention that sharding hot post counters into N sub-keys prevents single Redis nodes from saturating when high profile creators post.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />

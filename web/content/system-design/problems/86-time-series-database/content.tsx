@@ -42,71 +42,71 @@ export const content: ProblemContent = {
   slug: "86-time-series-database",
   category: "storage",
   difficulty: "hard",
-  companies: ["InfluxData","Datadog","Prometheus","AWS"],
-  relatedConcepts: ["06-sql-vs-nosql","09-sharding-and-partitioning","10-indexing-and-query-optimization","23-wal-and-data-durability"],
+  companies: ["InfluxData", "Datadog", "Prometheus", "AWS"],
+  relatedConcepts: ["06-sql-vs-nosql", "09-sharding-and-partitioning", "10-indexing-and-query-optimization", "23-wal-and-data-durability"],
   seniorDepth: {
-  "slug": "86-time-series-database",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "WAL → memtable → immutable blocks. Append-only writes, Gorilla compression.",
-    "arch50": "10M data points/sec ingestion, 10M series cardinality, 10K queries/sec.",
-    "arch75": "Downsampling tiers, retention policies, tag-based indexing, out-of-order handling."
-  },
-  "preamble": {
-    "prompt": "Design a time-series database ingesting 10M data points/sec across 10M unique series, supporting 10K aggregation queries/sec with automatic downsampling and retention policies.",
-    "clarifyingQuestions": [
-      { "question": "Write-heavy (metrics/IoT) or balanced read/write?", "why": "Write-heavy favors LSM append-only; balanced may need columnar for analytics queries." },
-      { "question": "Query patterns — recent data only or historical range scans?", "why": "Drives retention tiers: raw 7 days, 5-min rollup 90 days, 1-hr rollup 2 years." },
-      { "question": "Cardinality limits — what happens with tag explosion?", "why": "10M series is manageable; unbounded labels (user_id as tag) kills any TSDB." },
-      { "question": "Out-of-order writes expected (network delays, batch uploads)?", "why": "IoT devices buffer and burst; TSDB must handle late-arriving data within tolerance window." }
+    "slug": "86-time-series-database",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "WAL → memtable → immutable blocks. Append-only writes, Gorilla compression.",
+      "arch50": "10M data points/sec ingestion, 10M series cardinality, 10K queries/sec.",
+      "arch75": "Downsampling tiers, retention policies, tag-based indexing, out-of-order handling."
+    },
+    "preamble": {
+      "prompt": "Design a time-series database ingesting 10M data points/sec across 10M unique series, supporting 10K aggregation queries/sec with automatic downsampling and retention policies.",
+      "clarifyingQuestions": [
+        { "question": "Write-heavy (metrics/IoT) or balanced read/write?", "why": "Write-heavy favors LSM append-only; balanced may need columnar for analytics queries." },
+        { "question": "Query patterns — recent data only or historical range scans?", "why": "Drives retention tiers: raw 7 days, 5-min rollup 90 days, 1-hr rollup 2 years." },
+        { "question": "Cardinality limits — what happens with tag explosion?", "why": "10M series is manageable; unbounded labels (user_id as tag) kills any TSDB." },
+        { "question": "Out-of-order writes expected (network delays, batch uploads)?", "why": "IoT devices buffer and burst; TSDB must handle late-arriving data within tolerance window." }
+      ],
+      "inScope": [
+        "Write-optimized storage (LSM/columnar)",
+        "Downsampling",
+        "Rollup aggregation",
+        "Retention policies",
+        "Tag-based indexing",
+        "Out-of-order write handling"
+      ],
+      "outOfScope": [
+        "Detailed frontend/UI pixel implementation",
+        "Org structure, staffing, and hiring plan"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for time series database in the first 5 minutes",
+        "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Write-optimized storage (LSM/columnar)?", "answer": "Invariant: 10M writes/sec without random I/O. WAL append for durability → in-memory HEAD block (sorted by series) → flush to immutable block on disk every 2h. Gorilla compression: 16B raw → 2-4B compressed. LSM leveled compaction merges blocks. 160 MB/sec raw ingestion bandwidth. Alternative (B-tree in-place updates) breaks at 10M writes/sec due to random I/O.", "level": "senior" },
+      { "question": "How would you design downsampling?", "answer": "Invariant: old data occupies less storage without losing trend visibility. Compaction job rolls 15s resolution → 5-min averages after 7 days → 1-hr averages after 90 days. Storage drops from ~3.5 TB/day raw to ~50 GB/day at 1-hr resolution. Query planner auto-selects resolution tier based on time range. Alert on compaction backlog > 24h.", "level": "senior" },
+      { "question": "How would you design rollup aggregation?", "answer": "Invariant: dashboard queries over 30-day ranges complete in < 1s. Pre-computed rollups stored alongside raw blocks. Query: SELECT avg(value) FROM metrics WHERE tag='cpu' AND time > now()-30d uses 5-min rollup (8,640 points) not raw (2.6M points). Rollup computed during compaction, not at query time. 10K queries/sec served from pre-aggregated blocks.", "level": "senior" },
+      { "question": "How would you design retention policies?", "answer": "Invariant: storage cost bounded despite infinite ingestion. Per-metric retention: raw 7d, 5-min rollup 90d, 1-hr rollup 2yr, then delete. TTL enforced during compaction (drop blocks older than retention). ~3.5 TB/day × 7 days raw + rollups = ~30 TB hot storage. Cold tier (S3) for 2yr rollups. Alert on storage growth rate exceeding projection.", "level": "staff" },
+      { "question": "How would you design tag-based indexing?", "answer": "Invariant: filter by any tag combination in < 100ms. Inverted index: tag_key → tag_value → [series_ids]. Postings list compressed with Roaring bitmaps. 10M series × 5-10 tags = 50-100M index entries. Cardinality guard: reject series with > 30 tags or tag values > 100K unique. Alternative (full scan) breaks at 10M series.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Compaction backlog — 100M writes/sec generates blocks faster than leveled compaction can merge them. Disk fills with L0 blocks; read amplification spikes query latency 10×. Fix: increase compaction parallelism, switch to tiered compaction (higher write amp, lower read amp), add nodes. Alert on L0 block count > 100.", "level": "senior" }
     ],
-    "inScope": [
-      "Write-optimized storage (LSM/columnar)",
-      "Downsampling",
-      "Rollup aggregation",
-      "Retention policies",
-      "Tag-based indexing",
-      "Out-of-order write handling"
+    "evolution": [
+      { "phase": "Phase 1 — Single-node TSDB", "description": "Prometheus-style: WAL + HEAD block + local disk. 1M writes/sec. Basic PromQL queries.", "components": ["WAL", "In-memory HEAD block", "Local SSD storage", "PromQL query engine"], "trigger": "Ingestion exceeds 1M/sec or retention > 30 days" },
+      { "phase": "Phase 2 — Distributed ingestion", "description": "10M writes/sec via sharding by metric name hash. Compaction and downsampling. 10K queries/sec.", "components": ["Write sharding", "Compaction workers", "Downsampling pipeline", "Tag index service"], "trigger": "Query latency p99 > 500ms or storage > 30 TB" },
+      { "phase": "Phase 3 — Multi-tier storage", "description": "Hot SSD for 7-day raw, warm for rollups, cold S3 for 2yr archive. Global query federation.", "components": ["Tiered storage (SSD/S3)", "Query federation layer", "Cardinality limiter", "Out-of-order write buffer"], "trigger": "Storage cost linear growth or compliance requires multi-year retention" }
     ],
-    "outOfScope": [
-      "Detailed frontend/UI pixel implementation",
-      "Org structure, staffing, and hiring plan"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for time series database in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    { "question": "How would you design Write-optimized storage (LSM/columnar)?", "answer": "Invariant: 10M writes/sec without random I/O. WAL append for durability → in-memory HEAD block (sorted by series) → flush to immutable block on disk every 2h. Gorilla compression: 16B raw → 2-4B compressed. LSM leveled compaction merges blocks. 160 MB/sec raw ingestion bandwidth. Alternative (B-tree in-place updates) breaks at 10M writes/sec due to random I/O.", "level": "senior" },
-    { "question": "How would you design downsampling?", "answer": "Invariant: old data occupies less storage without losing trend visibility. Compaction job rolls 15s resolution → 5-min averages after 7 days → 1-hr averages after 90 days. Storage drops from ~3.5 TB/day raw to ~50 GB/day at 1-hr resolution. Query planner auto-selects resolution tier based on time range. Alert on compaction backlog > 24h.", "level": "senior" },
-    { "question": "How would you design rollup aggregation?", "answer": "Invariant: dashboard queries over 30-day ranges complete in < 1s. Pre-computed rollups stored alongside raw blocks. Query: SELECT avg(value) FROM metrics WHERE tag='cpu' AND time > now()-30d uses 5-min rollup (8,640 points) not raw (2.6M points). Rollup computed during compaction, not at query time. 10K queries/sec served from pre-aggregated blocks.", "level": "senior" },
-    { "question": "How would you design retention policies?", "answer": "Invariant: storage cost bounded despite infinite ingestion. Per-metric retention: raw 7d, 5-min rollup 90d, 1-hr rollup 2yr, then delete. TTL enforced during compaction (drop blocks older than retention). ~3.5 TB/day × 7 days raw + rollups = ~30 TB hot storage. Cold tier (S3) for 2yr rollups. Alert on storage growth rate exceeding projection.", "level": "staff" },
-    { "question": "How would you design tag-based indexing?", "answer": "Invariant: filter by any tag combination in < 100ms. Inverted index: tag_key → tag_value → [series_ids]. Postings list compressed with Roaring bitmaps. 10M series × 5-10 tags = 50-100M index entries. Cardinality guard: reject series with > 30 tags or tag values > 100K unique. Alternative (full scan) breaks at 10M series.", "level": "staff" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Compaction backlog — 100M writes/sec generates blocks faster than leveled compaction can merge them. Disk fills with L0 blocks; read amplification spikes query latency 10×. Fix: increase compaction parallelism, switch to tiered compaction (higher write amp, lower read amp), add nodes. Alert on L0 block count > 100.", "level": "senior" }
-  ],
-  "evolution": [
-    { "phase": "Phase 1 — Single-node TSDB", "description": "Prometheus-style: WAL + HEAD block + local disk. 1M writes/sec. Basic PromQL queries.", "components": ["WAL", "In-memory HEAD block", "Local SSD storage", "PromQL query engine"], "trigger": "Ingestion exceeds 1M/sec or retention > 30 days" },
-    { "phase": "Phase 2 — Distributed ingestion", "description": "10M writes/sec via sharding by metric name hash. Compaction and downsampling. 10K queries/sec.", "components": ["Write sharding", "Compaction workers", "Downsampling pipeline", "Tag index service"], "trigger": "Query latency p99 > 500ms or storage > 30 TB" },
-    { "phase": "Phase 3 — Multi-tier storage", "description": "Hot SSD for 7-day raw, warm for rollups, cold S3 for 2yr archive. Global query federation.", "components": ["Tiered storage (SSD/S3)", "Query federation layer", "Cardinality limiter", "Out-of-order write buffer"], "trigger": "Storage cost linear growth or compliance requires multi-year retention" }
-  ],
-  "operational": {
-    "slos": [
-      { "metric": "Write ingestion latency p99", "target": "< 10ms", "rationale": "10M data points/sec; WAL append must be fast" },
-      { "metric": "Query latency p99 (24h range)", "target": "< 500ms", "rationale": "10K queries/sec; dashboard refresh expectation" },
-      { "metric": "Data durability", "target": "99.999% (WAL + replication)", "rationale": "Metrics loss causes blind spots in alerting" },
-      { "metric": "Compaction lag", "target": "< 4 hours", "rationale": "Delayed compaction causes read amplification and disk pressure" }
-    ],
-    "incidents": [
-      { "scenario": "Cardinality explosion from bad metric labels", "detection": "Active series count spikes beyond 10M; memory pressure on HEAD block", "mitigation": "Cardinality limiter rejects new series; alert metric owner; drop offending label via relabel config" },
-      { "scenario": "Compaction cannot keep up with ingestion", "detection": "L0 block count growing; disk usage accelerating; query latency spike", "mitigation": "Scale compaction workers; pause non-critical ingestion; switch to tiered compaction temporarily" },
-      { "scenario": "Out-of-order write storm from IoT batch upload", "detection": "Late-arriving data exceeds 1h tolerance window; HEAD block rewrite rate spikes", "mitigation": "Buffer out-of-order writes in separate WAL; merge during next compaction cycle; rate-limit batch uploaders" }
-    ],
-    "costDrivers": ["SSD storage for hot tier (~30 TB at steady state)", "Compaction compute (CPU-bound merges)", "S3 cold tier for 2yr rollups", "Network for cross-node replication"],
-    "multiRegion": "Write path regional (metrics stay near source). Query federation aggregates across regions for global dashboards. Replication for durability within region (RF=2). Cross-region query adds latency — acceptable for analytics, not for alerting."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Write ingestion latency p99", "target": "< 10ms", "rationale": "10M data points/sec; WAL append must be fast" },
+        { "metric": "Query latency p99 (24h range)", "target": "< 500ms", "rationale": "10K queries/sec; dashboard refresh expectation" },
+        { "metric": "Data durability", "target": "99.999% (WAL + replication)", "rationale": "Metrics loss causes blind spots in alerting" },
+        { "metric": "Compaction lag", "target": "< 4 hours", "rationale": "Delayed compaction causes read amplification and disk pressure" }
+      ],
+      "incidents": [
+        { "scenario": "Cardinality explosion from bad metric labels", "detection": "Active series count spikes beyond 10M; memory pressure on HEAD block", "mitigation": "Cardinality limiter rejects new series; alert metric owner; drop offending label via relabel config" },
+        { "scenario": "Compaction cannot keep up with ingestion", "detection": "L0 block count growing; disk usage accelerating; query latency spike", "mitigation": "Scale compaction workers; pause non-critical ingestion; switch to tiered compaction temporarily" },
+        { "scenario": "Out-of-order write storm from IoT batch upload", "detection": "Late-arriving data exceeds 1h tolerance window; HEAD block rewrite rate spikes", "mitigation": "Buffer out-of-order writes in separate WAL; merge during next compaction cycle; rate-limit batch uploaders" }
+      ],
+      "costDrivers": ["SSD storage for hot tier (~30 TB at steady state)", "Compaction compute (CPU-bound merges)", "S3 cold tier for 2yr rollups", "Network for cross-node replication"],
+      "multiRegion": "Write path regional (metrics stay near source). Query federation aggregates across regions for global dashboards. Replication for durability within region (RF=2). Cross-region query adds latency — acceptable for analytics, not for alerting."
+    }
+  } as any,
   title: "Design a Time-Series Database",
   order: 86,
   sections: [
@@ -118,16 +118,16 @@ export const content: ProblemContent = {
         <>
           <p>Start by confirming write vs query workload with your interviewer. Ask about retention policies, downsampling tiers, and whether alerting integration is in scope.</p>
           <ul>
-          <li>Ingest time-stamped data points at high throughput (metrics, IoT, financial ticks)</li>
-          <li>Write format: <code>(metric_name, tags, timestamp, value)</code></li>
-          <li>Query by metric name + tag filters + time range</li>
-          <li>Aggregation queries: avg, sum, min, max, percentile over time windows</li>
-          <li>Downsampling: automatically roll up high-resolution data for older data</li>
-          <li>Retention policies: auto-delete data older than configured retention</li>
-          <li>Tag-based indexing: efficiently filter by any combination of tags</li>
-          <li>Support rate, derivative, moving average, and other time-series functions</li>
-          <li>Alerting integration: trigger alerts based on threshold queries</li>
-        </ul>
+            <li>Ingest time-stamped data points at high throughput (metrics, IoT, financial ticks)</li>
+            <li>Write format: <code>(metric_name, tags, timestamp, value)</code></li>
+            <li>Query by metric name + tag filters + time range</li>
+            <li>Aggregation queries: avg, sum, min, max, percentile over time windows</li>
+            <li>Downsampling: automatically roll up high-resolution data for older data</li>
+            <li>Retention policies: auto-delete data older than configured retention</li>
+            <li>Tag-based indexing: efficiently filter by any combination of tags</li>
+            <li>Support rate, derivative, moving average, and other time-series functions</li>
+            <li>Alerting integration: trigger alerts based on threshold queries</li>
+          </ul>
         </>
       ),
     },
@@ -139,14 +139,14 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will care most about write throughput and compression efficiency. TSDBs are 95% writes — call out Gorilla compression and block-based storage before they ask how you hit 10M points/sec.</p>
           <ul>
-          <li><strong>High Write Throughput</strong>: 10M+ data points/sec ingestion</li>
-          <li><strong>Low Query Latency</strong>: &lt; 100ms for recent data; &lt; 5s for large historical queries</li>
-          <li><strong>Storage Efficiency</strong>: 2–4 bytes per data point after compression</li>
-          <li><strong>High Availability</strong>: 99.99% for writes</li>
-          <li><strong>Horizontal Scalability</strong>: add nodes for more throughput and storage</li>
-          <li><strong>Durability</strong>: no data loss for committed writes</li>
-          <li><strong>Write-Optimized</strong>: 95% writes, 5% reads (typical monitoring workload)</li>
-        </ul>
+            <li><strong>High Write Throughput</strong>: 10M+ data points/sec ingestion</li>
+            <li><strong>Low Query Latency</strong>: &lt; 100ms for recent data; &lt; 5s for large historical queries</li>
+            <li><strong>Storage Efficiency</strong>: 2–4 bytes per data point after compression</li>
+            <li><strong>High Availability</strong>: 99.99% for writes</li>
+            <li><strong>Horizontal Scalability</strong>: add nodes for more throughput and storage</li>
+            <li><strong>Durability</strong>: no data loss for committed writes</li>
+            <li><strong>Write-Optimized</strong>: 95% writes, 5% reads (typical monitoring workload)</li>
+          </ul>
         </>
       ),
     },
@@ -178,7 +178,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: frame as append-only time-ordered writes, not OLTP — justify why PostgreSQL fails at 10M points/sec ingestion.</p>
           </div>
 
@@ -354,18 +354,18 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Frame as append-only, not OLTP random writes (5 min)</li>
-                <li>Gorilla compression: delta-of-delta + XOR encoding (6 min)</li>
-                <li>Block storage: HEAD block → flush → compaction (5 min)</li>
-                <li>WAL durability + inverted label index (5 min)</li>
-                <li>High cardinality is the silent killer — cap labels (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Frame as append-only, not OLTP random writes (5 min)</li>
+                  <li>Gorilla compression: delta-of-delta + XOR encoding (6 min)</li>
+                  <li>Block storage: HEAD block → flush → compaction (5 min)</li>
+                  <li>WAL durability + inverted label index (5 min)</li>
+                  <li>High cardinality is the silent killer — cap labels (4 min)</li>
+                </ul>
+              </li>
               <li>Frame as fundamentally different from OLTP: append-only time-ordered writes, not random read/write on indexed rows — justify why PostgreSQL fails at 10M points/sec.</li>
               <li>Explain Gorilla compression: delta-of-delta timestamps and XOR value encoding exploit temporal locality — ~12× compression vs raw storage.</li>
               <li>Walk through block-based storage: in-memory HEAD block → flush immutable 2-hour blocks → background compaction merges adjacent blocks.</li>

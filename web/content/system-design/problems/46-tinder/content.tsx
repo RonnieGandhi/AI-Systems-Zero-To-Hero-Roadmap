@@ -690,7 +690,7 @@ export const content: ProblemContent = {
           <p>
             Scope the discussion primarily to discovery matchmaking and candidate generation. Key requirements include profile persistence, swipe interactions, mutual match verification, and precomputed recommendation decks, while confirming that direct messaging and moderation pipelines are handled by dedicated subsystems.
           </p>
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               In the room: mutual match detection is a great place to highlight bidirectional indexes, distributed set intersections, and atomic check-and-set operations.
             </p>

@@ -497,7 +497,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mb-3">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
               Interview strategy: Separate stateful WebSocket connection termination from stateless business services and the Message Service persistence layer. Explain how the Session Service in Redis coordinates cross-pod message routing when sender and receiver devices terminate on different gateway instances.
             </p>
